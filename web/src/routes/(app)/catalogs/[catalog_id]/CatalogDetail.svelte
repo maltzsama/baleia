@@ -135,6 +135,8 @@
 	let acting = $state(false);
 
 	const bindingPolls = new SvelteMap<string, PollController<CatalogBinding>>();
+	/** The last action error of each binding row, cleared on the next attempt. */
+	const bindingErrors = new SvelteMap<string, string>();
 	let syncPoll: PollController<MetadataSyncRun[]> | undefined;
 	let active = true;
 
@@ -388,44 +390,49 @@
 	}
 
 	async function toggleBinding(binding: CatalogBinding) {
+		bindingErrors.delete(binding.id);
 		try {
 			const updated = await updateBinding(binding.id, { enabled: !binding.enabled });
 			bindings = bindings.map((item) => (item.id === updated.id ? updated : item));
 			void pollBinding(updated.id);
 		} catch (e) {
-			error = apiErrorMessage(e);
+			if (active) bindingErrors.set(binding.id, apiErrorMessage(e));
 		}
 	}
 
 	async function retry(binding: CatalogBinding) {
+		bindingErrors.delete(binding.id);
 		try {
 			const updated = await syncBinding(binding.id);
 			bindings = bindings.map((item) => (item.id === updated.id ? updated : item));
 			void pollBinding(updated.id);
 		} catch (e) {
-			error = apiErrorMessage(e);
+			if (active) bindingErrors.set(binding.id, apiErrorMessage(e));
 		}
 	}
 
 	async function removeBinding(binding: CatalogBinding) {
+		bindingErrors.delete(binding.id);
 		try {
 			await deleteBinding(binding.id);
 			bindingPolls.get(binding.id)?.stop();
 			bindingPolls.delete(binding.id);
 			bindings = bindings.filter((item) => item.id !== binding.id);
 		} catch (e) {
-			error = apiErrorMessage(e);
+			if (active) bindingErrors.set(binding.id, apiErrorMessage(e));
 		}
 	}
 
 	async function openProjection(binding: CatalogBinding) {
+		bindingErrors.delete(binding.id);
 		projection = null;
 		projectionOpen = true;
 		projectionLoading = true;
 		try {
 			projection = await bindingProjection(binding.id);
 		} catch (e) {
-			error = apiErrorMessage(e);
+			// The drawer says nothing; the row that opened it carries the error.
+			if (active) bindingErrors.set(binding.id, apiErrorMessage(e));
 			projectionOpen = false;
 		} finally {
 			projectionLoading = false;
@@ -758,9 +765,6 @@
 				</p>
 				<Button variant="primary" onclick={openAdd}>{m.catalogs_detail_add_binding()}</Button>
 			</div>
-			{#if error}
-				<p class="mb-2 text-[11px] text-danger" role="alert">{error}</p>
-			{/if}
 			{#if bindings.length === 0}
 				<EmptyState
 					title={m.catalogs_detail_no_bindings()}
@@ -848,6 +852,11 @@
 										{bindingRemediation(binding.last_error_code)}
 									</p>
 								</div>
+							{/if}
+							{#if bindingErrors.get(binding.id)}
+								<p class="mt-2 text-[11px] text-danger" role="alert">
+									{bindingErrors.get(binding.id)}
+								</p>
 							{/if}
 							<button
 								type="button"
