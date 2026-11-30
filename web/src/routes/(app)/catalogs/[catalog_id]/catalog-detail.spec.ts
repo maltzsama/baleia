@@ -554,3 +554,61 @@ it('sends no second discoverable update while one is saving', async () => {
 	await waitFor(() => expect(box.disabled).toBe(false));
 	expect(calls).toBe(1);
 });
+
+// #1168: a binding action failure belongs to its row and goes away on retry.
+it('shows a binding action error on its row and clears it on the next attempt', async () => {
+	page.url.search = '?tab=bindings';
+	let fail = true;
+	server.use(
+		http.get('/catalogs/{id}/bindings', ({ response }) =>
+			response(200).json([makeCatalogBinding({ id: CURRENT })])
+		),
+		http.patch('/bindings/{id}', ({ response }) =>
+			fail
+				? HttpResponse.json(
+						{ code: 'service_unavailable', message: 'unavailable' },
+						{ status: 503 }
+					)
+				: response(200).json(makeCatalogBinding({ id: CURRENT, enabled: false }))
+		),
+		http.get('/bindings/{id}', ({ response }) =>
+			response(200).json(makeCatalogBinding({ id: CURRENT, enabled: false }))
+		)
+	);
+	renderPage(CatalogDetailPage);
+
+	await fireEvent.click(await screen.findByRole('button', { name: 'Disable' }));
+	expect(await screen.findByRole('alert')).toBeTruthy();
+
+	fail = false;
+	await fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
+	await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+	expect(await screen.findByRole('button', { name: 'Enable' })).toBeTruthy();
+});
+
+// #1168: a pending access action that rejects before answering still reports
+// and frees the buttons.
+it('reports a rejected pending access action and re-enables it', async () => {
+	page.url.search = '?tab=access';
+	const item = {
+		catalog_id: OLD,
+		workspace_id: OLD,
+		workspace_name: 'First workspace',
+		state: 'pending' as const
+	};
+	server.use(
+		http.get('/catalog-grants', ({ response }) => response(200).json([item])),
+		http.post('/catalog-grants/{workspace_id}/{catalog_id}/approve', () => HttpResponse.error())
+	);
+	const errorsBefore = toasts.items.filter((item) => item.tone === 'error').length;
+	renderPage(CatalogDetailPage);
+	const row = await screen.findByRole('row', { name: /First workspace/ });
+	const approve = within(row).getByRole<HTMLButtonElement>('button', { name: 'Approve' });
+
+	await fireEvent.click(approve);
+	await waitFor(() =>
+		expect(toasts.items.filter((item) => item.tone === 'error').length).toBe(errorsBefore + 1)
+	);
+	expect(screen.getByText('First workspace')).toBeTruthy();
+	expect(approve.disabled).toBe(false);
+});
