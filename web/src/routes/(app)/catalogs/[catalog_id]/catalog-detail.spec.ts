@@ -5,6 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { page } from '$app/state';
 import * as catalogs from '$lib/catalogs/admin';
 import * as connections from '$lib/connections/api';
+import { toasts } from '$lib/ui/toast.svelte';
 import {
 	makeBindingSupport,
 	makeCatalog,
@@ -492,4 +493,64 @@ it('blocks confirmation and offers a retry when the impact fails', async () => {
 	await fireEvent.click(dialog.getByRole('button', { name: 'Try again' }));
 	expect(await dialog.findByText('4 binding(s) will be deprovisioned.')).toBeTruthy();
 	expect(confirm.disabled).toBe(false);
+});
+
+// #1166: the checkbox follows the saved value, not the click. A failed save
+// puts it back and says why; a later click saves.
+it('restores the discoverable checkbox when the save fails and accepts a retry', async () => {
+	page.url.search = '?tab=access';
+	let fail = true;
+	const bodies: boolean[] = [];
+	server.use(
+		http.patch('/catalogs/{catalog_id}/discoverable', async ({ request, response }) => {
+			bodies.push(((await request.json()) as { discoverable: boolean }).discoverable);
+			if (fail) {
+				return HttpResponse.json(
+					{ code: 'service_unavailable', message: 'unavailable' },
+					{ status: 503 }
+				);
+			}
+			return response(200).json(summary(OLD, { discoverable: true }));
+		})
+	);
+	renderPage(CatalogDetailPage);
+	const box = (await screen.findByLabelText(/Discoverable/)) as HTMLInputElement;
+	expect(box.checked).toBe(false);
+
+	await fireEvent.click(box);
+	await waitFor(() => expect(box.checked).toBe(false));
+	expect(
+		toasts.items.some(
+			(item) => item.tone === 'error' && item.message === 'The service is unavailable.'
+		)
+	).toBe(true);
+
+	fail = false;
+	await fireEvent.click(box);
+	await waitFor(() => expect(bodies).toEqual([true, true]));
+	await waitFor(() => expect(box.checked).toBe(true));
+});
+
+// #1166: a second click while the first save is in flight changes nothing.
+it('sends no second discoverable update while one is saving', async () => {
+	page.url.search = '?tab=access';
+	let release = () => {};
+	const gate = new Promise<void>((resolve) => (release = resolve));
+	let calls = 0;
+	server.use(
+		http.patch('/catalogs/{catalog_id}/discoverable', async ({ response }) => {
+			calls++;
+			await gate;
+			return response(200).json(summary(OLD, { discoverable: true }));
+		})
+	);
+	renderPage(CatalogDetailPage);
+	const box = (await screen.findByLabelText(/Discoverable/)) as HTMLInputElement;
+
+	await fireEvent.click(box);
+	expect(box.disabled).toBe(true);
+	await fireEvent.click(box);
+	release();
+	await waitFor(() => expect(box.disabled).toBe(false));
+	expect(calls).toBe(1);
 });

@@ -533,20 +533,31 @@
 	}
 
 	async function toggleDiscoverable() {
-		discoverableSaving = true;
+		if (discoverableSaving) return;
+		const previous = discoverable;
 		const next = !discoverable;
+		// The checkbox follows the state, so the state moves first: a failed
+		// save puts both back where the server has them (#1166).
+		discoverable = next;
+		discoverableSaving = true;
 		try {
 			const { error: err } = await client.PATCH('/catalogs/{catalog_id}/discoverable', {
 				params: { path: { catalog_id: catalogId } },
 				body: { discoverable: next }
 			});
 			if (err) {
-				if (active) toasts.error(apiErrorMessage(err));
-				return;
+				if (active) {
+					discoverable = previous;
+					toasts.error(apiErrorMessage(err));
+				}
 			}
-			discoverable = next;
+		} catch (e) {
+			if (active) {
+				discoverable = previous;
+				toasts.error(apiErrorMessage(e));
+			}
 		} finally {
-			discoverableSaving = false;
+			if (active) discoverableSaving = false;
 		}
 	}
 
