@@ -1,6 +1,9 @@
 import { fireEvent, screen, waitFor } from '@testing-library/svelte';
 import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { tick } from 'svelte';
+import { page } from '$app/state';
+import * as connections from '$lib/connections/api';
 import { http, server } from '../../../../test/server';
 import {
 	makeBindingSupport,
@@ -13,12 +16,19 @@ import { renderPage } from '../../../../test/render';
 
 const CONNECTION = '00000000-0000-0000-0000-0000000000e1';
 const ENGINE = '00000000-0000-0000-0000-000000000004';
-vi.mock('$app/state', () => ({
-	page: {
-		url: new URL('http://localhost/connections/00000000-0000-0000-0000-0000000000e1'),
-		params: { connection_id: '00000000-0000-0000-0000-0000000000e1' }
-	}
-}));
+const OTHER = '00000000-0000-0000-0000-0000000000e9';
+vi.mock('$app/state', async () => {
+	const { SvelteURL } = await import('svelte/reactivity');
+	const url = new SvelteURL('http://localhost/connections/');
+	return {
+		page: {
+			url,
+			get params() {
+				return { connection_id: url.pathname.split('/')[2] };
+			}
+		}
+	};
+});
 
 import ConnectionDetailPage from './+page.svelte';
 
@@ -47,6 +57,7 @@ function mockApi() {
 
 describe('connection detail', () => {
 	beforeEach(() => {
+		page.url.pathname = `/connections/${CONNECTION}`;
 		localStorage.clear();
 		mockApi();
 	});
@@ -80,5 +91,33 @@ describe('connection detail', () => {
 		await fireEvent.click(await screen.findByRole('button', { name: 'Add catalog' }));
 		expect(await screen.findByRole('alert')).toBeTruthy();
 		expect(screen.getByText('stream')).toBeTruthy();
+	});
+
+	it('keeps the current connection when an earlier connection loads last', async () => {
+		let release = () => {};
+		const oldResponse = new Promise<void>((resolve) => (release = resolve));
+		server.use(
+			http.get('/catalog-connections/{id}', async ({ params, response }) => {
+				if (params.id === CONNECTION) await oldResponse;
+				return response(200).json(
+					makeConnection({ id: params.id, name: params.id === OTHER ? 'current' : 'old' })
+				);
+			})
+		);
+		const get = vi.spyOn(connections, 'getConnection');
+		try {
+			renderPage(ConnectionDetailPage, { me: makeMe() });
+			await waitFor(() => expect(get).toHaveBeenCalledWith(CONNECTION));
+			page.url.pathname = `/connections/${OTHER}`;
+			await screen.findByRole('heading', { name: 'current' });
+			release();
+			await get.mock.results[0].value;
+			await tick();
+			expect(screen.queryByRole('heading', { name: 'old' })).toBeNull();
+			expect(screen.getByRole('heading', { name: 'current' })).toBeTruthy();
+		} finally {
+			release();
+			get.mockRestore();
+		}
 	});
 });
