@@ -420,3 +420,76 @@ it('ignores an older poll after a newer binding update', async () => {
 		get.mockRestore();
 	}
 });
+
+// #1164: the page no longer shows counts it fetched on load; the dialog asks
+// for the impact of the catalog as it is when it opens.
+it('loads the impact when the delete dialog opens, not with the page', async () => {
+	let impactCalls = 0;
+	server.use(
+		http.get('/catalogs/{catalog_id}/impact', ({ response }) => {
+			impactCalls++;
+			return response(200).json({
+				bindings: 2,
+				grants: 1,
+				saved_queries_targeting: 3,
+				metrics: 0,
+				docs: 0,
+				running_executions: 0
+			});
+		})
+	);
+	renderPage(CatalogDetailPage);
+	await screen.findByRole('heading', { name: 'old catalog' });
+	expect(impactCalls).toBe(0);
+
+	await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+	const dialog = within(await screen.findByRole('dialog', { name: 'Delete catalog' }));
+	const confirm = dialog.getByRole<HTMLButtonElement>('button', { name: 'Delete catalog' });
+	expect(confirm.disabled).toBe(true);
+	expect(await dialog.findByText('2 binding(s) will be deprovisioned.')).toBeTruthy();
+	expect(dialog.getByText('1 workspace grant(s) and 3 saved quer(ies) target it.')).toBeTruthy();
+	expect(impactCalls).toBe(1);
+
+	await fireEvent.input(dialog.getByLabelText('Type "old catalog" to confirm'), {
+		target: { value: 'old catalog' }
+	});
+	expect(confirm.disabled).toBe(false);
+});
+
+// #1164: an unavailable impact keeps the button locked and offers a retry.
+it('blocks confirmation and offers a retry when the impact fails', async () => {
+	let fail = true;
+	server.use(
+		http.get('/catalogs/{catalog_id}/impact', () =>
+			fail
+				? HttpResponse.json(
+						{ code: 'service_unavailable', message: 'unavailable' },
+						{ status: 503 }
+					)
+				: HttpResponse.json({
+						bindings: 4,
+						grants: 0,
+						saved_queries_targeting: 0,
+						metrics: 0,
+						docs: 0,
+						running_executions: 1
+					})
+		)
+	);
+	renderPage(CatalogDetailPage);
+	await screen.findByRole('heading', { name: 'old catalog' });
+
+	await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+	const dialog = within(await screen.findByRole('dialog', { name: 'Delete catalog' }));
+	const confirm = dialog.getByRole<HTMLButtonElement>('button', { name: 'Delete catalog' });
+	expect(await dialog.findByText('The service is unavailable.')).toBeTruthy();
+	await fireEvent.input(dialog.getByLabelText('Type "old catalog" to confirm'), {
+		target: { value: 'old catalog' }
+	});
+	expect(confirm.disabled).toBe(true);
+
+	fail = false;
+	await fireEvent.click(dialog.getByRole('button', { name: 'Try again' }));
+	expect(await dialog.findByText('4 binding(s) will be deprovisioned.')).toBeTruthy();
+	expect(confirm.disabled).toBe(false);
+});

@@ -1,7 +1,9 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { m } from '$lib/paraglide/messages';
 	import { apiErrorMessage } from '$lib/api/client';
 	import Button from '../Button.svelte';
+	import ErrorState from '../ErrorState.svelte';
 	import Input from '../Input.svelte';
 	import Modal from '../Modal.svelte';
 
@@ -10,6 +12,8 @@
 		title,
 		resourceName,
 		consequences = [],
+		loadConsequences,
+		blocked = false,
 		confirmLabel = m.confirmdialog_confirm(),
 		typeToConfirm = false,
 		danger = true,
@@ -19,6 +23,13 @@
 		title: string;
 		resourceName: string;
 		consequences?: string[];
+		/**
+		 * Loads the consequences when the dialog opens, so the counts are the
+		 * current ones (#1164). Confirmation waits for it.
+		 */
+		loadConsequences?: () => Promise<string[]>;
+		/** The consequences show that the action cannot proceed: keep it locked. */
+		blocked?: boolean;
 		confirmLabel?: string;
 		typeToConfirm?: boolean;
 		danger?: boolean;
@@ -28,8 +39,56 @@
 	let typed = $state('');
 	let busy = $state(false);
 	let error = $state('');
+	/** The freshly loaded consequences; null until the first load resolves. */
+	let fresh = $state<string[] | null>(null);
+	let loadingConsequences = $state(false);
+	let consequencesError = $state('');
+	/** Invalidates an in-flight load when the dialog closes or reloads. */
+	let loadGeneration = 0;
 
-	const canConfirm = $derived(!typeToConfirm || typed === resourceName);
+	// Without a loader the consequences are the ones the caller passed.
+	const items = $derived(loadConsequences ? (fresh ?? []) : consequences);
+	// Confirming without knowing what it affects is not allowed: the loader
+	// holds the button until it has answered, or until a retry succeeds.
+	const awaitingConsequences = $derived(
+		!!loadConsequences && (loadingConsequences || fresh === null || !!consequencesError)
+	);
+	const canConfirm = $derived(
+		!blocked && (!typeToConfirm || typed === resourceName) && !awaitingConsequences
+	);
+
+	async function refreshConsequences(load: () => Promise<string[]>) {
+		const generation = ++loadGeneration;
+		loadingConsequences = true;
+		consequencesError = '';
+		fresh = null;
+		try {
+			const next = await load();
+			if (generation === loadGeneration) fresh = next;
+		} catch (e) {
+			if (generation === loadGeneration)
+				consequencesError = apiErrorMessage(e, m.confirmdialog_could_not_load_consequences());
+		} finally {
+			if (generation === loadGeneration) loadingConsequences = false;
+		}
+	}
+
+	// Every open fetches the consequences again: whatever the page loaded can
+	// be stale by the time someone decides to delete (#1164). The loader is
+	// read untracked so a caller re-rendering does not refetch in a loop.
+	$effect(() => {
+		if (!open) {
+			untrack(() => {
+				loadGeneration++;
+				fresh = null;
+				consequencesError = '';
+				loadingConsequences = false;
+			});
+			return;
+		}
+		const load = untrack(() => loadConsequences);
+		if (load) untrack(() => void refreshConsequences(load));
+	});
 
 	async function confirm() {
 		if (!canConfirm || busy) return;
@@ -49,9 +108,19 @@
 
 <Modal bind:open {title}>
 	<div class="flex flex-col gap-3 text-[13px]">
-		{#if consequences.length}
+		{#if loadingConsequences}
+			<p role="status" class="text-text-muted">{m.confirmdialog_loading_consequences()}</p>
+		{:else if consequencesError}
+			<ErrorState
+				title={m.confirmdialog_could_not_load_consequences()}
+				message={consequencesError}
+				onretry={() => {
+					if (loadConsequences) void refreshConsequences(loadConsequences);
+				}}
+			/>
+		{:else if items.length}
 			<ul class="list-disc pl-5 leading-[1.55] text-text-muted">
-				{#each consequences as item (item)}
+				{#each items as item (item)}
 					<li>{item}</li>
 				{/each}
 			</ul>

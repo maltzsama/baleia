@@ -77,7 +77,6 @@
 	let engines = $state<Engine[]>([]);
 	let runs = $state<MetadataSyncRun[]>([]);
 	let grants = $state<CatalogGrant[]>([]);
-	let impact = $state<CatalogImpact | null>(null);
 	let workspaces = $state<{ id: string; name: string }[]>([]);
 	let loading = $state(true);
 	let error = $state('');
@@ -174,22 +173,19 @@
 		try {
 			const nextCatalog = await getCatalog(id);
 			if (!active) return;
-			const [nextEngines, nextBindings, nextRuns, nextGrants, nextImpact, nextWorkspaces] =
-				await Promise.all([
-					listEngines(),
-					listCatalogBindings(id),
-					listSyncRuns(id),
-					catalogGrants(id),
-					catalogImpact(id),
-					listGrantableWorkspaces()
-				]);
+			const [nextEngines, nextBindings, nextRuns, nextGrants, nextWorkspaces] = await Promise.all([
+				listEngines(),
+				listCatalogBindings(id),
+				listSyncRuns(id),
+				catalogGrants(id),
+				listGrantableWorkspaces()
+			]);
 			if (!active) return;
 			catalog = nextCatalog;
 			engines = nextEngines;
 			bindings = nextBindings;
 			runs = nextRuns;
 			grants = nextGrants;
-			impact = nextImpact;
 			discoverable = nextCatalog.discoverable ?? false;
 			workspaces = nextWorkspaces.map((workspace) => ({
 				id: workspace.id,
@@ -602,8 +598,7 @@
 		}
 	}
 
-	function consequences(): string[] {
-		if (!impact) return [];
+	function consequences(impact: CatalogImpact): string[] {
 		return [
 			m.catalogs_detail_binding_s_will_be_deprovisioned({ bindings: impact.bindings }),
 			m.catalogs_detail_workspace_grant_s_and_saved_quer({
@@ -614,6 +609,14 @@
 				running_executions: impact.running_executions
 			})
 		];
+	}
+
+	/**
+	 * The delete dialog shows the impact as it is now, not as the page found
+	 * it: adding a binding or changing a grant changes the counts (#1164).
+	 */
+	async function loadDeleteConsequences(): Promise<string[]> {
+		return consequences(await catalogImpact(catalogId));
 	}
 
 	onMount(() => {
@@ -1201,6 +1204,6 @@
 	resourceName={catalog?.name ?? ''}
 	confirmLabel={m.catalogs_detail_delete_catalog()}
 	typeToConfirm
-	consequences={consequences()}
+	loadConsequences={loadDeleteConsequences}
 	onconfirm={confirmDelete}
 />

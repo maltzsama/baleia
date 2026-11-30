@@ -26,6 +26,7 @@
 		bindingSupport,
 		createCatalog,
 		deleteConnection,
+		getConnectionImpact,
 		listCatalogBindings,
 		listConnectionCatalogs,
 		listConnections,
@@ -36,6 +37,7 @@
 		type Catalog,
 		type CatalogBinding,
 		type CatalogConnection,
+		type CatalogConnectionImpact,
 		type ConnectionProvider,
 		type Engine
 	} from '$lib/connections/api';
@@ -71,6 +73,9 @@
 	let editOpen = $state(false);
 	let deleting = $state<CatalogConnection | null>(null);
 	let deleteOpen = $state(false);
+	let deleteBlocked = $state(false);
+	/** The latest delete-impact call; an older one cannot change the dialog. */
+	let deleteLoad = 0;
 	let adding = $state<CatalogConnection | null>(null);
 	let addOpen = $state(false);
 	let addName = $state('');
@@ -156,11 +161,15 @@
 			cards = Object.fromEntries(
 				connections.map((connection) => [connection.id, { status: 'loading', error: '' }])
 			);
-			void eachLimited(connections, CATALOG_LOOKUPS, loadCatalogs);
+			void eachLimited(connections, CATALOG_LOOKUPS, async (connection) => {
+				await loadCatalogs(connection);
+			});
 		}
 	}
 
-	async function loadCatalogs(connection: CatalogConnection) {
+	async function loadCatalogs(
+		connection: CatalogConnection
+	): Promise<{ list: CatalogInfo[]; error: string }> {
 		cards = { ...cards, [connection.id]: { status: 'loading', error: '' } };
 		try {
 			const list = await listConnectionCatalogs(connection.id);
@@ -173,11 +182,13 @@
 			);
 			catalogs = { ...catalogs, [connection.id]: withBindings };
 			cards = { ...cards, [connection.id]: { status: 'ready', error: '' } };
+			// The list this call fetched, so a caller does not read shared state
+			// another lookup may have overwritten since (#1164).
+			return { list: withBindings, error: '' };
 		} catch (e) {
-			cards = {
-				...cards,
-				[connection.id]: { status: 'error', error: apiErrorMessage(e) }
-			};
+			const error = apiErrorMessage(e);
+			cards = { ...cards, [connection.id]: { status: 'error', error } };
+			return { list: [], error };
 		}
 	}
 
@@ -245,27 +256,51 @@
 		toasts.success(m.connections_connection_saved());
 	}
 
-	function consequences(connection: CatalogConnection): string[] {
+	function consequences(impact: CatalogConnectionImpact, listed: CatalogInfo[]): string[] {
 		const items: string[] = [];
-		const ownEngines = enginesOf(connection.id);
-		if (ownEngines.length > 0) {
-			items.push(
-				m.connections_its_engine_must_be_deleted_first({
-					value: ownEngines.map((e) => e.name).join(', ')
-				})
-			);
+		// The impact endpoint is authoritative: an engine attached after the
+		// page loaded is not in the cached engine list yet.
+		if (impact.engine) {
+			items.push(m.connections_its_engine_must_be_deleted_first({ value: impact.engine.name }));
 		}
-		const catalogsHere = catalogs[connection.id] ?? [];
-		if (catalogsHere.length > 0) {
+		if (listed.length > 0) {
 			items.push(
 				m.connections_catalog_s_and_their_bindings_will({
-					length: catalogsHere.length,
-					value: catalogsHere.map((item) => item.catalog.name).join(', ')
+					length: listed.length,
+					value: listed.map((item) => item.catalog.name).join(', ')
 				})
 			);
 		}
+		items.push(
+			m.connections_detail_execution_s_are_running_now({
+				running_executions: impact.running_executions
+			})
+		);
 		items.push(m.connections_saved_queries_and_metrics_that_target());
 		return items;
+	}
+
+	/**
+	 * The cards load their catalogs in the background (#477); the delete dialog
+	 * waits for a fresh lookup and the current impact so it never omits a
+	 * catalog (#1164).
+	 */
+	async function loadDeleteConsequences(): Promise<string[]> {
+		const connection = deleting;
+		if (!connection) return [];
+		const token = ++deleteLoad;
+		const [impact, lookup] = await Promise.all([
+			getConnectionImpact(connection.id),
+			loadCatalogs(connection)
+		]);
+		// This call's outcome, not the card's status: a slower background
+		// lookup must not turn the dialog's result into a failure or the
+		// other way around.
+		if (lookup.error) throw new Error(lookup.error);
+		// A dialog opened for another connection (or reopened) supersedes this
+		// call; only the latest one may decide whether removal is blocked.
+		if (token === deleteLoad) deleteBlocked = !!impact.engine;
+		return consequences(impact, lookup.list);
 	}
 
 	async function remove() {
@@ -500,7 +535,8 @@
 		bind:open={deleteOpen}
 		title={m.connections_remove_connection()}
 		resourceName={deleting.name}
-		consequences={consequences(deleting)}
+		loadConsequences={loadDeleteConsequences}
+		blocked={deleteBlocked}
 		confirmLabel={m.connections_remove_connection()}
 		typeToConfirm
 		onconfirm={remove}

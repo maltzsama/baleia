@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { tick } from 'svelte';
@@ -119,5 +119,31 @@ describe('connection detail', () => {
 			release();
 			get.mockRestore();
 		}
+	});
+
+	// #1164: the impact comes from the endpoint when the dialog opens, not from
+	// the page load.
+	it('loads the impact when the delete dialog opens', async () => {
+		let impactCalls = 0;
+		server.use(
+			http.get('/catalog-connections/{id}/impact', ({ response }) => {
+				impactCalls++;
+				return response(200).json({ catalogs: 2, bindings: 1, running_executions: 0 });
+			})
+		);
+		renderPage(ConnectionDetailPage, { me: makeMe(), url: `/connections/${CONNECTION}` });
+		expect(await screen.findByText('stream')).toBeTruthy();
+		expect(impactCalls).toBe(0);
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+		const dialog = within(await screen.findByRole('dialog', { name: 'Delete connection' }));
+		const confirm = dialog.getByRole<HTMLButtonElement>('button', { name: 'Delete connection' });
+		expect(await dialog.findByText('2 catalog(s) and 1 binding(s) depend on it.')).toBeTruthy();
+		expect(impactCalls).toBe(1);
+
+		await fireEvent.input(dialog.getByLabelText('Type "stream" to confirm'), {
+			target: { value: 'stream' }
+		});
+		expect(confirm.disabled).toBe(false);
 	});
 });

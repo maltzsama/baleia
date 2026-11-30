@@ -697,6 +697,8 @@
 	"onetimesecret_copy_this_secret_now": "Copy this secret now",
 	"confirmdialog_confirm": "Confirm",
 	"confirmdialog_the_action_failed": "The action failed",
+	"confirmdialog_loading_consequences": "Checking what this action affects…",
+	"confirmdialog_could_not_load_consequences": "Could not check what this action affects",
 	"setup_admin_account": "Admin account",
 	"setup_name_email_password": "Name, email & password",
 	"setup_first_connection": "First connection",
