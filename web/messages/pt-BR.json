@@ -1771,6 +1771,7 @@
 	"connections_add_catalog_to": "Adicionar catálogo a {name}",
 	"connections_activity_2": "Atividade — {name}",
 	"connections_catalog_created": "Catálogo {addName} criado",
+	"connections_catalogs_to_create": "Catálogos a criar: {value}.",
 	"connections_detail_could_not_load_the_connection": "Não foi possível carregar a conexão",
 	"connections_detail_read_only_credentials": "Credenciais somente leitura",
 	"connections_detail_test": "Testar",

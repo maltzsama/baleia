@@ -208,6 +208,33 @@ export function normalizeCatalogName(value: string): string {
 	return catalogNamePattern.test(slug) ? slug : `c_${slug}`.slice(0, 63);
 }
 
+/** The longest identifier `normalizeCatalogName` returns. */
+const catalogIdentifierMax = 62;
+
+export type CatalogOutput = { name: string; trino_catalog_name: string };
+
+/**
+ * The engine identifiers one Add Catalog creates: one per connector, with room
+ * for the connector suffix reserved before truncating, so a long base never
+ * collapses two outputs into the same name (#1170).
+ */
+export function catalogOutputs(base: string, connectors: string[]): CatalogOutput[] {
+	const suffixes = connectors.map((connector) => normalizeCatalogName(connector));
+	const reserved = Math.max(0, ...suffixes.map((suffix) => suffix.length + 1));
+	const room = Math.max(1, catalogIdentifierMax - reserved);
+	const head = normalizeCatalogName(base).slice(0, room).replace(/_+$/, '');
+	return connectors.map((_connector, index) => {
+		const name = index === 0 ? head : `${head}_${suffixes[index]}`;
+		return { name, trino_catalog_name: normalizeCatalogName(name) };
+	});
+}
+
+/** Whether a generated output set can be sent: every name is usable and distinct. */
+export function catalogOutputsValid(outputs: CatalogOutput[]): boolean {
+	const names = outputs.map((output) => output.trino_catalog_name);
+	return names.length > 0 && names.every(Boolean) && new Set(names).size === names.length;
+}
+
 /** The database name a connection points at, when the schema has one. */
 export function databaseName(values: Record<string, string>): string {
 	return (values.database ?? '').trim();
