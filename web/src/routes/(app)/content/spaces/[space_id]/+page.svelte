@@ -37,7 +37,9 @@
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const spaceId = $derived(page.params.space_id ?? '');
-	let currentFolder = $state<string | null>(page.url.searchParams.get('folder'));
+	// The selected folder is the URL's: a link, a back/forward or a same-route
+	// navigation changes the view (#1169).
+	const currentFolder = $derived(page.url.searchParams.get('folder'));
 	const space = $derived(savedQueries.space(spaceId));
 	const folders = $derived(savedQueries.foldersIn(spaceId));
 	let metrics = $state<SemanticMetric[]>([]);
@@ -87,6 +89,12 @@
 	let moveFolderOpen = $state(false);
 	let moveFolderTarget = $state('');
 	let folderBusy = $state(false);
+	// Spaces the folder can move to: another one the caller can edit.
+	const moveDestinations = $derived(
+		savedQueries.spaces
+			.filter((item) => item.id !== spaceId && savedQueries.canEdit(item.id))
+			.map((item) => ({ value: item.id, label: item.name }))
+	);
 
 	let renameQuery = $state<SavedQuery | null>(null);
 	let renameQueryOpen = $state(false);
@@ -148,9 +156,18 @@
 	}
 
 	function selectFolder(id: string | null) {
-		currentFolder = id;
-		const base = page.url.pathname;
-		window.history.replaceState(null, '', id ? `${base}?folder=${id}` : base);
+		const url = new URL(page.url);
+		if (id) url.searchParams.set('folder', id);
+		else url.searchParams.delete('folder');
+		if (url.href === page.url.href) return;
+		// Preserve the other query parameters. The pathname is dynamic, so
+		// resolve() cannot type it.
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		void goto(`${url.pathname}${url.search}`, {
+			replaceState: true,
+			keepFocus: true,
+			noScroll: true
+		});
 	}
 
 	async function submitFolder() {
@@ -344,6 +361,15 @@
 		if (!workspaceId || !spaceId) return;
 		void loadSemantic();
 	});
+
+	// A folder removed by a delete, a move or a stale link leaves the URL
+	// pointing at nothing: fall back to the space root (#1169).
+	$effect(() => {
+		const id = currentFolder;
+		if (!id || loading || !space) return;
+		if (folders.some((folder) => folder.id === id)) return;
+		selectFolder(null);
+	});
 </script>
 
 <div class="flex-1 overflow-y-auto p-7">
@@ -452,7 +478,7 @@
 								title={m.content_spaces_detail_move_folder()}
 								onclick={() => {
 									moveFolder = node.folder;
-									moveFolderTarget = '';
+									moveFolderTarget = moveDestinations[0]?.value ?? '';
 									moveFolderOpen = true;
 								}}
 							>
@@ -689,13 +715,17 @@
 		<p class="text-slate-600 dark:text-slate-300">
 			{m.content_spaces_the_folder_and_its_subtree_move_to_the_des()}
 		</p>
-		<Select
-			label={m.content_spaces_destination_space()}
-			bind:value={moveFolderTarget}
-			options={savedQueries.spaces
-				.filter((item) => item.id !== spaceId && savedQueries.canEdit(item.id))
-				.map((item) => ({ value: item.id, label: item.name }))}
-		/>
+		{#if moveDestinations.length === 0}
+			<p class="text-slate-600 dark:text-slate-300" role="status">
+				{m.content_spaces_no_editable_destination()}
+			</p>
+		{:else}
+			<Select
+				label={m.content_spaces_destination_space()}
+				bind:value={moveFolderTarget}
+				options={moveDestinations}
+			/>
+		{/if}
 		{#if folderError}<p class="text-danger" role="alert">{folderError}</p>{/if}
 	</div>
 	{#snippet footer()}
@@ -710,7 +740,7 @@
 			<Button
 				variant="primary"
 				loading={folderBusy}
-				disabled={folderBusy}
+				disabled={folderBusy || !moveFolderTarget}
 				onclick={submitMoveFolder}
 			>
 				{m.common_move()}
