@@ -1,0 +1,377 @@
+<script lang="ts">
+	import { apiErrorMessage } from '$lib/api/errors';
+	import { m } from '$lib/paraglide/messages';
+	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import ActivityPanel from '$lib/audit/ActivityPanel.svelte';
+	import {
+		createCatalog,
+		deleteConnection,
+		getConnection,
+		bindingSupport,
+		getConnectionImpact,
+		listConnectionCatalogs,
+		listEngines,
+		loadProviders,
+		testStored,
+		type BindingSupport,
+		type Catalog,
+		type CatalogConnection,
+		type CatalogConnectionImpact,
+		type Engine,
+		type TestResult
+	} from '$lib/connections/api';
+	import Badge from '$lib/ui/Badge.svelte';
+	import Button from '$lib/ui/Button.svelte';
+	import ErrorState from '$lib/ui/ErrorState.svelte';
+	import Input from '$lib/ui/Input.svelte';
+	import Modal from '$lib/ui/Modal.svelte';
+	import Skeleton from '$lib/ui/Skeleton.svelte';
+	import ProviderForm from '$lib/connections/ProviderForm.svelte';
+	import {
+		catalogDefaults,
+		catalogValuesMissing,
+		normalizeCatalogName,
+		type ConnectionProvider
+	} from '$lib/connections/providers';
+	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
+	import EngineBadge from '$lib/ui/patterns/EngineBadge.svelte';
+	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+
+	let { connectionId }: { connectionId: string } = $props();
+	let active = true;
+
+	let conn = $state<CatalogConnection | null>(null);
+	let catalogs = $state<Catalog[]>([]);
+	let engines = $state<Engine[]>([]);
+	let impact = $state<CatalogConnectionImpact | null>(null);
+	let loading = $state(true);
+	let error = $state('');
+
+	let testOpen = $state(false);
+	let testResult = $state<TestResult | null>(null);
+	let testError = $state('');
+	let testing = $state(false);
+
+	let catalogOpen = $state(false);
+	let catalogName = $state('');
+	let catalogWarehouse = $state('');
+	let support = $state<BindingSupport | null>(null);
+	let catalogSaving = $state(false);
+	let catalogError = $state('');
+	let catalogConfig = $state<Record<string, string>>({});
+	let providers = $state<ConnectionProvider[]>([]);
+	const provider = $derived(providers.find((p) => p.kind === conn?.type));
+	/** The values each catalog of this connection's type takes. */
+	const catalogSchema = $derived(provider?.catalog_schema ?? []);
+
+	let deleteOpen = $state(false);
+
+	const engine = $derived(engines.find((item) => item.connection_id === connectionId));
+	const readOnly = $derived(conn?.credentials_read_only ?? false);
+
+	async function load() {
+		const id = connectionId;
+		loading = true;
+		error = '';
+		try {
+			const nextConnection = await getConnection(id);
+			if (!active) return;
+			const [nextCatalogs, nextEngines, nextImpact] = await Promise.all([
+				listConnectionCatalogs(id),
+				listEngines(),
+				getConnectionImpact(id)
+			]);
+			if (!active) return;
+			conn = nextConnection;
+			catalogs = nextCatalogs;
+			engines = nextEngines;
+			impact = nextImpact;
+			const federated = nextEngines.find((item) => item.class === 'federated');
+			if (federated) {
+				const supports = await bindingSupport(federated.id);
+				if (active) support = supports[nextConnection.type] ?? null;
+			}
+		} catch (e) {
+			if (active) error = apiErrorMessage(e);
+		} finally {
+			if (active) loading = false;
+		}
+	}
+
+	async function runTest() {
+		if (!connectionId) return;
+		testing = true;
+		testError = '';
+		testResult = null;
+		try {
+			testResult = await testStored(connectionId);
+			testOpen = true;
+		} catch (e) {
+			testError = apiErrorMessage(e);
+			testOpen = true;
+		} finally {
+			testing = false;
+		}
+	}
+
+	/**
+	 * Loads the provider metadata the Add catalog dialog needs (its
+	 * catalog_schema). A failure is shown in the dialog, which can be reopened
+	 * to retry, and never hides the connection's other data.
+	 */
+	async function ensureProviders() {
+		if (providers.length > 0) return;
+		try {
+			providers = await loadProviders();
+		} catch (e) {
+			catalogError = apiErrorMessage(e);
+		}
+	}
+
+	async function openCatalog() {
+		catalogError = '';
+		await ensureProviders();
+		if (!active) return;
+		catalogName = (conn?.name ?? '').replace(/[^a-zA-Z0-9_]+/g, '_');
+		catalogWarehouse = '';
+		catalogConfig = catalogDefaults(catalogSchema);
+		catalogOpen = true;
+	}
+
+	async function submitCatalog() {
+		if (!catalogName.trim()) {
+			catalogError = m.field_required();
+			return;
+		}
+		catalogSaving = true;
+		catalogError = '';
+		const id = connectionId;
+		try {
+			const connectors = support?.connectors ?? [];
+			const outputs = connectors.map((connector, i) => {
+				const raw = i === 0 ? catalogName : `${catalogName}_${connector}`;
+				return { name: raw, trino_catalog_name: normalizeCatalogName(raw) };
+			});
+			await createCatalog(id, {
+				catalogs: outputs,
+				warehouse: catalogWarehouse.trim() || undefined,
+				config: catalogSchema.length > 0 ? catalogConfig : undefined
+			});
+			if (!active) return;
+			catalogs = await listConnectionCatalogs(id);
+			catalogOpen = false;
+		} catch (e) {
+			catalogError = apiErrorMessage(e);
+		} finally {
+			catalogSaving = false;
+		}
+	}
+
+	async function confirmDelete() {
+		await deleteConnection(connectionId);
+		if (active) void goto(resolve('/connections'));
+	}
+
+	function consequences(): string[] {
+		if (!impact) return [];
+		return [
+			impact.engine
+				? m.connections_detail_deletes_the_engine_and_its_catalogs({ name: impact.engine.name })
+				: m.connections_detail_no_engine_backs_this_connection(),
+			m.connections_detail_catalog_s_and_binding_s_depend({
+				catalogs: impact.catalogs,
+				bindings: impact.bindings
+			}),
+			m.connections_detail_execution_s_are_running_now({
+				running_executions: impact.running_executions
+			})
+		];
+	}
+
+	onMount(() => {
+		void load();
+		return () => {
+			active = false;
+		};
+	});
+</script>
+
+<div class="flex-1 overflow-y-auto p-7">
+	{#if loading && !conn}
+		<Skeleton class="h-24 w-full" />
+	{:else if error && !conn}
+		<ErrorState
+			title={m.connections_detail_could_not_load_the_connection()}
+			message={error}
+			onretry={load}
+		/>
+	{:else if conn}
+		<div class="mb-4 flex flex-wrap items-start justify-between gap-3">
+			<div>
+				<div class="flex items-center gap-2">
+					<h1 class="text-xl font-semibold tracking-[-0.3px]">{conn.name}</h1>
+					<Badge tone="neutral">{conn.type}</Badge>
+					{#if readOnly}<Badge tone="warning">{m.connections_detail_read_only_credentials()}</Badge
+						>{/if}
+				</div>
+				<p class="mt-1 text-[12px] text-slate-600 dark:text-slate-300">
+					{m.connections_detail_created()}
+					<RelativeTime at={conn.created_at} />
+				</p>
+			</div>
+			<div class="flex flex-wrap gap-2">
+				<Button loading={testing} disabled={testing} onclick={runTest}
+					>{m.connections_detail_test()}</Button
+				>
+				<Button variant="danger" onclick={() => (deleteOpen = true)}
+					>{m.connections_detail_delete()}</Button
+				>
+			</div>
+		</div>
+
+		<div class="grid gap-4 lg:grid-cols-2">
+			<div class="rounded-lg border border-border bg-bg-panel p-4">
+				<h2 class="text-[13px] font-semibold">{m.connections_detail_configuration()}</h2>
+				<dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[11px]">
+					{#each Object.entries(conn.config) as [key, value] (key)}
+						<dt class="font-mono text-slate-600 dark:text-slate-300">{key}</dt>
+						<dd class="break-all font-mono">{value}</dd>
+					{:else}
+						<dt class="text-slate-600 dark:text-slate-300">{m.connections_detail_config()}</dt>
+						<dd>—</dd>
+					{/each}
+					<dt class="text-slate-600 dark:text-slate-300">{m.connections_detail_credentials()}</dt>
+					<dd>{conn.has_credentials ? m.connections_stored() : m.connections_detail_none()}</dd>
+				</dl>
+				<p class="mt-3 text-[11px] text-slate-600 dark:text-slate-300">
+					{readOnly
+						? m.connections_an_administrator_asserts_these_credentials()
+						: m.connections_read_only_grants_and_agents_need_an_admini()}
+				</p>
+			</div>
+
+			<div class="rounded-lg border border-border bg-bg-panel p-4">
+				<h2 class="text-[13px] font-semibold">{m.connections_detail_used_as()}</h2>
+				<div class="mt-2 text-[11px]">
+					<p class="font-semibold">{m.connections_detail_direct_engine()}</p>
+					{#if engine}
+						<EngineBadge {engine} />
+					{:else}
+						<p class="text-slate-600 dark:text-slate-300">
+							{m.connections_detail_not_registered_as_an_engine()}
+						</p>
+					{/if}
+				</div>
+				<div class="mt-4 flex items-center justify-between">
+					<p class="text-[11px] font-semibold">{m.connections_detail_catalog_source()}</p>
+					{#if support && support.connectors.length > 0}
+						<Button size="sm" onclick={openCatalog}>{m.connections_detail_add_catalog()}</Button>
+					{/if}
+				</div>
+				{#if catalogs.length === 0}
+					<p class="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
+						{m.connections_detail_no_catalogs_from_this_connection()}
+					</p>
+				{:else}
+					<ul class="mt-1 flex flex-col gap-1 text-[11px]">
+						{#each catalogs as catalog (catalog.id)}
+							<li class="flex items-center justify-between gap-2">
+								<button
+									type="button"
+									class="text-primary hover:underline"
+									onclick={() => goto(resolve(`/catalogs/${catalog.id}`))}
+								>
+									{catalog.name}
+								</button>
+								<Badge tone="neutral">{catalog.trino_catalog_name ?? ''}</Badge>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			</div>
+		</div>
+
+		<div class="mt-6">
+			<ActivityPanel
+				resourceType="connection"
+				resourceId={connectionId}
+				title={m.connections_detail_connection_activity()}
+			/>
+		</div>
+	{/if}
+</div>
+
+<Modal bind:open={testOpen} title={m.connections_connection_test()}>
+	{#if testError}
+		<p class="text-[12px] text-danger" role="alert">{testError}</p>
+	{:else if testResult}
+		<div class="flex flex-col gap-2 text-[12px]">
+			<p class="font-semibold">
+				{testResult.success ? m.connections_all_checks_passed() : m.connections_checks_failed()}
+				<span class="ml-1 font-normal text-slate-600 dark:text-slate-300"
+					>{m.common_milliseconds({ value: testResult.latency_ms })}</span
+				>
+			</p>
+			{#if testResult.error_message}<p class="text-danger">{testResult.error_message}</p>{/if}
+			<ul class="flex flex-col gap-1">
+				{#each testResult.checks ?? [] as check (check.name)}
+					<li class="flex items-start gap-2">
+						<Badge tone={check.skipped ? 'neutral' : check.ok ? 'success' : 'danger'}>
+							{check.skipped
+								? m.statusbadge_skipped()
+								: check.ok
+									? 'OK'
+									: m.connections_detail_failed()}
+						</Badge>
+						<span class="font-mono">{check.name}</span>
+						<span class="text-slate-600 dark:text-slate-300"
+							>{check.detail ?? check.error_code ?? ''}</span
+						>
+					</li>
+				{/each}
+			</ul>
+		</div>
+	{/if}
+</Modal>
+
+<Modal bind:open={catalogOpen} title={m.common_add_catalog()}>
+	<div class="flex flex-col gap-3 text-[12px]">
+		<Input label={m.common_name()} bind:value={catalogName} />
+		<Input
+			label={m.connections_warehouse_database()}
+			bind:value={catalogWarehouse}
+			class="font-mono"
+		/>
+		{#if provider && catalogSchema.length > 0}
+			<ProviderForm {provider} schema={catalogSchema} bind:values={catalogConfig} />
+		{/if}
+		{#if catalogError}<p class="text-danger" role="alert">{catalogError}</p>{/if}
+	</div>
+	{#snippet footer()}
+		<div class="flex justify-end gap-2">
+			<Button onclick={() => (catalogOpen = false)} disabled={catalogSaving}
+				>{m.common_cancel()}</Button
+			>
+			<Button
+				variant="primary"
+				loading={catalogSaving}
+				disabled={catalogSaving || catalogValuesMissing(catalogSchema, catalogConfig)}
+				onclick={submitCatalog}
+			>
+				{m.common_add()}
+			</Button>
+		</div>
+	{/snippet}
+</Modal>
+
+<ConfirmDialog
+	bind:open={deleteOpen}
+	title={m.connections_delete_connection()}
+	resourceName={conn?.name ?? ''}
+	confirmLabel={m.connections_detail_delete_connection()}
+	typeToConfirm
+	consequences={consequences()}
+	onconfirm={confirmDelete}
+/>
