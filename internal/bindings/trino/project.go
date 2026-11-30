@@ -211,8 +211,12 @@ func icebergREST(uri, warehouse string, src connections.Config) projection {
 		if s := src.Value("scope"); s != "" {
 			p.props["iceberg.rest-catalog.oauth2.scope"] = s
 		}
-		if s := src.Value("oauth2_server_uri"); s != "" {
-			p.props["iceberg.rest-catalog.oauth2.server-uri"] = s
+		tokenURI := src.Value("oauth2_server_uri")
+		if tokenURI == "" && src.Kind == connections.KindIcebergREST {
+			tokenURI = uri + "/v1/oauth/tokens"
+		}
+		if tokenURI != "" {
+			p.props["iceberg.rest-catalog.oauth2.server-uri"] = tokenURI
 		}
 		p.secrets = []string{"iceberg.rest-catalog.oauth2.credential"}
 	case src.Reference("token") != "" || src.Secret("token") != "":

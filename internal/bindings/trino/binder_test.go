@@ -244,6 +244,19 @@ func TestProject_Kinds(t *testing.T) {
 			secrets: []string{"iceberg.rest-catalog.oauth2.credential"},
 		},
 		{
+			name: "iceberg rest with default token endpoint",
+			src: cfg(connections.KindIcebergREST, map[string]string{"url": "https://rest.example/catalog/", "client_id": "id"},
+				map[string]string{"client_secret": "sec"}),
+			spec: bindings.BindingSpec{EngineCatalog: "rest", SourceRef: "w"},
+			want: map[string]string{
+				"iceberg.catalog.type": "rest", "iceberg.rest-catalog.uri": "https://rest.example/catalog",
+				"iceberg.rest-catalog.warehouse": "w", "iceberg.rest-catalog.security": "OAUTH2",
+				"iceberg.rest-catalog.oauth2.credential": "id:sec", "fs.s3.enabled": "true",
+				"iceberg.rest-catalog.oauth2.server-uri": "https://rest.example/catalog/v1/oauth/tokens",
+			},
+			secrets: []string{"iceberg.rest-catalog.oauth2.credential"},
+		},
+		{
 			name: "postgresql: the JDBC URL is built from fields",
 			src: cfg(connections.KindPostgreSQL, map[string]string{"host": "db.example", "port": "6432", "database": "app", "sslmode": "require", "username": "u"},
 				map[string]string{"password": "pw"}),
