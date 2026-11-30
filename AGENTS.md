@@ -77,6 +77,25 @@ changelog, as does a subject that two commits of a PR share.
   your own unmerged branch is fine (`git push --force-with-lease`); `main` is
   never rewritten.
 
+#### Commit types
+
+- **The type describes the outcome, not the code touched.** A fix for a bug is
+  `fix`, even when it adds a prop, a helper, a route or a field to make the fix
+  work. `feat` is reserved for new capability a user can ask for; when in
+  doubt, use `fix`.
+- **The issue label points at the type, and the outcome decides.** `bug` →
+  `fix`, `feature` / `enhancement` → `feat`, documentation → `docs`. When the
+  two disagree (a `feature` issue that only fixes a bug), correct the label
+  first: the outcome wins, because the version and the changelog follow it.
+- **A wrong type is permanent and ships.** release-please turns the type into
+  the next version and the changelog section: for non-breaking changes `feat`
+  is a minor bump under "Features" and `fix` a patch under "Bug Fixes" (before
+  1.0, `bump-minor-pre-major` still lifts a breaking `fix` to a minor bump).
+  `main` is never rewritten, so a merge commit cannot be relabeled afterwards,
+  and reverting the PR keeps the original type in history. Before opening the
+  PR, run `git log origin/main..HEAD --oneline` and confirm every subject has
+  the type the outcome calls for.
+
 ## Frontend
 
 The SPA lives in `web/` (SvelteKit, Svelte 5 runes, Tailwind v4, adapter-static).
