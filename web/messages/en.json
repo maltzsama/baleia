@@ -1773,6 +1773,7 @@
 	"connections_add_catalog_to": "Add catalog to {name}",
 	"connections_activity_2": "Activity — {name}",
 	"connections_catalog_created": "Catalog {addName} created",
+	"connections_catalogs_to_create": "Catalogs to create: {value}.",
 	"connections_detail_could_not_load_the_connection": "Could not load the connection",
 	"connections_detail_read_only_credentials": "Read-only credentials",
 	"connections_detail_test": "Test",

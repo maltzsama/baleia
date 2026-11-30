@@ -15,7 +15,6 @@
 	import Input from '$lib/ui/Input.svelte';
 	import Drawer from '$lib/ui/Drawer.svelte';
 	import Modal from '$lib/ui/Modal.svelte';
-	import Select from '$lib/ui/Select.svelte';
 	import Skeleton from '$lib/ui/Skeleton.svelte';
 	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
 	import KindIcon from '$lib/ui/patterns/KindIcon.svelte';
@@ -47,8 +46,9 @@
 	import {
 		catalogDefaults,
 		catalogIdentity,
-		catalogValuesMissing,
-		normalizeCatalogName
+		catalogOutputs,
+		catalogOutputsValid,
+		catalogValuesMissing
 	} from '$lib/connections/providers';
 
 	// Cards whose catalogs load at once; the rest wait their turn.
@@ -79,7 +79,6 @@
 	let adding = $state<CatalogConnection | null>(null);
 	let addOpen = $state(false);
 	let addName = $state('');
-	let addConnector = $state('');
 	let addConfig = $state<Record<string, string>>({});
 	let addingBusy = $state(false);
 	let testingId = $state('');
@@ -215,24 +214,28 @@
 	function openAdd(connection: CatalogConnection) {
 		adding = connection;
 		addName = '';
-		addConnector = connectorsFor(connection)[0] ?? '';
 		addConfig = catalogDefaults(providerOf(connection.type)?.catalog_schema ?? []);
 		addOpen = true;
 	}
 
+	// The catalog outputs the dialog will create. One per connector: the API
+	// expects every output the connection type declares (#1170).
+	const addOutputs = $derived(
+		adding ? catalogOutputs(addName.trim() || 'catalog', connectorsFor(adding)) : []
+	);
+	const addOutputsValid = $derived(catalogOutputsValid(addOutputs));
+
 	async function addCatalog() {
 		if (!adding) return;
 		const target = adding;
+		const base = addName.trim() || 'catalog';
+		const outputs = catalogOutputs(base, connectorsFor(target));
+		if (!catalogOutputsValid(outputs)) {
+			toasts.error(m.connections_connectionwizard_catalog_name_invalid());
+			return;
+		}
 		addingBusy = true;
 		try {
-			const base = addName.trim() || 'catalog';
-			const outputs = connectorsFor(target).map((connector, i) => {
-				const raw = i === 0 ? base : `${base}_${connector}`;
-				return { name: raw, trino_catalog_name: normalizeCatalogName(raw) };
-			});
-			if (outputs.some((o) => !o.trino_catalog_name)) {
-				throw new Error('Choose a name that can be used as a SQL identifier.');
-			}
 			const schema = providerOf(target.type)?.catalog_schema ?? [];
 			await createCatalog(target.id, {
 				catalogs: outputs,
@@ -544,7 +547,6 @@
 {/if}
 
 {#if adding}
-	{@const connectors = connectorsFor(adding)}
 	{@const addProvider = providerOf(adding.type)}
 	{@const addSchema = addProvider?.catalog_schema ?? []}
 	<Modal
@@ -563,12 +565,12 @@
 			<p class="text-[10px] text-slate-600 dark:text-slate-300">
 				{m.connections_it_becomes_the_name_used_in_sql_on_the_fed()}
 			</p>
-			{#if connectors.length > 1}
-				<Select
-					label={m.common_connector()}
-					bind:value={addConnector}
-					options={connectors.map((item) => ({ value: item, label: item }))}
-				/>
+			{#if addOutputs.length > 1}
+				<p class="text-[11px] text-slate-600 dark:text-slate-300">
+					{m.connections_catalogs_to_create({
+						value: addOutputs.map((output) => output.trino_catalog_name).join(', ')
+					})}
+				</p>
 			{/if}
 			{#if addProvider && addSchema.length > 0}
 				<ProviderForm provider={addProvider} schema={addSchema} bind:values={addConfig} />
@@ -580,7 +582,10 @@
 				<Button
 					variant="primary"
 					loading={addingBusy}
-					disabled={addingBusy || !addName.trim() || catalogValuesMissing(addSchema, addConfig)}
+					disabled={addingBusy ||
+						!addName.trim() ||
+						!addOutputsValid ||
+						catalogValuesMissing(addSchema, addConfig)}
 					onclick={addCatalog}
 				>
 					{m.common_add_catalog()}

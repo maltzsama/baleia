@@ -252,3 +252,43 @@ describe('connections page', () => {
 		expect(peak).toBeLessThanOrEqual(4);
 	});
 });
+
+// #1170: the API expects one output per connector declared by the type; the
+// dialog no longer offers a selector that cannot be honoured.
+describe('connections page multi-output catalogs', () => {
+	it('sends a distinct catalog per connector for a long name', async () => {
+		mockApi();
+		const bodies: Record<string, unknown>[] = [];
+		server.use(
+			http.get('/engines/{id}/binding-support', ({ response }) =>
+				response(200).json({
+					testdb: makeBindingSupport({ connectors: ['glue', 'hive_metastore'] })
+				})
+			),
+			http.post('/connections/{connection_id}/catalogs', async ({ request, response }) => {
+				bodies.push((await request.json()) as Record<string, unknown>);
+				return response(201).json([]);
+			})
+		);
+		render(ConnectionsPage);
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Add catalog' }));
+		await fireEvent.input(screen.getByLabelText('Catalog or warehouse name'), {
+			target: { value: 'a'.repeat(62) }
+		});
+
+		expect(screen.queryByLabelText('Connector')).toBeNull();
+		expect(screen.getByText(/Catalogs to create: /)).toBeTruthy();
+
+		const buttons = screen.getAllByRole('button', { name: 'Add catalog' });
+		await fireEvent.click(buttons[buttons.length - 1]);
+		await waitFor(() => expect(bodies).toHaveLength(1));
+
+		const sent = (bodies[0].catalogs as { trino_catalog_name: string }[]).map(
+			(item) => item.trino_catalog_name
+		);
+		expect(sent).toHaveLength(2);
+		expect(new Set(sent).size).toBe(2);
+		for (const name of sent) expect(name).toMatch(/^[a-z][a-z0-9_]{0,61}$/);
+	});
+});

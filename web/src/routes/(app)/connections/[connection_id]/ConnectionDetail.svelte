@@ -31,8 +31,9 @@
 	import ProviderForm from '$lib/connections/ProviderForm.svelte';
 	import {
 		catalogDefaults,
+		catalogOutputs,
+		catalogOutputsValid,
 		catalogValuesMissing,
-		normalizeCatalogName,
 		type ConnectionProvider
 	} from '$lib/connections/providers';
 	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
@@ -142,15 +143,16 @@
 			catalogError = m.field_required();
 			return;
 		}
+		const id = connectionId;
+		// One output per connector, each with room for its suffix (#1170).
+		const outputs = catalogOutputs(catalogName, support?.connectors ?? []);
+		if (!catalogOutputsValid(outputs)) {
+			catalogError = m.connections_connectionwizard_catalog_name_invalid();
+			return;
+		}
 		catalogSaving = true;
 		catalogError = '';
-		const id = connectionId;
 		try {
-			const connectors = support?.connectors ?? [];
-			const outputs = connectors.map((connector, i) => {
-				const raw = i === 0 ? catalogName : `${catalogName}_${connector}`;
-				return { name: raw, trino_catalog_name: normalizeCatalogName(raw) };
-			});
 			await createCatalog(id, {
 				catalogs: outputs,
 				warehouse: catalogWarehouse.trim() || undefined,

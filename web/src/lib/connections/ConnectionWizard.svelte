@@ -41,12 +41,13 @@
 		canFederated,
 		databaseName,
 		catalogDefaults,
+		catalogOutputs as buildCatalogOutputs,
+		catalogOutputsValid,
 		catalogValuesMissing,
 		initialValues,
 		intentsFor,
 		missingFields,
 		needsCatalogs,
-		normalizeCatalogName,
 		normalizeEngineName,
 		readsMetadata,
 		isUsable,
@@ -199,11 +200,10 @@
 		provider ? provider.config_schema.some((f) => f.key === 'database') : false
 	);
 	const catalogOutputs = $derived(
-		connectors.map((connector, i) => {
-			const base = catalogName.trim() || name;
-			const raw = i === 0 ? base : `${base}_${connector}`;
-			return { name: raw, trino_catalog_name: normalizeCatalogName(raw), connector };
-		})
+		buildCatalogOutputs(catalogName.trim() || name, connectors).map((output, index) => ({
+			...output,
+			connector: connectors[index]
+		}))
 	);
 	const missing = $derived(provider ? missingFields(provider, values, secrets) : []);
 	const snapshot = $derived(
@@ -327,11 +327,8 @@
 			};
 			if (accessMode === FEDERATED) {
 				const base = catalogName.trim() || name;
-				const outputs = connectors.map((item, i) => {
-					const raw = i === 0 ? base : `${base}_${item}`;
-					return { name: raw, trino_catalog_name: normalizeCatalogName(raw) };
-				});
-				if (outputs.some((o) => !o.trino_catalog_name)) {
+				const outputs = buildCatalogOutputs(base, connectors);
+				if (!catalogOutputsValid(outputs)) {
 					throw new Error(m.connections_connectionwizard_catalog_name_invalid());
 				}
 				if (outputs.some((o) => reservedNames.includes(o.trino_catalog_name))) {
