@@ -2,7 +2,7 @@
 	import { m } from '$lib/paraglide/messages';
 	import { apiErrorMessage, client } from '$lib/api/client';
 	import { localeStore } from '$lib/i18n/locale.svelte';
-	import { authStore, type AuthUser } from '$lib/stores/auth.svelte';
+	import { authStore } from '$lib/stores/auth.svelte';
 	import { toasts } from '$lib/ui/toast.svelte';
 	import Button from '$lib/ui/Button.svelte';
 	import Input from '$lib/ui/Input.svelte';
@@ -50,7 +50,10 @@
 		});
 		saving = false;
 		if (data) {
-			authStore.set(data as AuthUser);
+			const current = authStore.user;
+			if (current?.id !== data.id) return;
+			// PATCH /me returns profile fields. Keep the session data from /auth/me.
+			authStore.set({ ...current, name: data.name, email: data.email, locale: data.locale });
 			toasts.success(m.settings_profile_profile_updated());
 		} else {
 			error = apiErrorMessage(err, m.settings_profile_failed_to_save_profile());

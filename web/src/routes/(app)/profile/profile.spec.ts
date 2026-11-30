@@ -1,12 +1,21 @@
-import { screen } from '@testing-library/svelte';
+import { fireEvent, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import GlobalNav from '$lib/components/GlobalNav.svelte';
+import { setAppLocale } from '$lib/i18n/locale.svelte';
 import { authStore } from '../../../lib/stores/auth.svelte';
 import { makeMe } from '../../../test/factories';
 import { renderPage } from '../../../test/render';
+import { http, server } from '../../../test/server';
 import Page from './+page.svelte';
 
+vi.mock('$app/state', () => ({
+	page: { url: new URL('http://localhost/profile'), params: {} }
+}));
+
 describe('profile page', () => {
+	afterEach(() => setAppLocale('en'));
+
 	// The page mounts before /auth/me resolves on a cold load, so it must not
 	// keep the empty values it was created with (#1078).
 	it('fills the fields when the user arrives after the page mounts', async () => {
@@ -32,5 +41,43 @@ describe('profile page', () => {
 		renderPage(Page, { me: makeMe({ auth_provider: 'oidc' }) });
 		expect((screen.getByLabelText('Email') as HTMLInputElement).disabled).toBe(true);
 		expect(screen.queryByRole('button', { name: /change password/i })).toBeNull();
+	});
+
+	it('keeps session permissions and translates the navigation when saving the language', async () => {
+		const me = makeMe({
+			locale: 'en',
+			global_actions: ['manage_data_policies', 'manage_users'],
+			personal_workspace_id: '00000000-0000-0000-0000-000000000001'
+		});
+		server.use(
+			http.patch('/me', async ({ request, response }) => {
+				const { locale } = await request.json();
+				return response(200).json({
+					id: me.id,
+					name: me.name,
+					email: me.email,
+					role: me.role,
+					auth_provider: me.auth_provider,
+					created_at: me.created_at,
+					status: 'active',
+					locale
+				});
+			})
+		);
+		renderPage(Page, { me });
+		renderPage(GlobalNav);
+		expect(screen.getByRole('link', { name: 'Governance' })).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Settings' })).toBeTruthy();
+
+		await fireEvent.change(screen.getByLabelText('Interface language'), {
+			target: { value: 'pt-BR' }
+		});
+		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+		await screen.findByRole('heading', { name: 'Perfil' });
+		expect(screen.getByRole('link', { name: 'Governança' })).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Configurações' })).toBeTruthy();
+		expect(authStore.user?.features).toEqual(me.features);
+		expect(authStore.user?.personal_workspace_id).toBe(me.personal_workspace_id);
 	});
 });
