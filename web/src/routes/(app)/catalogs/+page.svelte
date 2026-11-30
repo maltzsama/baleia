@@ -32,11 +32,16 @@
 	let engineId = $state(page.url.searchParams.get('engine_id') ?? '');
 	let attention = $state(page.url.searchParams.get('attention') === '1');
 
+	// Each load takes a token: a response for an older filter, arriving late,
+	// changes nothing (#1167).
+	let loadToken = 0;
+
 	async function load() {
+		const token = ++loadToken;
 		loading = true;
 		error = '';
 		try {
-			[catalogs, engines] = await Promise.all([
+			const [nextCatalogs, nextEngines] = await Promise.all([
 				listCatalogs({
 					q: q.trim() || undefined,
 					origin: origin || undefined,
@@ -45,10 +50,14 @@
 				}),
 				listEngines()
 			]);
+			if (token !== loadToken) return;
+			catalogs = nextCatalogs;
+			engines = nextEngines;
 		} catch (e) {
+			if (token !== loadToken) return;
 			error = apiErrorMessage(e);
 		} finally {
-			loading = false;
+			if (token === loadToken) loading = false;
 		}
 	}
 
