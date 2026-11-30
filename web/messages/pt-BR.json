@@ -323,6 +323,8 @@
 	"content_loading_spaces": "Carregando espaços",
 	"history_loading_statements": "Carregando comandos",
 	"catalogs_loading_the_catalog": "Carregando o catálogo",
+	"catalogs_loading_binding_support": "Verificando a compatibilidade dos motores…",
+	"catalogs_no_compatible_binding_engines": "Nenhum motor compatível com este catálogo",
 	"engines_loading_the_engine": "Carregando o motor",
 	"common_loading": "Carregando...",
 	"common_loading_2": "Carregando…",

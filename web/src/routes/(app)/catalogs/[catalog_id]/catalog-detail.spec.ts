@@ -1,10 +1,16 @@
-import { fireEvent, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { HttpResponse } from 'msw';
 import { tick } from 'svelte';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { page } from '$app/state';
 import * as catalogs from '$lib/catalogs/admin';
-import { makeCatalog, makeCatalogBinding } from '../../../../test/factories';
+import * as connections from '$lib/connections/api';
+import {
+	makeBindingSupport,
+	makeCatalog,
+	makeCatalogBinding,
+	makeEngine
+} from '../../../../test/factories';
 import { renderPage } from '../../../../test/render';
 import { http, server } from '../../../../test/server';
 import CatalogDetailPage from './+page.svelte';
@@ -26,15 +32,20 @@ vi.mock('$app/state', async () => {
 	};
 });
 
-function summary(id: string) {
+function summary(
+	id: string,
+	overrides: Partial<catalogs.CatalogSummary> = {}
+): catalogs.CatalogSummary {
 	return {
 		...makeCatalog({ id, name: id === OLD ? 'old catalog' : 'current catalog' }),
 		origin: 'source' as const,
-		allowed_actions: ['view', 'grant'] as ('view' | 'grant')[],
+		allowed_actions: ['view', 'grant', 'delete'],
+		provider_kind: 'testdb',
 		bindings: [],
 		needs_attention: false,
 		table_health: false,
-		read_only: false
+		read_only: false,
+		...overrides
 	};
 }
 
@@ -74,6 +85,7 @@ it('keeps the current catalog when an earlier catalog loads last', async () => {
 		})
 	);
 	const get = vi.spyOn(catalogs, 'getCatalog');
+	const listBindings = vi.spyOn(connections, 'listCatalogBindings');
 	try {
 		renderPage(CatalogDetailPage);
 		await waitFor(() => expect(get).toHaveBeenCalledWith(OLD));
@@ -82,11 +94,55 @@ it('keeps the current catalog when an earlier catalog loads last', async () => {
 		release();
 		await get.mock.results[0].value;
 		await tick();
+		expect(listBindings.mock.calls).toEqual([[CURRENT]]);
 		expect(screen.queryByRole('heading', { name: 'old catalog' })).toBeNull();
 		expect(screen.getByRole('heading', { name: 'current catalog' })).toBeTruthy();
 	} finally {
 		release();
 		get.mockRestore();
+		listBindings.mockRestore();
+	}
+});
+
+it.each([true, false])('ignores late catalog dependencies (success: %s)', async (success) => {
+	page.url.search = '?tab=bindings';
+	let release = () => {};
+	const oldResponse = new Promise<void>((resolve) => (release = resolve));
+	server.use(
+		http.get('/catalogs/{id}/bindings', async ({ params, response }) => {
+			if (params.id === OLD) {
+				await oldResponse;
+				if (!success) {
+					return HttpResponse.json(
+						{ code: 'service_unavailable', message: 'unavailable' },
+						{ status: 503 }
+					);
+				}
+			}
+			return response(200).json([
+				makeCatalogBinding({
+					engine_catalog_name: params.id === OLD ? 'old binding' : 'current binding'
+				})
+			]);
+		})
+	);
+	const listBindings = vi.spyOn(connections, 'listCatalogBindings');
+	try {
+		renderPage(CatalogDetailPage);
+		await waitFor(() => expect(listBindings).toHaveBeenCalledWith(OLD));
+		page.url.pathname = `/catalogs/${CURRENT}`;
+		await screen.findByText('current binding');
+		release();
+		const oldLoad = listBindings.mock.results[0].value;
+		if (success) await oldLoad;
+		else await expect(oldLoad).rejects.toBeDefined();
+		await tick();
+		expect(screen.getByText('current binding')).toBeTruthy();
+		expect(screen.queryByText('old binding')).toBeNull();
+		expect(screen.queryByRole('alert')).toBeNull();
+	} finally {
+		release();
+		listBindings.mockRestore();
 	}
 });
 
@@ -123,5 +179,193 @@ it('drops the previous bindings and confirmation when the next catalog fails to 
 		expect(screen.queryByRole('button', { name: 'Add binding' })).toBeNull();
 	} finally {
 		release();
+	}
+});
+
+it.each([
+	{ actions: ['view', 'update'] as const, edit: true, remove: false },
+	{ actions: ['view', 'delete'] as const, edit: false, remove: true }
+])('gates catalog actions independently ($actions)', async ({ actions, edit, remove }) => {
+	server.use(
+		http.get('/catalogs/{catalog_id}', ({ response }) =>
+			response(200).json(summary(OLD, { allowed_actions: [...actions] }))
+		)
+	);
+	renderPage(CatalogDetailPage);
+	await screen.findByRole('heading', { name: 'old catalog' });
+	expect(!!screen.queryByRole('button', { name: 'Edit' })).toBe(edit);
+	expect(!!screen.queryByRole('button', { name: 'Delete' })).toBe(remove);
+});
+
+it.each([true, false])(
+	'validates the Maintenance deep link (available: %s)',
+	async (table_health) => {
+		page.url.search = '?tab=maintenance';
+		server.use(
+			http.get('/catalogs/{catalog_id}', ({ response }) =>
+				response(200).json(summary(OLD, { table_health }))
+			),
+			http.get('/catalogs/{catalog_id}/maintenance-plan', ({ response }) => response(200).json([]))
+		);
+		renderPage(CatalogDetailPage);
+		const expected = table_health ? 'Maintenance' : 'Overview';
+		expect(await screen.findByRole('tab', { name: expected, selected: true })).toBeTruthy();
+		if (!table_health) expect(screen.queryByRole('tab', { name: 'Maintenance' })).toBeNull();
+	}
+);
+
+it('shows a retryable metadata sync error on Overview', async () => {
+	server.use(
+		http.post('/catalogs/{catalog_id}/metadata/sync', () =>
+			HttpResponse.json({ code: 'service_unavailable', message: 'unavailable' }, { status: 503 })
+		)
+	);
+	renderPage(CatalogDetailPage);
+	const sync = await screen.findByRole<HTMLButtonElement>('button', { name: 'Sync now' });
+	await fireEvent.click(sync);
+	expect((await screen.findByRole('alert')).textContent).toContain('The service is unavailable.');
+	expect(sync.disabled).toBe(false);
+});
+
+it('keeps unrelated pending requests after a failed refresh and retries without approving again', async () => {
+	page.url.search = '?tab=access';
+	const first = {
+		catalog_id: OLD,
+		workspace_id: OLD,
+		workspace_name: 'First workspace',
+		state: 'pending' as const
+	};
+	const second = { ...first, workspace_id: CURRENT, workspace_name: 'Second workspace' };
+	let refreshes = 0;
+	let approvals = 0;
+	server.use(
+		http.get('/catalog-grants', ({ response }) => {
+			refreshes += 1;
+			if (refreshes === 1) return response(200).json([first, second]);
+			if (refreshes === 2)
+				return HttpResponse.json(
+					{ code: 'service_unavailable', message: 'unavailable' },
+					{ status: 503 }
+				);
+			return response(200).json([]);
+		}),
+		http.post('/catalog-grants/{workspace_id}/{catalog_id}/approve', ({ response }) => {
+			approvals += 1;
+			return response(200).json({ ...first, state: 'active' });
+		})
+	);
+	renderPage(CatalogDetailPage);
+	const row = await screen.findByRole('row', { name: /First workspace/ });
+	await fireEvent.click(within(row).getByRole('button', { name: 'Approve' }));
+	const retry = await screen.findByRole('button', { name: 'Try again' });
+	expect(screen.queryByText('First workspace')).toBeNull();
+	expect(screen.getByText('Second workspace')).toBeTruthy();
+	await fireEvent.click(retry);
+	await waitFor(() => expect(screen.queryByText('Second workspace')).toBeNull());
+	expect(approvals).toBe(1);
+	expect(refreshes).toBe(3);
+});
+
+it('retries a failed Add binding lookup and uses the selected engine rules', async () => {
+	page.url.search = '?tab=bindings';
+	const first = makeEngine({ id: OLD, name: 'First engine' });
+	const second = makeEngine({ id: CURRENT, name: 'Second engine' });
+	let failed = false;
+	server.use(
+		http.get('/engines', ({ response }) => response(200).json([first, second])),
+		http.get('/engines/{id}/binding-support', ({ params, response }) => {
+			if (params.id === OLD && !failed) {
+				failed = true;
+				return HttpResponse.json(
+					{ code: 'service_unavailable', message: 'unavailable' },
+					{ status: 503 }
+				);
+			}
+			return response(200).json({
+				testdb: makeBindingSupport({
+					protected_key_patterns: params.id === CURRENT ? ['*password*'] : []
+				})
+			});
+		})
+	);
+	renderPage(CatalogDetailPage);
+	await fireEvent.click(await screen.findByRole('button', { name: 'Add binding' }));
+	const dialog = within(await screen.findByRole('dialog', { name: 'Add binding' }));
+	await fireEvent.click(await dialog.findByRole('button', { name: 'Try again' }));
+	const engine = await dialog.findByRole('combobox', { name: 'Engine' });
+	await fireEvent.change(engine, { target: { value: CURRENT } });
+	await fireEvent.click(dialog.getByRole('button', { name: 'Add row' }));
+	const key = dialog.getByPlaceholderText('key');
+	await fireEvent.input(key, { target: { value: 'connection-password' } });
+	await fireEvent.blur(key);
+	expect(dialog.getByText('Set by Baleia; cannot be overridden')).toBeTruthy();
+});
+
+it('loads the edited binding engine rules when Edit opens first', async () => {
+	page.url.search = '?tab=bindings';
+	let release = () => {};
+	const support = new Promise<void>((resolve) => (release = resolve));
+	server.use(
+		http.get('/catalogs/{id}/bindings', ({ response }) =>
+			response(200).json([makeCatalogBinding()])
+		),
+		http.get('/engines/{id}/binding-support', async ({ response }) => {
+			await support;
+			return response(200).json({
+				testdb: makeBindingSupport({ protected_key_patterns: ['connection-url'] })
+			});
+		})
+	);
+	try {
+		renderPage(CatalogDetailPage);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+		const dialog = within(await screen.findByRole('dialog', { name: 'Edit binding' }));
+		expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
+		expect(dialog.queryByRole('button', { name: 'Add row' })).toBeNull();
+		release();
+		await fireEvent.click(await dialog.findByRole('button', { name: 'Add row' }));
+		const key = dialog.getByPlaceholderText('key');
+		await fireEvent.input(key, { target: { value: 'connection-url' } });
+		await fireEvent.blur(key);
+		expect(dialog.getByText('Set by Baleia; cannot be overridden')).toBeTruthy();
+	} finally {
+		release();
+	}
+});
+
+it('ignores an older poll after a newer binding update', async () => {
+	page.url.search = '?tab=bindings';
+	let release = () => {};
+	const oldPoll = new Promise<void>((resolve) => (release = resolve));
+	let polls = 0;
+	server.use(
+		http.get('/catalogs/{id}/bindings', ({ response }) =>
+			response(200).json([makeCatalogBinding()])
+		),
+		http.patch('/bindings/{id}', async ({ request, response }) =>
+			response(200).json(makeCatalogBinding({ enabled: (await request.json()).enabled }))
+		),
+		http.get('/bindings/{id}', async ({ response }) => {
+			const first = ++polls === 1;
+			if (first) await oldPoll;
+			return response(200).json(makeCatalogBinding({ enabled: !first }));
+		})
+	);
+	const get = vi.spyOn(catalogs, 'getBinding');
+	try {
+		renderPage(CatalogDetailPage);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Disable' }));
+		await fireEvent.click(await screen.findByRole('button', { name: 'Enable' }));
+		await screen.findByRole('button', { name: 'Disable' });
+		await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+		await get.mock.results[1].value;
+		release();
+		await get.mock.results[0].value;
+		await tick();
+		expect(screen.queryByRole('button', { name: 'Enable' })).toBeNull();
+		expect(screen.getByRole('button', { name: 'Disable' })).toBeTruthy();
+	} finally {
+		release();
+		get.mockRestore();
 	}
 });

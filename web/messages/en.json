@@ -323,6 +323,8 @@
 	"content_loading_spaces": "Loading spaces",
 	"history_loading_statements": "Loading statements",
 	"catalogs_loading_the_catalog": "Loading the catalog",
+	"catalogs_loading_binding_support": "Checking engine compatibility…",
+	"catalogs_no_compatible_binding_engines": "No compatible engines for this catalog",
 	"engines_loading_the_engine": "Loading the engine",
 	"common_loading": "Loading...",
 	"common_loading_2": "Loading…",

@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { m } from '$lib/paraglide/messages';
 	import { onMount } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { applySelection } from '$lib/stores/selectionUrl';
+	import { can } from '$lib/authz/can';
 	import { apiErrorMessage, client } from '$lib/api/client';
 	import { toasts } from '$lib/ui/toast.svelte';
 	import type { components } from '$lib/api/schema';
@@ -57,6 +59,14 @@
 	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
 
 	type Tab = 'overview' | 'bindings' | 'metadata' | 'maintenance' | 'access' | 'activity';
+	const tabLabels: Record<Tab, () => string> = {
+		overview: m.catalogs_detail_overview,
+		bindings: m.catalogs_detail_bindings,
+		metadata: m.catalogs_detail_metadata,
+		maintenance: m.maintenance_title,
+		access: m.catalogs_access,
+		activity: m.catalogs_detail_activity
+	};
 
 	let { catalogId }: { catalogId: string } = $props();
 	const engineNameRe = /^[a-z][a-z0-9_]{0,62}$/;
@@ -88,6 +98,8 @@
 	let addProps = $state<Record<string, string>>({});
 	let addError = $state('');
 	let adding = $state(false);
+	let addSupportLoading = $state(false);
+	let addSupportError = $state('');
 
 	let editBinding = $state<CatalogBinding | null>(null);
 	let editBindingOpen = $state(false);
@@ -96,6 +108,9 @@
 	let bindingProps = $state<Record<string, string>>({});
 	let bindingError = $state('');
 	let bindingSaving = $state(false);
+	let editSupportLoading = $state(false);
+	let editSupportError = $state('');
+	let editSupportRequest = 0;
 
 	let projection = $state<BindingProjection | null>(null);
 	let projectionOpen = $state(false);
@@ -113,14 +128,17 @@
 
 	// Two-party flow: pending requests for this catalog and the discoverable flag.
 	let pending = $state<components['schemas']['CatalogGrantItem'][]>([]);
+	let pendingError = $state('');
+	let refreshingPending = $state(false);
 	let discoverable = $state(false);
 	let discoverableSaving = $state(false);
 	let acting = $state(false);
 
-	let polls: PollController<unknown>[] = [];
+	const bindingPolls = new SvelteMap<string, PollController<CatalogBinding>>();
+	let syncPoll: PollController<MetadataSyncRun[]> | undefined;
 	let active = true;
 
-	const canManageGrants = $derived(!!catalog?.allowed_actions?.includes('grant'));
+	const canManageGrants = $derived(can(catalog, 'grant'));
 	const providerKind = $derived(catalog?.provider_kind ?? '');
 	const federated = $derived(engines.filter((engine) => engine.class === 'federated'));
 	const support = $derived(supports[addEngineId] ?? {});
@@ -129,10 +147,18 @@
 	);
 	const connectors = $derived(providerKind ? (support[providerKind]?.connectors ?? []) : []);
 	const reservedNames = $derived(providerKind ? (support[providerKind]?.reserved_names ?? []) : []);
+	const editSupport = $derived(supports[editBinding?.engine_id ?? '']?.[providerKind]);
+
+	function availableTabs(tableHealth: boolean) {
+		return (Object.keys(tabLabels) as Tab[]).filter(
+			(item) => item !== 'maintenance' || tableHealth
+		);
+	}
 
 	function stopPolls() {
-		for (const controller of polls) controller.stop();
-		polls = [];
+		for (const controller of bindingPolls.values()) controller.stop();
+		bindingPolls.clear();
+		syncPoll?.stop();
 	}
 
 	function engineFor(binding: CatalogBinding): Engine | undefined {
@@ -179,6 +205,10 @@
 				id: workspace.id,
 				name: workspace.name
 			}));
+			const requested = page.url.searchParams.get('tab');
+			tab =
+				availableTabs(nextCatalog.table_health).find((item) => item === requested) ?? 'overview';
+			if (requested === 'maintenance' && tab !== requested) selectTab(tab);
 		} catch (e) {
 			if (active) error = apiErrorMessage(e);
 		} finally {
@@ -208,34 +238,54 @@
 		return out.slice(0, 63);
 	}
 
-	async function openAdd() {
+	function openAdd() {
+		if (!catalog) return;
 		addError = '';
 		addOpen = true;
 		addEngineId = '';
 		addConnector = '';
 		addProps = {};
-		if (!catalog) return;
 		addName = normalizeName(catalog.name ?? '');
-		const loaded = await Promise.all(
-			federated.map(async (engine) => {
-				try {
-					return [engine.id, await bindingSupport(engine.id)] as const;
-				} catch {
-					return [engine.id, {}] as const;
-				}
-			})
-		);
-		if (!active) return;
-		supports = Object.fromEntries(loaded) as Record<string, Record<string, BindingSupport>>;
-		const candidates = federated.filter((engine) => !!supports[engine.id]?.[providerKind]);
-		const first = candidates[0];
-		if (first) {
-			addEngineId = first.id;
-			addConnector = supports[first.id]?.[providerKind]?.connectors[0] ?? '';
+		void loadAddSupport();
+	}
+
+	async function loadEngineSupport(id: string) {
+		if (supports[id]) return;
+		const result = await bindingSupport(id);
+		if (active) supports[id] = result;
+	}
+
+	async function loadAddSupport() {
+		if (addSupportLoading) return;
+		addSupportLoading = true;
+		addSupportError = '';
+		try {
+			const results = await Promise.allSettled(
+				federated.map((engine) => loadEngineSupport(engine.id))
+			);
+			if (!active || !addOpen) return;
+			const failed = results.find((result) => result.status === 'rejected');
+			if (failed) throw failed.reason;
+			addEngineId = bindableEngines[0]?.id ?? '';
+			addConnector = support[providerKind]?.connectors[0] ?? '';
+		} catch (e) {
+			if (active) addSupportError = apiErrorMessage(e);
+		} finally {
+			if (active) addSupportLoading = false;
 		}
 	}
 
+	function protectedKeyError(key: string, patterns: string[] = []) {
+		// The binder publishes literal keys and '*' patterns and compares them case-insensitively.
+		const match = patterns.some((pattern) => {
+			const parts = pattern.split('*').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+			return new RegExp(`^${parts.join('[^/]*')}$`, 'i').test(key);
+		});
+		return match ? m.keyvalueeditor_set_by_baleia_cannot_be_overridden() : undefined;
+	}
+
 	async function submitAdd() {
+		if (addSupportLoading || addSupportError) return;
 		if (!catalog || !addEngineId || !addName || !addConnector) {
 			addError = m.catalogs_choose_an_engine_connector_and_name();
 			return;
@@ -246,6 +296,13 @@
 		}
 		if (reservedNames.includes(addName)) {
 			addError = m.catalogs_that_name_is_reserved_by_the_engine();
+			return;
+		}
+		const protectedError = Object.keys(addProps)
+			.map((key) => protectedKeyError(key, support[providerKind]?.protected_key_patterns))
+			.find(Boolean);
+		if (protectedError) {
+			addError = protectedError;
 			return;
 		}
 		adding = true;
@@ -269,16 +326,23 @@
 
 	async function pollBinding(id: string) {
 		if (!active) return;
+		bindingPolls.get(id)?.stop();
 		const controller = poll(() => getBinding(id), {
 			onValue: (current) => {
-				if (active) bindings = bindings.map((binding) => (binding.id === id ? current : binding));
+				if (bindingPolls.get(id) === controller) {
+					bindings = bindings.map((binding) => (binding.id === id ? current : binding));
+				}
 			},
 			until: (binding) =>
 				['active', 'error', 'disabled'].includes(binding.lifecycle_state ?? 'pending'),
 			intervals: [1000, 2000, 5000]
 		});
-		polls.push(controller);
-		await controller.done;
+		bindingPolls.set(id, controller);
+		try {
+			await controller.done;
+		} finally {
+			if (bindingPolls.get(id) === controller) bindingPolls.delete(id);
+		}
 	}
 
 	function openEdit(binding: CatalogBinding) {
@@ -288,12 +352,35 @@
 		bindingProps = { ...(binding.extra_props ?? {}) };
 		bindingError = '';
 		editBindingOpen = true;
+		void loadEditSupport();
+	}
+
+	async function loadEditSupport() {
+		const binding = editBinding;
+		if (!binding) return;
+		const request = ++editSupportRequest;
+		editSupportLoading = true;
+		editSupportError = '';
+		try {
+			await loadEngineSupport(binding.engine_id);
+		} catch (e) {
+			if (active && request === editSupportRequest) editSupportError = apiErrorMessage(e);
+		} finally {
+			if (active && request === editSupportRequest) editSupportLoading = false;
+		}
 	}
 
 	async function submitEdit() {
-		if (!editBinding) return;
+		if (!editBinding || editSupportLoading || editSupportError || !editSupport) return;
 		if (!engineNameRe.test(bindingName)) {
 			bindingError = m.catalogs_detail_name_must_match({ pattern: '^[a-z][a-z0-9_]{0,62}$' });
+			return;
+		}
+		const protectedError = Object.keys(bindingProps)
+			.map((key) => protectedKeyError(key, editSupport?.protected_key_patterns))
+			.find(Boolean);
+		if (protectedError) {
+			bindingError = protectedError;
 			return;
 		}
 		bindingSaving = true;
@@ -338,6 +425,8 @@
 	async function removeBinding(binding: CatalogBinding) {
 		try {
 			await deleteBinding(binding.id);
+			bindingPolls.get(binding.id)?.stop();
+			bindingPolls.delete(binding.id);
 			bindings = bindings.filter((item) => item.id !== binding.id);
 		} catch (e) {
 			error = apiErrorMessage(e);
@@ -375,8 +464,12 @@
 				until: ([run]) => !run || run.status !== 'running',
 				intervals: [1000, 2000, 5000]
 			});
-			polls.push(controller);
-			await controller.done;
+			syncPoll = controller;
+			try {
+				await controller.done;
+			} finally {
+				syncPoll = undefined;
+			}
 			if (active) catalog = await getCatalog(id);
 		} catch (e) {
 			syncError = apiErrorMessage(e);
@@ -386,7 +479,7 @@
 	}
 
 	function openEditCatalog() {
-		if (!catalog) return;
+		if (!catalog || !can(catalog, 'update')) return;
 		editName = catalog.name ?? '';
 		editDescription = catalog.description ?? '';
 		editError = '';
@@ -394,6 +487,7 @@
 	}
 
 	async function submitEditCatalog() {
+		if (!can(catalog, 'update')) return;
 		const id = catalogId;
 		saving = true;
 		editError = '';
@@ -413,6 +507,7 @@
 	}
 
 	async function confirmDelete() {
+		if (!can(catalog, 'delete')) return;
 		await deleteCatalog(catalogId);
 		if (active) void goto(resolve('/catalogs'));
 	}
@@ -464,8 +559,31 @@
 		}
 	}
 
-	async function actOnPending(item: components['schemas']['CatalogGrantItem'], approve: boolean) {
+	async function refreshPending() {
+		if (refreshingPending) return;
 		const id = catalogId;
+		refreshingPending = true;
+		pendingError = '';
+		try {
+			const [pendingResult, grantsResult] = await Promise.allSettled([
+				client.GET('/catalog-grants', { params: { query: { catalog_id: id } } }),
+				catalogGrants(id)
+			]);
+			if (!active) return;
+			if (grantsResult.status === 'fulfilled') grants = grantsResult.value;
+			if (pendingResult.status === 'rejected') throw pendingResult.reason;
+			if (pendingResult.value.error) throw pendingResult.value.error;
+			pending = (pendingResult.value.data ?? []).filter((item) => item.state === 'pending');
+			if (grantsResult.status === 'rejected') throw grantsResult.reason;
+		} catch (e) {
+			if (active) pendingError = apiErrorMessage(e);
+		} finally {
+			if (active) refreshingPending = false;
+		}
+	}
+
+	async function actOnPending(item: components['schemas']['CatalogGrantItem'], approve: boolean) {
+		if (acting || refreshingPending) return;
 		acting = true;
 		try {
 			const { error: err } = approve
@@ -480,12 +598,10 @@
 				toasts.error(apiErrorMessage(err));
 				return;
 			}
-			const pendingRes = await client.GET('/catalog-grants', {
-				params: { query: { catalog_id: id } }
-			});
-			if (!active) return;
-			pending = (pendingRes.data ?? []).filter((item) => item.state === 'pending');
-			grants = await catalogGrants(id);
+			pending = pending.filter((request) => request.workspace_id !== item.workspace_id);
+			await refreshPending();
+		} catch (e) {
+			if (active) toasts.error(apiErrorMessage(e));
 		} finally {
 			acting = false;
 		}
@@ -506,13 +622,6 @@
 	}
 
 	onMount(() => {
-		const requested = page.url.searchParams.get('tab');
-		if (
-			requested &&
-			['overview', 'bindings', 'metadata', 'maintenance', 'access', 'activity'].includes(requested)
-		) {
-			tab = requested as Tab;
-		}
 		void load();
 		return () => {
 			active = false;
@@ -547,10 +656,14 @@
 				</p>
 			</div>
 			<div class="flex flex-wrap gap-2">
-				<Button onclick={openEditCatalog}>{m.catalogs_detail_edit()}</Button>
-				<Button variant="danger" onclick={() => (deleteOpen = true)}
-					>{m.catalogs_detail_delete()}</Button
-				>
+				{#if can(catalog, 'update')}
+					<Button onclick={openEditCatalog}>{m.catalogs_detail_edit()}</Button>
+				{/if}
+				{#if can(catalog, 'delete')}
+					<Button variant="danger" onclick={() => (deleteOpen = true)}
+						>{m.catalogs_detail_delete()}</Button
+					>
+				{/if}
 			</div>
 		</div>
 
@@ -559,7 +672,7 @@
 			role="tablist"
 			aria-label={m.catalogs_detail_catalog_tabs()}
 		>
-			{#each [['overview', m.catalogs_detail_overview()], ['bindings', m.catalogs_detail_bindings()], ['metadata', m.catalogs_detail_metadata()], ...(catalog.table_health ? [['maintenance', m.maintenance_title()]] : []), ['access', m.catalogs_access()], ['activity', m.catalogs_detail_activity()]] as [value, label] (value)}
+			{#each availableTabs(catalog.table_health) as value (value)}
 				<button
 					type="button"
 					role="tab"
@@ -567,9 +680,9 @@
 					class="-mb-px border-b-2 px-3 py-1.5 text-[12px] font-semibold {tab === value
 						? 'border-primary text-primary'
 						: 'border-transparent text-slate-600 hover:text-text-main dark:text-slate-300'}"
-					onclick={() => selectTab(value as Tab)}
+					onclick={() => selectTab(value)}
 				>
-					{label}
+					{tabLabels[value]()}
 				</button>
 			{/each}
 		</div>
@@ -623,6 +736,9 @@
 						<Button loading={syncing} disabled={syncing} onclick={syncNow}
 							>{m.catalogs_detail_sync_now()}</Button
 						>
+						{#if syncError}
+							<p class="mt-2 text-[11px] text-danger" role="alert">{syncError}</p>
+						{/if}
 					</div>
 				</div>
 			</div>
@@ -818,6 +934,9 @@
 					<label for="discoverable">{m.catalogs_detail_discoverable()}</label>
 				</div>
 			{/if}
+			{#if pendingError}
+				<ErrorState message={pendingError} onretry={refreshPending} />
+			{/if}
 			{#if pending.length > 0}
 				<h2 class="mb-2 text-[12px] font-semibold">{m.settings_workspaces_detail_pending()}</h2>
 				<div class="mb-3 overflow-x-auto rounded-lg border border-border bg-bg-panel">
@@ -830,14 +949,14 @@
 										<button
 											type="button"
 											class="mr-3 hover:underline disabled:opacity-50"
-											disabled={acting}
+											disabled={acting || refreshingPending}
 											onclick={() => actOnPending(item, true)}
 											>{m.settings_workspaces_detail_approve()}</button
 										>
 										<button
 											type="button"
 											class="text-danger hover:underline disabled:opacity-50"
-											disabled={acting}
+											disabled={acting || refreshingPending}
 											onclick={() => actOnPending(item, false)}
 											>{m.settings_workspaces_detail_decline()}</button
 										>
@@ -921,34 +1040,44 @@
 
 <Modal bind:open={addOpen} title={m.catalogs_add_binding()}>
 	<div class="flex flex-col gap-3 text-[12px]">
-		<Select
-			label={m.common_engine()}
-			bind:value={addEngineId}
-			options={bindableEngines.map((engine) => ({ value: engine.id, label: engine.name }))}
-			onchange={() => (addConnector = support[providerKind]?.connectors[0] ?? '')}
-		/>
-		<Select
-			label={m.common_connector()}
-			bind:value={addConnector}
-			options={connectors.map((connector) => ({ value: connector, label: connector }))}
-		/>
-		<Input label={m.catalogs_name_in_the_engine()} bind:value={addName} class="font-mono" />
-		<div>
-			<p class="mb-1 text-[11px] font-semibold">{m.catalogs_extra_properties()}</p>
-			<KeyValueEditor
-				bind:value={addProps}
-				protectedKeys={providerKind
-					? (supports[editBinding?.engine_id ?? '']?.[providerKind]?.protected_key_patterns ?? [])
-					: []}
+		{#if addSupportLoading}
+			<p role="status">{m.catalogs_loading_binding_support()}</p>
+		{:else if addSupportError}
+			<ErrorState message={addSupportError} onretry={loadAddSupport} />
+		{:else if bindableEngines.length === 0}
+			<EmptyState title={m.catalogs_no_compatible_binding_engines()} />
+		{:else}
+			<Select
+				label={m.common_engine()}
+				bind:value={addEngineId}
+				options={bindableEngines.map((engine) => ({ value: engine.id, label: engine.name }))}
+				onchange={() => (addConnector = support[providerKind]?.connectors[0] ?? '')}
 			/>
-		</div>
+			<Select
+				label={m.common_connector()}
+				bind:value={addConnector}
+				options={connectors.map((connector) => ({ value: connector, label: connector }))}
+			/>
+			<Input label={m.catalogs_name_in_the_engine()} bind:value={addName} class="font-mono" />
+			<div>
+				<p class="mb-1 text-[11px] font-semibold">{m.catalogs_extra_properties()}</p>
+				<KeyValueEditor
+					bind:value={addProps}
+					validateKey={(key) =>
+						protectedKeyError(key, support[providerKind]?.protected_key_patterns)}
+				/>
+			</div>
+		{/if}
 		{#if addError}<p class="text-danger" role="alert">{addError}</p>{/if}
 	</div>
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
 			<Button onclick={() => (addOpen = false)} disabled={adding}>{m.common_cancel()}</Button>
-			<Button variant="primary" loading={adding} disabled={adding} onclick={submitAdd}
-				>{m.catalogs_bind()}</Button
+			<Button
+				variant="primary"
+				loading={adding}
+				disabled={adding || addSupportLoading || !!addSupportError || !addEngineId}
+				onclick={submitAdd}>{m.catalogs_bind()}</Button
 			>
 		</div>
 	{/snippet}
@@ -960,20 +1089,26 @@
 	onclose={() => (editBinding = null)}
 >
 	<div class="flex flex-col gap-3 text-[12px]">
-		<Input label={m.catalogs_name_in_the_engine()} bind:value={bindingName} class="font-mono" />
-		<label class="flex items-center gap-2">
-			<input type="checkbox" bind:checked={bindingEnabled} />
-			{m.common_enabled()}
-		</label>
-		<div>
-			<p class="mb-1 text-[11px] font-semibold">{m.catalogs_extra_properties()}</p>
-			<KeyValueEditor
-				bind:value={bindingProps}
-				protectedKeys={providerKind
-					? (supports[editBinding?.engine_id ?? '']?.[providerKind]?.protected_key_patterns ?? [])
-					: []}
-			/>
-		</div>
+		{#if editSupportLoading}
+			<p role="status">{m.catalogs_loading_binding_support()}</p>
+		{:else if editSupportError}
+			<ErrorState message={editSupportError} onretry={loadEditSupport} />
+		{:else if !editSupport}
+			<EmptyState title={m.catalogs_no_compatible_binding_engines()} />
+		{:else}
+			<Input label={m.catalogs_name_in_the_engine()} bind:value={bindingName} class="font-mono" />
+			<label class="flex items-center gap-2">
+				<input type="checkbox" bind:checked={bindingEnabled} />
+				{m.common_enabled()}
+			</label>
+			<div>
+				<p class="mb-1 text-[11px] font-semibold">{m.catalogs_extra_properties()}</p>
+				<KeyValueEditor
+					bind:value={bindingProps}
+					validateKey={(key) => protectedKeyError(key, editSupport?.protected_key_patterns)}
+				/>
+			</div>
+		{/if}
 		{#if bindingError}<p class="text-danger" role="alert">{bindingError}</p>{/if}
 	</div>
 	{#snippet footer()}
@@ -988,7 +1123,7 @@
 			<Button
 				variant="primary"
 				loading={bindingSaving}
-				disabled={bindingSaving}
+				disabled={bindingSaving || editSupportLoading || !!editSupportError || !editSupport}
 				onclick={submitEdit}>{m.common_save()}</Button
 			>
 		</div>
