@@ -58,7 +58,7 @@ export function poll<T>(
 	}
 
 	async function tick(attempt: number) {
-		if (finished) return;
+		if (finished || controller) return;
 		if (Date.now() - startedAt >= maxDurationMs) {
 			finish('timeout');
 			return;
@@ -70,6 +70,7 @@ export function poll<T>(
 		controller = new AbortController();
 		try {
 			const value = await fn(controller.signal);
+			if (finished) return;
 			lastValue = value;
 			opts.onValue?.(value);
 			if (opts.until(value)) {
@@ -78,6 +79,8 @@ export function poll<T>(
 			}
 		} catch {
 			// Network errors are retried until maxDurationMs.
+		} finally {
+			controller = undefined;
 		}
 		schedule(attempt);
 	}
