@@ -76,12 +76,15 @@ func (r *Repo) ListQueryExecutionsByWorkspace(ctx context.Context, arg db.ListQu
 	return out, nil
 }
 
-// UpdateQueryExecution ends a running execution. Only a running row
-// transitions, so a late completion never overwrites a cancellation; zero
-// matched rows is db.ErrNoRows.
+// UpdateQueryExecution ends a running execution. For a terminal status, the
+// finish time defaults to now. Only a running row transitions, so a late
+// completion never overwrites a cancellation. Zero matched rows is db.ErrNoRows.
 func (r *Repo) UpdateQueryExecution(ctx context.Context, arg db.UpdateQueryExecutionParams) (db.QueryExecution, error) {
 	if !arg.ID.Valid {
 		return db.QueryExecution{}, db.ErrNoRows
+	}
+	if !arg.FinishedAt.Valid && terminalStatus(arg.Status) {
+		arg.FinishedAt = PGTime(time.Now().UTC())
 	}
 	var out db.QueryExecution
 	err := r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {

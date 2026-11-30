@@ -391,15 +391,26 @@ func TestWorkbenchExecutions(t *testing.T) {
 	}
 	engineQuery := "20260101_000000_00000_abcde"
 	rows, duration := int64(3), int64(12)
+	finishedAt := time.Now().UTC().Truncate(time.Second)
 	done, err := f.r.UpdateQueryExecution(ctx, db.UpdateQueryExecutionParams{
 		ID: finished.ID, Status: "finished", EngineQueryID: &engineQuery,
-		RowsReturned: &rows, DurationMs: &duration, FinishedAt: PGTime(time.Now().UTC()),
+		RowsReturned: &rows, DurationMs: &duration, FinishedAt: PGTime(finishedAt),
 	})
 	if err != nil || done.Status != "finished" || done.RowsReturned == nil || *done.RowsReturned != 3 {
 		t.Fatalf("UpdateQueryExecution = %+v, %v", done, err)
 	}
+	if !done.FinishedAt.Valid || !done.FinishedAt.Time.Equal(finishedAt) {
+		t.Errorf("finished_at = %v, want %v", done.FinishedAt, finishedAt)
+	}
 	if _, err := f.r.UpdateQueryExecution(ctx, db.UpdateQueryExecutionParams{ID: finished.ID, Status: "failed"}); !errors.Is(err, db.ErrNoRows) {
 		t.Fatalf("second completion = %v, want ErrNoRows", err)
+	}
+	for _, status := range []string{"finished", "failed"} {
+		e := create("select 1")
+		ended, err := f.r.UpdateQueryExecution(ctx, db.UpdateQueryExecutionParams{ID: e.ID, Status: status})
+		if err != nil || ended.Status != status || !ended.FinishedAt.Valid || ended.FinishedAt.Time.Before(ended.StartedAt.Time) {
+			t.Errorf("UpdateQueryExecution(%q) returned status %q, finished_at %v, error %v", status, ended.Status, ended.FinishedAt, err)
+		}
 	}
 
 	// running → cancelled.
@@ -437,8 +448,8 @@ func TestWorkbenchExecutions(t *testing.T) {
 	page, err := f.r.ListExecutionHistory(ctx, db.ListExecutionHistoryParams{
 		WorkspaceID: f.wsID(), UserID: f.ownerID(), Lim: 10,
 	})
-	if err != nil || len(page) != 4 {
-		t.Fatalf("history = %d, %v; want 4", len(page), err)
+	if err != nil || len(page) != 6 {
+		t.Fatalf("history = %d, %v; want 6", len(page), err)
 	}
 	if page[0].UserName == "" {
 		t.Fatal("history must include the runner name")
