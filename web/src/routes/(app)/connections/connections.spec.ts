@@ -43,6 +43,9 @@ function mockApi() {
 		http.get('/catalogs/{id}/bindings', ({ response }) =>
 			response(200).json([makeCatalogBinding({ id: 'b1', catalog_id: CATALOG })])
 		),
+		http.get('/catalog-connections/{id}/impact', ({ response }) =>
+			response(200).json({ catalogs: 1, bindings: 1, running_executions: 0 })
+		),
 		http.delete('/catalog-connections/{id}', ({ response }) => response(204).empty())
 	);
 }
@@ -106,12 +109,71 @@ describe('connections page', () => {
 		await screen.findByText('Warehouse');
 
 		await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+		// The dialog waits for the catalogs and the impact before confirming.
+		expect(await screen.findByText(/1 catalog\(s\) and their bindings/)).toBeTruthy();
 		await fireEvent.input(screen.getByLabelText('Type "Warehouse" to confirm'), {
 			target: { value: 'Warehouse' }
 		});
 		await fireEvent.click(screen.getByRole('button', { name: 'Remove connection' }));
 
 		await waitFor(() => expect(screen.queryByText('Warehouse')).toBeNull());
+	});
+
+	// #1164: the card's catalogs load in the background; a dialog opened before
+	// they arrive must not confirm without listing them.
+	it('waits for the card catalogs before the deletion can be confirmed', async () => {
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		server.use(
+			http.get('/connections/{connection_id}/catalogs', async ({ response }) => {
+				await gate;
+				return response(200).json([
+					makeCatalog({ id: CATALOG, connection_id: CONNECTION, name: 'lake' })
+				]);
+			})
+		);
+		render(ConnectionsPage);
+		await screen.findByText('Warehouse');
+		expect(screen.getByRole('status', { name: 'Loading catalogs' })).toBeTruthy();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+		const confirm = screen.getByRole('button', { name: 'Remove connection' }) as HTMLButtonElement;
+		await fireEvent.input(screen.getByLabelText('Type "Warehouse" to confirm'), {
+			target: { value: 'Warehouse' }
+		});
+		// The lookup has not answered yet: the name alone does not unlock it.
+		expect(confirm.disabled).toBe(true);
+
+		release();
+		expect(
+			await screen.findByText(/1 catalog\(s\) and their bindings will be removed: lake/)
+		).toBeTruthy();
+		expect(confirm.disabled).toBe(false);
+	});
+
+	// #1164: the impact endpoint is authoritative. An engine attached after the
+	// page loaded is not in the cached list, so removal stays blocked.
+	it('blocks removal when the fresh impact reports an engine', async () => {
+		server.use(
+			http.get('/catalog-connections/{id}/impact', ({ response }) =>
+				response(200).json({
+					engine: { id: ENGINE, name: 'warehouse' },
+					catalogs: 1,
+					bindings: 1,
+					running_executions: 0
+				})
+			)
+		);
+		render(ConnectionsPage);
+		await screen.findByText('Warehouse');
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+		expect(await screen.findByText('Its engine warehouse must be deleted first.')).toBeTruthy();
+		await fireEvent.input(screen.getByLabelText('Type "Warehouse" to confirm'), {
+			target: { value: 'Warehouse' }
+		});
+		const confirm = screen.getByRole('button', { name: 'Remove connection' }) as HTMLButtonElement;
+		expect(confirm.disabled).toBe(true);
 	});
 
 	it('has no standalone engine registration: a direct engine comes with its connection', async () => {

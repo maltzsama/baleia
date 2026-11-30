@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 
 import ConfirmDialog from './ConfirmDialog.svelte';
@@ -137,6 +138,105 @@ describe('ConfirmDialog', () => {
 		expect(onconfirm).toHaveBeenCalledOnce();
 		expect(await screen.findByText('Server rejected the delete')).toBeTruthy();
 		expect(screen.getByLabelText('Type "orders" to confirm')).toBeTruthy();
+	});
+
+	// #1164: the dialog asks for the consequences when it opens and will not
+	// confirm until they arrive; a failure keeps it locked with a retry.
+	it('loads the consequences on open and gates confirmation until they arrive', async () => {
+		let fail = true;
+		const loadConsequences = vi.fn(async () => {
+			if (fail) throw new Error('impact unavailable');
+			return ['2 binding(s) will be deprovisioned.'];
+		});
+		render(ConfirmDialog, {
+			props: {
+				open: true,
+				title: 'Delete catalog',
+				resourceName: 'orders',
+				confirmLabel: 'Delete',
+				typeToConfirm: true,
+				loadConsequences,
+				onconfirm: async () => {}
+			}
+		});
+
+		const confirm = screen.getByRole('button', { name: 'Delete' }) as HTMLButtonElement;
+		await fireEvent.input(screen.getByLabelText('Type "orders" to confirm'), {
+			target: { value: 'orders' }
+		});
+
+		expect(await screen.findByText('impact unavailable')).toBeTruthy();
+		expect(confirm.disabled).toBe(true);
+
+		fail = false;
+		await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		expect(await screen.findByText('2 binding(s) will be deprovisioned.')).toBeTruthy();
+		expect(confirm.disabled).toBe(false);
+	});
+
+	// #1164: a consequence can say the action cannot proceed yet.
+	it('keeps confirmation locked when the action is blocked', async () => {
+		render(ConfirmDialog, {
+			props: {
+				open: true,
+				title: 'Remove connection',
+				resourceName: 'orders',
+				confirmLabel: 'Remove connection',
+				typeToConfirm: true,
+				blocked: true,
+				consequences: ['Its engine warehouse must be deleted first.'],
+				onconfirm: async () => {}
+			}
+		});
+
+		await fireEvent.input(screen.getByLabelText('Type "orders" to confirm'), {
+			target: { value: 'orders' }
+		});
+		const confirm = screen.getByRole('button', {
+			name: 'Remove connection'
+		}) as HTMLButtonElement;
+		expect(confirm.disabled).toBe(true);
+	});
+
+	// #1164: a response from a previous open must not replace the current one.
+	it('ignores the consequences of a superseded open', async () => {
+		const resolvers: Array<(items: string[]) => void> = [];
+		const loadConsequences = () =>
+			new Promise<string[]>((resolve) => {
+				resolvers.push(resolve);
+			});
+		const view = render(ConfirmDialog, {
+			props: {
+				open: true,
+				title: 'Delete catalog',
+				resourceName: 'orders',
+				confirmLabel: 'Delete',
+				typeToConfirm: true,
+				loadConsequences,
+				onconfirm: async () => {}
+			}
+		});
+
+		// Close and reopen while the first load is still pending.
+		await view.rerender({ open: false });
+		await view.rerender({ open: true });
+		expect(resolvers).toHaveLength(2);
+
+		resolvers[1](['1 binding(s) will be deprovisioned.']);
+		expect(await screen.findByText('1 binding(s) will be deprovisioned.')).toBeTruthy();
+		await fireEvent.input(screen.getByLabelText('Type "orders" to confirm'), {
+			target: { value: 'orders' }
+		});
+		// The reopened dialog, not the one the closed render discarded.
+		const confirm = screen.getByRole('button', { name: 'Delete' }) as HTMLButtonElement;
+		expect(confirm.disabled).toBe(false);
+
+		// The stale response lands late and changes nothing.
+		resolvers[0](['0 binding(s) will be deprovisioned.']);
+		await tick();
+		expect(screen.queryByText('0 binding(s) will be deprovisioned.')).toBeNull();
+		expect(screen.getByText('1 binding(s) will be deprovisioned.')).toBeTruthy();
+		expect(confirm.disabled).toBe(false);
 	});
 
 	it('returns focus to the trigger after closing', async () => {

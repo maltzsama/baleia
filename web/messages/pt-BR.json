@@ -697,6 +697,8 @@
 	"onetimesecret_copy_this_secret_now": "Copie este segredo agora",
 	"confirmdialog_confirm": "Confirmar",
 	"confirmdialog_the_action_failed": "A ação falhou",
+	"confirmdialog_loading_consequences": "Verificando o que esta ação afeta…",
+	"confirmdialog_could_not_load_consequences": "Não foi possível verificar o que esta ação afeta",
 	"setup_admin_account": "Conta de administrador",
 	"setup_name_email_password": "Nome, e-mail e senha",
 	"setup_first_connection": "Primeira conexão",

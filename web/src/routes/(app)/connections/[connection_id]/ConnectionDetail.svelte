@@ -45,7 +45,6 @@
 	let conn = $state<CatalogConnection | null>(null);
 	let catalogs = $state<Catalog[]>([]);
 	let engines = $state<Engine[]>([]);
-	let impact = $state<CatalogConnectionImpact | null>(null);
 	let loading = $state(true);
 	let error = $state('');
 
@@ -78,16 +77,14 @@
 		try {
 			const nextConnection = await getConnection(id);
 			if (!active) return;
-			const [nextCatalogs, nextEngines, nextImpact] = await Promise.all([
+			const [nextCatalogs, nextEngines] = await Promise.all([
 				listConnectionCatalogs(id),
-				listEngines(),
-				getConnectionImpact(id)
+				listEngines()
 			]);
 			if (!active) return;
 			conn = nextConnection;
 			catalogs = nextCatalogs;
 			engines = nextEngines;
-			impact = nextImpact;
 			const federated = nextEngines.find((item) => item.class === 'federated');
 			if (federated) {
 				const supports = await bindingSupport(federated.id);
@@ -174,8 +171,7 @@
 		if (active) void goto(resolve('/connections'));
 	}
 
-	function consequences(): string[] {
-		if (!impact) return [];
+	function consequences(impact: CatalogConnectionImpact): string[] {
 		return [
 			impact.engine
 				? m.connections_detail_deletes_the_engine_and_its_catalogs({ name: impact.engine.name })
@@ -188,6 +184,14 @@
 				running_executions: impact.running_executions
 			})
 		];
+	}
+
+	/**
+	 * The delete dialog shows the impact as it is now, not as the page found
+	 * it (#1164).
+	 */
+	async function loadDeleteConsequences(): Promise<string[]> {
+		return consequences(await getConnectionImpact(connectionId));
 	}
 
 	onMount(() => {
@@ -372,6 +376,6 @@
 	resourceName={conn?.name ?? ''}
 	confirmLabel={m.connections_detail_delete_connection()}
 	typeToConfirm
-	consequences={consequences()}
+	loadConsequences={loadDeleteConsequences}
 	onconfirm={confirmDelete}
 />
