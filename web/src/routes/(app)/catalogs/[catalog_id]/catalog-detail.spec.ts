@@ -238,8 +238,10 @@ it('keeps unrelated pending requests after a failed refresh and retries without 
 	const second = { ...first, workspace_id: CURRENT, workspace_name: 'Second workspace' };
 	let refreshes = 0;
 	let approvals = 0;
+	let release = () => {};
+	const retryResponse = new Promise<void>((resolve) => (release = resolve));
 	server.use(
-		http.get('/catalog-grants', ({ response }) => {
+		http.get('/catalog-grants', async ({ response }) => {
 			refreshes += 1;
 			if (refreshes === 1) return response(200).json([first, second]);
 			if (refreshes === 2)
@@ -247,6 +249,7 @@ it('keeps unrelated pending requests after a failed refresh and retries without 
 					{ code: 'service_unavailable', message: 'unavailable' },
 					{ status: 503 }
 				);
+			await retryResponse;
 			return response(200).json([]);
 		}),
 		http.post('/catalog-grants/{workspace_id}/{catalog_id}/approve', ({ response }) => {
@@ -260,10 +263,51 @@ it('keeps unrelated pending requests after a failed refresh and retries without 
 	const retry = await screen.findByRole('button', { name: 'Try again' });
 	expect(screen.queryByText('First workspace')).toBeNull();
 	expect(screen.getByText('Second workspace')).toBeTruthy();
-	await fireEvent.click(retry);
+	const grant = screen.getByRole<HTMLButtonElement>('button', { name: 'Grant access' });
+	try {
+		await fireEvent.click(retry);
+		expect(grant.disabled).toBe(true);
+	} finally {
+		release();
+	}
 	await waitFor(() => expect(screen.queryByText('Second workspace')).toBeNull());
+	expect(grant.disabled).toBe(false);
 	expect(approvals).toBe(1);
 	expect(refreshes).toBe(3);
+});
+
+it('keeps the catalog available while pending access fails and retries in Access', async () => {
+	let attempts = 0;
+	server.use(
+		http.get('/catalog-grants', ({ response }) => {
+			if (++attempts === 1) return HttpResponse.error();
+			return response(200).json([]);
+		})
+	);
+	renderPage(CatalogDetailPage);
+	await screen.findByRole('heading', { name: 'old catalog' });
+	expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeTruthy();
+	await fireEvent.click(screen.getByRole('tab', { name: 'Access' }));
+	await fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+	expect(await screen.findByText('No grants')).toBeTruthy();
+	expect(attempts).toBe(2);
+});
+
+it('shows existing grants without a Revoke action when the catalog permits viewing only', async () => {
+	page.url.search = '?tab=access';
+	server.use(
+		http.get('/catalogs/{catalog_id}', ({ response }) =>
+			response(200).json(summary(OLD, { allowed_actions: ['view'] }))
+		),
+		http.get('/catalogs/{catalog_id}/grants', ({ response }) =>
+			response(200).json([
+				{ workspace: { id: CURRENT, name: 'Shared workspace' }, granted_at: '2026-01-01T00:00:00Z' }
+			])
+		)
+	);
+	renderPage(CatalogDetailPage);
+	expect(await screen.findByText('Shared workspace')).toBeTruthy();
+	expect(screen.queryByRole('button', { name: 'Revoke' })).toBeNull();
 });
 
 it('retries a failed Add binding lookup and uses the selected engine rules', async () => {
@@ -271,6 +315,7 @@ it('retries a failed Add binding lookup and uses the selected engine rules', asy
 	const first = makeEngine({ id: OLD, name: 'First engine' });
 	const second = makeEngine({ id: CURRENT, name: 'Second engine' });
 	let failed = false;
+	let successfulLookups = 0;
 	server.use(
 		http.get('/engines', ({ response }) => response(200).json([first, second])),
 		http.get('/engines/{id}/binding-support', ({ params, response }) => {
@@ -281,6 +326,7 @@ it('retries a failed Add binding lookup and uses the selected engine rules', asy
 					{ status: 503 }
 				);
 			}
+			if (params.id === CURRENT) successfulLookups += 1;
 			return response(200).json({
 				testdb: makeBindingSupport({
 					protected_key_patterns: params.id === CURRENT ? ['*password*'] : []
@@ -291,9 +337,14 @@ it('retries a failed Add binding lookup and uses the selected engine rules', asy
 	renderPage(CatalogDetailPage);
 	await fireEvent.click(await screen.findByRole('button', { name: 'Add binding' }));
 	const dialog = within(await screen.findByRole('dialog', { name: 'Add binding' }));
-	await fireEvent.click(await dialog.findByRole('button', { name: 'Try again' }));
+	const retry = await dialog.findByRole('button', { name: 'Try again' });
 	const engine = await dialog.findByRole('combobox', { name: 'Engine' });
-	await fireEvent.change(engine, { target: { value: CURRENT } });
+	expect((engine as HTMLSelectElement).value).toBe(CURRENT);
+	expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Bind' }).disabled).toBe(false);
+	await fireEvent.click(retry);
+	await dialog.findByRole('option', { name: 'First engine' });
+	expect((engine as HTMLSelectElement).value).toBe(CURRENT);
+	expect(successfulLookups).toBe(1);
 	await fireEvent.click(dialog.getByRole('button', { name: 'Add row' }));
 	const key = dialog.getByPlaceholderText('key');
 	await fireEvent.input(key, { target: { value: 'connection-password' } });

@@ -125,6 +125,7 @@
 	let grantError = $state('');
 	let revokeOpen = $state(false);
 	let revokeWorkspace = $state<CatalogGrant['workspace'] | null>(null);
+	let revoking = $state(false);
 
 	// Two-party flow: pending requests for this catalog and the discoverable flag.
 	let pending = $state<components['schemas']['CatalogGrantItem'][]>([]);
@@ -139,6 +140,7 @@
 	let active = true;
 
 	const canManageGrants = $derived(can(catalog, 'grant'));
+	const grantBusy = $derived(acting || refreshingPending || granting || revoking);
 	const providerKind = $derived(catalog?.provider_kind ?? '');
 	const federated = $derived(engines.filter((engine) => engine.class === 'federated'));
 	const support = $derived(supports[addEngineId] ?? {});
@@ -172,27 +174,16 @@
 		try {
 			const nextCatalog = await getCatalog(id);
 			if (!active) return;
-			const [
-				nextEngines,
-				nextBindings,
-				nextRuns,
-				nextGrants,
-				nextImpact,
-				pendingRes,
-				nextWorkspaces
-			] = await Promise.all([
-				listEngines(),
-				listCatalogBindings(id),
-				listSyncRuns(id),
-				catalogGrants(id),
-				catalogImpact(id),
-				nextCatalog.allowed_actions?.includes('grant')
-					? client.GET('/catalog-grants', { params: { query: { catalog_id: id } } })
-					: undefined,
-				listGrantableWorkspaces()
-			]);
+			const [nextEngines, nextBindings, nextRuns, nextGrants, nextImpact, nextWorkspaces] =
+				await Promise.all([
+					listEngines(),
+					listCatalogBindings(id),
+					listSyncRuns(id),
+					catalogGrants(id),
+					catalogImpact(id),
+					listGrantableWorkspaces()
+				]);
 			if (!active) return;
-			if (pendingRes?.error) throw pendingRes.error;
 			catalog = nextCatalog;
 			engines = nextEngines;
 			bindings = nextBindings;
@@ -200,7 +191,6 @@
 			grants = nextGrants;
 			impact = nextImpact;
 			discoverable = nextCatalog.discoverable ?? false;
-			pending = (pendingRes?.data ?? []).filter((item) => item.state === 'pending');
 			workspaces = nextWorkspaces.map((workspace) => ({
 				id: workspace.id,
 				name: workspace.name
@@ -209,6 +199,7 @@
 			tab =
 				availableTabs(nextCatalog.table_health).find((item) => item === requested) ?? 'overview';
 			if (requested === 'maintenance' && tab !== requested) selectTab(tab);
+			if (canManageGrants) void refreshPending(false);
 		} catch (e) {
 			if (active) error = apiErrorMessage(e);
 		} finally {
@@ -259,19 +250,17 @@
 		if (addSupportLoading) return;
 		addSupportLoading = true;
 		addSupportError = '';
-		try {
-			const results = await Promise.allSettled(
-				federated.map((engine) => loadEngineSupport(engine.id))
-			);
-			if (!active || !addOpen) return;
-			const failed = results.find((result) => result.status === 'rejected');
-			if (failed) throw failed.reason;
+		const results = await Promise.allSettled(
+			federated.map((engine) => loadEngineSupport(engine.id))
+		);
+		if (!active) return;
+		addSupportLoading = false;
+		if (!addOpen) return;
+		const failed = results.find((result) => result.status === 'rejected');
+		if (failed) addSupportError = apiErrorMessage(failed.reason);
+		if (!addEngineId) {
 			addEngineId = bindableEngines[0]?.id ?? '';
 			addConnector = support[providerKind]?.connectors[0] ?? '';
-		} catch (e) {
-			if (active) addSupportError = apiErrorMessage(e);
-		} finally {
-			if (active) addSupportLoading = false;
 		}
 	}
 
@@ -285,7 +274,7 @@
 	}
 
 	async function submitAdd() {
-		if (addSupportLoading || addSupportError) return;
+		if (!support[providerKind]) return;
 		if (!catalog || !addEngineId || !addName || !addConnector) {
 			addError = m.catalogs_choose_an_engine_connector_and_name();
 			return;
@@ -519,7 +508,7 @@
 	}
 
 	async function submitGrant() {
-		if (!grantWorkspaceId) return;
+		if (!canManageGrants || grantBusy || !grantWorkspaceId) return;
 		const id = catalogId;
 		granting = true;
 		grantError = '';
@@ -536,9 +525,15 @@
 	}
 
 	async function revoke(workspaceId: string) {
+		if (!canManageGrants || grantBusy) return;
 		const id = catalogId;
-		await revokeCatalog(workspaceId, id);
-		if (active) grants = await catalogGrants(id);
+		revoking = true;
+		try {
+			await revokeCatalog(workspaceId, id);
+			if (active) grants = await catalogGrants(id);
+		} finally {
+			revoking = false;
+		}
 	}
 
 	async function toggleDiscoverable() {
@@ -559,18 +554,18 @@
 		}
 	}
 
-	async function refreshPending() {
-		if (refreshingPending) return;
+	async function refreshPending(includeGrants: boolean) {
+		if (!canManageGrants || refreshingPending || granting || revoking) return;
 		const id = catalogId;
 		refreshingPending = true;
 		pendingError = '';
 		try {
 			const [pendingResult, grantsResult] = await Promise.allSettled([
 				client.GET('/catalog-grants', { params: { query: { catalog_id: id } } }),
-				catalogGrants(id)
+				includeGrants ? catalogGrants(id) : undefined
 			]);
 			if (!active) return;
-			if (grantsResult.status === 'fulfilled') grants = grantsResult.value;
+			if (grantsResult.status === 'fulfilled' && grantsResult.value) grants = grantsResult.value;
 			if (pendingResult.status === 'rejected') throw pendingResult.reason;
 			if (pendingResult.value.error) throw pendingResult.value.error;
 			pending = (pendingResult.value.data ?? []).filter((item) => item.state === 'pending');
@@ -583,7 +578,7 @@
 	}
 
 	async function actOnPending(item: components['schemas']['CatalogGrantItem'], approve: boolean) {
-		if (acting || refreshingPending) return;
+		if (!canManageGrants || grantBusy) return;
 		acting = true;
 		try {
 			const { error: err } = approve
@@ -599,7 +594,7 @@
 				return;
 			}
 			pending = pending.filter((request) => request.workspace_id !== item.workspace_id);
-			await refreshPending();
+			await refreshPending(true);
 		} catch (e) {
 			if (active) toasts.error(apiErrorMessage(e));
 		} finally {
@@ -916,7 +911,7 @@
 					{m.catalogs_detail_workspaces_granted_this_catalog_owners_and()}
 				</p>
 				{#if canManageGrants}
-					<Button variant="primary" onclick={() => (grantOpen = true)}
+					<Button variant="primary" disabled={grantBusy} onclick={() => (grantOpen = true)}
 						>{m.catalogs_detail_grant_access()}</Button
 					>
 				{/if}
@@ -934,8 +929,13 @@
 					<label for="discoverable">{m.catalogs_detail_discoverable()}</label>
 				</div>
 			{/if}
-			{#if pendingError}
-				<ErrorState message={pendingError} onretry={refreshPending} />
+			{#if refreshingPending}
+				<p role="status" class="mb-2 text-[12px]">{m.common_loading_2()}</p>
+			{:else if pendingError}
+				<ErrorState
+					message={pendingError}
+					onretry={grantBusy ? undefined : () => void refreshPending(true)}
+				/>
 			{/if}
 			{#if pending.length > 0}
 				<h2 class="mb-2 text-[12px] font-semibold">{m.settings_workspaces_detail_pending()}</h2>
@@ -949,14 +949,14 @@
 										<button
 											type="button"
 											class="mr-3 hover:underline disabled:opacity-50"
-											disabled={acting || refreshingPending}
+											disabled={grantBusy}
 											onclick={() => actOnPending(item, true)}
 											>{m.settings_workspaces_detail_approve()}</button
 										>
 										<button
 											type="button"
 											class="text-danger hover:underline disabled:opacity-50"
-											disabled={acting || refreshingPending}
+											disabled={grantBusy}
 											onclick={() => actOnPending(item, false)}
 											>{m.settings_workspaces_detail_decline()}</button
 										>
@@ -967,12 +967,12 @@
 					</table>
 				</div>
 			{/if}
-			{#if grants.length === 0 && pending.length === 0}
+			{#if grants.length === 0 && pending.length === 0 && !pendingError && !refreshingPending}
 				<EmptyState
 					title={m.catalogs_detail_no_grants()}
 					description={m.catalogs_detail_no_workspace_has_access_to_this()}
 				/>
-			{:else}
+			{:else if grants.length > 0}
 				<div class="overflow-x-auto rounded-lg border border-border bg-bg-panel">
 					<table class="w-full text-left text-[11px]">
 						<thead
@@ -981,7 +981,9 @@
 							<tr>
 								<th class="px-3 py-2">{m.catalogs_detail_workspace()}</th>
 								<th class="px-3 py-2">{m.catalogs_detail_granted()}</th>
-								<th class="px-3 py-2 text-right">{m.catalogs_detail_actions()}</th>
+								{#if canManageGrants}
+									<th class="px-3 py-2 text-right">{m.catalogs_detail_actions()}</th>
+								{/if}
 							</tr>
 						</thead>
 						<tbody>
@@ -989,18 +991,21 @@
 								<tr class="border-b border-border/60 last:border-b-0">
 									<td class="px-3 py-1.5">{grant.workspace.name}</td>
 									<td class="px-3 py-1.5"><RelativeTime at={grant.granted_at} /></td>
-									<td class="px-3 py-1.5 text-right">
-										<button
-											type="button"
-											class="text-danger hover:underline"
-											onclick={() => {
-												revokeWorkspace = grant.workspace;
-												revokeOpen = true;
-											}}
-										>
-											{m.catalogs_detail_revoke()}
-										</button>
-									</td>
+									{#if canManageGrants}
+										<td class="px-3 py-1.5 text-right">
+											<button
+												type="button"
+												class="text-danger hover:underline disabled:opacity-50"
+												disabled={grantBusy}
+												onclick={() => {
+													revokeWorkspace = grant.workspace;
+													revokeOpen = true;
+												}}
+											>
+												{m.catalogs_detail_revoke()}
+											</button>
+										</td>
+									{/if}
 								</tr>
 							{/each}
 						</tbody>
@@ -1046,7 +1051,8 @@
 			<ErrorState message={addSupportError} onretry={loadAddSupport} />
 		{:else if bindableEngines.length === 0}
 			<EmptyState title={m.catalogs_no_compatible_binding_engines()} />
-		{:else}
+		{/if}
+		{#if bindableEngines.length > 0}
 			<Select
 				label={m.common_engine()}
 				bind:value={addEngineId}
@@ -1076,7 +1082,7 @@
 			<Button
 				variant="primary"
 				loading={adding}
-				disabled={adding || addSupportLoading || !!addSupportError || !addEngineId}
+				disabled={adding || !addEngineId}
 				onclick={submitAdd}>{m.catalogs_bind()}</Button
 			>
 		</div>
@@ -1142,7 +1148,7 @@
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
 			<Button onclick={() => (grantOpen = false)} disabled={granting}>{m.common_cancel()}</Button>
-			<Button variant="primary" loading={granting} disabled={granting} onclick={submitGrant}
+			<Button variant="primary" loading={granting} disabled={grantBusy} onclick={submitGrant}
 				>{m.common_grant()}</Button
 			>
 		</div>
