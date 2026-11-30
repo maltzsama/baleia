@@ -1,7 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { HttpResponse } from 'msw';
+import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { authStore } from '$lib/stores/auth.svelte';
+import * as catalogs from '$lib/catalogs/admin';
 import { http, server } from '../../../test/server';
 import { makeCatalog, makeMe } from '../../../test/factories';
 import CatalogsPage from './+page.svelte';
@@ -93,5 +95,45 @@ describe('catalogs page empty states', () => {
 		expect(await screen.findByText('No catalog matches these filters')).toBeTruthy();
 		await fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
 		expect(await screen.findByText('lake')).toBeTruthy();
+	});
+});
+
+// #1167: a slower load for an earlier filter must not replace the newer one.
+describe('catalogs page overlapping loads', () => {
+	it('lets only the latest load update the list', async () => {
+		let release = () => {};
+		const first = new Promise<void>((resolve) => (release = resolve));
+		let calls = 0;
+		server.use(
+			http.get('/catalogs', async ({ response }) => {
+				if (++calls === 1) {
+					await first;
+					return response(200).json([summary({ id: 'c1', name: 'old result' })]);
+				}
+				return response(200).json([summary({ id: 'c2', name: 'new result' })]);
+			}),
+			http.get('/engines', ({ response }) => response(200).json([]))
+		);
+		const list = vi.spyOn(catalogs, 'listCatalogs');
+		try {
+			render(CatalogsPage);
+			await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+
+			await fireEvent.click(screen.getByRole('checkbox'));
+			expect(await screen.findByText('new result')).toBeTruthy();
+
+			// The earlier request finishes last and must change nothing.
+			release();
+			await list.mock.results[0].value;
+			// Let the component's own continuation and DOM flush run.
+			await tick();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			await tick();
+			expect(screen.queryByText('old result')).toBeNull();
+			expect(screen.getByText('new result')).toBeTruthy();
+		} finally {
+			release();
+			list.mockRestore();
+		}
 	});
 });
