@@ -220,6 +220,7 @@
 	"common_description": "Descrição",
 	"components_header_description_optional": "Descrição (opcional)",
 	"content_spaces_destination_space": "Espaço de destino",
+	"content_spaces_no_editable_destination": "Nenhum outro espaço que você possa editar está disponível como destino.",
 	"identity_identityproviderform_directory_group": "Grupo do diretório",
 	"components_queryeditor_discard": "Descartar",
 	"ui_toast_dismiss_notification": "Dispensar notificação",

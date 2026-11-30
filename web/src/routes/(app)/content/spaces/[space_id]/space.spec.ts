@@ -1,9 +1,12 @@
 import { HttpResponse } from 'msw';
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { page } from '$app/state';
+import { goto } from '$app/navigation';
 import { workspaceStore } from '$lib/stores/workspace.svelte';
 import { http, server } from '../../../../../test/server';
 import {
+	makeFolder,
 	makeSavedQuery,
 	makeSemanticModel,
 	makeSpace,
@@ -12,18 +15,37 @@ import {
 
 const WS = '00000000-0000-0000-0000-000000000001';
 const SPACE = '00000000-0000-0000-0000-000000000006';
+const F1 = '00000000-0000-0000-0000-0000000000f1';
 
-vi.mock('$app/state', () => {
-	const id = '00000000-0000-0000-0000-000000000006';
+vi.mock('$app/state', async () => {
+	const { SvelteURL } = await import('svelte/reactivity');
+	const url = new SvelteURL(`http://localhost/content/spaces/00000000-0000-0000-0000-000000000006`);
 	return {
-		page: { url: new URL(`http://localhost/content/spaces/${id}`), params: { space_id: id } }
+		page: {
+			url,
+			get params() {
+				return { space_id: url.pathname.split('/')[3] };
+			}
+		}
 	};
 });
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 
 import SpacePage from './+page.svelte';
 
-function useBackend(options: { metricsFail?: boolean; modelsFail?: boolean; queries?: boolean }) {
+const nav = vi.mocked(goto);
+
+function useBackend(
+	options: {
+		metricsFail?: boolean;
+		modelsFail?: boolean;
+		queries?: boolean;
+		queryRows?: ReturnType<typeof makeSavedQuery>[];
+		folders?: ReturnType<typeof makeFolder>[];
+	} = {}
+) {
 	let metricsFail = !!options.metricsFail;
+	const folders = options.folders ?? [];
 	server.use(
 		http.get('/workspaces', ({ response }) => response(200).json([makeWorkspace({ id: WS })])),
 		http.get('/workspaces/{id}/spaces', ({ response }) =>
@@ -31,10 +53,15 @@ function useBackend(options: { metricsFail?: boolean; modelsFail?: boolean; quer
 		),
 		http.get('/workspaces/{id}/queries', ({ response }) =>
 			response(200).json(
-				options.queries ? [makeSavedQuery({ name: 'Weekly revenue', space_id: SPACE })] : []
+				options.queryRows ??
+					(options.queries ? [makeSavedQuery({ name: 'Weekly revenue', space_id: SPACE })] : [])
 			)
 		),
-		http.get('/workspaces/{id}/folders', ({ response }) => response(200).json([])),
+		http.get('/workspaces/{id}/folders', ({ response }) => response(200).json(folders)),
+		http.delete('/workspaces/{id}/folders/{folder_id}', ({ response }) => {
+			folders.length = 0;
+			return response(204).empty();
+		}),
 		http.get('/workspaces/{id}/semantic/metrics', ({ response }) =>
 			metricsFail ? HttpResponse.error() : response(200).json([])
 		),
@@ -51,10 +78,21 @@ function useBackend(options: { metricsFail?: boolean; modelsFail?: boolean; quer
 	};
 }
 
+beforeEach(() => {
+	page.url.pathname = `/content/spaces/${SPACE}`;
+	page.url.search = '';
+	workspaceStore.select(makeWorkspace({ id: WS }));
+	// The mocked navigation moves the mocked URL, so the view follows it.
+	nav.mockReset();
+	nav.mockImplementation(async (url) => {
+		const next = new URL(String(url), 'http://localhost');
+		page.url.pathname = next.pathname as typeof page.url.pathname;
+		page.url.search = next.search;
+	});
+});
+
 // #460: a failed metric or model lookup is shown, never read as empty.
 describe('space page', () => {
-	beforeEach(() => workspaceStore.select(makeWorkspace({ id: WS })));
-
 	it('shows a metrics failure, keeps the models and retries', async () => {
 		const backend = useBackend({ metricsFail: true });
 		render(SpacePage);
@@ -84,5 +122,69 @@ describe('space page', () => {
 		render(SpacePage);
 
 		expect(await screen.findByText('Nothing here')).toBeTruthy();
+	});
+});
+
+// #1169: the folder is the URL's, and the URL keeps the other parameters.
+describe('space folder navigation', () => {
+	const folderQueries = [
+		makeSavedQuery({ id: 'q-root', name: 'Root query', space_id: SPACE, folder_id: null }),
+		makeSavedQuery({ id: 'q-f1', name: 'Report query', space_id: SPACE, folder_id: F1 })
+	];
+
+	it('follows the folder in the URL and keeps the other parameters', async () => {
+		useBackend({
+			folders: [makeFolder({ id: F1, name: 'Reports', space_id: SPACE })],
+			queryRows: folderQueries
+		});
+		page.url.search = '?tab=queries';
+		render(SpacePage);
+
+		expect(await screen.findByText('Root query')).toBeTruthy();
+		expect(screen.queryByText('Report query')).toBeNull();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Reports' }));
+		const target = String(nav.mock.calls.at(-1)?.[0]);
+		expect(target).toContain(`/content/spaces/${SPACE}`);
+		expect(target).toContain('tab=queries');
+		expect(target).toContain(`folder=${F1}`);
+		expect(page.url.search).toBe(`?tab=queries&folder=${F1}`);
+		expect(await screen.findByText('Report query')).toBeTruthy();
+
+		// A same-route navigation (back, or a pasted link) changes the view.
+		page.url.search = '?tab=queries';
+		expect(await screen.findByText('Root query')).toBeTruthy();
+		expect(screen.queryByText('Report query')).toBeNull();
+	});
+
+	it('returns to the space root when the active folder is deleted', async () => {
+		useBackend({
+			folders: [makeFolder({ id: F1, name: 'Reports', space_id: SPACE })],
+			queryRows: folderQueries
+		});
+		page.url.search = `?folder=${F1}`;
+		render(SpacePage);
+		expect(await screen.findByText('Report query')).toBeTruthy();
+
+		await fireEvent.click(screen.getByTitle('Delete folder'));
+		const dialog = within(await screen.findByRole('dialog', { name: 'Delete folder' }));
+		await fireEvent.click(dialog.getByRole('button', { name: 'Delete' }));
+
+		expect(await screen.findByText('Root query')).toBeTruthy();
+		await waitFor(() => expect(page.url.search).toBe(''));
+	});
+
+	it('says there is nowhere to move a folder and blocks the move', async () => {
+		useBackend({ folders: [makeFolder({ id: F1, name: 'Reports', space_id: SPACE })] });
+		render(SpacePage);
+		await screen.findByText('Reports');
+
+		await fireEvent.click(screen.getByTitle('Move folder'));
+		const dialog = within(await screen.findByRole('dialog', { name: 'Move folder' }));
+		expect(
+			dialog.getByText('No other space you can edit is available as a destination.')
+		).toBeTruthy();
+		const move = dialog.getByRole('button', { name: 'Move' }) as HTMLButtonElement;
+		expect(move.disabled).toBe(true);
 	});
 });
