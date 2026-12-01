@@ -754,4 +754,17 @@ describe('QueryEditor', () => {
 		const content = document.querySelector('.cm-content') as HTMLElement;
 		await waitFor(() => expect(content.textContent).toContain('date_trunc()'));
 	});
+
+	it('applies the syntax theme chosen in the profile (#1188)', async () => {
+		localStorage.setItem('baleia.workbench.editor-theme', 'dracula');
+		mockWorkbench();
+		render(QueryEditor);
+		await screen.findByText('trino · trino');
+
+		// Dracula's keyword pink only reaches the page when its installed
+		// palette is the one the editor applied; the follow-app default (GitHub
+		// light) never injects it, so this fails if the saved choice is ignored.
+		const styles = [...document.querySelectorAll('style')].map((style) => style.textContent ?? '');
+		expect(styles.some((css) => css.includes('#ff79c6'))).toBe(true);
+	});
 });

@@ -80,4 +80,18 @@ describe('profile page', () => {
 		expect(authStore.user?.features).toEqual(me.features);
 		expect(authStore.user?.personal_workspace_id).toBe(me.personal_workspace_id);
 	});
+
+	it('remembers the editor syntax theme chosen in the profile (#1188)', async () => {
+		localStorage.clear();
+		renderPage(Page, { me: makeMe() });
+
+		const select = screen.getByLabelText('Syntax theme') as HTMLSelectElement;
+		expect(select.value).toBe('follow-app');
+		// The preview is a real read-only editor wearing the installed theme.
+		expect(screen.getByTestId('theme-preview').querySelector('.cm-editor')).toBeTruthy();
+
+		await fireEvent.change(select, { target: { value: 'dracula' } });
+
+		expect(localStorage.getItem('baleia.workbench.editor-theme')).toBe('dracula');
+	});
 });

@@ -13,7 +13,6 @@
 	import { EditorState, Compartment, Prec } from '@codemirror/state';
 	import { indentWithTab } from '@codemirror/commands';
 	import { sql as sqlLanguage } from '@maltzsama/lang-sql';
-	import { oneDark } from '@codemirror/theme-one-dark';
 	import { autocompletion, closeCompletion } from '@codemirror/autocomplete';
 
 	import { apiErrorMessage, client } from '$lib/api/client';
@@ -33,6 +32,7 @@
 	import SplitHandle from '$lib/workbench/SplitHandle.svelte';
 	import MenuButton from '$lib/ui/MenuButton.svelte';
 	import { SPLIT_DEFAULT, loadSplit } from '$lib/workbench/split';
+	import { DEFAULT_THEME, loadTheme, resolveTheme } from '$lib/workbench/theme';
 	import {
 		codemirrorDialect,
 		loadDialect,
@@ -105,6 +105,9 @@
 	let cursorCol = $state(1);
 	// The results area's share of the workbench height, resizable (#395).
 	let resultsPct = $state(browser ? loadSplit() : SPLIT_DEFAULT);
+	// The editor's syntax theme (#1188) is chosen in the profile and read on
+	// mount: the workbench itself does not change it.
+	const themeId = browser ? loadTheme() : DEFAULT_THEME;
 	let rootEl: HTMLDivElement | undefined = $state();
 
 	const workspaceId = $derived(workspaceStore.current?.id || '');
@@ -717,6 +720,11 @@
 
 		const extensions = [
 			basicSetup,
+			// The base theme tints the active line (#cceeff44 in light mode); over
+			// an installed palette that tint drops some tokens below WCAG AA
+			// (GitHub light's keyword goes 4.57:1 -> 4.33:1), so the line keeps
+			// the theme's own background and the gutter carries the cue (#1188).
+			EditorView.theme({ '&.cm-editor .cm-activeLine': { backgroundColor: 'transparent' } }),
 			// The run keys outrank basicSetup's defaultKeymap, which binds
 			// Mod-Enter to insertBlankLine: it won, and ⌘/Ctrl+Enter only added
 			// a line (#395).
@@ -770,7 +778,7 @@
 			}),
 			signatureHelp(() => completionScope),
 			EditorView.contentAttributes.of({ 'aria-label': m.components_queryeditor_sql_editor() }),
-			themeCompartment.of(dark ? oneDark : []),
+			themeCompartment.of(resolveTheme(themeId, dark)),
 			EditorView.updateListener.of((update) => {
 				if (update.docChanged) {
 					scheduleSqlSync();
@@ -809,9 +817,13 @@
 		};
 	});
 
+	// Switching app mode or theme re-colors the editor without remounting it
+	// (#1188): the compartment swaps the extensions, the view and its undo
+	// history stay.
 	$effect(() => {
+		const theme = resolveTheme(themeId, dark);
 		if (editorView) {
-			editorView.dispatch({ effects: themeCompartment.reconfigure(dark ? oneDark : []) });
+			editorView.dispatch({ effects: themeCompartment.reconfigure(theme) });
 		}
 	});
 
