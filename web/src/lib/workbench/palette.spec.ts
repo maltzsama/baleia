@@ -106,6 +106,17 @@ describe('command palette', () => {
 		await fireEvent.keyDown(input, { key: 'Enter' });
 		await waitFor(() => expect(run).toHaveBeenCalledOnce());
 	});
+	it('asks a quick-only provider in quick mode (#1183)', async () => {
+		const search = vi.fn(() => [
+			{ id: 'q', label: 'Revenue', group: 'Saved queries', run: vi.fn() }
+		]);
+		registerProvider({ id: 'queries', label: 'Saved queries', quickOnly: true, search });
+
+		render(CommandPalette, { props: { open: true, mode: 'quick' } });
+
+		expect(await screen.findByText('Revenue')).toBeTruthy();
+		expect(search).toHaveBeenCalled();
+	});
 	it('does not surface a rejecting provider as an unhandled rejection (#1183)', async () => {
 		const run = vi.fn(() => Promise.reject(new Error('provider failed')));
 		registerProvider({

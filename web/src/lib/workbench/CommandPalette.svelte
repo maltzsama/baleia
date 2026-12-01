@@ -56,7 +56,7 @@
 		const q = query.trim();
 		const selected =
 			mode === 'quick'
-				? providersList().filter((p) => p.quick)
+				? providersList().filter((p) => p.quick || p.quickOnly)
 				: providersList().filter((p) => !p.quickOnly);
 		const current = ++generation;
 		// #1183: the visible items belong to the previous query until the
