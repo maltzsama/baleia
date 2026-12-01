@@ -84,4 +84,41 @@ describe('command palette', () => {
 		await waitFor(() => expect(beta).toHaveBeenCalledOnce());
 		expect(alpha).not.toHaveBeenCalled();
 	});
+	// #1183: the results are debounced, so Enter must not run the previous query's item.
+	it('does not run a stale item while the new query is still debounced (#1183)', async () => {
+		const run = vi.fn();
+		registerProvider({
+			id: 'test',
+			label: 'Test',
+			search: (query) => [
+				{ id: `alpha-${query}`, label: query ? `Alpha ${query}` : 'Alpha', group: 'Test', run }
+			]
+		});
+		render(CommandPalette, { props: { open: true } });
+		expect(await screen.findByText('Alpha')).toBeTruthy();
+
+		const input = screen.getByRole('combobox', { name: 'Command palette' });
+		await fireEvent.input(input, { target: { value: 'beta' } });
+		await fireEvent.keyDown(input, { key: 'Enter' });
+		expect(run).not.toHaveBeenCalled();
+
+		expect(await screen.findByText('Alpha beta')).toBeTruthy();
+		await fireEvent.keyDown(input, { key: 'Enter' });
+		await waitFor(() => expect(run).toHaveBeenCalledOnce());
+	});
+	it('does not surface a rejecting provider as an unhandled rejection (#1183)', async () => {
+		const run = vi.fn(() => Promise.reject(new Error('provider failed')));
+		registerProvider({
+			id: 'broken',
+			label: 'Broken',
+			search: () => [{ id: 'broken', label: 'Broken item', group: 'Test', run }]
+		});
+		render(CommandPalette, { props: { open: true } });
+		expect(await screen.findByText('Broken item')).toBeTruthy();
+
+		await fireEvent.keyDown(screen.getByRole('combobox', { name: 'Command palette' }), {
+			key: 'Enter'
+		});
+		await waitFor(() => expect(run).toHaveBeenCalledOnce());
+	});
 });
