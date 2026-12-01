@@ -3,6 +3,7 @@
 	import RightSidebar from './RightSidebar.svelte';
 	import QueryEditor from './QueryEditor.svelte';
 	import type { TableRef } from '$lib/metadata/client';
+	import { editor } from '$lib/stores/editor.svelte';
 	import { m } from '$lib/paraglide/messages';
 	import { browser } from '$app/environment';
 	import PanelResizer from '$lib/ui/PanelResizer.svelte';
@@ -25,6 +26,7 @@
 		bind:collapsed={leftCollapsed}
 		bind:activeTab={sidebarTab}
 		onSelectTable={(table) => (selectedTable = table)}
+		onGenerateSql={(kind, target) => editor.generateSql(kind, target)}
 		width={leftWidth}
 	/>
 	{#if !leftCollapsed}

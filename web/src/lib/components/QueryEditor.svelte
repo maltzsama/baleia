@@ -13,10 +13,11 @@
 	import { EditorState, Compartment, Prec } from '@codemirror/state';
 	import { indentWithTab } from '@codemirror/commands';
 	import { sql as sqlLanguage } from '@maltzsama/lang-sql';
-	import { autocompletion, closeCompletion } from '@codemirror/autocomplete';
+	import { autocompletion, closeCompletion, snippet } from '@codemirror/autocomplete';
 
 	import { apiErrorMessage, client } from '$lib/api/client';
-	import { editor } from '$lib/stores/editor.svelte';
+	import { editor, type EditorGenerate } from '$lib/stores/editor.svelte';
+	import { toasts } from '$lib/ui/toast.svelte';
 	import { authStore } from '$lib/stores/auth.svelte';
 	import { savedQueries, type SavedQuery } from '$lib/stores/savedQueries.svelte';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
@@ -42,9 +43,10 @@
 		type Engine,
 		type WorkspaceTarget
 	} from '$lib/engines/client';
-	import { loadNamespaces } from '$lib/metadata/client';
+	import { loadNamespaces, loadTable } from '$lib/metadata/client';
 	import { searchPaletteProvider } from '$lib/search/palette';
 	import { sqlCompletionSources, type CompletionScope } from '$lib/workbench/sqlCompletion';
+	import { generateDml, stripSnippet } from '$lib/workbench/sqlTemplates';
 	import { signatureHelp } from '$lib/workbench/signatureHelp';
 	import { statementSpanAt } from '$lib/workbench/sqlContext';
 	import { TABLE_DRAG_TYPE } from '$lib/workbench/tableDrag';
@@ -842,6 +844,69 @@
 		});
 		editorView.focus();
 	});
+
+	// "Generate SQL" from a table's context menu (#1190): the metadata list
+	// names the table; the editor resolves the columns, quotes for the active
+	// tab's dialect and inserts a snippet at the cursor.
+	$effect(() => {
+		const request = editor.pendingGenerate;
+		if (!request) return;
+		// One-shot: consume it before the metadata load, so a remount (or a
+		// second editor) never replays the request (#1190).
+		editor.consumeGenerate(request.seq);
+		void applyGeneratedSql(request);
+	});
+
+	async function applyGeneratedSql(request: EditorGenerate) {
+		// The tab or the whole tab set changed before the request ran.
+		if (editor.activeId !== request.tabId) return;
+		const tabId = request.tabId;
+		const generation = editor.generation;
+		const scope = completionScope;
+		let columns: string[] = [];
+		// Column metadata is best effort: without it the template still inserts,
+		// with placeholders, and the toast says why (#1190).
+		let metadataFailed = !scope;
+		if (scope) {
+			try {
+				// No binding id: the columns do not depend on which engine renders
+				// the table, and it may come from a catalog other than the tab's.
+				const detail = await loadTable(scope.workspaceId, request.target.tableId);
+				columns = detail.columns.map((column) => column.name);
+			} catch {
+				metadataFailed = true;
+			}
+		}
+		const { template, missingColumns } = generateDml(request.kind, request.target, {
+			dialect: scope?.cmDialect ?? codemirrorDialect(undefined),
+			upperCase: scope?.upperCase ?? true,
+			columns
+		});
+		// The tabs were replaced or the tab was closed/switched while the
+		// metadata loaded: never write the template into a different buffer.
+		if (editor.generation !== generation) return;
+		if (!isOpen(tabId) || editor.activeId !== tabId) return;
+		if (metadataFailed || missingColumns) {
+			toasts.error(m.components_datasourcetree_generate_sql_without_columns());
+		}
+		// A view-only tab (or a missing view) opens the statement in a new tab,
+		// keeping the source tab's target so a destructive statement is not run
+		// against the workspace default (#1190).
+		if (!editorView || activeTab.readOnly) {
+			flushSql();
+			editor.addTab({
+				sql: stripSnippet(template),
+				bindingId: activeTab.bindingId,
+				schema: activeTab.schema,
+				savedBindingId: activeTab.bindingId,
+				savedSchema: activeTab.schema
+			});
+			return;
+		}
+		const { from, to } = editorView.state.selection.main;
+		editorView.focus();
+		snippet(template)(editorView, null, from, to);
+	}
 
 	// "Re-run" from history (#36): run the tab the store opened.
 	let appliedRunSeq = 0;
