@@ -10,7 +10,7 @@
 	import Modal from '$lib/ui/Modal.svelte';
 	import Select from '$lib/ui/Select.svelte';
 	import type { Conflict } from './conflict';
-	import { slugify } from './slug';
+	import { SLUG_PATTERN, slugify } from './slug';
 
 	let {
 		open = $bindable(false),
@@ -49,6 +49,12 @@
 	let fieldError = $state<Record<string, string>>({});
 	let wasOpen = $state(false);
 
+	// The save button stays disabled until the slug matches the API pattern, so
+	// say what is wrong instead of leaving the button unexplained (#1185).
+	const slugError = $derived(
+		slugTouched && !SLUG_PATTERN.test(slug) ? m.workbench_savequerydialog_slug_invalid() : ''
+	);
+
 	$effect(() => {
 		// Reset only when the dialog opens, not when spaces/folders arrive late.
 		if (open && !wasOpen) {
@@ -76,7 +82,7 @@
 	}
 
 	async function save() {
-		if (!workspaceId || !name.trim() || !slug.trim()) return;
+		if (!workspaceId || !name.trim() || !SLUG_PATTERN.test(slug)) return;
 		saving = true;
 		error = '';
 		fieldError = {};
@@ -178,7 +184,7 @@
 		<Input
 			label={m.workbench_savequerydialog_slug()}
 			value={slug}
-			error={fieldError.slug}
+			error={fieldError.slug || slugError}
 			oninput={(e) => {
 				slugTouched = true;
 				slug = (e.target as HTMLInputElement).value;
@@ -214,7 +220,7 @@
 			<Button
 				variant="primary"
 				loading={saving}
-				disabled={saving || !name.trim() || !slug.trim()}
+				disabled={saving || !name.trim() || !SLUG_PATTERN.test(slug)}
 				onclick={save}
 			>
 				{m.common_save()}

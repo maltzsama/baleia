@@ -116,6 +116,36 @@ describe('save flow', () => {
 		expect(captured.body?.slug).toBe(slug.value);
 	});
 
+	it('explains an unusable slug instead of disabling Save silently (#1185)', async () => {
+		editor.resetTabs();
+		const tab = editor.addTab({ name: '月次売上', sql: 'SELECT 1' });
+
+		render(SaveQueryDialog, {
+			props: {
+				open: true,
+				tab,
+				workspaceId: WS,
+				spaces: [makeSpace({ id: 'sp1', my_role: 'manager' })],
+				folders: [],
+				onconflict: vi.fn(),
+				onsaved: vi.fn()
+			}
+		});
+
+		const slug = screen.getByLabelText('Slug *');
+		await fireEvent.input(slug, { target: { value: '' } });
+		expect(screen.getByText(/starting with a letter/)).toBeTruthy();
+		const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+		expect(save.disabled).toBe(true);
+
+		// Typing a usable slug clears the message and enables the button.
+		await fireEvent.input(slug, { target: { value: 'monthly_revenue' } });
+		expect(screen.queryByText(/starting with a letter/)).toBeNull();
+		expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(
+			false
+		);
+	});
+
 	it('Overwrite re-sends the update with the current version', async () => {
 		const tab = savedTab();
 		const captured: { body: Record<string, unknown> | null } = { body: null };
