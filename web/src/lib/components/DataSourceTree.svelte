@@ -27,6 +27,7 @@
 		type TableRef
 	} from '$lib/metadata/client';
 	import { parseSearchFilters } from '$lib/metadata/searchFilters';
+	import { TABLE_DRAG_TYPE } from '$lib/workbench/tableDrag';
 	import { unsupportedReason } from '$lib/metadata/unsupported';
 	import { searchTablesAndColumns } from '$lib/search/client';
 	import EmptyState from '$lib/ui/EmptyState.svelte';
@@ -473,6 +474,38 @@
 			.join(', ');
 	}
 
+	// A table dragged into the editor inserts the name the engine answers to:
+	// catalog, namespace and table, as a query would write them (#1189).
+	function queryCatalogName(catalog: MetadataCatalog, engineId?: string): string {
+		const binding = engineId
+			? catalog.bindings.find((item) => item.engine_id === engineId)
+			: catalog.bindings.find((item) => item.engine_catalog_name);
+		return binding?.engine_catalog_name || catalog.name;
+	}
+
+	function tableReference(
+		catalog: MetadataCatalog,
+		path: string[],
+		table: string,
+		engineId?: string
+	): string {
+		return [queryCatalogName(catalog, engineId), ...path, table].filter(Boolean).join('.');
+	}
+
+	function startTableDrag(
+		event: DragEvent,
+		catalog: MetadataCatalog,
+		path: string[],
+		table: string,
+		engineId?: string
+	) {
+		if (!event.dataTransfer) return;
+		// A dedicated type: only the editor handles it, so dropping elsewhere is a
+		// no-op instead of writing into whatever text field is under the pointer.
+		event.dataTransfer.effectAllowed = 'copy';
+		event.dataTransfer.setData(TABLE_DRAG_TYPE, tableReference(catalog, path, table, engineId));
+	}
+
 	// ── Engine grouping ──────────────────────────────────────────────────
 	type EngineGroup = { key: string; name: string; kind: string; catalogs: MetadataCatalog[] };
 	const engineGroups = $derived.by(() => {
@@ -608,7 +641,7 @@
 
 		{#if view === 'catalog'}
 			{#each catalogs as catalog (catalog.id)}
-				{@render catalogNode(catalog.id, catalog)}
+				{@render catalogNode(catalog.id, catalog, undefined)}
 			{/each}
 		{:else}
 			{#each engineGroups as group (group.key)}
@@ -644,7 +677,7 @@
 	</button>
 {/snippet}
 
-{#snippet catalogNode(refKey: string, catalog: MetadataCatalog, engineId?: string)}
+{#snippet catalogNode(refKey: string, catalog: MetadataCatalog, engineId: string | undefined)}
 	{@const key = nodeKey(refKey, [])}
 	{@const open = expanded.has(key)}
 	{@const queryName = queryNameText(catalog, engineId)}
@@ -683,11 +716,16 @@
 		</span>
 	</button>
 	{#if open}
-		{@render namespaceNode(refKey, catalog, [])}
+		{@render namespaceNode(refKey, catalog, [], engineId)}
 	{/if}
 {/snippet}
 
-{#snippet namespaceNode(refKey: string, catalog: MetadataCatalog, path: string[])}
+{#snippet namespaceNode(
+	refKey: string,
+	catalog: MetadataCatalog,
+	path: string[],
+	engineId: string | undefined
+)}
 	{@const node = nodes[nodeKey(refKey, path)]}
 	<div class="pl-4">
 		{#if !node || node.status === 'loading'}
@@ -722,7 +760,7 @@
 					>
 				</button>
 				{#if childOpen}
-					{@render namespaceNode(refKey, catalog, child.path)}
+					{@render namespaceNode(refKey, catalog, child.path, engineId)}
 				{/if}
 			{/each}
 
@@ -759,7 +797,9 @@
 					{/if}
 				{:else}
 					<button
-						class="flex w-full items-center gap-1.5 rounded-[5px] px-1.5 py-[5px] text-left text-[13px] text-inherit hover:bg-slate-100 dark:hover:bg-[#1c2128] {selectedTableId ===
+						draggable="true"
+						ondragstart={(event) => startTableDrag(event, catalog, path, table.name, engineId)}
+						class="flex w-full cursor-grab items-center gap-1.5 rounded-[5px] px-1.5 py-[5px] text-left text-[13px] text-inherit hover:bg-slate-100 active:cursor-grabbing dark:hover:bg-[#1c2128] {selectedTableId ===
 						table.id
 							? 'bg-primary/10 font-medium text-primary'
 							: ''}"

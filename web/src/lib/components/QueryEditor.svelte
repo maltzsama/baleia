@@ -47,6 +47,7 @@
 	import { sqlCompletionSources, type CompletionScope } from '$lib/workbench/sqlCompletion';
 	import { signatureHelp } from '$lib/workbench/signatureHelp';
 	import { statementSpanAt } from '$lib/workbench/sqlContext';
+	import { TABLE_DRAG_TYPE } from '$lib/workbench/tableDrag';
 	import {
 		DEFAULT_TARGET_DIALECT,
 		formatSQL as formatSql,
@@ -744,6 +745,29 @@
 			readOnlyCompartment.of(EditorState.readOnly.of(false)),
 			autocompletion({ ...completionConfig, override: complete }),
 			completionTheme,
+			EditorView.domEventHandlers({
+				dragover: (event) => {
+					if (!event.dataTransfer?.types.includes(TABLE_DRAG_TYPE)) return false;
+					event.preventDefault();
+					event.dataTransfer.dropEffect = 'copy';
+					return true;
+				},
+				drop: (event, view) => {
+					const reference = event.dataTransfer?.getData(TABLE_DRAG_TYPE);
+					if (!reference) return false;
+					event.preventDefault();
+					if (view.state.readOnly) return true;
+					const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+					if (pos == null) return false;
+					view.focus();
+					view.dispatch({
+						changes: { from: pos, insert: reference },
+						selection: { anchor: pos + reference.length },
+						userEvent: 'input.drop'
+					});
+					return true;
+				}
+			}),
 			signatureHelp(() => completionScope),
 			EditorView.contentAttributes.of({ 'aria-label': m.components_queryeditor_sql_editor() }),
 			themeCompartment.of(dark ? oneDark : []),

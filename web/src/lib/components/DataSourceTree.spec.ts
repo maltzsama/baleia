@@ -12,6 +12,7 @@ import {
 	makeSearchResult,
 	makeWorkspace
 } from '../../test/factories';
+import { TABLE_DRAG_TYPE } from '$lib/workbench/tableDrag';
 import DataSourceTree from './DataSourceTree.svelte';
 import LeftSidebar from './LeftSidebar.svelte';
 
@@ -172,6 +173,29 @@ describe('DataSourceTree', () => {
 				tableName: 'orders'
 			})
 		);
+	});
+
+	it('drags a table with the qualified name a query uses (#1189)', async () => {
+		mockTree();
+		render(DataSourceTree, { props: { onSelectTable: vi.fn() } });
+
+		await fireEvent.click(await screen.findByRole('button', { name: /lake/i }));
+		await fireEvent.click(await screen.findByRole('button', { name: /sales/i }));
+		const row = (await screen.findByText('orders')).closest('button') as HTMLButtonElement;
+
+		const data = new Map<string, string>();
+		const dataTransfer = {
+			effectAllowed: '',
+			setData: (type: string, value: string) => data.set(type, value),
+			getData: (type: string) => data.get(type) ?? ''
+		};
+		await fireEvent.dragStart(row, { dataTransfer });
+
+		expect(row.getAttribute('draggable')).toBe('true');
+		expect(dataTransfer.effectAllowed).toBe('copy');
+		// The engine's catalog name, the namespace path and the table, on a type
+		// only the editor reads.
+		expect(data.get(TABLE_DRAG_TYPE)).toBe('lake_t.sales.orders');
 	});
 
 	it('shows a catalog granted to the selected workspace without a reload (#975)', async () => {
