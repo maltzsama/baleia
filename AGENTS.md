@@ -35,29 +35,23 @@ workflow starts only after CI succeeds on `main`, and a failed nightly
 
 ## Pull requests
 
-Work is **sequential**: one PR at a time, from the latest `main`, until it is
-merged. Do not open parallel PRs or work on the next issue while one is in
-flight.
+Work in **thematic, sequential PRs**: group sibling issues into one coherent PR (one theme per PR). You may keep more than one PR open at a time **only when the PRs are independent** — they don't touch the same files and don't depend on each other's changes. When in doubt, merge one before opening the next.
 
-1. **Write every PR, issue and comment in English.** This includes the PR
-   title, body, review replies and commit messages. Code comments and docs are
-   English too.
-2. Run the full DoD for what the PR touches (`DoD-standard`, `DoD-web`, or
-   both) **before** opening it. Open the PR with `Closes #<issue>` for every
-   issue it closes; group sibling issues into thematic PRs (one coherent theme
-   per PR, merged sequentially).
+**The `release-please` branch and its PRs are automated and do not count** toward this limit. They are not authored by hand and are handled by the release workflow; ignore them when deciding whether you may open another PR.
+
+1. **Write every PR, issue and comment in English.** This includes the PR title, body, review replies and commit messages. Code comments and docs are English too.
+2. Run the full DoD for what the PR touches (`DoD-standard`, `DoD-web`, or both) **before** opening it. Open the PR with `Closes #<issue>` for every issue it closes; group sibling issues into thematic PRs (one coherent theme per PR).
 3. **Trigger CodeRabbit on every PR**: comment `@coderabbitai review`.
-   - If it reviews, read **all** of its findings (the review body and every
-     inline comment) before merging, fix the valid ones, push, and re-check.
-   - After a finding is fixed, **resolve its review thread**
-     (`resolveReviewThread` in the GitHub GraphQL API); do not leave a fixed
-     finding open.
+   - If it reviews, read **all** of its findings (the review body and every inline comment) before merging, fix the valid ones, push, and re-check.
+   - After a finding is fixed, **resolve its review thread** (`resolveReviewThread` in the GitHub GraphQL API); do not leave a fixed finding open.
    - If it is rate-limited or skips the review, merge based on the rest of CI.
-4. **Merge with a merge commit, and only a merge commit.** Squash and rebase
-   merges are never used here: `gh pr merge <n> --merge --delete-branch`. The
-   repository history keeps the PR's atomic commits and a merge commit.
-5. After merging, switch to `main`, `git pull --ff-only`, and verify each
-   `Closes` issue is closed before starting the next PR.
+4. **Merge with a merge commit, and only a merge commit.** Squash and rebase merges are never used here: `gh pr merge <n> --merge --delete-branch`. The repository history keeps the PR's atomic commits and a merge commit.
+5. **If two PRs are open at the same time and one merges first**, the second must be brought up to date before merging:
+   - Run `git fetch origin && git rebase origin/main` on the second branch and `git push --force-with-lease`.
+   - If the rebase reports a conflict — which happens when both PRs touched the same files — resolve it in the rebase, re-run the DoD for the affected area, and push. Never merge a PR whose branch is behind `main` or has unresolved conflicts; GitHub's merge button must be green with no conflict warning.
+   - Rebasing your own unmerged branch is fine; `main` is never rewritten.
+6. After merging, switch to `main`, `git pull --ff-only`, and verify each `Closes` issue is closed before starting the next PR.
+
 
 ### Titles, commits and the changelog
 
