@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerProvider, resetProviders } from '$lib/palette/registry';
+import { toasts } from '$lib/ui/toast.svelte';
 import CommandPalette from './CommandPalette.svelte';
 
 describe('command palette', () => {
@@ -131,5 +132,6 @@ describe('command palette', () => {
 			key: 'Enter'
 		});
 		await waitFor(() => expect(run).toHaveBeenCalledOnce());
+		expect(toasts.items.some((toast) => toast.tone === 'error')).toBe(true);
 	});
 });

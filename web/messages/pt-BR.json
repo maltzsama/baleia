@@ -615,6 +615,7 @@
 	"assistant_panel_model_sees_metadata_only": "O modelo vê: somente metadados",
 	"assistant_panel_the_turn_was_interrupted": "O turno foi interrompido.",
 	"workbench_commandpalette_command_palette": "Paleta de comandos",
+	"workbench_commandpalette_command_failed": "Não foi possível executar o comando.",
 	"workbench_commandpalette_type_a_command_or_search": "Digite um comando ou pesquise…",
 	"workbench_saveconflictdialog_could_not_overwrite_the_query": "Não foi possível sobrescrever a consulta",
 	"workbench_saveconflictdialog_compare": "Comparar",

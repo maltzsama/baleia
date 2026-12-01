@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { m } from '$lib/paraglide/messages';
+	import { apiErrorMessage } from '$lib/api/client';
 	import Modal from '$lib/ui/Modal.svelte';
+	import { toasts } from '$lib/ui/toast.svelte';
 	import { providersList, type PaletteItem } from '$lib/palette/registry';
 
 	let {
@@ -98,9 +100,10 @@
 		open = false;
 		try {
 			await item.run();
-		} catch {
-			// A provider that fails must not surface as an unhandled rejection;
-			// the palette has already closed.
+		} catch (error) {
+			// A provider that fails must not surface as an unhandled rejection, and
+			// the user has to learn that the command did not run.
+			toasts.error(`${m.workbench_commandpalette_command_failed()} ${apiErrorMessage(error)}`);
 		}
 	}
 
