@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { m } from '$lib/paraglide/messages';
+	import { apiErrorMessage } from '$lib/api/client';
 	import Modal from '$lib/ui/Modal.svelte';
+	import { toasts } from '$lib/ui/toast.svelte';
 	import { providersList, type PaletteItem } from '$lib/palette/registry';
 
 	let {
@@ -17,6 +19,13 @@
 	let loading = $state(false);
 	let input: HTMLInputElement | undefined = $state();
 
+	// #1183: the search is debounced, so between the keystroke and the results
+	// the list still holds the previous query's items. A generation and the
+	// query the items were loaded for say whether they can be run.
+	let generation = 0;
+	let loadedGeneration = -1;
+	let loadedQuery = '';
+
 	// A combobox (#472): the input keeps the focus and names the option that
 	// Enter runs through aria-activedescendant.
 	const uid = $props.id();
@@ -27,6 +36,14 @@
 	function moveTo(index: number) {
 		active = index;
 		document.getElementById(optionId(index))?.scrollIntoView?.({ block: 'nearest' });
+	}
+
+	function moveBy(delta: number) {
+		if (items.length === 0) {
+			active = 0;
+			return;
+		}
+		moveTo(Math.min(Math.max(active + delta, 0), items.length - 1));
 	}
 
 	$effect(() => {
@@ -41,12 +58,16 @@
 		const q = query.trim();
 		const selected =
 			mode === 'quick'
-				? providersList().filter((p) => p.quick)
+				? providersList().filter((p) => p.quick || p.quickOnly)
 				: providersList().filter((p) => !p.quickOnly);
-		let cancelled = false;
+		const current = ++generation;
+		// #1183: the visible items belong to the previous query until the
+		// debounce fires, so the palette is loading from the moment the query
+		// changes and Enter cannot run one of them.
+		loading = true;
 		active = 0;
+		let cancelled = false;
 		const timer = setTimeout(async () => {
-			loading = true;
 			const lists = await Promise.all(
 				selected.map(async (provider) => {
 					try {
@@ -56,9 +77,11 @@
 					}
 				})
 			);
-			if (cancelled) return;
+			if (cancelled || current !== generation) return;
 			items = lists.flat().slice(0, 50);
 			active = 0;
+			loadedGeneration = current;
+			loadedQuery = q;
 			loading = false;
 		}, 150);
 		return () => {
@@ -67,20 +90,31 @@
 		};
 	});
 
+	/** True when the items on screen were produced by the query in the input. */
+	function resultsAreCurrent(): boolean {
+		return !loading && loadedGeneration === generation && loadedQuery === query.trim();
+	}
+
 	async function run(item: PaletteItem | undefined) {
-		if (!item) return;
+		if (!item || !resultsAreCurrent()) return;
 		open = false;
-		await item.run();
+		try {
+			await item.run();
+		} catch (error) {
+			// A provider that fails must not surface as an unhandled rejection, and
+			// the user has to learn that the command did not run.
+			toasts.error(`${m.workbench_commandpalette_command_failed()} ${apiErrorMessage(error)}`);
+		}
 	}
 
 	function onkeydown(event: KeyboardEvent) {
 		if (loading) return;
 		if (event.key === 'ArrowDown') {
 			event.preventDefault();
-			moveTo(Math.min(active + 1, items.length - 1));
+			moveBy(1);
 		} else if (event.key === 'ArrowUp') {
 			event.preventDefault();
-			moveTo(Math.max(active - 1, 0));
+			moveBy(-1);
 		} else if (event.key === 'Enter') {
 			event.preventDefault();
 			void run(items[active]);
