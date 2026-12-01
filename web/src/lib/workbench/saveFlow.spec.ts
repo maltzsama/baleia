@@ -82,6 +82,40 @@ describe('save flow', () => {
 		expect(onconflict.mock.calls[0][0].theirs.sql).toBe('SELECT theirs');
 	});
 
+	it('saves a query whose name has no Latin letters (#1185)', async () => {
+		editor.resetTabs();
+		const tab = editor.addTab({ name: '月次売上', sql: 'SELECT 1' });
+		const captured: { body: Record<string, unknown> | null } = { body: null };
+		server.use(
+			http.post('/workspaces/{id}/queries', async ({ request, response }) => {
+				captured.body = (await request.json()) as Record<string, unknown>;
+				return response(201).json(makeSavedQuery({ name: '月次売上' }));
+			})
+		);
+		const onsaved = vi.fn();
+
+		render(SaveQueryDialog, {
+			props: {
+				open: true,
+				tab,
+				workspaceId: WS,
+				spaces: [makeSpace({ id: 'sp1', my_role: 'manager' })],
+				folders: [],
+				onconflict: vi.fn(),
+				onsaved
+			}
+		});
+
+		const slug = screen.getByLabelText('Slug *') as HTMLInputElement;
+		expect(slug.value).toMatch(/^[a-z][a-z0-9_]{0,62}$/);
+		const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+		expect(save.disabled).toBe(false);
+
+		await fireEvent.click(save);
+		await waitFor(() => expect(onsaved).toHaveBeenCalled());
+		expect(captured.body?.slug).toBe(slug.value);
+	});
+
 	it('Overwrite re-sends the update with the current version', async () => {
 		const tab = savedTab();
 		const captured: { body: Record<string, unknown> | null } = { body: null };

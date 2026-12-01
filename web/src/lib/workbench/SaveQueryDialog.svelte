@@ -10,6 +10,7 @@
 	import Modal from '$lib/ui/Modal.svelte';
 	import Select from '$lib/ui/Select.svelte';
 	import type { Conflict } from './conflict';
+	import { slugify } from './slug';
 
 	let {
 		open = $bindable(false),
@@ -32,17 +33,6 @@
 		onconflict: (conflict: Conflict) => void;
 		onsaved: (query: components['schemas']['SavedQuery']) => void;
 	} = $props();
-
-	function slugify(name: string): string {
-		const base = name
-			.toLowerCase()
-			.normalize('NFKD')
-			.replace(/[^a-z0-9]+/g, '_')
-			.replace(/^_+|_+$/g, '')
-			.slice(0, 63);
-		if (!base) return '';
-		return /^[a-z]/.test(base) ? base : `q_${base}`.slice(0, 63);
-	}
 
 	const editableSpaces = $derived(
 		spaces.filter((space) => space.my_role === 'editor' || space.my_role === 'manager')
