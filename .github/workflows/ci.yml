@@ -69,6 +69,54 @@ jobs:
               - "api/swagger.yaml"
               - ".github/workflows/ci.yml"
 
+  # release-please turns a commit type into the next version and a changelog
+  # section. A bugfix committed as feat ships a minor release with the change
+  # under "Features", and `main` is never rewritten, so the type cannot be
+  # corrected after the merge (#1181).
+  commits:
+    name: Commit types
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: A bugfix is not a feature
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        # A failed lookup must fail the job, not look like "no bug issue".
+        run: |
+          set -euo pipefail
+          # URLs, not numbers: `Closes other/project#42` must resolve to the
+          # issue that was closed, not to a local issue with the same number.
+          issues=$(gh pr view "$PR" --json closingIssuesReferences --jq '.closingIssuesReferences[].url')
+          labels=""
+          while read -r url; do
+            [ -n "$url" ] || continue
+            labels+=$(gh issue view "$url" --json labels --jq '.labels[].name')$'\n'
+          done <<<"$issues"
+          if ! grep -qx 'bug' <<<"$labels"; then
+            echo "This pull request closes no bug issue; commit types are not checked."
+            exit 0
+          fi
+          # Read the history first: a failed git log must not read as "no
+          # feature commits".
+          subjects=$(git log --no-merges --format=%s "$BASE..HEAD")
+          features=$(grep -E '^feat(\([^)]*\))?!?:' <<<"$subjects" || true)
+          if [ -n "$features" ]; then
+            echo "::error::This pull request closes a bug issue but has feature commits:"
+            echo "$features"
+            echo "A feat commit bumps the next release as a minor and lists the change under Features; after the merge the type cannot be corrected. Use fix for a bugfix."
+            exit 1
+          fi
+          echo "Every commit of this bugfix is fix/docs/chore/test."
+
   test:
     name: Test
     needs: changes
