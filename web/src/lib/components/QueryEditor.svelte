@@ -44,7 +44,7 @@
 	} from '$lib/engines/client';
 	import { loadNamespaces } from '$lib/metadata/client';
 	import { searchPaletteProvider } from '$lib/search/palette';
-	import { sqlCompletionSource, type CompletionScope } from '$lib/workbench/sqlCompletion';
+	import { sqlCompletionSources, type CompletionScope } from '$lib/workbench/sqlCompletion';
 	import { signatureHelp } from '$lib/workbench/signatureHelp';
 	import { statementSpanAt } from '$lib/workbench/sqlContext';
 	import {
@@ -659,7 +659,7 @@
 				}
 			: null
 	);
-	const complete = sqlCompletionSource(() => completionScope);
+	const complete = sqlCompletionSources(() => completionScope);
 
 	// The Inspector's SQL reference asks the API about the target of the active
 	// tab (#979); the editor is the one that knows it.
@@ -742,7 +742,7 @@
 				sqlLanguage({ dialect: codemirrorDialect(undefined), upperCaseKeywords: true })
 			),
 			readOnlyCompartment.of(EditorState.readOnly.of(false)),
-			autocompletion({ ...completionConfig, override: [complete] }),
+			autocompletion({ ...completionConfig, override: complete }),
 			completionTheme,
 			signatureHelp(() => completionScope),
 			EditorView.contentAttributes.of({ 'aria-label': m.components_queryeditor_sql_editor() }),

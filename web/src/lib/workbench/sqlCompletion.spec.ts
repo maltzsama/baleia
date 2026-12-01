@@ -5,7 +5,7 @@ import { MySQL, StandardSQL, sql } from '@maltzsama/lang-sql';
 import { clearMetadataCache } from '$lib/metadata/client';
 import { http, server } from '../../test/server';
 import { makeSearchResult, makeTableDetail } from '../../test/factories';
-import { identifier, sqlCompletionSource, type CompletionScope } from './sqlCompletion';
+import { identifier, sqlCompletionSources, type CompletionScope } from './sqlCompletion';
 
 const WS = '00000000-0000-0000-0000-000000000001';
 const CATALOG = '00000000-0000-0000-0000-0000000000c1';
@@ -154,23 +154,44 @@ beforeEach(() => {
 	);
 });
 
+function sourcesFor(text: string, options: { explicit?: boolean; scope?: CompletionScope } = {}) {
+	const pos = text.indexOf('|');
+	const doc = text.slice(0, pos) + text.slice(pos + 1);
+	const state = EditorState.create({ doc, extensions: [sql({ dialect: StandardSQL })] });
+	return {
+		context: new CompletionContext(state, pos, options.explicit ?? false),
+		sources: sqlCompletionSources(() => options.scope ?? scope())
+	};
+}
+
 // `|` marks the cursor.
 async function complete(
 	text: string,
 	options: { explicit?: boolean; scope?: CompletionScope } = {}
 ) {
 	const pos = text.indexOf('|');
-	const doc = text.slice(0, pos) + text.slice(pos + 1);
-	const state = EditorState.create({ doc, extensions: [sql({ dialect: StandardSQL })] });
-	const source = sqlCompletionSource(() => options.scope ?? scope());
-	const result = await source(new CompletionContext(state, pos, options.explicit ?? false));
-	return result;
+	const { context, sources } = sourcesFor(text, options);
+	// CodeMirror runs every source and lists their results in order; merge them
+	// the same way so a test sees what the dialog shows.
+	const results = await Promise.all(sources.map((source) => source(context)));
+	const merged = results.flatMap((result) => result?.options ?? []);
+	const from = results.find((result) => result)?.from ?? pos;
+	if (merged.length === 0) return null;
+	return { from, options: merged, filter: false as const };
+}
+
+// CodeMirror aborts a query by running its listeners and dropping them, and a
+// test has no view to do it with.
+function abortContext(context: CompletionContext) {
+	const ctx = context as CompletionContext & { abortListeners: (() => void)[] | null };
+	for (const listener of ctx.abortListeners ?? []) listener();
+	ctx.abortListeners = null;
 }
 
 const labels = (options: readonly Completion[] | undefined) =>
 	(options ?? []).map((option) => `${option.label}${option.detail ? ` · ${option.detail}` : ''}`);
 
-describe('sqlCompletionSource', () => {
+describe('sqlCompletionSources', () => {
 	it('offers statement keywords at the start, not functions', async () => {
 		const result = await complete('s|');
 		const got = labels(result?.options);
@@ -312,6 +333,37 @@ describe('sqlCompletionSource', () => {
 	it('matches by prefix, never by similarity', async () => {
 		const result = await complete('SELECT cou| FROM nation');
 		expect(labels(result?.options)).toEqual(['COUNT · count(x) → bigint', 'COUNT_IF · function']);
+	});
+
+	// #1186: the local tables answer from the tab's catalog, with no remote search.
+	it('answers the local tables without asking the remote search', async () => {
+		const { context, sources } = sourcesFor('SELECT * FROM nat|');
+		const local = await sources[0](context);
+		expect(labels(local?.options)).toEqual(['nation · tiny']);
+		expect(searches).toEqual([]);
+	});
+
+	it('adds the cross-schema tables only from the delayed source', async () => {
+		const { context, sources } = sourcesFor('SELECT * FROM nat|');
+		const remote = await sources[1](context);
+		expect(labels(remote?.options)).toEqual(['nation · sf1']);
+		expect(searches).toEqual([{ q: 'nat', catalogId: CATALOG, match: 'prefix' }]);
+	});
+
+	it('asks for no cross-schema table with a short prefix or a namespace', async () => {
+		const short = sourcesFor('SELECT * FROM n|');
+		expect(await short.sources[1](short.context)).toBeNull();
+		const qualified = sourcesFor('SELECT * FROM tiny.nat|');
+		expect(await qualified.sources[1](qualified.context)).toBeNull();
+		expect(searches).toEqual([]);
+	});
+
+	it('drops the cross-schema search when a newer keystroke aborts it', async () => {
+		const { context, sources } = sourcesFor('SELECT * FROM nat|');
+		const pending = sources[1](context);
+		abortContext(context);
+		await expect(pending).resolves.toBeNull();
+		expect(searches).toEqual([]);
 	});
 
 	it('suggests nothing inside a string or a comment', async () => {
