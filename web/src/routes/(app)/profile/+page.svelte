@@ -9,6 +9,7 @@
 	import PasswordInput from '$lib/ui/PasswordInput.svelte';
 	import Select from '$lib/ui/Select.svelte';
 	import Skeleton from '$lib/ui/Skeleton.svelte';
+	import EditorThemeSettings from '$lib/workbench/EditorThemeSettings.svelte';
 
 	const languageOptions = [
 		{ value: 'en', label: m.settings_profile_english() },
@@ -140,6 +141,11 @@
 							{saving ? m.settings_profile_saving() : m.settings_profile_save()}
 						</Button>
 					</div>
+				</section>
+
+				<section class="rounded-lg border border-border bg-bg-panel p-4">
+					<h2 class="text-[13px] font-semibold">{m.settings_profile_editor()}</h2>
+					<EditorThemeSettings />
 				</section>
 
 				{#if user.auth_provider === 'local'}

@@ -1,6 +1,8 @@
 // The autocomplete popup in the app's tokens (#383): light and dark follow the
 // `.dark` class through the CSS variables in app.css. The `cm-baleia-completion`
-// class outranks CodeMirror's base theme and oneDark.
+// class outranks CodeMirror's base theme and any editor theme (#1188), so the
+// popup is a UI surface that stays legible over every syntax palette this app
+// ships; only the editor's code colors change with the theme.
 import type { autocompletion } from '@codemirror/autocomplete';
 import { EditorView } from '@codemirror/view';
 
