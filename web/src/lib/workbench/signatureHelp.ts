@@ -5,6 +5,7 @@ import { StateEffect, StateField, type Extension } from '@codemirror/state';
 import { EditorView, showTooltip } from '@codemirror/view';
 import { m } from '$lib/paraglide/messages';
 import { loadBindingFunctions } from '$lib/engines/client';
+import { usesHashComments } from './sqlingo';
 import type { CompletionScope } from './sqlCompletion';
 
 /** The innermost function call around the cursor, and its 0-based argument. */
@@ -16,10 +17,17 @@ const isWord = (ch: string) => /[\w$]/.test(ch);
 // count (` names columns, it does not call `count`.
 const TABLE_CONTEXT = new Set(['INTO', 'FROM', 'JOIN', 'TABLE', 'COPY', 'REFERENCES', 'UPDATE']);
 
-/** Mask strings and comments while preserving offsets and line breaks. */
-function maskIgnored(doc: string): string {
+// `$$` or `$tag$`: PostgreSQL dollar-quoted strings (#1184).
+const DOLLAR_QUOTE = /\$\$|\$[A-Za-z_][A-Za-z0-9_]*\$/y;
+
+/** Mask strings and comments while preserving offsets and line breaks. `#`
+ *  opens a line comment only for the dialects that say so (#1184), and a
+ *  dollar-quoted string is masked like any other string. */
+function maskIgnored(doc: string, dialect?: string | null): string {
 	const chars = doc.split('');
+	const hashComment = usesHashComments(dialect);
 	let quote = '';
+	let dollar = '';
 	let lineComment = false;
 	let blockComment = false;
 	for (let i = 0; i < chars.length; i++) {
@@ -40,6 +48,16 @@ function maskIgnored(doc: string): string {
 			}
 			continue;
 		}
+		if (dollar) {
+			if (doc.startsWith(dollar, i)) {
+				for (let k = 0; k < dollar.length; k++) chars[i + k] = ' ';
+				i += dollar.length - 1;
+				dollar = '';
+			} else if (current !== '\n' && current !== '\r') {
+				chars[i] = ' ';
+			}
+			continue;
+		}
 		if (quote) {
 			if (current === quote && next === quote) {
 				chars[i] = ' ';
@@ -52,9 +70,19 @@ function maskIgnored(doc: string): string {
 			}
 			continue;
 		}
-		if ((current === '-' && next === '-') || current === '#') {
+		if (current === '$') {
+			DOLLAR_QUOTE.lastIndex = i;
+			const tag = DOLLAR_QUOTE.exec(doc);
+			if (tag) {
+				dollar = tag[0];
+				for (let k = 0; k < dollar.length; k++) chars[i + k] = ' ';
+				i += dollar.length - 1;
+				continue;
+			}
+		}
+		if ((current === '-' && next === '-') || (current === '#' && hashComment)) {
+			chars[i] = ' ';
 			if (current === '-') chars[++i] = ' ';
-			chars[i - (current === '-' ? 1 : 0)] = ' ';
 			lineComment = true;
 		} else if (current === '/' && next === '*') {
 			chars[i] = ' ';
@@ -80,10 +108,11 @@ function wordBefore(doc: string, end: number): string {
 /**
  * callAt returns the innermost function call containing `pos` and the argument
  * the cursor is in, or null. Strings and comments are masked before scanning,
- * so punctuation in them cannot create a false function call.
+ * so punctuation in them cannot create a false function call; the dialect says
+ * whether `#` opens a comment (#1184).
  */
-export function callAt(doc: string, pos: number): CallContext | null {
-	doc = maskIgnored(doc);
+export function callAt(doc: string, pos: number, dialect?: string | null): CallContext | null {
+	doc = maskIgnored(doc, dialect);
 	let depth = 0;
 	for (let i = pos - 1; i >= 0; i--) {
 		const ch = doc[i];
@@ -114,7 +143,14 @@ export function callAt(doc: string, pos: number): CallContext | null {
 	return null;
 }
 
-type Help = { name: string; signature: string; argIndex: number; pos: number } | null;
+type Help = {
+	name: string;
+	signature: string;
+	argIndex: number;
+	pos: number;
+	/** The dialect the call was found in, so a later edit masks the same way. */
+	dialect: string;
+} | null;
 
 const setHelp = StateEffect.define<Help>();
 
@@ -126,7 +162,7 @@ const helpField = StateField.define<Help>({
 		// Keep the help while the cursor stays in the same call, updating the
 		// argument and position; clear it when the call is left.
 		const pos = tr.state.selection.main.head;
-		const ctx = callAt(tr.state.doc.toString(), pos);
+		const ctx = callAt(tr.state.doc.toString(), pos, value.dialect);
 		if (!ctx || ctx.name.toLowerCase() !== value.name.toLowerCase()) return null;
 		return { ...value, argIndex: ctx.argIndex, pos };
 	}
@@ -143,12 +179,12 @@ export function signatureHelp(scope: () => CompletionScope | null): Extension {
 		const ticket = ++seq;
 		const view = update.view;
 		const pos = update.state.selection.main.head;
-		const ctx = callAt(update.state.doc.toString(), pos);
+		const current = scope();
+		const ctx = callAt(update.state.doc.toString(), pos, current?.dialect);
 		if (!ctx) {
 			if (view.state.field(helpField)) view.dispatch({ effects: setHelp.of(null) });
 			return;
 		}
-		const current = scope();
 		if (!current?.workspaceId) return;
 		void loadBindingFunctions(current.workspaceId, current.catalogId, current.bindingId)
 			.then((refs) => {
@@ -164,7 +200,8 @@ export function signatureHelp(scope: () => CompletionScope | null): Extension {
 						name: ctx.name,
 						signature: fn.signature,
 						argIndex: ctx.argIndex,
-						pos
+						pos,
+						dialect: current.dialect
 					})
 				});
 			})
