@@ -8,6 +8,7 @@ import type {
 	CompletionResult,
 	CompletionSource
 } from '@codemirror/autocomplete';
+import type { EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { keywordCompletionSource, type SQLDialect } from '@maltzsama/lang-sql';
 import { m } from '$lib/paraglide/messages';
@@ -348,14 +349,15 @@ async function keywordOptions(
 		.map((word) => ({ label: word.label, type: word.type, group: 'keyword' as const }));
 }
 
-/** Options for a table position: `FROM |`, `JOIN sch|`, `FROM schema.|`. */
-async function tableOptions(
+/** Options for a table position: `FROM |`, `JOIN sch|`, `FROM schema.|`, from
+ *  the tab's catalog alone. The cross-schema matches are a second, delayed
+ *  source (#1186) so they never hold these back. */
+async function localTableOptions(
 	scope: CompletionScope,
 	ctx: SqlContext,
-	signal: AbortSignal
+	popularity: Promise<Map<string, number>>
 ): Promise<Option[]> {
 	const qualifier = withoutCatalog(scope, ctx.qualifier);
-	const popularity = await popularScores(scope.workspaceId);
 	// `catalog.` lists that catalog's top-level namespaces.
 	if (
 		ctx.qualifier.length === 1 &&
@@ -372,50 +374,58 @@ async function tableOptions(
 			return list.items.map((item) => namespaceOption(scope, item.path));
 		}
 		const tables = await tablesIn(scope, qualifier);
-		return tables.map((table) => tableOption(scope, table, qualifier, false, popularity));
+		const popular = await popularity;
+		return tables.map((table) => tableOption(scope, table, qualifier, false, popular));
 	}
 
-	const out: Option[] = [];
 	const home = schemaPath(scope);
-	if (home.length === scope.namespaceDepth) {
-		for (const table of await tablesIn(scope, home))
-			out.push(tableOption(scope, table, home, false, popularity));
-	}
+	const [popular, tables] = await Promise.all([
+		popularity,
+		home.length === scope.namespaceDepth
+			? tablesIn(scope, home)
+			: Promise.resolve<MetadataTableSummary[]>([])
+	]);
+	const out: Option[] = tables.map((table) => tableOption(scope, table, home, false, popular));
 	if (scope.namespaceDepth > 0) {
 		const list = await loadNamespaces(scope.workspaceId, scope.catalogId, []);
 		out.push(...list.items.map((item) => namespaceOption(scope, item.path)));
 	}
-	// Tables of other schemas that start with the prefix, inserted qualified.
-	if (ctx.prefix.length >= 2 && scope.namespaceDepth > 0) {
-		await new Promise((resolve) => setTimeout(resolve, 200));
-		if (signal.aborted) return out;
-		// Only names that start with the prefix are used below, so the server is
-		// asked for just those: it skips typo matching, which is the costly part.
-		const hits = await searchMetadata(scope.workspaceId, ctx.prefix, {
-			kind: 'table',
-			catalogId: scope.catalogId,
-			match: 'prefix',
-			limit: 50,
-			signal
-		});
-		const byName = (a: string[], b: string[]) =>
-			a.join('.').localeCompare(b.join('.'), undefined, { numeric: true });
-		const others = hits
-			.filter((hit) => startsWithFolded(hit.table, ctx.prefix) && !samePath(hit.namespace, home))
-			.sort((a, b) => a.table.localeCompare(b.table) || byName(a.namespace, b.namespace));
-		for (const hit of others) {
-			out.push(
-				tableOption(
-					scope,
-					{ id: hit.table_id, name: hit.table, kind: 'table' },
-					hit.namespace,
-					true,
-					popularity
-				)
-			);
-		}
-	}
 	return out;
+}
+
+/** Tables of other schemas whose names start with the prefix, inserted
+ *  qualified. They arrive after the debounce and the remote search (#1186). */
+async function crossSchemaTableOptions(
+	scope: CompletionScope,
+	ctx: SqlContext,
+	signal: AbortSignal,
+	popularity: Promise<Map<string, number>>
+): Promise<Option[]> {
+	// Only names that start with the prefix are used below, so the server is
+	// asked for just those: it skips typo matching, which is the costly part.
+	const hits = await searchMetadata(scope.workspaceId, ctx.prefix, {
+		kind: 'table',
+		catalogId: scope.catalogId,
+		match: 'prefix',
+		limit: 50,
+		signal
+	});
+	const popular = await popularity;
+	const home = schemaPath(scope);
+	const byName = (a: string[], b: string[]) =>
+		a.join('.').localeCompare(b.join('.'), undefined, { numeric: true });
+	const others = hits
+		.filter((hit) => startsWithFolded(hit.table, ctx.prefix) && !samePath(hit.namespace, home))
+		.sort((a, b) => a.table.localeCompare(b.table) || byName(a.namespace, b.namespace));
+	return others.map((hit) =>
+		tableOption(
+			scope,
+			{ id: hit.table_id, name: hit.table, kind: 'table' },
+			hit.namespace,
+			true,
+			popular
+		)
+	);
 }
 
 /** Options for a column position; a qualifier picks one table of the statement. */
@@ -541,15 +551,82 @@ function rank(options: Option[], prefix: string): Completion[] {
 		});
 }
 
-/** The workbench completion source; `scope` reads the active tab's target. */
-export function sqlCompletionSource(scope: () => CompletionScope | null): CompletionSource {
-	return async (context: CompletionContext): Promise<CompletionResult | null> => {
+/** A delay that a newer keystroke can cut short. */
+function debounce(ms: number, signal: AbortSignal): Promise<void> {
+	return new Promise((resolve) => {
+		const timer = setTimeout(resolve, ms);
+		signal.addEventListener(
+			'abort',
+			() => {
+				clearTimeout(timer);
+				resolve();
+			},
+			{ once: true }
+		);
+	});
+}
+
+/** The ranked completion result, or null when nothing is left. */
+function completionResult(ctx: SqlContext, options: Option[]): CompletionResult | null {
+	const ranked = rank(options, ctx.prefix);
+	if (ranked.length === 0) return null;
+	return {
+		from: ctx.from,
+		options: ranked,
+		filter: false,
+		getMatch: () => (ctx.prefix ? [0, ctx.prefix.length] : [])
+	};
+}
+
+/** What one completion event shares between its sources: the tokenized context
+ *  and the popularity ranking, so neither is computed twice. */
+type CompletionEvent = {
+	state: EditorState;
+	pos: number;
+	dialect: string;
+	context: Promise<SqlContext | null>;
+	popularity?: Promise<Map<string, number>>;
+};
+
+/**
+ * The workbench completion sources (#383), in the order the list shows them:
+ * the local one answers from the tab's catalog alone, the cross-schema one
+ * waits for the debounce and the remote search. CodeMirror renders the first
+ * result while the second is in flight, so typing a table name never waits on
+ * the remote search (#1186). `scope` reads the active tab's target.
+ */
+export function sqlCompletionSources(scope: () => CompletionScope | null): CompletionSource[] {
+	let shared: CompletionEvent | null = null;
+
+	function eventFor(current: CompletionScope, context: CompletionContext): CompletionEvent {
+		if (
+			shared &&
+			shared.state === context.state &&
+			shared.pos === context.pos &&
+			shared.dialect === current.dialect
+		)
+			return shared;
+		const event: CompletionEvent = {
+			state: context.state,
+			pos: context.pos,
+			dialect: current.dialect,
+			context: sqlContextAt(current.dialect, context.state.doc.toString(), context.pos)
+		};
+		shared = event;
+		return event;
+	}
+
+	const popularityOf = (event: CompletionEvent, current: CompletionScope) =>
+		(event.popularity ??= popularScores(current.workspaceId));
+
+	const local: CompletionSource = async (context) => {
 		const current = scope();
 		if (!current?.workspaceId) return null;
 		const controller = new AbortController();
 		context.addEventListener('abort', () => controller.abort(), { onDocChange: true });
 
-		const ctx = await sqlContextAt(current.dialect, context.state.doc.toString(), context.pos);
+		const event = eventFor(current, context);
+		const ctx = await event.context;
 		if (!ctx || context.aborted) return null;
 		const typing = ctx.prefix.length > 0 || ctx.qualifier.length > 0;
 		if (!typing && !context.explicit && !ctx.joinOn) return null;
@@ -564,7 +641,7 @@ export function sqlCompletionSource(scope: () => CompletionScope | null): Comple
 					options = await keywordOptions(current, context, false);
 					break;
 				case 'table':
-					options = await tableOptions(current, ctx, controller.signal);
+					options = await localTableOptions(current, ctx, popularityOf(event, current));
 					break;
 				case 'column': {
 					const columns = await columnOptions(current, ctx);
@@ -586,13 +663,37 @@ export function sqlCompletionSource(scope: () => CompletionScope | null): Comple
 			return null;
 		}
 		if (context.aborted) return null;
-		const ranked = rank(options, ctx.prefix);
-		if (ranked.length === 0) return null;
-		return {
-			from: ctx.from,
-			options: ranked,
-			filter: false,
-			getMatch: () => (ctx.prefix ? [0, ctx.prefix.length] : [])
-		};
+		return completionResult(ctx, options);
 	};
+
+	const crossSchema: CompletionSource = async (context) => {
+		const current = scope();
+		if (!current?.workspaceId) return null;
+		const controller = new AbortController();
+		context.addEventListener('abort', () => controller.abort(), { onDocChange: true });
+
+		const event = eventFor(current, context);
+		const ctx = await event.context;
+		if (!ctx || context.aborted) return null;
+		if (ctx.expect !== 'table' || ctx.qualifier.length > 0 || ctx.prefix.length < 2) return null;
+		if (current.namespaceDepth <= 0) return null;
+
+		// Only the cross-schema matches pay the debounce (#1186).
+		await debounce(200, controller.signal);
+		if (controller.signal.aborted || context.aborted) return null;
+		try {
+			const options = await crossSchemaTableOptions(
+				current,
+				ctx,
+				controller.signal,
+				popularityOf(event, current)
+			);
+			return completionResult(ctx, options);
+		} catch {
+			// Aborted or the metadata is unavailable: the local options stand.
+			return null;
+		}
+	};
+
+	return [local, crossSchema];
 }
