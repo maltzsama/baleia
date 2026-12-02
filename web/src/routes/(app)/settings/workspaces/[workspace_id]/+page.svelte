@@ -133,7 +133,10 @@
 				params: { path: { id: ws.id } },
 				body: { name: name.trim(), description: description.trim() || undefined }
 			});
-			if (err) throw new Error('Could not save the workspace');
+			if (err)
+				throw new Error(
+					apiErrorMessage(err, m.settings_workspaces_detail_could_not_save_the_workspace())
+				);
 			if (data) ws = data;
 			await workspaceStore.load();
 		} catch (e) {
@@ -157,7 +160,10 @@
 					}
 				}
 			});
-			if (err) throw new Error('Could not set the default target');
+			if (err)
+				throw new Error(
+					apiErrorMessage(err, m.settings_workspaces_detail_could_not_set_the_default_target())
+				);
 			if (data) ws = data;
 			await load();
 		} catch (e) {
@@ -219,7 +225,8 @@
 		const { error: err } = await client.DELETE('/workspaces/{id}/catalog-access/{catalog_id}', {
 			params: { path: { id: ws.id, catalog_id: revokeCatalog.catalog_id } }
 		});
-		if (err) throw new Error('Could not revoke access');
+		if (err)
+			throw new Error(apiErrorMessage(err, m.settings_workspaces_detail_could_not_revoke_access()));
 		catalogAccessStore.changed();
 		await load();
 	}
@@ -251,7 +258,10 @@
 		const { error: err } = await client.DELETE('/workspaces/{id}', {
 			params: { path: { id: ws.id } }
 		});
-		if (err) throw new Error('Could not delete the workspace');
+		if (err)
+			throw new Error(
+				apiErrorMessage(err, m.settings_workspaces_detail_could_not_delete_the_workspace())
+			);
 		await workspaceStore.load();
 		void goto(resolve('/sql'));
 	}

@@ -101,6 +101,24 @@ describe('workspace impact dialogs (#1232)', () => {
 			);
 		});
 
+		// #1282: a failed revoke shows the localized message of the API error.
+		it('shows the localized API error when the revoke fails', async () => {
+			server.use(
+				http.get('/workspaces/{id}/catalog-access/{catalog_id}/impact', ({ response }) =>
+					response(200).json(ZERO)
+				),
+				http.delete('/workspaces/{id}/catalog-access/{catalog_id}', ({ response }) =>
+					response(404).json({ code: 'not_found', message: 'gone' })
+				)
+			);
+			const dialog = await openRevoke();
+			await dialog.findByText(/0 saved quer\(ies\) target this catalog/);
+
+			await fireEvent.click(dialog.getByRole('button', { name: 'Revoke' }));
+			expect(await dialog.findByText('The resource was not found.')).toBeTruthy();
+			expect(dialog.queryByText('Could not revoke access')).toBeNull();
+		});
+
 		it('shows a real zero impact as zero', async () => {
 			server.use(
 				http.get('/workspaces/{id}/catalog-access/{catalog_id}/impact', ({ response }) =>
