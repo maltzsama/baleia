@@ -7,6 +7,7 @@
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { watchWorkspace } from '$lib/stores/workspaceScope.svelte';
 	import { createLatest } from '$lib/util/latest';
+	import { onEnter } from '$lib/util/onEnter';
 	import { savedQueries } from '$lib/stores/savedQueries.svelte';
 	import { listMetrics, type MetricDefinition, type SemanticMetric } from '$lib/metrics/client';
 	import { describeDefinition } from '$lib/metrics/definition';
@@ -89,7 +90,12 @@
 	<div
 		class="mb-3 grid gap-2 rounded-lg border border-border bg-bg-panel p-3 sm:grid-cols-2 lg:grid-cols-4"
 	>
-		<Input label={m.common_search()} bind:value={q} placeholder={m.common_orders()} />
+		<Input
+			label={m.common_search()}
+			bind:value={q}
+			placeholder={m.common_orders()}
+			onkeydown={onEnter(load)}
+		/>
 		<Select
 			label={m.common_space()}
 			bind:value={spaceId}

@@ -6,6 +6,7 @@
 	import { onMount } from 'svelte';
 	import { watchWorkspace } from '$lib/stores/workspaceScope.svelte';
 	import { createLatest } from '$lib/util/latest';
+	import { onEnter } from '$lib/util/onEnter';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { listPrincipals } from '$lib/content/client';
 	import {
@@ -140,7 +141,12 @@
 	<div
 		class="mb-4 grid gap-2 rounded-lg border border-border bg-bg-panel p-3 sm:grid-cols-2 lg:grid-cols-5"
 	>
-		<Input label={m.common_search()} bind:value={q} placeholder={m.data_docs_revenue()} />
+		<Input
+			label={m.common_search()}
+			bind:value={q}
+			placeholder={m.data_docs_revenue()}
+			onkeydown={onEnter(search)}
+		/>
 		<Select
 			label={m.data_docs_tag()}
 			bind:value={tag}

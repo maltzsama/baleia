@@ -63,3 +63,26 @@ describe('data docs', () => {
 		expect(url.searchParams.get('column')).toBe(column);
 	});
 });
+
+// #1245: Enter submits the search like its button.
+describe('data docs search by keyboard', () => {
+	it('searches on Enter', async () => {
+		workspaceStore.select(makeWorkspace({ id: WS }));
+		const asked: (string | null)[] = [];
+		server.use(
+			http.get('/workspaces', ({ response }) => response(200).json([makeWorkspace({ id: WS })])),
+			http.get('/workspaces/{id}/semantic/tags', ({ response }) => response(200).json([])),
+			http.get('/workspaces/{id}/principals', ({ response }) => response(200).json([])),
+			http.get('/workspaces/{id}/semantic/docs/search', ({ request, response }) => {
+				asked.push(new URL(request.url).searchParams.get('q'));
+				return response(200).json([]);
+			})
+		);
+		render(DocsPage);
+		const field = await screen.findByLabelText('Search');
+		await fireEvent.input(field, { target: { value: 'revenue' } });
+		await fireEvent.keyDown(field, { key: 'Enter' });
+
+		await waitFor(() => expect(asked).toEqual(['revenue']));
+	});
+});
