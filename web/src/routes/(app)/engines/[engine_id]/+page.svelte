@@ -206,8 +206,10 @@
 		const id = engineId;
 		if (!id || !engine) return;
 		if (pending === 'delete') {
+			const gen = generation;
 			await deleteEngine(id);
-			void goto(resolve('/engines'));
+			// Leave for the list only if the user is still on the deleted engine.
+			if (gen === generation) void goto(resolve('/engines'));
 			return;
 		}
 		await updateEngine(id, { enabled: pending === 'enable' });
@@ -243,7 +245,9 @@
 			const next = await reconcileEngine(id, true);
 			if (gen !== generation) return;
 			report = next;
-			runs = await listReconcileRuns(id);
+			const history = await listReconcileRuns(id);
+			if (gen !== generation) return;
+			runs = history;
 		} catch (e) {
 			if (gen === generation) driftError = apiErrorMessage(e);
 		} finally {
@@ -263,7 +267,9 @@
 			const next = await reconcileEngine(id, false);
 			if (gen !== generation) return;
 			report = next;
-			runs = await listReconcileRuns(id);
+			const history = await listReconcileRuns(id);
+			if (gen !== generation) return;
+			runs = history;
 			applyOpen = false;
 		} catch (e) {
 			if (gen !== generation) return;
