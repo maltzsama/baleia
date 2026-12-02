@@ -601,29 +601,30 @@
 {/if}
 
 <style>
+	/* The type chips read the theme tokens of app.css, so they follow dark mode (#1200). */
 	.type-string {
-		color: #0f766e;
-		background: #f0fdf9;
-		border-color: #99f6e4;
+		color: var(--color-type-string);
+		background: var(--color-type-string-bg);
+		border-color: var(--color-type-string-border);
 	}
 	.type-numeric {
-		color: #7c3aed;
-		background: #f5f3ff;
-		border-color: #ddd6fe;
+		color: var(--color-type-numeric);
+		background: var(--color-type-numeric-bg);
+		border-color: var(--color-type-numeric-border);
 	}
 	.type-temporal {
-		color: #b45309;
-		background: #fffbeb;
-		border-color: #fde68a;
+		color: var(--color-type-temporal);
+		background: var(--color-type-temporal-bg);
+		border-color: var(--color-type-temporal-border);
 	}
 	.type-bool {
-		color: #dc2626;
-		background: #fef2f2;
-		border-color: #fecaca;
+		color: var(--color-type-bool);
+		background: var(--color-type-bool-bg);
+		border-color: var(--color-type-bool-border);
 	}
 	.type-other {
-		color: #475569;
-		background: #f8fafc;
-		border-color: #e2e8f0;
+		color: var(--color-type-other);
+		background: var(--color-type-other-bg);
+		border-color: var(--color-type-other-border);
 	}
 </style>
