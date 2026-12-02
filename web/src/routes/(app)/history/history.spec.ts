@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { workspaceStore } from '$lib/stores/workspace.svelte';
 import { http, server } from '../../../test/server';
@@ -311,5 +312,76 @@ describe('history page', () => {
 
 		await fireEvent.click(await screen.findByText('SELECT * FROM orders'));
 		expect(await screen.findByRole('button', { name: 'Cancel execution' })).toBeTruthy();
+	});
+});
+
+// #1233: ?execution=<id> opens that execution's details, wherever it is in the list.
+describe('history execution link', () => {
+	const LINKED = '00000000-0000-0000-0000-0000000000e9';
+
+	beforeEach(() => {
+		workspaceStore.select(makeWorkspace({ id: WS }));
+		window.history.replaceState(null, '', `/history?execution=${LINKED}`);
+		setTestUrl(`/history?execution=${LINKED}`);
+		server.use(
+			http.get('/workspaces/{id}/executions', ({ response }) =>
+				response(200).json({ data: [makeExecution()], next_cursor: 'more' })
+			),
+			http.get('/workspaces/{id}/executions/{execution_id}/details', ({ response }) =>
+				response(200).json(makeDetails())
+			),
+			http.get('/workspaces/{id}/executions/{execution_id}/statements', ({ response }) =>
+				response(200).json([])
+			)
+		);
+	});
+
+	it('opens an execution that is not on the first page', async () => {
+		server.use(
+			http.get('/workspaces/{id}/executions/{execution_id}', ({ response }) =>
+				response(200).json(makeExecution({ id: LINKED, user_name: 'Grace Hopper' }))
+			)
+		);
+		render(HistoryPage);
+
+		expect(await screen.findByText('Execution details')).toBeTruthy();
+		const drawer = screen.getByRole('dialog', { name: 'Execution details' });
+		expect(await within(drawer).findByText(/Grace Hopper/)).toBeTruthy();
+	});
+
+	it('says so when the execution is missing or not accessible', async () => {
+		server.use(
+			http.get('/workspaces/{id}/executions/{execution_id}', () =>
+				HttpResponse.json({ code: 'not_found', message: 'gone' }, { status: 404 })
+			)
+		);
+		render(HistoryPage);
+
+		expect(await screen.findByText('Execution not found')).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Show the history' })).toBeTruthy();
+		expect(
+			screen.queryByRole('dialog', { name: 'Execution details' })?.hasAttribute('open')
+		).toBeFalsy();
+	});
+
+	it('shows a failed lookup and retries it', async () => {
+		let failing = true;
+		server.use(
+			http.get('/workspaces/{id}/executions/{execution_id}', ({ response }) =>
+				failing
+					? (HttpResponse.json(
+							{ code: 'service_unavailable', message: 'down' },
+							{ status: 503 }
+						) as never)
+					: response(200).json(makeExecution({ id: LINKED, user_name: 'Grace Hopper' }))
+			)
+		);
+		render(HistoryPage);
+		expect(await screen.findByText('Could not load the execution')).toBeTruthy();
+
+		failing = false;
+		await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		const drawer = await screen.findByRole('dialog', { name: 'Execution details' });
+		expect(await within(drawer).findByText(/Grace Hopper/)).toBeTruthy();
 	});
 });

@@ -1,6 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { HttpResponse, delay, http as mswHttp } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const nav = vi.hoisted(() => ({ goto: vi.fn() }));
+vi.mock('$app/navigation', () => ({ goto: nav.goto }));
 import { http, server } from '../../../test/server';
 import {
 	makeMaintenancePlan,
@@ -135,6 +138,36 @@ describe('monitoring page', () => {
 
 		await fireEvent.click(second);
 		await waitFor(() => expect(second.getAttribute('aria-pressed')).toBe('true'));
+	});
+
+	// #1233: the execution link of a query opens that execution in History.
+	it('links a query to its execution in History', async () => {
+		const EXECUTION = '00000000-0000-0000-0000-0000000000e9';
+		const query = {
+			trino_query_id: 'q-linked',
+			execution_id: EXECUTION,
+			state: 'finished',
+			user: 'ada',
+			sql_first_line: 'SELECT linked',
+			catalog: 'lake',
+			created_at: '2026-10-01T12:00:00Z',
+			elapsed_ms: 100
+		};
+		server.use(
+			http.get('/engines/{id}/monitoring/queries', ({ response }) =>
+				response(200).json({ items: [query] })
+			),
+			http.get('/engines/{id}/monitoring/queries/{query_id}', ({ response }) =>
+				response(200).json({ ...query, sql: 'SELECT linked' })
+			)
+		);
+		render(MonitoringPage);
+
+		await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+		await fireEvent.click(await screen.findByText('SELECT linked'));
+		await fireEvent.click(await screen.findByRole('button', { name: EXECUTION }));
+
+		expect(nav.goto).toHaveBeenCalledWith(`/history?execution=${EXECUTION}`);
 	});
 
 	it('sorts the query page by duration', async () => {
