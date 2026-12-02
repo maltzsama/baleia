@@ -5024,6 +5024,10 @@ export interface components {
         GlobalAction: "create_connection" | "create_workspace" | "create_shared_workspace" | "manage_users" | "manage_identity" | "view_all_audit" | "view_system" | "manage_assistant" | "manage_workload" | "manage_data_policies" | "view_all_queries";
         Features: {
             agents: boolean;
+            /**
+             * @deprecated
+             * @description Deprecated and always false. Whether the assistant is on is GET /assistant/status; permission to configure it is the manage_assistant global action (#1237).
+             */
             assistant: boolean;
             /** @description The BI gateway listener and public URL are configured, so the BI data-source files can be generated (ADR 0017) */
             bi_gateway: boolean;

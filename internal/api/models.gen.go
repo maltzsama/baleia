@@ -3536,7 +3536,10 @@ type ExploreQueryFiltersOp string
 
 // Features defines model for Features.
 type Features struct {
-	Agents    bool `json:"agents"`
+	Agents bool `json:"agents"`
+
+	// Assistant Deprecated and always false. Whether the assistant is on is GET /assistant/status; permission to configure it is the manage_assistant global action (#1237).
+	// Deprecated:
 	Assistant bool `json:"assistant"`
 
 	// BiGateway The BI gateway listener and public URL are configured, so the BI data-source files can be generated (ADR 0017)
