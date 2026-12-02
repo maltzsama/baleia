@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { workspaceStore } from '$lib/stores/workspace.svelte';
 import { http, server } from '../../../test/server';
@@ -42,5 +42,32 @@ describe('content search states', () => {
 		await fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
 		expect(screen.queryByText('No content matches “nothing”.')).toBeNull();
 		expect((screen.getByLabelText('Search content') as HTMLInputElement).value).toBe('');
+	});
+});
+
+// #1245: Enter submits the search like its button.
+describe('content search by keyboard', () => {
+	it('searches on Enter', async () => {
+		workspaceStore.select(makeWorkspace({ id: WS }));
+		const asked: (string | null)[] = [];
+		server.use(
+			http.get('/workspaces', ({ response }) => response(200).json([makeWorkspace({ id: WS })])),
+			http.get('/workspaces/{id}/spaces', ({ response }) =>
+				response(200).json([makeSpace({ name: 'General' })])
+			),
+			http.get('/workspaces/{id}/queries', ({ response }) => response(200).json([])),
+			http.get('/workspaces/{id}/folders', ({ response }) => response(200).json([])),
+			http.get('/workspaces/{id}/content/search', ({ request, response }) => {
+				asked.push(new URL(request.url).searchParams.get('q'));
+				return response(200).json([]);
+			})
+		);
+		render(ContentPage);
+		await screen.findByText('General');
+		const field = screen.getByLabelText('Search content');
+		await fireEvent.input(field, { target: { value: 'revenue' } });
+		await fireEvent.keyDown(field, { key: 'Enter' });
+
+		await waitFor(() => expect(asked).toEqual(['revenue']));
 	});
 });

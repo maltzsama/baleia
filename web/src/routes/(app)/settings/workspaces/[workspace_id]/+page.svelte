@@ -128,16 +128,25 @@
 		if (!ws) return;
 		saving = true;
 		editError = '';
+		const sentName = name;
+		const sentDescription = description;
 		try {
 			const { data, error: err } = await client.PATCH('/workspaces/{id}', {
 				params: { path: { id: ws.id } },
-				body: { name: name.trim(), description: description.trim() || undefined }
+				// An empty string clears the description; leaving it out would keep the old one (#1247).
+				body: { name: sentName.trim(), description: sentDescription.trim() }
 			});
 			if (err)
 				throw new Error(
 					apiErrorMessage(err, m.settings_workspaces_detail_could_not_save_the_workspace())
 				);
-			if (data) ws = data;
+			if (data) {
+				ws = data;
+				// Normalize a draft that was not edited while the request ran; a newer
+				// edit stays.
+				if (name === sentName) name = data.name;
+				if (description === sentDescription) description = data.description ?? '';
+			}
 			await workspaceStore.load();
 		} catch (e) {
 			editError = apiErrorMessage(e);

@@ -39,6 +39,7 @@
 		type MetadataSyncRun
 	} from '$lib/catalogs/admin';
 	import { listCatalogBindings, listGrantableWorkspaces } from '$lib/connections/api';
+	import { focusFirstInvalid } from '$lib/util/focusInvalid';
 	import { listEngines, type Engine } from '$lib/engines/admin';
 	import { poll, type PollController } from '$lib/util/poll';
 	import Badge from '$lib/ui/Badge.svelte';
@@ -125,6 +126,7 @@
 
 	let grantOpen = $state(false);
 	let grantWorkspaceId = $state('');
+	let grantWorkspaceError = $state('');
 	let granting = $state(false);
 	let grantError = $state('');
 	let revokeOpen = $state(false);
@@ -549,7 +551,13 @@
 	}
 
 	async function submitGrant() {
-		if (!canManageGrants || grantBusy || !grantWorkspaceId) return;
+		if (!canManageGrants || grantBusy) return;
+		if (!grantWorkspaceId) {
+			// Say what is missing instead of doing nothing (#1229).
+			grantWorkspaceError = m.field_choose_one();
+			void focusFirstInvalid();
+			return;
+		}
 		const id = catalogId;
 		granting = true;
 		grantError = '';
@@ -976,8 +984,15 @@
 					{m.catalogs_detail_workspaces_granted_this_catalog_owners_and()}
 				</p>
 				{#if canManageGrants}
-					<Button variant="primary" disabled={grantBusy} onclick={() => (grantOpen = true)}
-						>{m.catalogs_detail_grant_access()}</Button
+					<Button
+						variant="primary"
+						disabled={grantBusy}
+						onclick={() => {
+							grantWorkspaceId = '';
+							grantWorkspaceError = '';
+							grantError = '';
+							grantOpen = true;
+						}}>{m.catalogs_detail_grant_access()}</Button
 					>
 				{/if}
 			</div>
@@ -1206,6 +1221,9 @@
 		<Select
 			label={m.common_workspace()}
 			bind:value={grantWorkspaceId}
+			placeholder={m.catalogs_grant_choose_workspace()}
+			error={grantWorkspaceError}
+			onchange={() => (grantWorkspaceError = '')}
 			options={workspaces.map((workspace) => ({ value: workspace.id, label: workspace.name }))}
 		/>
 		{#if grantError}<p class="text-danger" role="alert">{grantError}</p>{/if}

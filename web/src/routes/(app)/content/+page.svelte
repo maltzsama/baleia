@@ -7,6 +7,7 @@
 	import { onMount } from 'svelte';
 	import { watchWorkspace } from '$lib/stores/workspaceScope.svelte';
 	import { createLatest } from '$lib/util/latest';
+	import { onEnter } from '$lib/util/onEnter';
 	import { savedQueries } from '$lib/stores/savedQueries.svelte';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { contentHref, searchContent, type ContentSearchItem } from '$lib/content/client';
@@ -127,6 +128,7 @@
 				label={m.content_search_content()}
 				bind:value={query}
 				placeholder={m.common_orders()}
+				onkeydown={onEnter(search)}
 			/>
 		</div>
 		<Button loading={searching} disabled={searching} onclick={search}>{m.common_search()}</Button>

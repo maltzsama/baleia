@@ -8,6 +8,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { onEnter } from '$lib/util/onEnter';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import Badge from '$lib/ui/Badge.svelte';
 	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
@@ -27,10 +28,20 @@
 	let error = $state('');
 	// The filters live in the query string so a filtered list can be shared and
 	// restored on reload (#731).
-	let q = $state(page.url.searchParams.get('q') ?? '');
-	let origin = $state(page.url.searchParams.get('origin') ?? '');
-	let engineId = $state(page.url.searchParams.get('engine_id') ?? '');
-	let attention = $state(page.url.searchParams.get('attention') === '1');
+	const fromUrl = {
+		q: page.url.searchParams.get('q') ?? '',
+		origin: page.url.searchParams.get('origin') ?? '',
+		engineId: page.url.searchParams.get('engine_id') ?? '',
+		attention: page.url.searchParams.get('attention') === '1'
+	};
+	let q = $state(fromUrl.q);
+	let origin = $state(fromUrl.origin);
+	let engineId = $state(fromUrl.engineId);
+	let attention = $state(fromUrl.attention);
+	// What the list on screen was loaded with. The fields above are a draft until
+	// they are applied, so the list, its URL and its empty message follow this
+	// (#1245).
+	let applied = $state({ ...fromUrl, q: fromUrl.q.trim() });
 
 	// Each load takes a token: a response for an older filter, arriving late,
 	// changes nothing (#1167).
@@ -43,10 +54,10 @@
 		try {
 			const [nextCatalogs, nextEngines] = await Promise.all([
 				listCatalogs({
-					q: q.trim() || undefined,
-					origin: origin || undefined,
-					engine_id: engineId || undefined,
-					attention: attention || undefined
+					q: applied.q || undefined,
+					origin: applied.origin || undefined,
+					engine_id: applied.engineId || undefined,
+					attention: applied.attention || undefined
 				}),
 				listEngines()
 			]);
@@ -62,17 +73,19 @@
 	}
 
 	// The list is filtered server-side; these say whether it was.
-	const filtering = $derived(!!(q.trim() || origin || engineId || attention));
+	const filtering = $derived(
+		!!(applied.q || applied.origin || applied.engineId || applied.attention)
+	);
 
 	function filtersUrl(): string {
 		const params = new SvelteURLSearchParams(page.url.searchParams);
-		if (q.trim()) params.set('q', q.trim());
+		if (applied.q) params.set('q', applied.q);
 		else params.delete('q');
-		if (origin) params.set('origin', origin);
+		if (applied.origin) params.set('origin', applied.origin);
 		else params.delete('origin');
-		if (engineId) params.set('engine_id', engineId);
+		if (applied.engineId) params.set('engine_id', applied.engineId);
 		else params.delete('engine_id');
-		if (attention) params.set('attention', '1');
+		if (applied.attention) params.set('attention', '1');
 		else params.delete('attention');
 		const query = params.toString();
 		return `${page.url.pathname}${query ? `?${query}` : ''}`;
@@ -81,6 +94,7 @@
 	// Applies the current filters and keeps them in the URL (#731). The
 	// pathname is dynamic, so resolve() cannot type it.
 	function applyFilters() {
+		applied = { q: q.trim(), origin, engineId, attention };
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		void goto(filtersUrl(), { replaceState: true, keepFocus: true, noScroll: true });
 		void load();
@@ -112,7 +126,12 @@
 	<div
 		class="mb-3 grid gap-2 rounded-lg border border-border bg-bg-panel p-3 sm:grid-cols-2 lg:grid-cols-4"
 	>
-		<Input label={m.common_search()} bind:value={q} placeholder={m.common_orders()} />
+		<Input
+			label={m.common_search()}
+			bind:value={q}
+			placeholder={m.common_orders()}
+			onkeydown={onEnter(applyFilters)}
+		/>
 		<Select
 			label={m.catalogs_origin()}
 			bind:value={origin}

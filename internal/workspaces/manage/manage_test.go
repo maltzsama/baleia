@@ -134,6 +134,36 @@ func TestCreateAndUpdate(t *testing.T) {
 	}
 }
 
+// An omitted description keeps the stored one; an empty string clears it (#1247).
+func TestUpdateDescription(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st := newStore()
+	s := New(st, st.tx)
+	w, err := s.Create(ctx, NewWorkspace{Name: "Docs", Type: "shared", OwnerTeam: newID()})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	text := "Finance reporting"
+	w, err = s.Update(ctx, w, Edit{Description: &text})
+	if err != nil || w.Description == nil || *w.Description != text {
+		t.Fatalf("set description = %+v, %v; want %q", w.Description, err, text)
+	}
+
+	name := "Renamed"
+	w, err = s.Update(ctx, w, Edit{Name: &name})
+	if err != nil || w.Description == nil || *w.Description != text {
+		t.Fatalf("rename without a description = %+v, %v; want %q kept", w.Description, err, text)
+	}
+
+	empty := ""
+	w, err = s.Update(ctx, w, Edit{Description: &empty})
+	if err != nil || w.Description == nil || *w.Description != "" {
+		t.Fatalf("clear description = %+v, %v; want an empty description", w.Description, err)
+	}
+}
+
 func TestDelete(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

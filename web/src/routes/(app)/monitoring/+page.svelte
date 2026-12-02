@@ -8,6 +8,7 @@
 	import { authStore } from '$lib/stores/auth.svelte';
 	import { watchWorkspace } from '$lib/stores/workspaceScope.svelte';
 	import { createLatest } from '$lib/util/latest';
+	import { onEnter } from '$lib/util/onEnter';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { loadCatalogs, type MetadataCatalog } from '$lib/metadata/client';
 	import { resolve } from '$app/paths';
@@ -132,6 +133,7 @@
 	const clusterReq = createLatest();
 	const queriesReq = createLatest();
 	const catalogsReq = createLatest();
+	const healthReq = createLatest();
 
 	function selectEngine(id: string) {
 		if (id === engineId) return;
@@ -405,6 +407,7 @@
 			health = [];
 			runs = [];
 		}
+		const current = healthReq.begin();
 		healthLoading = true;
 		healthError = '';
 		try {
@@ -414,13 +417,14 @@
 				maxScore: maxScore ? Number(maxScore) : undefined
 			});
 			const list = await listMaintenanceRuns(target, runFilter());
-			if (catalogId !== target) return;
+			// A response for an earlier filter, or another catalog, changes nothing.
+			if (!current() || catalogId !== target) return;
 			health = rows;
 			runs = list;
 		} catch (e) {
-			if (catalogId === target) healthError = apiErrorMessage(e);
+			if (current() && catalogId === target) healthError = apiErrorMessage(e);
 		} finally {
-			if (catalogId === target) healthLoading = false;
+			if (current() && catalogId === target) healthLoading = false;
 		}
 	}
 
@@ -1170,7 +1174,12 @@
 					]}
 					onchange={() => loadQueries()}
 				/>
-				<Input label={m.monitoring_sql_contains()} bind:value={queryText} placeholder="orders" />
+				<Input
+					label={m.monitoring_sql_contains()}
+					bind:value={queryText}
+					placeholder="orders"
+					onkeydown={onEnter(() => loadQueries())}
+				/>
 				<Select
 					label={m.monitoring_sort()}
 					bind:value={querySort}
@@ -1300,7 +1309,12 @@
 					options={catalogs.map((catalog) => ({ value: catalog.id, label: catalog.name }))}
 					onchange={() => loadHealth()}
 				/>
-				<Input label={m.monitoring_schema()} bind:value={healthNamespace} placeholder="sales" />
+				<Input
+					label={m.monitoring_schema()}
+					bind:value={healthNamespace}
+					placeholder="sales"
+					onkeydown={onEnter(() => loadHealth())}
+				/>
 				<Select
 					label={m.monitoring_needs()}
 					bind:value={needs}
@@ -1315,7 +1329,12 @@
 					]}
 					onchange={() => loadHealth()}
 				/>
-				<Input label={m.monitoring_max_health_score()} bind:value={maxScore} placeholder="80" />
+				<Input
+					label={m.monitoring_max_health_score()}
+					bind:value={maxScore}
+					placeholder="80"
+					onkeydown={onEnter(() => loadHealth())}
+				/>
 				<div class="flex items-end gap-2">
 					<Button onclick={() => loadHealth()}>{m.monitoring_refresh()}</Button>
 					<Button variant="secondary" onclick={exportHealth}>{m.monitoring_export_csv()}</Button>

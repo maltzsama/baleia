@@ -5770,8 +5770,12 @@ type UpdateWorkspaceRequest struct {
 		BindingId *openapi_types.UUID `json:"binding_id"`
 		Schema    *string             `json:"schema"`
 	} `json:"default_target,omitempty"`
+
+	// Description Omitted, unchanged. An empty string clears the description.
 	Description *string `json:"description,omitempty"`
-	Name        *string `json:"name,omitempty"`
+
+	// Name Omitted, unchanged.
+	Name *string `json:"name,omitempty"`
 }
 
 // UserPublic defines model for UserPublic.

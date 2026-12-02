@@ -1290,3 +1290,105 @@ describe('monitoring page', () => {
 		});
 	});
 });
+
+// #1245: Enter submits the query search and the table health text filters, and an
+// answer for an earlier filter is ignored.
+describe('monitoring filters by keyboard', () => {
+	const CATALOG = '00000000-0000-0000-0000-0000000000c1';
+
+	beforeEach(() => {
+		clearMetadataCache();
+		authStore.set(makeMe());
+		workspaceStore.select(makeWorkspace({ id: WORKSPACE }));
+		server.use(
+			http.get('/workspaces', ({ response }) =>
+				response(200).json([makeWorkspace({ id: WORKSPACE })])
+			),
+			http.get('/monitoring/engines', ({ response }) =>
+				response(200).json([{ id: ENGINE, name: 'trino', kind: 'trino', class: 'federated' }])
+			),
+			http.get('/engines/{id}/monitoring/cluster', ({ response }) =>
+				response(200).json({ latest: null, series: [] } as never)
+			),
+			mswHttp.get(
+				'/api/v1/engines/:id/monitoring/events',
+				() =>
+					new HttpResponse(new ReadableStream({ start() {} }), {
+						status: 200,
+						headers: { 'Content-Type': 'text/event-stream' }
+					})
+			)
+		);
+	});
+
+	it('searches the queries on Enter', async () => {
+		const asked: (string | null)[] = [];
+		server.use(
+			http.get('/engines/{id}/monitoring/queries', ({ request, response }) => {
+				asked.push(new URL(request.url).searchParams.get('q'));
+				return response(200).json({ items: [] });
+			})
+		);
+		render(MonitoringPage);
+		await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+		await waitFor(() => expect(asked.length).toBeGreaterThan(0));
+		// Let the loads the tab itself starts finish, so the next one is Enter's.
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		const before = asked.length;
+
+		const field = screen.getByLabelText('SQL contains');
+		await fireEvent.input(field, { target: { value: 'orders' } });
+		expect(asked).toHaveLength(before);
+		await fireEvent.keyDown(field, { key: 'Enter' });
+
+		await waitFor(() => expect(asked).toHaveLength(before + 1));
+		expect(asked.at(-1)).toBe('orders');
+	});
+
+	it('applies the table health filters on Enter and drops an earlier answer', async () => {
+		const asked: (string | null)[] = [];
+		let releaseFirst = () => {};
+		const first = new Promise<void>((resolve) => (releaseFirst = resolve));
+		const row = (table: string) => ({
+			catalog_id: CATALOG,
+			catalog_name: 'lake',
+			namespace: 'sales',
+			table_name: table,
+			health_score: 80,
+			needs_compaction: false,
+			needs_snapshot_expiry: false,
+			due_operations: []
+		});
+		server.use(
+			http.get('/workspaces/{id}/metadata/catalogs', ({ response }) =>
+				response(200).json([
+					makeMetadataCatalog({ id: CATALOG, origin: 'source', table_health: true })
+				])
+			),
+			http.get('/catalogs/{catalog_id}/table-health', async ({ request, response }) => {
+				const ns = new URL(request.url).searchParams.get('ns');
+				asked.push(ns);
+				if (asked.length === 1) {
+					await first;
+					return response(200).json([row('stale_table')]);
+				}
+				return response(200).json([row('fresh_table')]);
+			}),
+			http.get('/catalogs/{catalog_id}/maintenance-runs', ({ response }) => response(200).json([]))
+		);
+		render(MonitoringPage);
+		await fireEvent.click(await screen.findByRole('tab', { name: 'Iceberg health' }));
+		await waitFor(() => expect(asked).toHaveLength(1));
+
+		const field = screen.getByLabelText('Schema');
+		await fireEvent.input(field, { target: { value: 'sales' } });
+		await fireEvent.keyDown(field, { key: 'Enter' });
+		expect(await screen.findByText('sales.fresh_table')).toBeTruthy();
+		expect(asked.at(-1)).toBe('sales');
+
+		releaseFirst();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(screen.queryByText('sales.stale_table')).toBeNull();
+		expect(screen.getByText('sales.fresh_table')).toBeTruthy();
+	});
+});

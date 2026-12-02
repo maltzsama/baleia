@@ -137,3 +137,31 @@ describe('catalogs page overlapping loads', () => {
 		}
 	});
 });
+
+// #1245: Enter applies the search, and what the page says follows the filters
+// that were applied, not the ones typed.
+describe('catalogs page filters', () => {
+	it('applies the search on Enter and words the empty state by what was applied', async () => {
+		const asked: (string | null)[] = [];
+		server.use(
+			http.get('/catalogs', ({ request, response }) => {
+				const q = new URL(request.url).searchParams.get('q');
+				asked.push(q);
+				return response(200).json([]);
+			}),
+			http.get('/engines', ({ response }) => response(200).json([]))
+		);
+		render(CatalogsPage);
+		expect(await screen.findByText('No catalogs yet')).toBeTruthy();
+
+		const field = screen.getByLabelText('Search');
+		await fireEvent.input(field, { target: { value: 'lake' } });
+		// Typed, not applied: nothing is requested and the message does not change.
+		expect(screen.getByText('No catalogs yet')).toBeTruthy();
+		expect(asked).toEqual([null]);
+
+		await fireEvent.keyDown(field, { key: 'Enter' });
+		expect(await screen.findByText('No catalog matches these filters')).toBeTruthy();
+		expect(asked).toEqual([null, 'lake']);
+	});
+});

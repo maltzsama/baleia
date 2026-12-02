@@ -24,6 +24,7 @@
 	import { subjectLabel, type Directory } from './directory';
 	import { maskExpression, subjectKey } from './policies';
 	import SubjectPicker from './SubjectPicker.svelte';
+	import { focusFirstInvalid } from '$lib/util/focusInvalid';
 
 	let {
 		open = $bindable(false),
@@ -71,14 +72,39 @@
 
 	const isMask = $derived(kind === 'column_mask');
 	const everyone = $derived(subjects.find((s) => s.everyone));
-	const valid = $derived(
-		/^[a-z0-9][a-z0-9_-]{0,63}$/.test(name) &&
+	const NAME_FORMAT = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+	// What a field still needs. Nothing is flagged before a save was attempted;
+	// after that the marks follow what is typed (#1229).
+	let attempted = $state(false);
+	const fieldErrors = $derived.by(() => {
+		if (!attempted) return {};
+		const required = m.field_required();
+		return {
+			name:
+				name === ''
+					? required
+					: NAME_FORMAT.test(name)
+						? undefined
+						: m.governance_policy_name_format(),
+			schema: schema.trim() ? undefined : required,
+			table: tableName.trim() ? undefined : required,
+			column: !isMask || column.trim() ? undefined : required,
+			subjects: subjects.length > 0 ? undefined : m.governance_subjects_required(),
+			expression: expression.trim() ? undefined : required
+		};
+	});
+
+	function checkFields(): boolean {
+		attempted = true;
+		return (
+			NAME_FORMAT.test(name) &&
 			schema.trim() !== '' &&
 			tableName.trim() !== '' &&
 			(!isMask || column.trim() !== '') &&
 			subjects.length > 0 &&
 			expression.trim() !== ''
-	);
+		);
+	}
 
 	function addSubject(subject: DataPolicySubject) {
 		const key = subjectKey(subject);
@@ -137,7 +163,11 @@
 	}
 
 	async function save() {
-		if (!valid || busy) return;
+		if (busy) return;
+		if (!checkFields()) {
+			void focusFirstInvalid();
+			return;
+		}
 		busy = true;
 		error = '';
 		try {
@@ -161,13 +191,21 @@
 >
 	<form
 		class="flex flex-col gap-4"
+		novalidate
 		onsubmit={(event) => {
 			event.preventDefault();
 			void save();
 		}}
 	>
 		<div class="grid gap-3 sm:grid-cols-2">
-			<Input label={m.common_name()} bind:value={name} required placeholder="eu-only" />
+			<Input
+				label={m.common_name()}
+				bind:value={name}
+				required
+				placeholder="eu-only"
+				hint={m.governance_policy_name_format()}
+				error={fieldErrors.name}
+			/>
 			<Select
 				label={m.common_kind()}
 				bind:value={kind}
@@ -176,10 +214,20 @@
 					{ value: 'column_mask', label: m.governance_kind_column_mask() }
 				]}
 			/>
-			<Input label={m.governance_schema()} bind:value={schema} required />
-			<Input label={m.governance_table()} bind:value={tableName} required />
+			<Input
+				label={m.governance_schema()}
+				bind:value={schema}
+				required
+				error={fieldErrors.schema}
+			/>
+			<Input
+				label={m.governance_table()}
+				bind:value={tableName}
+				required
+				error={fieldErrors.table}
+			/>
 			{#if isMask}
-				<Input label={m.common_column()} bind:value={column} required />
+				<Input label={m.common_column()} bind:value={column} required error={fieldErrors.column} />
 				<Input label={m.governance_priority()} type="number" bind:value={priority} />
 			{:else}
 				<Select
@@ -198,7 +246,17 @@
 		<Input label={m.common_description()} bind:value={description} />
 
 		<section aria-labelledby="policy-subjects" class="flex flex-col gap-2">
-			<h3 id="policy-subjects" class="text-[13px] font-semibold">{m.governance_subjects()}</h3>
+			<h3
+				id="policy-subjects"
+				class="text-[13px] font-semibold"
+				tabindex="-1"
+				data-invalid={fieldErrors.subjects ? 'true' : undefined}
+			>
+				{m.governance_subjects()}
+			</h3>
+			{#if fieldErrors.subjects}
+				<p class="text-[11px] text-danger" role="alert">{fieldErrors.subjects}</p>
+			{/if}
 			{#if subjects.length === 0}
 				<p class="text-[12px] text-text-muted">{m.governance_no_subjects_yet()}</p>
 			{:else}
@@ -316,6 +374,7 @@
 			bind:value={expression}
 			rows={4}
 			required
+			error={fieldErrors.expression}
 			placeholder={isMask ? "'***'" : "region = 'EU'"}
 		/>
 		<p class="text-[12px] text-text-muted">{m.governance_expression_help()}</p>
@@ -327,7 +386,7 @@
 		<p class="text-[12px] text-text-muted">{m.governance_saved_as_draft()}</p>
 		<div class="flex justify-end gap-2">
 			<Button onclick={() => (open = false)}>{m.common_cancel()}</Button>
-			<Button type="submit" variant="primary" loading={busy} disabled={!valid}>
+			<Button type="submit" variant="primary" loading={busy}>
 				{m.common_save()}
 			</Button>
 		</div>

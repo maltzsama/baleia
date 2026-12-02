@@ -1619,8 +1619,11 @@ components:
     UpdateWorkspaceRequest:
       type: object
       properties:
-        name: { type: string }
-        description: { type: string }
+        name: { type: string, description: "Omitted, unchanged." }
+        description:
+          type: string
+          description: >
+            Omitted, unchanged. An empty string clears the description.
         default_target:
           type: object
           description: >

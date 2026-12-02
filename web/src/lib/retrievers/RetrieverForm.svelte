@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { focusFirstInvalid } from '$lib/util/focusInvalid';
 	import { apiErrorMessage } from '$lib/api/errors';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
@@ -131,8 +132,40 @@
 		}
 	}
 
+	// What a field still needs. Nothing is flagged before a save was attempted;
+	// after that the marks follow what is typed (#1229).
+	let attempted = $state(false);
+	const fieldErrors = $derived.by(() => {
+		if (!attempted) return {};
+		const required = m.field_required();
+		return {
+			name: name.trim() ? undefined : required,
+			binding: bindingId ? undefined : m.field_choose_one(),
+			namespace: namespace.trim() ? undefined : required,
+			table: table.trim() ? undefined : required,
+			definition: definition.trim() ? undefined : required,
+			cron: cron.trim() ? undefined : required
+		};
+	});
+
+	function checkFields(): boolean {
+		attempted = true;
+		return !!(
+			name.trim() &&
+			bindingId &&
+			namespace.trim() &&
+			table.trim() &&
+			definition.trim() &&
+			cron.trim()
+		);
+	}
+
 	async function save() {
-		if (!workspaceId || !bindingId || !name.trim() || !namespace || !table) return;
+		if (!workspaceId) return;
+		if (!checkFields()) {
+			void focusFirstInvalid();
+			return;
+		}
 		saving = true;
 		error = null;
 		errorFromValidation = false;
@@ -183,10 +216,13 @@
 				label={m.retrievers_retrieverform_name()}
 				bind:value={name}
 				placeholder="daily-orders"
+				error={fieldErrors.name}
 			/>
 			<Select
 				label={m.retrievers_retrieverform_destination()}
 				bind:value={bindingId}
+				placeholder={m.retrievers_retrieverform_choose_destination()}
+				error={fieldErrors.binding}
 				options={destinations.map((destination) => ({
 					value: destination.binding_id,
 					label: `${destination.engine.name} · ${destination.catalog.name} (${destination.engine_catalog_name})`
@@ -197,12 +233,14 @@
 				bind:value={namespace}
 				placeholder="sales"
 				class="font-mono"
+				error={fieldErrors.namespace}
 			/>
 			<Input
 				label={m.retrievers_retrieverform_table()}
 				bind:value={table}
 				placeholder="daily_orders"
 				class="font-mono"
+				error={fieldErrors.table}
 			/>
 		</div>
 
@@ -211,6 +249,7 @@
 				label={m.retrievers_retrieverform_definition_one_select()}
 				bind:value={definition}
 				class="min-h-[160px] font-mono"
+				error={fieldErrors.definition}
 			/>
 			<div class="mt-2 flex flex-wrap items-center gap-2">
 				<Button size="sm" loading={testing} disabled={testing} onclick={validate}>
@@ -240,6 +279,7 @@
 					label={m.retrievers_retrieverform_cron_expression()}
 					bind:value={cron}
 					class="font-mono"
+					error={fieldErrors.cron}
 				/>
 			</div>
 			{#if previewError}
