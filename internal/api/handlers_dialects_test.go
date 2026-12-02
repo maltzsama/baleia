@@ -198,6 +198,55 @@ func TestExplainSQL(t *testing.T) {
 	}
 }
 
+// TestExplainSQL_OneStatement guards #1196: the execution splits a script and
+// runs every statement, so EXPLAIN is built only from a lone statement and a
+// script is refused instead of running its later statements for real.
+func TestExplainSQL_OneStatement(t *testing.T) {
+	t.Parallel()
+	h := testAPI(handlerFields{dialects: dialect.NewRegistry()})
+	tests := []struct {
+		name     string
+		dialect  string
+		sql      string
+		want     string
+		wantCode ErrorCode
+	}{
+		{name: "single statement", dialect: "sqlite", sql: "SELECT 1", want: "EXPLAIN QUERY PLAN SELECT 1"},
+		{name: "trailing terminator", dialect: "trino", sql: "SELECT * FROM orders;", want: "EXPLAIN SELECT * FROM orders"},
+		{name: "trailing whitespace and comment", dialect: "trino", sql: "SELECT 1; -- done\n", want: "EXPLAIN SELECT 1"},
+		{name: "semicolon inside a string", dialect: "trino", sql: "SELECT 'a;b'", want: "EXPLAIN SELECT 'a;b'"},
+		{name: "later statement is a write", dialect: "trino", sql: "SELECT * FROM orders; DELETE FROM orders", wantCode: ErrorCodeInvalidSql},
+		{name: "later statement is a write, terminated", dialect: "sqlite", sql: "SELECT 1;\nDELETE FROM orders;", wantCode: ErrorCodeInvalidSql},
+		{name: "two selects", dialect: "trino", sql: "SELECT 1; SELECT 2", wantCode: ErrorCodeInvalidSql},
+		{name: "no statement at all", dialect: "trino", sql: ";", wantCode: ErrorCodeInvalidSql},
+		{name: "script that cannot be split", dialect: "trino", sql: "SELECT 1; SELECT 'open", wantCode: ErrorCodeInvalidSql},
+		{name: "mysql client command", dialect: "mysql", sql: "DELIMITER //\nSELECT 1//", wantCode: ErrorCodeUnsupportedSyntax},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			resp := mustExplain(t, h, ExplainSQLRequestObject{Name: tt.dialect, Body: &ExplainRequest{Sql: tt.sql}})
+			if tt.wantCode != "" {
+				got, ok := resp.(ExplainSQL422JSONResponse)
+				if !ok {
+					t.Fatalf("response = %#v, want 422", resp)
+				}
+				if got.Code != tt.wantCode {
+					t.Errorf("code = %q, want %q (%s)", got.Code, tt.wantCode, got.Message)
+				}
+				return
+			}
+			got, ok := resp.(ExplainSQL200JSONResponse)
+			if !ok || !got.Supported || got.Sql == nil {
+				t.Fatalf("response = %#v, want an explain statement", resp)
+			}
+			if *got.Sql != tt.want {
+				t.Errorf("sql = %q, want %q", *got.Sql, tt.want)
+			}
+		})
+	}
+}
+
 func mustExplain(t *testing.T, h *API, req ExplainSQLRequestObject) ExplainSQLResponseObject {
 	t.Helper()
 	resp, err := h.ExplainSQL(testContext(), req)

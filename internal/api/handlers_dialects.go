@@ -273,7 +273,23 @@ func (h *CatalogHandlers) ExplainSQL(ctx context.Context, request ExplainSQLRequ
 			Code: ErrorCodeValidationError, Message: fmt.Sprintf("sql is longer than %d characters", maxSplitSQL),
 		}}, nil
 	}
-	explained, supported := d.ExplainSQL(sql)
+	// Explain takes exactly one statement, split with the target dialect: the
+	// execution splits a script and runs every statement, so anything after the
+	// first would run for real behind the EXPLAIN (#1196).
+	spans, err := d.Statements(sql)
+	if err != nil {
+		code := ErrorCodeInvalidSql
+		if errors.Is(err, dialect.ErrDelimiter) {
+			code = ErrorCodeUnsupportedSyntax
+		}
+		return ExplainSQL422JSONResponse{UnprocessableEntityJSONResponse: UnprocessableEntityJSONResponse{Code: code, Message: err.Error()}}, nil
+	}
+	if len(spans) != 1 {
+		return ExplainSQL422JSONResponse{UnprocessableEntityJSONResponse: UnprocessableEntityJSONResponse{
+			Code: ErrorCodeInvalidSql, Message: fmt.Sprintf("explain takes exactly one statement, got %d", len(spans)),
+		}}, nil
+	}
+	explained, supported := d.ExplainSQL(spans[0].Text)
 	if !supported {
 		return ExplainSQL200JSONResponse{Supported: false}, nil
 	}

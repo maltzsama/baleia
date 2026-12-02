@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { EditorView } from '@codemirror/view';
 import { delay } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { editor } from '$lib/stores/editor.svelte';
@@ -745,6 +746,110 @@ describe('QueryEditor', () => {
 
 		await fireEvent.click(screen.getByTestId('run-current'));
 		await screen.findByText('Could not split the script');
+		expect(sent).toEqual([]);
+	});
+
+	// #1196: Explain acts on the selection or the statement at the cursor, as Run
+	// does, and never sends the rest of the script behind the EXPLAIN.
+	function captureExplains(explained: string[]) {
+		server.use(
+			http.post('/dialects/{name}/explain', async ({ request, response }) => {
+				const body = (await request.json()) as { sql: string };
+				explained.push(body.sql);
+				return response(200).json({ supported: true, sql: `EXPLAIN ${body.sql}` });
+			})
+		);
+	}
+
+	function moveSelection(anchor: number, head = anchor) {
+		const content = document.querySelector('.cm-content') as HTMLElement;
+		const view = EditorView.findFromDOM(content.closest('.cm-editor') as HTMLElement);
+		view?.dispatch({ selection: { anchor, head } });
+	}
+
+	const TWO_STATEMENTS = 'SELECT * FROM orders;\nDELETE FROM orders;';
+
+	it('explains only the statement at the cursor (#1196)', async () => {
+		mockWorkbench();
+		const explained: string[] = [];
+		const sent: string[] = [];
+		captureExplains(explained);
+		captureRuns(sent);
+		editor.updateSql(editor.activeId, TWO_STATEMENTS);
+		render(QueryEditor);
+		await screen.findByText('trino · trino');
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Explain' }));
+		await waitFor(() => expect(sent).toEqual(['EXPLAIN SELECT * FROM orders;']), {
+			timeout: 5000
+		});
+		expect(explained).toEqual(['SELECT * FROM orders;']);
+	});
+
+	it('explains the second statement when the cursor is in it (#1196)', async () => {
+		mockWorkbench();
+		const explained: string[] = [];
+		const sent: string[] = [];
+		captureExplains(explained);
+		captureRuns(sent);
+		editor.updateSql(editor.activeId, TWO_STATEMENTS);
+		render(QueryEditor);
+		await screen.findByText('trino · trino');
+
+		moveSelection(TWO_STATEMENTS.length - 3);
+		await fireEvent.click(screen.getByRole('button', { name: 'Explain' }));
+		await waitFor(() => expect(sent).toEqual(['EXPLAIN DELETE FROM orders;']), { timeout: 5000 });
+		expect(explained).toEqual(['DELETE FROM orders;']);
+	});
+
+	it('explains a selection holding one statement (#1196)', async () => {
+		mockWorkbench();
+		const explained: string[] = [];
+		const sent: string[] = [];
+		captureExplains(explained);
+		captureRuns(sent);
+		editor.updateSql(editor.activeId, TWO_STATEMENTS);
+		render(QueryEditor);
+		await screen.findByText('trino · trino');
+
+		moveSelection(0, 'SELECT * FROM orders'.length);
+		await fireEvent.click(screen.getByRole('button', { name: 'Explain' }));
+		await waitFor(() => expect(sent).toEqual(['EXPLAIN SELECT * FROM orders']), {
+			timeout: 5000
+		});
+		expect(explained).toEqual(['SELECT * FROM orders']);
+	});
+
+	it('refuses a selection holding more than one statement and sends nothing (#1196)', async () => {
+		mockWorkbench();
+		const explained: string[] = [];
+		const sent: string[] = [];
+		captureExplains(explained);
+		captureRuns(sent);
+		editor.updateSql(editor.activeId, TWO_STATEMENTS);
+		render(QueryEditor);
+		await screen.findByText('trino · trino');
+
+		moveSelection(0, TWO_STATEMENTS.length);
+		await fireEvent.click(screen.getByRole('button', { name: 'Explain' }));
+		await screen.findByText(/Explain takes one statement/, undefined, { timeout: 3000 });
+		expect(explained).toEqual([]);
+		expect(sent).toEqual([]);
+	});
+
+	it('stops and reports when the statement to explain cannot be determined (#1196)', async () => {
+		mockWorkbench();
+		const explained: string[] = [];
+		const sent: string[] = [];
+		captureExplains(explained);
+		captureRuns(sent);
+		editor.updateSql(editor.activeId, "SELECT 1;\nSELECT 'unterminated");
+		render(QueryEditor);
+		await screen.findByText('trino · trino');
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Explain' }));
+		await screen.findByText('Could not split the script', undefined, { timeout: 5000 });
+		expect(explained).toEqual([]);
 		expect(sent).toEqual([]);
 	});
 
