@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { Field, Int64, TimestampMillisecond, Utf8 } from 'apache-arrow';
+import {
+	DateDay,
+	DateMillisecond,
+	Field,
+	Int64,
+	TimestampMicrosecond,
+	TimestampMillisecond,
+	TimestampNanosecond,
+	TimestampSecond,
+	Utf8,
+	vectorFromArray
+} from 'apache-arrow';
 import {
 	cellText,
 	columnMeta,
@@ -42,8 +53,20 @@ describe('formatTimestamp', () => {
 });
 
 describe('formatDate', () => {
-	it('renders a day-based date', () => {
-		expect(formatDate(18262, 0)).toBe('2020-01-01');
+	// Values come out of real Arrow vectors, which return milliseconds for both
+	// date units (#1285).
+	it('renders a Date32 value read from an Arrow vector', () => {
+		const days = vectorFromArray([1577836800000], new DateDay());
+		expect(formatDate(days.get(0))).toBe('2020-01-01');
+	});
+
+	it('renders a Date64 value read from an Arrow vector', () => {
+		const millis = vectorFromArray([1577836800000], new DateMillisecond());
+		expect(formatDate(millis.get(0))).toBe('2020-01-01');
+	});
+
+	it('shows what it cannot read as it came', () => {
+		expect(formatDate('not a date')).toBe('not a date');
 	});
 });
 
@@ -64,6 +87,26 @@ describe('columnMeta', () => {
 		expect(ts.kind).toBe('timestamp');
 		expect(ts.unit).toBe(1);
 	});
+});
+
+describe('formatCell timestamps from Arrow vectors', () => {
+	// Arrow JS normalizes every timestamp unit to epoch milliseconds, so the cell
+	// must not scale it again (#1286).
+	// Arrow builders also take milliseconds and store them in the column's unit.
+	const cases = [
+		['second', new TimestampSecond()],
+		['millisecond', new TimestampMillisecond()],
+		['microsecond', new TimestampMicrosecond()],
+		['nanosecond', new TimestampNanosecond()]
+	] as const;
+
+	for (const [name, type] of cases) {
+		it(`renders a ${name} timestamp read from a vector`, () => {
+			const vector = vectorFromArray([1577836800000], type as never);
+			const field = Field.new('at', vector.type, true);
+			expect(formatCell(vector.get(0), columnMeta(field)).text).toBe('2020-01-01T00:00:00.000Z');
+		});
+	}
 });
 
 describe('formatCell', () => {

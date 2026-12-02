@@ -26,7 +26,10 @@
 		/** Expanded width in px (#468); the workbench makes it resizable. */
 		width?: number;
 	} = $props();
+	// Each tab keeps its own text: tables and columns for Datasources, saved queries
+	// by name or slug for Queries (#1198).
 	let search = $state('');
+	let querySearch = $state('');
 	let tree = $state<DataSourceTree | null>(null);
 
 	// Datasources/Queries are tabs (#466): arrows move between them and the
@@ -115,15 +118,25 @@
 					class="min-w-0 flex-1 flex items-center gap-1.5 bg-slate-100 dark:bg-[#1c2128] border border-border rounded-md px-2 py-[5px] transition-all duration-150 focus-within:bg-bg-panel focus-within:border-primary"
 				>
 					<SearchIcon class="w-3 h-3 text-text-muted shrink-0" />
-					<input
-						type="text"
-						placeholder={m.components_leftsidebar_search_tables_and_columns()}
-						bind:value={search}
-						onkeydown={(event) => tree?.handleSearchKey(event)}
-						{...tree?.comboboxAttrs()}
-						aria-label={m.components_leftsidebar_search_tables_and_columns_2()}
-						class="border-none bg-transparent outline-none text-xs text-text-main w-full placeholder:text-text-muted"
-					/>
+					{#if activeTab === 'datasources'}
+						<input
+							type="text"
+							placeholder={m.components_leftsidebar_search_tables_and_columns()}
+							bind:value={search}
+							onkeydown={(event) => tree?.handleSearchKey(event)}
+							{...tree?.comboboxAttrs()}
+							aria-label={m.components_leftsidebar_search_tables_and_columns_2()}
+							class="border-none bg-transparent outline-none text-xs text-text-main w-full placeholder:text-text-muted"
+						/>
+					{:else}
+						<input
+							type="text"
+							placeholder={m.components_leftsidebar_search_queries()}
+							bind:value={querySearch}
+							aria-label={m.components_leftsidebar_search_queries_2()}
+							class="border-none bg-transparent outline-none text-xs text-text-main w-full placeholder:text-text-muted"
+						/>
+					{/if}
 				</div>
 				{#if activeTab === 'datasources' && workspaceStore.current?.allowed_actions?.includes('manage_grants')}
 					<button
@@ -147,7 +160,7 @@
 				{#if activeTab === 'datasources'}
 					<DataSourceTree bind:this={tree} bind:search {onSelectTable} {onGenerateSql} />
 				{:else}
-					<SavedQueriesList />
+					<SavedQueriesList search={querySearch} />
 				{/if}
 			</div>
 		</div>

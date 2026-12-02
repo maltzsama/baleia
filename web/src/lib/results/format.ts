@@ -116,13 +116,15 @@ export function formatCell(value: unknown, column: ColumnMeta): CellDisplay {
 			};
 		case 'timestamp':
 			return {
-				text: formatTimestamp(value, column.unit),
+				// Arrow JS returns epoch milliseconds whatever the column's unit, so the
+				// unit is not applied a second time (#1286).
+				text: formatTimestamp(value),
 				align: 'left',
 				null: false,
 				nested: false
 			};
 		case 'date':
-			return { text: formatDate(value, column.unit), align: 'left', null: false, nested: false };
+			return { text: formatDate(value), align: 'left', null: false, nested: false };
 		case 'boolean':
 			return { text: value ? 'true' : 'false', align: 'left', null: false, nested: false };
 		case 'binary':
@@ -165,10 +167,12 @@ function timestampMillis(value: unknown, unit: number): number {
 	}
 }
 
-export function formatDate(value: unknown, unit = 1): string {
-	const raw = Number(value);
-	const millis = unit === 0 ? raw * 86_400_000 : raw;
-	const date = new Date(millis);
+/**
+ * Arrow JS returns a Date32 or Date64 value as epoch milliseconds, whatever its
+ * unit, so the value is read as milliseconds (#1285).
+ */
+export function formatDate(value: unknown): string {
+	const date = new Date(Number(value));
 	return Number.isNaN(date.getTime()) ? String(value) : date.toISOString().slice(0, 10);
 }
 

@@ -11,8 +11,14 @@ import { http, server } from '../../test/server';
 import { makeSavedQuery, makeSpace, makeTableDetail, makeWorkspace } from '../../test/factories';
 import { formatKeys } from '$lib/util/keys';
 import { toasts } from '$lib/ui/toast.svelte';
+import { formatSQL, SqlToolLoadError } from '$lib/workbench/sqlingo';
 import QueryEditor from './QueryEditor.svelte';
 import RightSidebar from './RightSidebar.svelte';
+
+vi.mock('$lib/workbench/sqlingo', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('$lib/workbench/sqlingo')>();
+	return { ...actual, formatSQL: vi.fn(actual.formatSQL) };
+});
 
 vi.mock('$lib/workbench/drafts', async (importOriginal) => ({
 	...(await importOriginal<typeof import('$lib/workbench/drafts')>()),
@@ -1064,5 +1070,137 @@ describe('QueryEditor', () => {
 		// light) never injects it, so this fails if the saved choice is ignored.
 		const styles = [...document.querySelectorAll('style')].map((style) => style.textContent ?? '');
 		expect(styles.some((css) => css.includes('#ff79c6'))).toBe(true);
+	});
+
+	// #1197: the documented shortcuts also work while the editor has focus.
+	describe('shortcuts with the editor focused (#1197)', () => {
+		it('leaves Alt-N and Alt-W alone while a modal dialog is open', async () => {
+			mockWorkbench();
+			render(QueryEditor);
+			await screen.findByText('trino · trino');
+			const before = editor.tabs.length;
+			const dialog = document.createElement('dialog');
+			dialog.setAttribute('open', '');
+			const button = document.createElement('button');
+			dialog.append(button);
+			document.body.append(dialog);
+			try {
+				await fireEvent.keyDown(button, { key: 'n', altKey: true });
+				expect(editor.tabs).toHaveLength(before);
+				await fireEvent.keyDown(button, { key: 'w', altKey: true });
+				expect(editor.tabs).toHaveLength(before);
+			} finally {
+				dialog.remove();
+			}
+			await fireEvent.keyDown(document.body, { key: 'n', altKey: true });
+			expect(editor.tabs).toHaveLength(before + 1);
+		});
+
+		async function focusedEditor() {
+			mockWorkbench();
+			render(QueryEditor);
+			await screen.findByText('trino · trino');
+			const content = document.querySelector('.cm-content') as HTMLElement;
+			content.focus();
+			return content;
+		}
+
+		it('opens the command palette with Mod-K', async () => {
+			const content = await focusedEditor();
+			await fireEvent.keyDown(content, { key: 'k', code: 'KeyK', ctrlKey: true });
+			expect(await screen.findByRole('combobox', { name: 'Command palette' })).toBeTruthy();
+		});
+
+		it('opens quick open with Mod-P', async () => {
+			const content = await focusedEditor();
+			await fireEvent.keyDown(content, { key: 'p', code: 'KeyP', ctrlKey: true });
+			expect(await screen.findByRole('combobox', { name: 'Quick open' })).toBeTruthy();
+		});
+
+		it('saves with Mod-S and saves a copy with Shift-Mod-S', async () => {
+			server.use(
+				http.get('/workspaces/{id}/spaces', ({ response }) =>
+					response(200).json([makeSpace({ id: 'sp1', my_role: 'manager' })])
+				),
+				http.get('/workspaces/{id}/queries', ({ response }) => response(200).json([])),
+				http.get('/workspaces/{id}/folders', ({ response }) => response(200).json([]))
+			);
+			const content = await focusedEditor();
+			await fireEvent.keyDown(content, { key: 's', code: 'KeyS', ctrlKey: true });
+			expect(await screen.findByRole('heading', { name: 'Save query' })).toBeTruthy();
+		});
+
+		it('opens a new tab with Alt-N and closes it with Alt-W', async () => {
+			const content = await focusedEditor();
+			const before = editor.tabs.length;
+
+			await fireEvent.keyDown(content, { key: 'n', code: 'KeyN', altKey: true });
+			await waitFor(() => expect(editor.tabs.length).toBe(before + 1));
+
+			await fireEvent.keyDown(content, { key: 'w', code: 'KeyW', altKey: true });
+			await waitFor(() => expect(editor.tabs.length).toBe(before));
+		});
+
+		it('still types a question mark instead of opening the help', async () => {
+			const content = await focusedEditor();
+			await fireEvent.keyDown(content, { key: '?', code: 'Slash', shiftKey: true });
+			expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull();
+		});
+
+		it('leaves other text fields their own keys', async () => {
+			await focusedEditor();
+			const before = editor.tabs.length;
+			const field = screen.getAllByRole('textbox').find((el) => !el.closest('.cm-editor'));
+			if (field) await fireEvent.keyDown(field, { key: 'n', code: 'KeyN', altKey: true });
+			expect(editor.tabs.length).toBe(before);
+		});
+	});
+
+	// #1202: Format leaves the SQL alone and says why it could not run.
+	describe('Format failures (#1202)', () => {
+		async function clickFormat(sql: string) {
+			mockWorkbench();
+			editor.updateSql(editor.activeId, sql);
+			toasts.items.length = 0;
+			render(QueryEditor);
+			await screen.findByText('trino · trino');
+			await fireEvent.click(screen.getByRole('button', { name: 'Format' }));
+		}
+
+		it('reports invalid SQL and keeps it as typed', async () => {
+			await clickFormat('SELECT FROM WHERE (');
+
+			await waitFor(
+				() =>
+					expect(toasts.items.map((toast) => toast.message)).toContain(
+						'Could not format: the SQL has a syntax error. It was left unchanged.'
+					),
+				{ timeout: 5000 }
+			);
+			expect(document.querySelector('.cm-content')?.textContent).toBe('SELECT FROM WHERE (');
+		});
+
+		it('reports a formatter that failed to load, in other words', async () => {
+			vi.mocked(formatSQL).mockRejectedValueOnce(new SqlToolLoadError());
+			await clickFormat('select 1');
+
+			await waitFor(() =>
+				expect(toasts.items.map((toast) => toast.message)).toContain(
+					'Could not load the SQL formatter. Check your connection and try again; the SQL was left unchanged.'
+				)
+			);
+			expect(document.querySelector('.cm-content')?.textContent).toBe('select 1');
+		});
+
+		it('still formats valid SQL without a message', async () => {
+			await clickFormat('select 1');
+			const view = () =>
+				EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement)!;
+
+			await waitFor(() => expect(view().state.doc.toString()).toBe('SELECT\n  1'), {
+				timeout: 5000
+			});
+			expect(toasts.items).toHaveLength(0);
+		});
 	});
 });

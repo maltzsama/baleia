@@ -5,6 +5,7 @@
 	import { editor } from '$lib/stores/editor.svelte';
 	import { toasts } from '$lib/ui/toast.svelte';
 	import { poll } from '$lib/util/poll';
+	import { columnMeta, formatCell, type ColumnMeta } from '$lib/results/format';
 	import { canOpenInBI } from '$lib/ui/patterns/kindIcon';
 	import { loadTable, type MetadataTableDetail, type TableRef } from '$lib/metadata/client';
 	import { unsupportedReason } from '$lib/metadata/unsupported';
@@ -149,8 +150,10 @@
 	let previewOpen = $state(false);
 	let previewLoading = $state(false);
 	let previewError = $state('');
-	let previewColumns = $state<string[]>([]);
-	let previewRows = $state<unknown[][]>([]);
+	// The preview formats cells like the result grid: one set of rules from the
+	// Arrow schema (#1199).
+	let previewColumns = $state.raw<ColumnMeta[]>([]);
+	let previewRows = $state.raw<unknown[][]>([]);
 	let previewRun = 0;
 	let stopPreviewPoll: (() => void) | undefined;
 
@@ -218,11 +221,12 @@
 			}
 			const { tableFromIPC } = await import('apache-arrow/ipc/serialization');
 			const decoded = tableFromIPC(new Uint8Array(buffer));
-			previewColumns = decoded.schema.fields.map((field) => field.name);
-			previewRows = decoded
-				.toArray()
-				.slice(0, 100)
-				.map((row) => previewColumns.map((name) => (row as Record<string, unknown>)[name]));
+			const columns = decoded.schema.fields.map(columnMeta);
+			const vectors = columns.map((_, index) => decoded.getChildAt(index));
+			previewColumns = columns;
+			previewRows = Array.from({ length: Math.min(decoded.numRows, 100) }, (_, row) =>
+				vectors.map((vector) => vector?.get(row) ?? null)
+			);
 		} catch (e) {
 			previewError = apiErrorMessage(e);
 		} finally {
@@ -384,8 +388,18 @@
 				</div>
 				{#if detail.doc?.description}
 					<MarkdownView source={detail.doc.description} />
-				{:else}
+				{:else if !detail.comment?.trim()}
 					<p class="text-[11px] text-text-muted">{m.components_tabledetail_no_description_yet()}</p>
+				{/if}
+				<!-- The source's own comment is plain text, never HTML, and a Baleia
+				     description neither hides nor replaces it (#1201). -->
+				{#if detail.comment?.trim()}
+					<div class="mt-2" data-testid="source-comment">
+						<p class="text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+							{m.components_tabledetail_source_comment()}
+						</p>
+						<p class="mt-0.5 whitespace-pre-line text-[12px]">{detail.comment}</p>
+					</div>
 				{/if}
 				{#if detail.doc?.tags?.length}
 					<div class="mt-2 flex flex-wrap gap-1">
@@ -552,10 +566,10 @@
 		<table class="w-full border-separate border-spacing-0 text-left text-xs">
 			<thead>
 				<tr>
-					{#each previewColumns as column (column)}
+					{#each previewColumns as column, columnIndex (columnIndex)}
 						<th
 							class="sticky top-0 border-b border-border bg-bg-toolbar px-3 py-2 text-[11px] font-semibold uppercase text-text-muted"
-							>{column}</th
+							>{column.name}</th
 						>
 					{/each}
 				</tr>
@@ -564,8 +578,15 @@
 				{#each previewRows as row, index (index)}
 					<tr class="hover:[&>td]:bg-bg-toolbar">
 						{#each row as cell, cellIndex (cellIndex)}
-							<td class="whitespace-nowrap border-b border-border px-3 py-1.5 font-mono">
-								{cell === null ? 'NULL' : String(cell)}
+							{@const display = formatCell(cell, previewColumns[cellIndex])}
+							<td
+								class="whitespace-nowrap border-b border-border px-3 py-1.5 font-mono {display.align ===
+								'right'
+									? 'text-right'
+									: ''} {display.null ? 'italic text-text-muted' : ''}"
+								title={display.text}
+							>
+								{display.text}
 							</td>
 						{/each}
 					</tr>
@@ -590,29 +611,30 @@
 {/if}
 
 <style>
+	/* The type chips read the theme tokens of app.css, so they follow dark mode (#1200). */
 	.type-string {
-		color: #0f766e;
-		background: #f0fdf9;
-		border-color: #99f6e4;
+		color: var(--color-type-string);
+		background: var(--color-type-string-bg);
+		border-color: var(--color-type-string-border);
 	}
 	.type-numeric {
-		color: #7c3aed;
-		background: #f5f3ff;
-		border-color: #ddd6fe;
+		color: var(--color-type-numeric);
+		background: var(--color-type-numeric-bg);
+		border-color: var(--color-type-numeric-border);
 	}
 	.type-temporal {
-		color: #b45309;
-		background: #fffbeb;
-		border-color: #fde68a;
+		color: var(--color-type-temporal);
+		background: var(--color-type-temporal-bg);
+		border-color: var(--color-type-temporal-border);
 	}
 	.type-bool {
-		color: #dc2626;
-		background: #fef2f2;
-		border-color: #fecaca;
+		color: var(--color-type-bool);
+		background: var(--color-type-bool-bg);
+		border-color: var(--color-type-bool-border);
 	}
 	.type-other {
-		color: #475569;
-		background: #f8fafc;
-		border-color: #e2e8f0;
+		color: var(--color-type-other);
+		background: var(--color-type-other-bg);
+		border-color: var(--color-type-other-border);
 	}
 </style>
