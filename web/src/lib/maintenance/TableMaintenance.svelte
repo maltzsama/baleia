@@ -276,10 +276,13 @@
 			}
 		);
 		runPoll = { key, controller };
-		void controller.done.then(() => {
+		void controller.done.then((result) => {
 			if (runPoll?.controller !== controller) return;
 			runPoll = null;
-			pollEnded++;
+			// Giving up after the time limit stays given up: a new poll would
+			// restart the limit and follow the run without end. Loading the table
+			// again (or another table) is what starts following it anew.
+			if (result !== 'timeout') pollEnded++;
 		});
 	});
 

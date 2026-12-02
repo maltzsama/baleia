@@ -16,15 +16,19 @@ type Entry = {
 		maxDurationMs?: number;
 	};
 	stop: ReturnType<typeof vi.fn>;
+	/** Ends the poll the way poll() does: with a value or a status. */
+	end: (result: unknown) => void;
 };
 const polls = vi.hoisted(() => [] as Entry[]);
 // The real poll() is covered by its own spec: here its options and the way the
 // page answers it are what matter.
 vi.mock('$lib/util/poll', () => ({
 	poll: (fn: Entry['fn'], opts: Entry['opts']) => {
-		const entry: Entry = { fn, opts, stop: vi.fn() };
+		let end!: (result: unknown) => void;
+		const done = new Promise((resolve) => (end = resolve));
+		const entry: Entry = { fn, opts, stop: vi.fn(), end };
 		polls.push(entry);
-		return { stop: entry.stop, done: new Promise(() => {}) };
+		return { stop: entry.stop, done };
 	}
 }));
 
@@ -143,5 +147,34 @@ describe('TableMaintenance run polling', () => {
 		await new Promise((resolve) => setTimeout(resolve, 50));
 		// The shown table still has its own running run: nothing of the old one landed.
 		expect(screen.queryAllByText('Finished').length).toBe(before);
+	});
+
+	it('does not start a new poll after giving up at the time limit', async () => {
+		serve([running]);
+		render(TableMaintenance, { props });
+		await waitFor(() => expect(polls).toHaveLength(1));
+
+		polls[0].end('timeout');
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		expect(polls).toHaveLength(1);
+	});
+
+	it('follows a later run after a poll ended normally', async () => {
+		serve([running]);
+		render(TableMaintenance, { props });
+		await waitFor(() => expect(polls).toHaveLength(1));
+
+		polls[0].opts.onValue?.(
+			makeTableMaintenance({ policy: makeStoredMaintenancePolicy(), runs: [finished] })
+		);
+		polls[0].end(makeTableMaintenance({ runs: [finished] }));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(polls).toHaveLength(1);
+
+		polls[0].opts.onValue?.(
+			makeTableMaintenance({ policy: makeStoredMaintenancePolicy(), runs: [running] })
+		);
+		await waitFor(() => expect(polls).toHaveLength(2));
 	});
 });
