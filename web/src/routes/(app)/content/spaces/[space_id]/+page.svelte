@@ -122,10 +122,17 @@
 	let importBusy = $state(false);
 	let importApplying = $state(false);
 
+	// True once the spaces of the workspace were read: before that, a space that
+	// is not in the store yet is not "missing" (#1243).
+	let settled = $state(false);
+
 	async function load() {
 		await workspaceStore.load();
 		if (!workspaceId) return;
 		await savedQueries.reload(workspaceId);
+		settled = true;
+		// A space that is not there has no metrics or models to read.
+		if (!space) return;
 		await loadSemantic();
 	}
 
@@ -655,6 +662,17 @@
 				{/if}
 			</section>
 		</div>
+	{:else if settled}
+		<!-- The list holds the spaces the caller can see: a deleted space and one
+		     without access look the same, and both end here. -->
+		<EmptyState
+			title={m.content_spaces_detail_space_not_found()}
+			description={m.content_spaces_detail_space_not_found_description()}
+		>
+			<Button onclick={() => goto(resolve('/content'))}>
+				{m.content_spaces_detail_back_to_content()}
+			</Button>
+		</EmptyState>
 	{/if}
 </div>
 

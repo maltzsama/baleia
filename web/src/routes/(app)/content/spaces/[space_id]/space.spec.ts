@@ -125,6 +125,30 @@ describe('space page', () => {
 	});
 });
 
+// #1243: a space that does not exist, or that the caller cannot see, says so.
+describe('space not found', () => {
+	it('says so, with a way back, when the space is not in the list', async () => {
+		useBackend({});
+		page.url.pathname = '/content/spaces/00000000-0000-0000-0000-0000000000ff';
+		render(SpacePage);
+
+		expect(await screen.findByText('Space not found')).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: 'Back to Content' }));
+		expect(nav).toHaveBeenCalledWith('/content');
+	});
+
+	it('does not say so while the spaces are loading', async () => {
+		useBackend({});
+		render(SpacePage);
+
+		expect(screen.queryByText('Space not found')).toBeNull();
+		expect(await screen.findByRole('heading', { level: 1 })).toBeTruthy();
+		// Everything the page reads has answered before the test ends.
+		expect(await screen.findByText('Orders model')).toBeTruthy();
+		expect(screen.queryByText('Space not found')).toBeNull();
+	});
+});
+
 // #1169: the folder is the URL's, and the URL keeps the other parameters.
 describe('space folder navigation', () => {
 	const folderQueries = [
