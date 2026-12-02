@@ -25,6 +25,13 @@ import type { TableHealth } from '$lib/monitoring/client';
 const ENGINE = '00000000-0000-0000-0000-0000000000e1';
 const WORKSPACE = '00000000-0000-0000-0000-000000000001';
 
+/** The Load more button, once it can be used (a refresh is not under way). */
+async function loadMoreButton() {
+	const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'Load more' });
+	await waitFor(() => expect(button.disabled).toBe(false));
+	return button;
+}
+
 describe('monitoring page', () => {
 	beforeEach(() => {
 		clearMetadataCache();
@@ -170,22 +177,34 @@ describe('monitoring page', () => {
 		expect(nav.goto).toHaveBeenCalledWith(`/history?execution=${EXECUTION}`);
 	});
 
-	it('sorts the query page by duration', async () => {
+	// #1238: duration and CPU are ordered by the server across every page, and a
+	// costly query that is not on the first page can be loaded.
+	it('asks the server to sort by duration and shows its order', async () => {
 		const base = {
 			state: 'finished',
 			user: 'ada',
 			catalog: 'lake',
 			created_at: '2026-10-01T12:00:00Z'
 		};
+		const sorts: (string | null)[] = [];
 		server.use(
-			http.get('/engines/{id}/monitoring/queries', ({ response }) =>
-				response(200).json({
-					items: [
-						{ ...base, trino_query_id: 'fast', sql_first_line: 'SELECT fast', elapsed_ms: 100 },
-						{ ...base, trino_query_id: 'slow', sql_first_line: 'SELECT slow', elapsed_ms: 5000 }
-					]
-				})
-			)
+			http.get('/engines/{id}/monitoring/queries', ({ request, response }) => {
+				const sort = new URL(request.url).searchParams.get('sort');
+				sorts.push(sort);
+				const fast = {
+					...base,
+					trino_query_id: 'fast',
+					sql_first_line: 'SELECT fast',
+					elapsed_ms: 100
+				};
+				const slow = {
+					...base,
+					trino_query_id: 'slow',
+					sql_first_line: 'SELECT slow',
+					elapsed_ms: 5000
+				};
+				return response(200).json({ items: sort === 'elapsed_ms' ? [slow, fast] : [fast, slow] });
+			})
 		);
 		render(MonitoringPage);
 
@@ -193,8 +212,272 @@ describe('monitoring page', () => {
 		await screen.findByText('SELECT fast');
 		await fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'elapsed' } });
 
-		const rows = screen.getAllByRole('row');
-		expect(within(rows[1]).getByText('SELECT slow')).toBeTruthy();
+		await waitFor(() => expect(sorts).toContain('elapsed_ms'));
+		await waitFor(() =>
+			expect(within(screen.getAllByRole('row')[1]).getByText('SELECT slow')).toBeTruthy()
+		);
+	});
+
+	it('loads more queries, including a costly one beyond the first page', async () => {
+		const row = (id: string, elapsed: number) => ({
+			trino_query_id: id,
+			state: 'finished',
+			user: 'ada',
+			sql_first_line: `SELECT ${id}`,
+			catalog: 'lake',
+			created_at: '2026-10-01T12:00:00Z',
+			elapsed_ms: elapsed
+		});
+		const offsets: string[] = [];
+		server.use(
+			http.get('/engines/{id}/monitoring/queries', ({ request, response }) => {
+				const params = new URL(request.url).searchParams;
+				offsets.push(params.get('offset') ?? '');
+				return Number(params.get('offset')) > 0
+					? response(200).json({ items: [row('costly', 90_000)], next_offset: null })
+					: response(200).json({ items: [row('cheap', 5)], next_offset: 1 });
+			})
+		);
+		render(MonitoringPage);
+
+		await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+		await screen.findByText('SELECT cheap');
+		expect(screen.queryByText('SELECT costly')).toBeNull();
+
+		await fireEvent.click(await loadMoreButton());
+
+		expect(await screen.findByText('SELECT costly')).toBeTruthy();
+		expect(offsets).toContain('1');
+		expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+	});
+
+	describe('long lists (#1238)', () => {
+		const row = (id: string) => ({
+			trino_query_id: id,
+			state: 'finished',
+			user: 'ada',
+			sql_first_line: `SELECT ${id}`,
+			catalog: 'lake',
+			created_at: '2026-10-01T12:00:00Z',
+			elapsed_ms: 10
+		});
+		const ids = (from: number, to: number) =>
+			Array.from({ length: to - from }, (_, i) => row(`q${from + i}`));
+
+		it('counts one query in the singular', async () => {
+			server.use(
+				http.get('/engines/{id}/monitoring/queries', ({ response }) =>
+					response(200).json({ items: [row('only')] })
+				)
+			);
+			render(MonitoringPage);
+
+			await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+			expect(await screen.findByText('1 query shown')).toBeTruthy();
+		});
+
+		it('continues with the filters the list was read with, not the ones typed since', async () => {
+			const asked: (string | null)[] = [];
+			server.use(
+				http.get('/engines/{id}/monitoring/queries', ({ request, response }) => {
+					const params = new URL(request.url).searchParams;
+					asked.push(params.get('q'));
+					return Number(params.get('offset')) > 0
+						? response(200).json({ items: [row('second')], next_offset: null })
+						: response(200).json({ items: [row('first')], next_offset: 1 });
+				})
+			);
+			render(MonitoringPage);
+			await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+			await screen.findByText('SELECT first');
+
+			await fireEvent.input(screen.getByLabelText('SQL contains'), {
+				target: { value: 'customers' }
+			});
+			await fireEvent.click(await loadMoreButton());
+
+			expect(await screen.findByText('SELECT second')).toBeTruthy();
+			expect(asked.at(-1)).toBeNull();
+		});
+
+		it('does not offer more while the list is being read again', async () => {
+			let slow = false;
+			server.use(
+				http.get('/engines/{id}/monitoring/queries', async ({ request, response }) => {
+					if (slow && new URL(request.url).searchParams.get('sort') === 'cpu_ms') await delay(300);
+					return response(200).json({ items: [row('first')], next_offset: 1 });
+				})
+			);
+			render(MonitoringPage);
+			await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+			await screen.findByText('SELECT first');
+			await loadMoreButton();
+
+			slow = true;
+			await fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'cpu' } });
+
+			await waitFor(() =>
+				expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Load more' }).disabled).toBe(
+					true
+				)
+			);
+			await waitFor(() =>
+				expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Load more' }).disabled).toBe(
+					false
+				)
+			);
+		});
+
+		it('does not carry a slow Load more over to another engine', async () => {
+			const B = '00000000-0000-0000-0000-0000000000e2';
+			server.use(
+				http.get('/monitoring/engines', ({ response }) =>
+					response(200).json([
+						{ id: ENGINE, name: 'trino', kind: 'trino', class: 'federated' },
+						{ id: B, name: 'trino-b', kind: 'trino', class: 'federated' }
+					])
+				),
+				http.get('/engines/{id}/queues', ({ params, response }) =>
+					response(200).json({ engine_id: params.id, classes: [] })
+				),
+				http.get('/engines/{id}/monitoring/queries', async ({ params, request, response }) => {
+					const offset = Number(new URL(request.url).searchParams.get('offset'));
+					if (offset > 0) await delay(params.id === ENGINE ? 300 : 900);
+					return response(200).json({ items: [row(`of-${params.id}`)], next_offset: 1 });
+				})
+			);
+			render(MonitoringPage);
+			await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+			await screen.findByText(`SELECT of-${ENGINE}`);
+			// Engine A's Load more is slow; the user moves on to engine B.
+			await fireEvent.click(await loadMoreButton());
+			await fireEvent.change(await screen.findByLabelText('Engine'), { target: { value: B } });
+			await screen.findByText(`SELECT of-${B}`);
+
+			// B can load more right away, not when A answers...
+			await fireEvent.click(await loadMoreButton());
+			expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Load more' }).disabled).toBe(
+				true
+			);
+			// ...and A answering must not release B's own request in progress.
+			await new Promise((resolve) => setTimeout(resolve, 450));
+			expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Load more' }).disabled).toBe(
+				true
+			);
+			await waitFor(() =>
+				expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Load more' }).disabled).toBe(
+					false
+				)
+			);
+		});
+
+		it('stops reading pages once another engine has taken over', async () => {
+			const B = '00000000-0000-0000-0000-0000000000e2';
+			let slowRefresh = false;
+			const reads: string[] = [];
+			server.use(
+				http.get('/monitoring/engines', ({ response }) =>
+					response(200).json([
+						{ id: ENGINE, name: 'trino', kind: 'trino', class: 'federated' },
+						{ id: B, name: 'trino-b', kind: 'trino', class: 'federated' }
+					])
+				),
+				http.get('/engines/{id}/queues', ({ params, response }) =>
+					response(200).json({ engine_id: params.id, classes: [] })
+				),
+				http.get('/engines/{id}/monitoring/queries', async ({ params, request, response }) => {
+					const query = new URL(request.url).searchParams;
+					const offset = Number(query.get('offset'));
+					const limit = Number(query.get('limit'));
+					if (slowRefresh && params.id === ENGINE) {
+						reads.push(`${params.id}:${offset}`);
+						await delay(300);
+					}
+					return response(200).json({
+						items: ids(offset, offset + limit),
+						next_offset: offset + limit
+					});
+				})
+			);
+			render(MonitoringPage);
+			await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+			await screen.findByText('SELECT q0');
+			await fireEvent.click(await loadMoreButton());
+			await screen.findByText('100 queries shown');
+			await fireEvent.click(await loadMoreButton());
+			await screen.findByText('150 queries shown');
+
+			// A refresh of engine A reads three pages of 50; the user leaves after the first.
+			slowRefresh = true;
+			await fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+			await waitFor(() => expect(reads).toHaveLength(1));
+			await fireEvent.change(await screen.findByLabelText('Engine'), { target: { value: B } });
+			await new Promise((resolve) => setTimeout(resolve, 800));
+
+			expect(reads).toHaveLength(1);
+		});
+
+		it('lists a query once when a refresh reads it on two pages', async () => {
+			let refreshing = false;
+			let refreshReads = 0;
+			server.use(
+				http.get('/engines/{id}/monitoring/queries', ({ request, response }) => {
+					const offset = Number(new URL(request.url).searchParams.get('offset'));
+					if (!refreshing) {
+						return offset === 0
+							? response(200).json({ items: ids(0, 50), next_offset: 50 })
+							: response(200).json({ items: ids(50, 110), next_offset: null });
+					}
+					refreshReads++;
+					// A running query moved up between the two reads: q99 is at the end of
+					// the first page and at the start of the next one.
+					return offset === 0
+						? response(200).json({ items: ids(0, 100), next_offset: 100 })
+						: response(200).json({ items: ids(99, 110), next_offset: null });
+				})
+			);
+			render(MonitoringPage);
+			await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+			await screen.findByText('SELECT q0');
+			await fireEvent.click(await loadMoreButton());
+			expect(await screen.findByText('110 queries shown')).toBeTruthy();
+
+			refreshing = true;
+			await fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+
+			await waitFor(() => expect(refreshReads).toBe(2));
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			expect(screen.getAllByText('SELECT q99')).toHaveLength(1);
+			expect(screen.getByText('110 queries shown')).toBeTruthy();
+		});
+	});
+
+	it('says that a peak memory sort only covers the loaded queries', async () => {
+		server.use(
+			http.get('/engines/{id}/monitoring/queries', ({ response }) =>
+				response(200).json({
+					items: [
+						{
+							trino_query_id: 'q1',
+							state: 'finished',
+							user: 'ada',
+							sql_first_line: 'SELECT one',
+							catalog: 'lake',
+							created_at: '2026-10-01T12:00:00Z'
+						}
+					],
+					next_offset: 1
+				})
+			)
+		);
+		render(MonitoringPage);
+		await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+		await screen.findByText('SELECT one');
+		expect(screen.queryByText(/loaded so far/)).toBeNull();
+
+		await fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'memory' } });
+
+		expect(await screen.findByText(/loaded so far/)).toBeTruthy();
 	});
 
 	// #1230: everyone's queries follow view_all_queries, never the role.

@@ -9980,6 +9980,18 @@ paths:
         - name: offset
           in: query
           schema: { type: integer, minimum: 0, default: 0 }
+        - name: sort
+          in: query
+          description: >
+            Field the whole result is ordered by, largest first, across every
+            page. Queries without a value for the field come last, newest
+            first. Pages reflect current values: a running query's value can
+            change between two requests, so a row may repeat or be skipped at
+            a page boundary until the list is read again.
+          schema:
+            type: string
+            enum: [created_at, elapsed_ms, cpu_ms]
+            default: created_at
       responses:
         "200":
           description: "One page of queries"
@@ -9989,6 +10001,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
 
   /engines/{id}/monitoring/events:
     parameters:

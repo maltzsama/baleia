@@ -18,6 +18,7 @@
 	import EngineBadge from '$lib/ui/patterns/EngineBadge.svelte';
 	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
 	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
+	import { refreshStatus } from '$lib/retrievers/refreshStatus';
 	import {
 		deleteRetriever,
 		listRetrievers,
@@ -220,12 +221,8 @@
 							<td class="px-3 py-2">
 								{#if retriever.last_refresh_status}
 									<StatusBadge
-										kind="retriever"
-										status={retriever.last_refresh_status === 'failed'
-											? 'error'
-											: retriever.last_refresh_status === 'running'
-												? 'active'
-												: 'active'}
+										kind="retrieverRefresh"
+										status={refreshStatus(retriever.last_refresh_status)}
 										title={retriever.last_refresh_status}
 									/>
 								{/if}

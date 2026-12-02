@@ -65,3 +65,33 @@ describe('retriever detail actions', () => {
 		expect(await screen.findByRole('button', { name: 'Refresh now' })).toBeTruthy();
 	});
 });
+
+// #1253: the history uses the same refresh labels as the list.
+describe('retriever detail refresh history', () => {
+	beforeEach(() => workspaceStore.select(makeWorkspace({ id: WS })));
+
+	it('labels each refresh with the list wording', async () => {
+		serve(['view']);
+		const run = (n: number, status: string) => ({
+			id: `00000000-0000-0000-0000-0000000000f${n}`,
+			retriever_id: '00000000-0000-0000-0000-0000000000d1',
+			refresh_type: 'full',
+			status,
+			started_at: '2026-10-01T12:00:00Z'
+		});
+		server.use(
+			http.get('/workspaces/{id}/retrievers/{retriever_id}/history', ({ response }) =>
+				response(200).json({
+					data: [run(1, 'running'), run(2, 'finished'), run(3, 'failed')]
+				} as never)
+			)
+		);
+		renderPage(RetrieverPage, { me: makeMe(), url: '/retrievers/x' });
+		await screen.findByText('daily-orders');
+
+		expect(await screen.findByText('Running')).toBeTruthy();
+		expect(screen.getByText('Finished')).toBeTruthy();
+		expect(screen.getByText('Failed')).toBeTruthy();
+		expect(screen.queryByText('Synced')).toBeNull();
+	});
+});

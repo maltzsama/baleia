@@ -6991,6 +6991,14 @@ func (siw *ServerInterfaceWrapper) ListMonitoringQueries(w http.ResponseWriter, 
 		return
 	}
 
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "sort", r.URL.Query(), &params.Sort)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListMonitoringQueries(w, r, id, params)
 	}))
@@ -20215,6 +20223,17 @@ type ListMonitoringQueries404JSONResponse struct{ NotFoundJSONResponse }
 func (response ListMonitoringQueries404JSONResponse) VisitListMonitoringQueriesResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListMonitoringQueries422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response ListMonitoringQueries422JSONResponse) VisitListMonitoringQueriesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
 
 	return json.NewEncoder(w).Encode(response)
 }

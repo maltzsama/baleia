@@ -148,6 +148,19 @@ func (h *OpsHandlers) ListMonitoringQueries(ctx context.Context, request ListMon
 		state := string(*request.Params.State)
 		filter.State = &state
 	}
+	if request.Params.Sort != nil {
+		switch *request.Params.Sort {
+		case CreatedAt:
+		case ElapsedMs, CpuMs:
+			filter.Sort = string(*request.Params.Sort)
+		default:
+			// The enum is not enforced by the router: a misspelled field must not
+			// come back as a page in the wrong order.
+			return ListMonitoringQueries422JSONResponse{UnprocessableEntityJSONResponse: unprocessableFields(
+				"sort must be created_at, elapsed_ms or cpu_ms", FieldError{Field: "sort", Code: FieldCodeNotAllowed},
+			)}, nil
+		}
+	}
 	rows, err := h.monitor.Queries(ctx, engineID, filter)
 	if err != nil {
 		return nil, err
