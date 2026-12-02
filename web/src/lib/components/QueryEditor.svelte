@@ -53,7 +53,8 @@
 	import {
 		DEFAULT_TARGET_DIALECT,
 		formatSQL as formatSql,
-		defaultTargetDialect
+		defaultTargetDialect,
+		statementSpans
 	} from '$lib/workbench/sqlingo';
 	import { completionConfig, completionTheme } from '$lib/workbench/completionTheme';
 	import ConvertSqlDialog from '$lib/workbench/ConvertSqlDialog.svelte';
@@ -999,30 +1000,36 @@
 		await submit(editorView.state.doc.toString());
 	}
 
-	async function runCurrent() {
-		if (!editorView) return;
+	/**
+	 * What Run and Explain act on: the selection, or the statement at the cursor,
+	 * split on the client with sqlingo (#395, #756). It never falls back to the
+	 * whole script, which is Run all's job: when the statement cannot be
+	 * determined (unterminated input, a failed dialect load) it reports on the tab
+	 * and returns null, so nothing runs in its place.
+	 */
+	async function currentTarget(): Promise<{ text: string; selected: boolean } | null> {
+		if (!editorView) return null;
 		const selection = editorView.state.selection.main;
 		const doc = editorView.state.doc;
 		if (!selection.empty) {
-			await submit(doc.sliceString(selection.from, selection.to));
-			return;
+			return { text: doc.sliceString(selection.from, selection.to), selected: true };
 		}
 		const full = doc.toString();
-		const head = selection.head;
 		const name = selectedEngine?.dialect?.name;
-		// The statement at the cursor is split on the client with sqlingo (#756).
-		// Run never falls back to the whole script, which is Run all's job: when
-		// the statement cannot be determined (unterminated input, a failed dialect
-		// load) it stops and reports instead of running a different statement.
 		let span: { start: number; end: number } | null;
 		try {
-			span = await statementSpanAt(name, full, head);
+			span = await statementSpanAt(name, full, selection.head);
 		} catch {
 			const tab = activeTab;
 			if (tab) tab.errorMsg = m.components_queryeditor_could_not_split_the_script();
-			return;
+			return null;
 		}
-		if (span) await submit(full.slice(span.start, span.end));
+		return span ? { text: full.slice(span.start, span.end), selected: false } : null;
+	}
+
+	async function runCurrent() {
+		const target = await currentTarget();
+		if (target) await submit(target.text);
 	}
 
 	async function cancelExecution() {
@@ -1177,12 +1184,30 @@
 		convertOpen = true;
 	}
 
+	// Explain takes one statement: the selection, or the statement at the cursor,
+	// as Run resolves it (#1196). A selection holding more than one is refused
+	// here, and the API refuses it again, so the rest of a script never runs
+	// behind the EXPLAIN.
 	async function explainQuery() {
 		if (!editorView) return;
 		const name = selectedEngine?.dialect?.name;
 		if (!name) return;
-		const sqlText = editorView.state.doc.toString().trim();
+		const target = await currentTarget();
+		if (!target) return;
+		const sqlText = target.text.trim();
 		if (!sqlText) return;
+		const tab = activeTab;
+		if (target.selected) {
+			try {
+				if ((await statementSpans(name, sqlText)).length > 1) {
+					if (tab) tab.errorMsg = m.components_queryeditor_explain_takes_one_statement();
+					return;
+				}
+			} catch {
+				if (tab) tab.errorMsg = m.components_queryeditor_could_not_split_the_script();
+				return;
+			}
+		}
 		try {
 			const { data, error } = await client.POST('/dialects/{name}/explain', {
 				params: { path: { name } },
