@@ -242,4 +242,17 @@ describe('teams settings', () => {
 			);
 		});
 	});
+
+	// #1249: the role dialog says what owners can do, which is not managing members.
+	it('does not promise owners the management only administrators have', async () => {
+		baseHandlers();
+		renderPage(TeamsPage, { me: makeMe(), url: '/settings/teams' });
+		await screen.findByText('Engineering');
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Make owner' }));
+
+		const dialog = await screen.findByRole('dialog', { name: 'Change team role' });
+		expect(dialog.textContent).toContain('Only administrators change who is on the team');
+		expect(dialog.textContent).not.toContain('can manage the team');
+	});
 });

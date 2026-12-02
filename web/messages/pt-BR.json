@@ -2434,7 +2434,7 @@
 	"settings_teams_could_not_change_the_role": "Não foi possível alterar o papel.",
 	"settings_teams_could_not_delete_the_team": "Não foi possível excluir o time.",
 	"settings_teams_they_immediately_lose_access_to_workspaces": "Eles perdem na hora o acesso aos workspaces deste time.",
-	"settings_teams_owners_can_manage_the_team_and": "Proprietários podem gerenciar o time e seus workspaces; membros não.",
+	"settings_teams_owners_can_manage_the_team_and": "Proprietários são admins dos workspaces do time e membros são editores neles. Só administradores alteram quem faz parte do time.",
 	"settings_teams_members_lose_access_to_the_workspaces": "Os membros perdem o acesso aos workspaces deste time.",
 	"settings_users_could_not_change_the_role": "Não foi possível alterar o papel.",
 	"settings_users_could_not_suspend_the_user": "Não foi possível suspender o usuário.",
