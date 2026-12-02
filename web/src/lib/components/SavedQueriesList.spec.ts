@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { workspaceStore } from '$lib/stores/workspace.svelte';
@@ -58,5 +58,68 @@ describe('SavedQueriesList', () => {
 		expect(await screen.findByText('Could not load saved queries.')).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
 		expect(screen.queryByText(/content store unreachable/)).toBeNull();
+	});
+});
+
+// #1198: the sidebar search filters saved queries by name and slug.
+describe('SavedQueriesList search (#1198)', () => {
+	beforeEach(() => {
+		workspaceStore.select(makeWorkspace());
+		server.use(
+			http.get('/workspaces/{id}/spaces', ({ response }) =>
+				response(200).json([
+					makeSpace({ id: 's1', name: 'Finance', my_role: 'manager', is_default: false }),
+					makeSpace({ id: 's2', name: 'Growth', my_role: 'manager', is_default: false })
+				])
+			),
+			http.get('/workspaces/{id}/queries', ({ response }) =>
+				response(200).json([
+					makeSavedQuery({ id: 'q1', space_id: 's1', name: 'Revenue by month', slug: 'rev-month' }),
+					makeSavedQuery({ id: 'q2', space_id: 's1', name: 'Costs', slug: 'costs' }),
+					makeSavedQuery({ id: 'q3', space_id: 's2', name: 'Signups', slug: 'signup-funnel' })
+				])
+			),
+			http.get('/workspaces/{id}/folders', ({ response }) => response(200).json([]))
+		);
+	});
+
+	it('keeps the queries whose name matches and the spaces that hold them', async () => {
+		render(SavedQueriesList, { props: { search: 'revenue' } });
+
+		expect(await screen.findByText('Revenue by month')).toBeTruthy();
+		expect(screen.queryByText('Costs')).toBeNull();
+		expect(screen.queryByText('Signups')).toBeNull();
+		expect(screen.queryByText('Growth')).toBeNull();
+	});
+
+	it('matches the slug too, ignoring case and surrounding spaces', async () => {
+		render(SavedQueriesList, { props: { search: '  FUNNEL ' } });
+
+		expect(await screen.findByText('Signups')).toBeTruthy();
+		expect(screen.queryByText('Revenue by month')).toBeNull();
+	});
+
+	it('says nothing matches, apart from having no saved queries', async () => {
+		render(SavedQueriesList, { props: { search: 'zzz' } });
+
+		expect(await screen.findByText('No saved query matches “zzz”.')).toBeTruthy();
+		expect(screen.queryByText('No saved queries.')).toBeNull();
+	});
+
+	it('shows the plain empty state when there are no saved queries at all', async () => {
+		server.use(http.get('/workspaces/{id}/queries', ({ response }) => response(200).json([])));
+		render(SavedQueriesList, { props: { search: 'zzz' } });
+
+		expect((await screen.findAllByText('No saved queries.')).length).toBeGreaterThan(0);
+		expect(screen.queryByText(/matches/)).toBeNull();
+	});
+
+	it('shows matches inside a collapsed space', async () => {
+		const view = render(SavedQueriesList, { props: { search: '' } });
+		await fireEvent.click((await screen.findByText('Finance')).closest('button') as HTMLElement);
+		expect(screen.queryByText('Costs')).toBeNull();
+
+		await view.rerender({ search: 'costs' });
+		expect(await screen.findByText('Costs')).toBeTruthy();
 	});
 });
