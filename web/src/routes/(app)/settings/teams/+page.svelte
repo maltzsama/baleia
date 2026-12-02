@@ -434,7 +434,7 @@
 				<span class="text-danger" role="alert">{m.settings_teams_could_not_load_users()}</span>
 				<Button size="sm" onclick={loadUsers}>{m.common_retry()}</Button>
 			{:else}
-				{#if addCandidates.length === 0 && !usersLeft}
+				{#if membersReady && addCandidates.length === 0 && !usersLeft}
 					<span>{m.settings_teams_no_users_to_add()}</span>
 				{:else}
 					<span>

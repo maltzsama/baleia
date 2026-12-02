@@ -244,6 +244,15 @@ describe('teams settings', () => {
 				})
 			);
 			serveUsers([]);
+			// Every user fits in one page, so nothing is left to load.
+			server.use(
+				http.get('/users', ({ response }) =>
+					response(200).json({
+						data: [alice, bob, person(10)],
+						pagination: { page: 1, per_page: 100, total: 3, total_pages: 1 }
+					})
+				)
+			);
 			renderPage(TeamsPage, { me: makeMe(), url: '/settings/teams' });
 			await screen.findByText('Engineering');
 			await fireEvent.click(screen.getAllByRole('button', { name: 'Add member' })[0]);
@@ -253,11 +262,13 @@ describe('teams settings', () => {
 			expect(await within(dialog).findByText(/Could not load the team members/)).toBeTruthy();
 			expect(select.disabled).toBe(true);
 			expect(select.options.length).toBe(1);
+			// Unknown membership is not an empty list of candidates.
+			expect(within(dialog).queryByText('Every user is already in this team.')).toBeNull();
 
 			failing = false;
 			await fireEvent.click(within(dialog).getByRole('button', { name: 'Retry' }));
 			await waitFor(() => expect(select.disabled).toBe(false));
-			await waitFor(() => expect(select.options.length).toBeGreaterThan(5));
+			await waitFor(() => expect(select.options.length).toBe(3));
 			expect([...select.options].some((o) => o.text.includes('bob@example.test'))).toBe(false);
 		});
 
