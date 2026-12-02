@@ -7,8 +7,9 @@ import { loadDrafts } from '$lib/workbench/drafts';
 import { clearEnginesCache } from '$lib/engines/client';
 import { clearMetadataCache } from '$lib/metadata/client';
 import { http, server } from '../../test/server';
-import { makeSavedQuery, makeSpace, makeWorkspace } from '../../test/factories';
+import { makeSavedQuery, makeSpace, makeTableDetail, makeWorkspace } from '../../test/factories';
 import { formatKeys } from '$lib/util/keys';
+import { toasts } from '$lib/ui/toast.svelte';
 import QueryEditor from './QueryEditor.svelte';
 import RightSidebar from './RightSidebar.svelte';
 
@@ -221,6 +222,198 @@ describe('QueryEditor', () => {
 		await waitFor(() =>
 			expect(document.querySelector('.cm-content')?.textContent).toContain('count()')
 		);
+	});
+
+	it('generates a DML template at the cursor from the metadata list (#1190)', async () => {
+		mockWorkbench();
+		server.use(
+			http.get('/workspaces/{id}/metadata/tables/{table_id}', ({ response }) =>
+				response(200).json(makeTableDetail())
+			)
+		);
+		render(QueryEditor);
+		await screen.findByText('trino · trino');
+		await waitFor(() => expect(editor.referenceScope).not.toBeNull());
+
+		editor.generateSql('select', {
+			tableId: makeTableDetail().id,
+			tableName: 'orders',
+			namespace: ['sales'],
+			catalogId: CATALOG,
+			catalog: 'lake_t'
+		});
+
+		const content = document.querySelector('.cm-content') as HTMLElement;
+		await waitFor(() =>
+			expect(content.textContent).toContain(
+				'SELECT id, order_note FROM lake_t.sales.orders WHERE ...'
+			)
+		);
+		// Applied once: the request is consumed, so a remount cannot replay it.
+		expect(editor.pendingGenerate).toBeNull();
+	});
+
+	it('inserts a placeholder template and warns when column metadata fails (#1190)', async () => {
+		mockWorkbench();
+		server.use(
+			http.get('/workspaces/{id}/metadata/tables/{table_id}', ({ response }) =>
+				response(404).json({ code: 'not_found', message: 'gone' })
+			)
+		);
+		render(QueryEditor);
+		await screen.findByText('trino · trino');
+		await waitFor(() => expect(editor.referenceScope).not.toBeNull());
+
+		editor.generateSql('select', {
+			tableId: 'missing',
+			tableName: 'orders',
+			namespace: ['sales'],
+			catalogId: CATALOG,
+			catalog: 'lake_t'
+		});
+
+		const content = document.querySelector('.cm-content') as HTMLElement;
+		// The statement is still usable: `*` stands in for the columns.
+		await waitFor(() =>
+			expect(content.textContent).toContain('SELECT * FROM lake_t.sales.orders WHERE ...')
+		);
+		const toast = toasts.items.find((item) => item.tone === 'error');
+		expect(toast?.message).toContain('Column metadata is unavailable');
+		if (toast) toasts.dismiss(toast.id);
+	});
+
+	it('keeps the source tab target when generated SQL opens in a new tab (#1190)', async () => {
+		mockWorkbench();
+		const secondBinding = '00000000-0000-0000-0000-0000000000b2';
+		const secondCatalog = '00000000-0000-0000-0000-0000000000c2';
+		server.use(
+			http.get('/workspaces/{id}/targets', ({ response }) =>
+				response(200).json([
+					{
+						binding_id: BINDING,
+						catalog_id: CATALOG,
+						catalog_name: 'lake',
+						engine_id: ENGINE,
+						engine_name: 'trino',
+						engine_kind: 'trino',
+						engine_catalog_name: 'lake_t',
+						mode: 'adopted',
+						is_default: true
+					},
+					{
+						binding_id: secondBinding,
+						catalog_id: secondCatalog,
+						catalog_name: 'analytics',
+						engine_id: ENGINE,
+						engine_name: 'trino',
+						engine_kind: 'trino',
+						engine_catalog_name: 'analytics_t',
+						mode: 'adopted',
+						is_default: false
+					}
+				])
+			),
+			http.get('/workspaces/{id}/metadata/tables/{table_id}', ({ response }) =>
+				response(200).json(makeTableDetail())
+			)
+		);
+		render(QueryEditor);
+		await screen.findByText('trino · trino');
+		await waitFor(() => expect(editor.referenceScope).not.toBeNull());
+		const catalog = screen.getByLabelText('Catalog') as HTMLSelectElement;
+		await waitFor(() => expect(catalog.options.length).toBe(2));
+
+		const source = editor.activeTab;
+		editor.setTarget(source.id, secondBinding, 'analytics', true);
+		await waitFor(() => expect(source.bindingId).toBe(secondBinding));
+		source.readOnly = true;
+		const before = editor.tabs.length;
+
+		editor.generateSql('update', {
+			tableId: makeTableDetail().id,
+			tableName: 'orders',
+			namespace: ['sales'],
+			catalogId: CATALOG,
+			catalog: 'lake_t'
+		});
+
+		await waitFor(() => expect(editor.tabs.length).toBe(before + 1));
+		const opened = editor.activeTab;
+		expect(opened.sql).toContain('UPDATE lake_t.sales.orders SET');
+		// The generated statement runs against the target the user was on, not
+		// the workspace default (which is the first binding).
+		expect(opened.bindingId).toBe(secondBinding);
+		expect(opened.schema).toBe('analytics');
+		expect(opened.savedBindingId).toBe(secondBinding);
+	});
+
+	it('names the table catalog as the tab engine does (#1190)', async () => {
+		mockWorkbench();
+		server.use(
+			http.get('/workspaces/{id}/targets', ({ response }) =>
+				response(200).json([
+					{
+						binding_id: BINDING,
+						catalog_id: CATALOG,
+						catalog_name: 'lake',
+						engine_id: ENGINE,
+						engine_name: 'trino',
+						engine_kind: 'trino',
+						// The active engine names the table's catalog differently
+						// from the tree's binding.
+						engine_catalog_name: 'lake_active',
+						mode: 'adopted',
+						is_default: true
+					}
+				])
+			),
+			http.get('/workspaces/{id}/metadata/tables/{table_id}', ({ response }) =>
+				response(200).json(makeTableDetail())
+			)
+		);
+		render(QueryEditor);
+		await screen.findByText('trino · trino');
+		await waitFor(() => expect(editor.referenceScope).not.toBeNull());
+
+		editor.generateSql('select', {
+			tableId: makeTableDetail().id,
+			tableName: 'orders',
+			namespace: ['sales'],
+			catalogId: CATALOG,
+			// The tree resolved a different engine's name.
+			catalog: 'lake_tree'
+		});
+
+		const content = document.querySelector('.cm-content') as HTMLElement;
+		await waitFor(() => expect(content.textContent).toContain('FROM lake_active.sales.orders'));
+	});
+
+	it('warns when the table catalog is not bound to the tab engine (#1190)', async () => {
+		mockWorkbench();
+		server.use(
+			http.get('/workspaces/{id}/metadata/tables/{table_id}', ({ response }) =>
+				response(200).json(makeTableDetail())
+			)
+		);
+		render(QueryEditor);
+		await screen.findByText('trino · trino');
+		await waitFor(() => expect(editor.referenceScope).not.toBeNull());
+
+		editor.generateSql('select', {
+			tableId: makeTableDetail().id,
+			tableName: 'orders',
+			namespace: ['sales'],
+			// Not one of the workspace targets.
+			catalogId: '00000000-0000-0000-0000-0000000000ff',
+			catalog: 'somewhere'
+		});
+
+		await waitFor(() =>
+			expect(
+				toasts.items.some((item) => item.message.includes("not bound to this tab's engine"))
+			).toBe(true)
+		);
+		for (const toast of [...toasts.items]) if (toast.tone === 'error') toasts.dismiss(toast.id);
 	});
 
 	it('groups Convert dialect and Optimize SQL under Transform, and keeps Format apart (#979)', async () => {

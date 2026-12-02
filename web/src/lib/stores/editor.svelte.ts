@@ -5,6 +5,7 @@ import { untrack } from 'svelte';
 import { m } from '$lib/paraglide/messages';
 import type { components } from '$lib/api/schema';
 import { loadDrafts, saveDrafts, type PersistedTab } from '$lib/workbench/drafts';
+import type { DmlKind, GenerateTarget } from '$lib/workbench/sqlTemplates';
 
 export type SavedQuery = components['schemas']['SavedQuery'];
 export type ExecutionTarget = components['schemas']['ExecutionTarget'];
@@ -112,6 +113,16 @@ export type EditorInsert = {
 	seq: number;
 };
 
+/** "Generate SQL" from a table's context menu (#1190): the kind, the table and
+ *  the tab it was requested on, resolved against that tab's dialect by the
+ *  editor. */
+export type EditorGenerate = {
+	kind: DmlKind;
+	target: GenerateTarget;
+	tabId: string;
+	seq: number;
+};
+
 /**
  * What the SQL reference needs to ask the API about the active tab's target:
  * the workspace, the catalog and the binding the tab runs on (#979). The editor
@@ -128,6 +139,10 @@ function createEditorStore() {
 	// editor applies it at the cursor and bumps `seq` (FD rule).
 	let insertSeq = 0;
 	let pendingInsert = $state<EditorInsert | null>(null);
+	// A "Generate SQL" request from the metadata list (#1190). The editor owns
+	// the dialect and the metadata, so the request carries only what it chose.
+	let generateSeq = 0;
+	let pendingGenerate = $state<EditorGenerate | null>(null);
 	// The target of the active tab, for the SQL reference in the Inspector (#979).
 	let referenceScope = $state<ReferenceScope | null>(null);
 	// "Re-run" from history (#36) opens a tab and asks the editor to run it.
@@ -230,6 +245,21 @@ function createEditorStore() {
 		pendingInsert = { tabId: activeId, text, caret, seq: ++insertSeq };
 	}
 
+	/**
+	 * Asks the editor to generate a DML template for a table from the metadata
+	 * list (#1190). The editor resolves the columns, quotes for the active tab's
+	 * dialect and inserts at the cursor.
+	 */
+	function generateSql(kind: DmlKind, target: GenerateTarget) {
+		pendingGenerate = { kind, target, tabId: activeId, seq: ++generateSeq };
+	}
+
+	/** Clears a generate request once the editor has applied it, so a remount
+	 *  never replays it (#1190). A newer request is left untouched. */
+	function consumeGenerate(seq: number) {
+		if (pendingGenerate?.seq === seq) pendingGenerate = null;
+	}
+
 	/** The editor reports the target of its active tab; null when it has none. */
 	function setReferenceScope(scope: ReferenceScope | null) {
 		// Untracked: the editor's effect that calls this must not depend on what it
@@ -308,8 +338,10 @@ function createEditorStore() {
 		tabs.splice(0, tabs.length, emptyTab('1'));
 		activeId = '1';
 		counter = 1;
-		// An insert or run asked for before the reset must not land in the new tabs.
+		// An insert, generate or run asked for before the reset must not land in
+		// the new tabs.
 		pendingInsert = null;
+		pendingGenerate = null;
 		pendingRun = null;
 		generation++;
 	}
@@ -326,6 +358,9 @@ function createEditorStore() {
 		},
 		get pendingInsert() {
 			return pendingInsert;
+		},
+		get pendingGenerate() {
+			return pendingGenerate;
 		},
 		get pendingRun() {
 			return pendingRun;
@@ -346,6 +381,8 @@ function createEditorStore() {
 		markSaved,
 		updateSql,
 		insert,
+		generateSql,
+		consumeGenerate,
 		setReferenceScope,
 		setTarget,
 		setExecution,

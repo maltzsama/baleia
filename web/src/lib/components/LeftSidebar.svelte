@@ -9,16 +9,20 @@
 	import DataSourceTree from './DataSourceTree.svelte';
 	import SavedQueriesList from './SavedQueriesList.svelte';
 	import type { TableRef } from '$lib/metadata/client';
+	import type { DmlKind, GenerateTarget } from '$lib/workbench/sqlTemplates';
 
 	let {
 		collapsed = $bindable(false),
 		activeTab = $bindable<'datasources' | 'queries'>('datasources'),
 		onSelectTable,
+		onGenerateSql,
 		width = 260
 	}: {
 		collapsed?: boolean;
 		activeTab?: 'datasources' | 'queries';
 		onSelectTable?: (t: TableRef | null) => void;
+		/** Routes a table's "Generate SQL" to the workbench editor (#1190). */
+		onGenerateSql?: (kind: DmlKind, target: GenerateTarget) => void;
 		/** Expanded width in px (#468); the workbench makes it resizable. */
 		width?: number;
 	} = $props();
@@ -141,7 +145,7 @@
 				class="flex min-h-0 flex-1 flex-col overflow-hidden"
 			>
 				{#if activeTab === 'datasources'}
-					<DataSourceTree bind:this={tree} bind:search {onSelectTable} />
+					<DataSourceTree bind:this={tree} bind:search {onSelectTable} {onGenerateSql} />
 				{:else}
 					<SavedQueriesList />
 				{/if}

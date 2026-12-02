@@ -48,6 +48,35 @@ describe('editor store', () => {
 		expect(editor.referenceScope).toBeNull();
 	});
 
+	it('carries a generate-SQL request, records its tab and consumes it once (#1190)', () => {
+		const target = {
+			tableId: 't1',
+			tableName: 'orders',
+			namespace: ['sales'],
+			catalogId: 'c1',
+			catalog: 'lake'
+		};
+		editor.generateSql('delete', target);
+		expect(editor.pendingGenerate).toMatchObject({
+			kind: 'delete',
+			target,
+			tabId: editor.activeId
+		});
+		const seq = editor.pendingGenerate?.seq ?? 0;
+		editor.generateSql('select', target);
+		expect(editor.pendingGenerate?.seq).toBe(seq + 1);
+
+		// Applying the current request clears it; an older seq does not.
+		editor.consumeGenerate(seq);
+		expect(editor.pendingGenerate?.seq).toBe(seq + 1);
+		editor.consumeGenerate(seq + 1);
+		expect(editor.pendingGenerate).toBeNull();
+
+		editor.generateSql('delete', target);
+		editor.resetTabs();
+		expect(editor.pendingGenerate).toBeNull();
+	});
+
 	it('opens a saved query in a new tab and focuses it', () => {
 		const tab = editor.openSavedQuery(query);
 		expect(tab.savedId).toBe('q1');

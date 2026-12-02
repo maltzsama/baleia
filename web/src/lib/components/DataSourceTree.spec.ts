@@ -198,6 +198,58 @@ describe('DataSourceTree', () => {
 		expect(data.get(TABLE_DRAG_TYPE)).toBe('lake_t.sales.orders');
 	});
 
+	it('generates SQL from a table context menu (#1190)', async () => {
+		mockTree();
+		const onGenerateSql = vi.fn();
+		render(DataSourceTree, { props: { onGenerateSql } });
+		await fireEvent.click(await screen.findByRole('button', { name: /lake/i }));
+		await fireEvent.click(await screen.findByRole('button', { name: /sales/i }));
+		const row = (await screen.findByText('orders')).closest('button') as HTMLButtonElement;
+
+		await fireEvent.contextMenu(row, { clientX: 10, clientY: 20 });
+		const menu = await screen.findByRole('menu', { name: 'Generate SQL' });
+		expect(
+			within(menu)
+				.getAllByRole('menuitem')
+				.map((item) => item.textContent?.trim())
+		).toEqual(['SELECT', 'INSERT', 'UPDATE', 'DELETE']);
+
+		await fireEvent.click(within(menu).getByRole('menuitem', { name: 'DELETE' }));
+		expect(onGenerateSql).toHaveBeenCalledWith('delete', {
+			tableId: TABLE_ID,
+			tableName: 'orders',
+			namespace: ['sales'],
+			catalogId: makeMetadataCatalog().id,
+			catalog: 'lake_t'
+		});
+	});
+
+	it('returns focus to the table row when the menu is dismissed with Escape (#1190)', async () => {
+		mockTree();
+		render(DataSourceTree, { props: { onGenerateSql: vi.fn() } });
+		await fireEvent.click(await screen.findByRole('button', { name: /lake/i }));
+		await fireEvent.click(await screen.findByRole('button', { name: /sales/i }));
+		const row = (await screen.findByText('orders')).closest('button') as HTMLButtonElement;
+
+		await fireEvent.contextMenu(row, { clientX: 10, clientY: 20 });
+		await screen.findByRole('menu', { name: 'Generate SQL' });
+		await fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' });
+
+		await waitFor(() => expect(document.activeElement).toBe(row));
+	});
+
+	it('opens the generate menu from the row button for keyboards (#1190)', async () => {
+		mockTree();
+		const onGenerateSql = vi.fn();
+		render(DataSourceTree, { props: { onGenerateSql } });
+		await fireEvent.click(await screen.findByRole('button', { name: /lake/i }));
+		await fireEvent.click(await screen.findByRole('button', { name: /sales/i }));
+
+		// The "⋯" action is keyboard reachable and names its table.
+		await fireEvent.click(await screen.findByRole('button', { name: 'Generate SQL for orders' }));
+		expect(await screen.findByRole('menu', { name: 'Generate SQL' })).toBeTruthy();
+	});
+
 	it('shows a catalog granted to the selected workspace without a reload (#975)', async () => {
 		let granted = false;
 		server.use(
