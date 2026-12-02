@@ -129,8 +129,11 @@
 
 			<div class="relative z-[1] text-[11px] text-slate-700 leading-relaxed">
 				{m.setup_baleia_is_open_source()}<br />
-				<a href="https://github.com" target="_blank" class="text-primary no-underline"
-					>{m.setup_github_com_baleia()}</a
+				<a
+					href="https://github.com/maltzsama/baleia"
+					target="_blank"
+					rel="noopener noreferrer"
+					class="text-primary no-underline">{m.setup_github_com_baleia()}</a
 				>
 			</div>
 		</div>
