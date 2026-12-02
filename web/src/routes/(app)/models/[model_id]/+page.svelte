@@ -65,9 +65,11 @@
 		loading = true;
 		error = '';
 		try {
-			if (contentLoadedFor !== workspaceId) {
-				await savedQueries.reload(workspaceId);
-				contentLoadedFor = workspaceId;
+			const ws = workspaceId;
+			if (contentLoadedFor !== ws) {
+				await savedQueries.reload(ws);
+				if (!current()) return;
+				contentLoadedFor = ws;
 			}
 			const loaded = await getModel(workspaceId, modelId);
 			if (!current()) return;

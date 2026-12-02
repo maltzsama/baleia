@@ -66,22 +66,25 @@
 			if (!current()) return;
 			metric = loaded;
 			// A migrated v1 metric lives on in its model (#91): keep old links working.
-			const migrated = migratedModelOf(await listModels(workspaceId).catch(() => []), metric);
+			const models = await listModels(workspaceId).catch(() => []);
+			if (!current()) return;
+			const migrated = migratedModelOf(models, loaded);
 			if (migrated) {
 				await goto(resolve(`/models/${migrated.id}`), {
 					replaceState: true
 				});
 				return;
 			}
-			const rows = await listCatalogBindings(metric.catalog_id);
+			const rows = await listCatalogBindings(loaded.catalog_id);
+			if (!current()) return;
 			bindings = rows
 				.filter((b) => b.enabled)
 				.map((b) => ({
 					id: b.id,
 					label: `${b.engine_catalog_name} (${b.connector ?? 'default'})`
 				}));
-			bindingId = metric.binding_id ?? bindings[0]?.id ?? '';
-			grain = (definition.time_grains ?? [])[0] ?? '';
+			bindingId = loaded.binding_id ?? bindings[0]?.id ?? '';
+			grain = ((loaded.definition as unknown as MetricDefinition).time_grains ?? [])[0] ?? '';
 			await loadSQL();
 		} catch (e) {
 			if (current()) error = apiErrorMessage(e);
