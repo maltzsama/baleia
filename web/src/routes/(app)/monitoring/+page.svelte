@@ -717,6 +717,8 @@
 	let dueOpen = $state(false);
 	let dueOperation = $state<MaintenanceOperation | null>(null);
 	let dueNothing = $state(false);
+	/** The latest plan read; the answer to an older one is dropped. */
+	let dueRequest = 0;
 
 	function askRunDue(row: TableHealth) {
 		dueRow = row;
@@ -732,6 +734,7 @@
 	async function loadDueConsequences(): Promise<string[]> {
 		const row = dueRow;
 		if (!row) return [];
+		const request = ++dueRequest;
 		dueOperation = null;
 		dueNothing = false;
 		let plan;
@@ -740,6 +743,9 @@
 		} catch {
 			return possibleConsequences();
 		}
+		// Another table's dialog opened meanwhile: this answer must not choose its
+		// operation or lock its confirmation.
+		if (request !== dueRequest) return [];
 		const next = plan.plan.find((step) => step.would_run);
 		if (!next) {
 			dueNothing = true;

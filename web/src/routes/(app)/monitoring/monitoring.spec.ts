@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { HttpResponse, http as mswHttp } from 'msw';
+import { HttpResponse, delay, http as mswHttp } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, server } from '../../../test/server';
 import {
@@ -340,6 +340,74 @@ describe('monitoring page', () => {
 
 		await fireEvent.click(dialog.getByRole('button', { name: 'Run now' }));
 		await waitFor(() => expect(page.runs).toEqual([{ operation: 'expire_snapshots' }]));
+	});
+
+	// CodeRabbit on #1283: a plan that answers late, after another table's dialog
+	// opened, must not choose that table's operation or lock its confirmation.
+	it('ignores a plan that answers after another table was opened (#1220)', async () => {
+		const runs: { path: string; operation?: string }[] = [];
+		const row = (table: string) => ({
+			catalog_id: DUE_CATALOG,
+			catalog_name: 'lake',
+			namespace: 'sales',
+			table_name: table,
+			health_score: 80,
+			needs_compaction: false,
+			needs_snapshot_expiry: true,
+			due_operations: ['expire_snapshots'],
+			maintenance_mode: 'managed' as const
+		});
+		const nothingDue = makeMaintenancePlan({
+			plan: makeMaintenancePlan().plan.map((step) => ({ ...step, would_run: false }))
+		});
+		server.use(
+			http.get('/workspaces/{id}/metadata/catalogs', ({ response }) =>
+				response(200).json([
+					makeMetadataCatalog({ id: DUE_CATALOG, origin: 'source', table_health: true })
+				])
+			),
+			http.get('/catalogs/{catalog_id}/table-health', ({ response }) =>
+				response(200).json([row('orders'), row('payments')])
+			),
+			http.get('/catalogs/{catalog_id}/maintenance-runs', ({ response }) => response(200).json([])),
+			http.post(`${MAINTENANCE}/dry-run`, async ({ params, response }) => {
+				// The first table answers late, and with "nothing due".
+				if (params.table === 'orders') {
+					await delay(300);
+					return response(200).json(nothingDue);
+				}
+				return response(200).json(makeMaintenancePlan());
+			}),
+			http.post(`${MAINTENANCE}/runs`, async ({ params, request, response }) => {
+				runs.push({
+					path: String(params.table),
+					...((await request.json()) as { operation?: string })
+				});
+				return response(202).json(makeMaintenanceRun());
+			})
+		);
+		render(MonitoringPage);
+		await fireEvent.click(await screen.findByRole('tab', { name: 'Iceberg health' }));
+		await screen.findByText('sales.payments');
+
+		const [ordersRun, paymentsRun] = screen.getAllByRole('button', { name: 'Run now' });
+		await fireEvent.click(ordersRun);
+		await fireEvent.click(
+			within(await screen.findByRole('dialog', { name: 'Run now' })).getByRole('button', {
+				name: 'Cancel'
+			})
+		);
+		await fireEvent.click(paymentsRun);
+		const dialog = within(await screen.findByRole('dialog', { name: 'Run now' }));
+		await dialog.findByText(/This starts Expire snapshots/);
+
+		// The first answer lands now and changes nothing.
+		await delay(400);
+		expect(dialog.queryByText(/No operation is due/)).toBeNull();
+		await fireEvent.click(dialog.getByRole('button', { name: 'Run now' }));
+		await waitFor(() =>
+			expect(runs).toEqual([{ path: 'payments', operation: 'expire_snapshots' }])
+		);
 	});
 
 	it('sends nothing when Run now is cancelled (#1220)', async () => {
