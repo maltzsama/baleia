@@ -127,6 +127,8 @@
 	let grantWorkspace = $state('');
 	let granting = $state(false);
 	let grantError = $state<ConnectionRequestError | null>(null);
+	// Anything that is not an API answer (the network, a bug) is still said.
+	let grantMessage = $state('');
 	let grants = $state<string[]>([]);
 
 	onMount(async () => {
@@ -383,6 +385,7 @@
 		if (!grantCatalog || !grantWorkspace) return;
 		granting = true;
 		grantError = null;
+		grantMessage = '';
 		try {
 			await grantCatalogAccess({
 				catalogId: grantCatalog,
@@ -396,7 +399,7 @@
 			];
 		} catch (e) {
 			grantError = e instanceof ConnectionRequestError ? e : null;
-			if (!grantError) throw e;
+			if (!grantError) grantMessage = apiErrorMessage(e);
 		} finally {
 			granting = false;
 		}
@@ -889,6 +892,8 @@
 					<div class="mt-3">
 						<ErrorPanel error={grantError} />
 					</div>
+				{:else if grantMessage}
+					<p class="mt-3 text-[12px] text-danger" role="alert">{grantMessage}</p>
 				{/if}
 				{#if grants.length > 0}
 					<ul class="mt-3 flex flex-col gap-1 text-[11px] text-slate-600 dark:text-slate-300">
