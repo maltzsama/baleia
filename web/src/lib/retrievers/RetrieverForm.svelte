@@ -11,6 +11,8 @@
 	import Input from '$lib/ui/Input.svelte';
 	import Select from '$lib/ui/Select.svelte';
 	import Textarea from '$lib/ui/Textarea.svelte';
+	import UnsavedChanges from '$lib/ui/patterns/UnsavedChanges.svelte';
+	import { trackChanges } from '$lib/util/changes.svelte';
 	import {
 		createRetriever,
 		updateRetriever,
@@ -57,6 +59,8 @@
 	const shownValidation = $derived(validatedKey === validationKey ? validation : 'idle');
 	let errorFromValidation = $state(false);
 	const shownError = $derived(errorFromValidation && validatedKey !== validationKey ? null : error);
+	// Leaving the form with edits asks first (#1236).
+	const changes = trackChanges(() => ({ name, bindingId, namespace, table, definition, cron }));
 	let loading = $state(true);
 	let saving = $state(false);
 	let testing = $state(false);
@@ -65,6 +69,7 @@
 		await workspaceStore.load();
 		if (!workspaceId) {
 			loading = false;
+			changes.markClean();
 			return;
 		}
 		try {
@@ -84,6 +89,7 @@
 		} else if (destinations[0]) {
 			bindingId = destinations[0].binding_id;
 		}
+		changes.markClean();
 	});
 
 	$effect(() => {
@@ -182,6 +188,7 @@
 			const saved = retriever
 				? await updateRetriever(workspaceId, retriever.id, body)
 				: await createRetriever(workspaceId, body);
+			changes.markClean();
 			ondone?.(saved);
 			if (!ondone) void goto(resolve(`/retrievers/${saved.id}`));
 		} catch (e) {
@@ -316,3 +323,5 @@
 		</div>
 	{/if}
 </div>
+
+<UnsavedChanges dirty={changes.dirty} />

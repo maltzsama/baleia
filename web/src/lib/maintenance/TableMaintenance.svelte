@@ -2,6 +2,7 @@
 	import { apiErrorMessage } from '$lib/api/errors';
 	import { m } from '$lib/paraglide/messages';
 	import { onDestroy } from 'svelte';
+	import { trackChanges } from '$lib/util/changes.svelte';
 	import Badge from '$lib/ui/Badge.svelte';
 	import Button from '$lib/ui/Button.svelte';
 	import Checkbox from '$lib/ui/Checkbox.svelte';
@@ -50,7 +51,8 @@
 		namespace,
 		table,
 		readOnly = false,
-		onruns
+		onruns,
+		ondirty
 	}: {
 		catalogId: string;
 		namespace: string;
@@ -59,6 +61,8 @@
 		readOnly?: boolean;
 		/** The most recent runs, for the page's summary. */
 		onruns?: (runs: MaintenanceRun[]) => void;
+		/** Whether the form differs from what was loaded or last saved (#1236). */
+		ondirty?: (dirty: boolean) => void;
 	} = $props();
 
 	const target = $derived({ catalogId, namespace, table });
@@ -75,6 +79,8 @@
 	let planOpen = $state(false);
 	let dryPlan = $state<MaintenancePlan | null>(null);
 	let busy = $state('');
+	const changes = trackChanges(() => form);
+	$effect(() => ondirty?.(changes.dirty));
 	let runOperation = $state<MaintenanceOperation | 'next_due'>('next_due');
 
 	// A response for a table that is no longer the shown one is dropped.
@@ -90,6 +96,7 @@
 			if (loadedFor !== key) return;
 			data = next;
 			form = toForm(next.policy ?? fromTableProperties(emptyPolicy(), next.properties));
+			changes.markClean();
 			errors = {};
 			saveError = '';
 			onruns?.(next.runs);

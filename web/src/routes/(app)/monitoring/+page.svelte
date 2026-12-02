@@ -264,6 +264,8 @@
 	// health and maintenance tabs; it reuses the full page component.
 	let editor = $state<{ catalogId: string; namespace: string; table: string } | null>(null);
 	let editorOpen = $state(false);
+	// The maintenance form has edits that closing the drawer would lose (#1236).
+	let editorDirty = $state(false);
 
 	let polls: PollController<unknown>[] = [];
 	// The live SSE subscription (#733): the server pushes a "changed" signal
@@ -1748,7 +1750,11 @@
 		? `${m.maintenance_title()} · ${editor.namespace}.${editor.table}`
 		: m.maintenance_title()}
 	size="lg"
-	onclose={() => void loadHealth()}
+	dirty={editorDirty}
+	onclose={() => {
+		editorDirty = false;
+		void loadHealth();
+	}}
 >
 	{#if editor}
 		<TableMaintenance
@@ -1756,6 +1762,7 @@
 			namespace={editor.namespace}
 			table={editor.table}
 			readOnly={isReadOnly(editor.catalogId)}
+			ondirty={(dirty) => (editorDirty = dirty)}
 		/>
 	{/if}
 </Drawer>

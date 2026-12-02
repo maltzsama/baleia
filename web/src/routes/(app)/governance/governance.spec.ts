@@ -429,4 +429,50 @@ describe('governance by object', () => {
 		await fireEvent.input(name, { target: { value: 'eu-only' } });
 		await waitFor(() => expect(name.getAttribute('aria-invalid')).toBeNull());
 	});
+
+	// #1236: closing the policy editor by any method asks while it has changes.
+	describe('closing the policy editor', () => {
+		async function openEditor() {
+			mockCatalog();
+			renderPage(GovernancePage, { me: admin() });
+			await fireEvent.click(
+				await screen.findByRole('button', { name: 'Add policy to sales.customers' })
+			);
+			return screen.findByRole('dialog', { name: 'New data policy' });
+		}
+
+		const escape = (dialog: HTMLElement) => {
+			const event = new Event('cancel', { cancelable: true });
+			dialog.dispatchEvent(event);
+			return event;
+		};
+
+		it('closes at once when nothing was changed', async () => {
+			const drawer = await openEditor();
+
+			expect(escape(drawer).defaultPrevented).toBe(false);
+			await fireEvent.click(within(drawer).getByRole('button', { name: 'Cancel' }));
+			expect(within(drawer).queryByRole('alertdialog')).toBeNull();
+			await waitFor(() => expect(drawer.hasAttribute('open')).toBe(false));
+		});
+
+		it('asks on Escape and on Cancel once the form changed, and keeps the edits', async () => {
+			const drawer = await openEditor();
+			const form = within(drawer);
+			await fireEvent.input(form.getByLabelText('Name'), { target: { value: 'eu-only' } });
+
+			expect(escape(drawer).defaultPrevented).toBe(true);
+			expect(
+				await form.findByRole('alertdialog', { name: 'Discard unsaved changes?' })
+			).toBeTruthy();
+			await fireEvent.click(form.getByRole('button', { name: 'Keep editing' }));
+			expect(drawer.hasAttribute('open')).toBe(true);
+			expect((form.getByLabelText('Name') as HTMLInputElement).value).toBe('eu-only');
+
+			await fireEvent.click(form.getByRole('button', { name: 'Cancel' }));
+			expect(await form.findByRole('alertdialog')).toBeTruthy();
+			await fireEvent.click(form.getByRole('button', { name: 'Discard changes' }));
+			await waitFor(() => expect(drawer.hasAttribute('open')).toBe(false));
+		});
+	});
 });
