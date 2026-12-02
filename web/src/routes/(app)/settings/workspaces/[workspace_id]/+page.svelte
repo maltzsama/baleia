@@ -2,7 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { m } from '$lib/paraglide/messages';
-	import { onMount } from 'svelte';
+	import { withParams } from '$lib/util/urlParams';
 	import { page } from '$app/state';
 	import { apiErrorMessage, client } from '$lib/api/client';
 	import { toasts } from '$lib/ui/toast.svelte';
@@ -29,7 +29,14 @@
 
 	const workspaceId = $derived(page.params.workspace_id ?? '');
 
-	let tab = $state<Tab>('general');
+	// The tab follows the URL, so a reload, Back and Forward show what it names;
+	// a click sets it at once and the navigation then confirms it.
+	const TABS: readonly string[] = ['general', 'target', 'catalogs', 'members', 'bi', 'activity'];
+	let tab = $derived<Tab>(
+		TABS.includes(page.url.searchParams.get('tab') ?? '')
+			? (page.url.searchParams.get('tab') as Tab)
+			: 'general'
+	);
 	let ws = $state<Workspace | null>(null);
 	let loading = $state(true);
 	let error = $state('');
@@ -122,7 +129,13 @@
 
 	function selectTab(next: Tab) {
 		tab = next;
-		window.history.replaceState(null, '', `${page.url.pathname}?tab=${next}`);
+		// SvelteKit navigation keeps its history state and the other parameters (#1235).
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		void goto(withParams(page.url, { tab: next }), {
+			replaceState: true,
+			keepFocus: true,
+			noScroll: true
+		});
 	}
 
 	async function saveGeneral() {
@@ -275,16 +288,6 @@
 		await workspaceStore.load();
 		void goto(resolve('/sql'));
 	}
-
-	onMount(() => {
-		const requested = page.url.searchParams.get('tab');
-		if (
-			requested &&
-			['general', 'target', 'catalogs', 'members', 'bi', 'activity'].includes(requested)
-		) {
-			tab = requested as Tab;
-		}
-	});
 
 	// Reload when the URL id changes (#739): SPA navigation between two
 	// workspaces of the same route reuses this component, so onMount alone

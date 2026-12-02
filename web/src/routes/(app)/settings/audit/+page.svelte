@@ -2,7 +2,9 @@
 	import { apiErrorMessage } from '$lib/api/errors';
 	import { m } from '$lib/paraglide/messages';
 	import { onMount } from 'svelte';
-	import { SvelteURLSearchParams } from 'svelte/reactivity';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { withParams } from '$lib/util/urlParams';
 	import { authStore } from '$lib/stores/auth.svelte';
 	import { canGlobal } from '$lib/authz/can';
 	import {
@@ -85,15 +87,17 @@
 		};
 	}
 
+	// The filters in the URL; the other parameters (such as ws) stay (#1235).
 	function syncUrl() {
-		if (typeof window === 'undefined') return;
-		const params = new SvelteURLSearchParams();
-		if (resourceType) params.set('resource_type', resourceType);
-		if (resourceId) params.set('resource_id', resourceId);
-		if (action) params.set('action', action);
-		if (outcome) params.set('outcome', outcome);
-		const query = params.toString();
-		window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
+		const target = withParams(page.url, {
+			resource_type: resourceType,
+			resource_id: resourceId,
+			action,
+			outcome
+		});
+		// The pathname is the current one, so resolve() cannot type it.
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		void goto(target, { replaceState: true, keepFocus: true, noScroll: true });
 	}
 
 	async function resolveNames(items: AuditEvent[]) {
@@ -126,11 +130,11 @@
 		loading = true;
 		error = '';
 		try {
-			const page = await listAuditEvents(filters());
-			events = page.items;
-			nextCursor = page.next_cursor ?? null;
+			const result = await listAuditEvents(filters());
+			events = result.items;
+			nextCursor = result.next_cursor ?? null;
 			syncUrl();
-			await resolveNames(page.items);
+			await resolveNames(result.items);
 		} catch (e) {
 			error = apiErrorMessage(e);
 		} finally {
@@ -142,10 +146,10 @@
 		if (!nextCursor) return;
 		loadingMore = true;
 		try {
-			const page = await listAuditEvents(filters(nextCursor));
-			events = [...events, ...page.items];
-			nextCursor = page.next_cursor ?? null;
-			await resolveNames(page.items);
+			const result = await listAuditEvents(filters(nextCursor));
+			events = [...events, ...result.items];
+			nextCursor = result.next_cursor ?? null;
+			await resolveNames(result.items);
 		} catch (e) {
 			toasts.error(apiErrorMessage(e));
 		} finally {
@@ -209,13 +213,11 @@
 	}
 
 	onMount(async () => {
-		if (typeof window !== 'undefined') {
-			const params = new SvelteURLSearchParams(window.location.search);
-			resourceType = params.get('resource_type') ?? '';
-			resourceId = params.get('resource_id') ?? '';
-			action = params.get('action') ?? '';
-			outcome = params.get('outcome') ?? '';
-		}
+		const params = page.url.searchParams;
+		resourceType = params.get('resource_type') ?? '';
+		resourceId = params.get('resource_id') ?? '';
+		action = params.get('action') ?? '';
+		outcome = params.get('outcome') ?? '';
 		try {
 			actions = await listAuditActions();
 		} catch {

@@ -1,8 +1,15 @@
 import { render, screen, waitFor } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, server } from '../../../../test/server';
 import { makeMe } from '../../../../test/factories';
+import { setTestUrl } from '../../../../test/nav.svelte';
 import { authStore } from '$lib/stores/auth.svelte';
+const nav = vi.hoisted(() => ({ goto: vi.fn() }));
+vi.mock('$app/navigation', () => ({ goto: nav.goto }));
+vi.mock('$app/state', async () => ({
+	page: (await import('../../../../test/nav.svelte')).testPage
+}));
+
 import AuditPage from './+page.svelte';
 
 function handlers() {
@@ -17,7 +24,7 @@ function handlers() {
 describe('settings audit scoping', () => {
 	beforeEach(() => {
 		localStorage.clear();
-		window.history.replaceState(null, '', '/settings/audit');
+		setTestUrl('/settings/audit');
 	});
 
 	it('hides the all-events controls from a member', async () => {
