@@ -4,6 +4,8 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { untrack } from 'svelte';
+	import { createLatest } from '$lib/util/latest';
 	import { apiErrorMessage, client } from '$lib/api/client';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { editor } from '$lib/stores/editor.svelte';
@@ -127,7 +129,84 @@
 		return `${input.catalog ?? ''}.${input.schema ?? ''}.${input.table ?? ''}`;
 	}
 
+	// ?execution=<id> names the execution whose details are open, so a link from
+	// Monitoring, a reload and Back all show the same thing (#1233). The run is
+	// read by id: it need not be on the first page of the list.
+	const executionParam = $derived(page.url.searchParams.get('execution') ?? '');
+	let linkState = $state<'idle' | 'loading' | 'missing' | 'error'>('idle');
+	let linkError = $state('');
+	const linkLatest = createLatest();
+	// The requests of the details drawer: only the open execution's may write.
+	const drawerLatest = createLatest();
+
+	$effect(() => {
+		const id = executionParam;
+		const ws = workspaceId;
+		if (!id) {
+			linkLatest.cancel();
+			linkState = 'idle';
+			// Back to a URL without an execution closes the details that were open.
+			if (untrack(() => drawerOpen)) drawerOpen = false;
+			return;
+		}
+		if (!ws) return;
+		// The URL names another execution than the one open: retire that one, so
+		// its details never sit above the lookup of the new one.
+		if (untrack(() => selected && selected.id !== id)) {
+			drawerLatest.cancel();
+			selected = null;
+			drawerOpen = false;
+		}
+		// The row that was clicked is already open: only a link needs a lookup.
+		if (untrack(() => selected?.id === id)) return;
+		void openLinked(id, ws);
+	});
+
+	async function openLinked(id: string, ws: string) {
+		const current = linkLatest.begin();
+		linkState = 'loading';
+		linkError = '';
+		const known = untrack(() => items.find((item) => item.id === id));
+		try {
+			let execution = known;
+			if (!execution) {
+				const {
+					data,
+					error: readError,
+					response
+				} = await client.GET('/workspaces/{id}/executions/{execution_id}', {
+					params: { path: { id: ws, execution_id: id } }
+				});
+				if (!current()) return;
+				if (response?.status === 404 || response?.status === 403) {
+					linkState = 'missing';
+					return;
+				}
+				if (readError || !data) throw new Error(apiErrorMessage(readError, ''));
+				execution = data;
+			}
+			linkState = 'idle';
+			void openDetails(execution);
+		} catch (e) {
+			if (!current()) return;
+			linkState = 'error';
+			linkError = apiErrorMessage(e);
+		}
+	}
+
+	function clearLink() {
+		linkState = 'idle';
+		if (executionParam) setParam('execution', '');
+	}
+
 	async function openDetails(execution: Execution) {
+		// A row chosen now supersedes a link lookup still in flight, and what the
+		// link said (missing, failed) no longer applies to it.
+		linkLatest.cancel();
+		linkState = 'idle';
+		linkError = '';
+		const current = drawerLatest.begin();
+		if (executionParam !== execution.id) setParam('execution', execution.id);
 		selected = execution;
 		drawerOpen = true;
 		statements = [];
@@ -141,7 +220,7 @@
 				params: { path: { id: workspaceId, execution_id: execution.id } }
 			})
 			.then(({ data }) => {
-				if (data) details = data;
+				if (data && current()) details = data;
 			})
 			.catch(() => {});
 		try {
@@ -149,14 +228,15 @@
 				'/workspaces/{id}/executions/{execution_id}/statements',
 				{ params: { path: { id: workspaceId, execution_id: execution.id } } }
 			);
+			if (!current()) return;
 			if (readError || !data) {
 				throw new Error(apiErrorMessage(readError, m.history_failed_to_load_the_statements()));
 			}
 			statements = data;
 		} catch (e) {
-			statementsError = apiErrorMessage(e);
+			if (current()) statementsError = apiErrorMessage(e);
 		} finally {
-			statementsLoading = false;
+			if (current()) statementsLoading = false;
 		}
 	}
 
@@ -315,6 +395,25 @@
 			</label>
 		</div>
 
+		{#if linkState === 'missing'}
+			<div class="mb-4 rounded-lg border border-border bg-bg-panel">
+				<EmptyState
+					title={m.history_execution_not_found()}
+					description={m.history_execution_not_found_description()}
+				>
+					<Button onclick={clearLink}>{m.history_show_all_executions()}</Button>
+				</EmptyState>
+			</div>
+		{:else if linkState === 'error'}
+			<div class="mb-4 rounded-lg border border-border bg-bg-panel">
+				<ErrorState
+					title={m.history_execution_could_not_load()}
+					message={linkError}
+					onretry={() => void openLinked(executionParam, workspaceId)}
+				/>
+			</div>
+		{/if}
+
 		<div class="rounded-lg border border-border bg-bg-panel">
 			{#if loading}
 				<div class="space-y-2 p-4" role="status" aria-label={m.history_loading_history()}>
@@ -466,7 +565,18 @@
 	</div>
 </div>
 
-<Drawer size="lg" bind:open={drawerOpen} title={m.history_execution_details()}>
+<Drawer
+	size="lg"
+	bind:open={drawerOpen}
+	title={m.history_execution_details()}
+	onclose={() => {
+		// Only the execution that was open takes its parameter with it: the URL
+		// may already name another one.
+		if (executionParam && executionParam === selected?.id) setParam('execution', '');
+		drawerLatest.cancel();
+		selected = null;
+	}}
+>
 	{#if selected}
 		<div class="flex flex-col gap-4 p-5">
 			<div class="flex flex-wrap items-center gap-2 text-xs text-text-muted">

@@ -4,7 +4,8 @@
 	import { resolve } from '$app/paths';
 	import { m } from '$lib/paraglide/messages';
 	import { plural } from '$lib/i18n/plural';
-	import { onMount, untrack } from 'svelte';
+	import { untrack } from 'svelte';
+	import { withParams } from '$lib/util/urlParams';
 	import { page } from '$app/state';
 	import { can } from '$lib/authz/can';
 	import ActivityPanel from '$lib/audit/ActivityPanel.svelte';
@@ -45,7 +46,14 @@
 
 	const engineId = $derived(page.params.engine_id ?? '');
 
-	let tab = $state<Tab>('overview');
+	// The tab follows the URL, so a reload, Back and Forward show what it names;
+	// a click sets it at once and the navigation then confirms it.
+	const TABS: readonly string[] = ['overview', 'catalogs', 'observed', 'reconcile', 'activity'];
+	let tab = $derived<Tab>(
+		TABS.includes(page.url.searchParams.get('tab') ?? '')
+			? (page.url.searchParams.get('tab') as Tab)
+			: 'overview'
+	);
 	let engine = $state<Engine | null>(null);
 	// What the caller may do with this engine, from the API (#1230).
 	const mayTest = $derived(can(engine, 'test'));
@@ -178,7 +186,13 @@
 
 	function selectTab(next: Tab) {
 		tab = next;
-		window.history.replaceState(null, '', `${page.url.pathname}?tab=${next}`);
+		// SvelteKit navigation keeps its history state and the other parameters (#1235).
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		void goto(withParams(page.url, { tab: next }), {
+			replaceState: true,
+			keepFocus: true,
+			noScroll: true
+		});
 	}
 
 	async function runTest() {
@@ -331,16 +345,6 @@
 			})
 		];
 	}
-
-	onMount(() => {
-		const requested = page.url.searchParams.get('tab');
-		if (
-			requested &&
-			['overview', 'catalogs', 'observed', 'reconcile', 'activity'].includes(requested)
-		) {
-			tab = requested as Tab;
-		}
-	});
 
 	// Reload when the URL id changes (#739): SPA navigation between two engines
 	// of the same route reuses this component, so onMount alone would keep stale

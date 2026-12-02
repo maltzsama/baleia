@@ -24,6 +24,7 @@ describe('nav sections', () => {
 		['/governance/subjects', 'Governance · By subject', 'Governança · Por sujeito'],
 		['/governance/revisions', 'Governance · Revisions', 'Governança · Revisões'],
 		['/monitoring', 'Monitoring', 'Monitoramento'],
+		['/maintenance', 'Monitoring', 'Monitoramento'],
 		['/settings', 'Settings', 'Configurações'],
 		['/settings/users', 'Settings · Users', 'Configurações · Usuários'],
 		['/profile', 'Profile', 'Perfil'],
@@ -69,5 +70,30 @@ describe('nav sections', () => {
 				retrievers: false
 			})
 		).toBe('Content');
+	});
+
+	// #1244: every app route belongs to an area, so none opens with no area
+	// highlighted. A route that redirects is the only thing left out.
+	it('places every app route in an area', () => {
+		const redirects = new Set(['/datasources', '/lens']);
+		const files = import.meta.glob('/src/routes/**/+page.svelte');
+		const paths = Object.keys(files)
+			.filter((file) => file.startsWith('/src/routes/(app)/'))
+			.map((file) => {
+				const route = file
+					.replace('/src/routes/(app)', '')
+					.replace('/+page.svelte', '')
+					.replace(/\[[^\]]+\]/g, 'x');
+				return route || '/';
+			});
+		expect(paths.length).toBeGreaterThan(20);
+		const orphans = paths.filter((path) => !redirects.has(path) && locate(path) === null);
+		expect(orphans).toEqual([]);
+	});
+
+	it('does not add the maintenance route to the Monitoring tabs', () => {
+		const monitoring = navAreas.find((area) => area.key === 'monitoring')!;
+		expect(monitoring.pages.map((page) => page.href)).toEqual(['/monitoring']);
+		expect(locate('/maintenance')?.area.key).toBe('monitoring');
 	});
 });

@@ -1,12 +1,23 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { HttpResponse, delay } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { workspaceStore } from '$lib/stores/workspace.svelte';
 import { http, server } from '../../../test/server';
 import { makeMe, makeWorkspace } from '../../../test/factories';
 import { renderPage } from '../../../test/render';
-import { setTestUrl } from '../../../test/nav.svelte';
+import { setTestUrl, testPage } from '../../../test/nav.svelte';
 
 vi.mock('$app/state', async () => ({ page: (await import('../../../test/nav.svelte')).testPage }));
+// The mocked navigation moves the mocked URL, as the router moves the real one.
+vi.mock('$app/navigation', async () => {
+	const { setTestUrl } = await import('../../../test/nav.svelte');
+	return {
+		goto: vi.fn(async (target: string | URL) => {
+			const next = new URL(String(target), 'http://localhost');
+			setTestUrl(`${next.pathname}${next.search}`);
+		})
+	};
+});
 
 import HistoryPage from './+page.svelte';
 
@@ -311,5 +322,172 @@ describe('history page', () => {
 
 		await fireEvent.click(await screen.findByText('SELECT * FROM orders'));
 		expect(await screen.findByRole('button', { name: 'Cancel execution' })).toBeTruthy();
+	});
+});
+
+// #1233: ?execution=<id> opens that execution's details, wherever it is in the list.
+describe('history execution link', () => {
+	const LINKED = '00000000-0000-0000-0000-0000000000e9';
+
+	beforeEach(() => {
+		workspaceStore.select(makeWorkspace({ id: WS }));
+		window.history.replaceState(null, '', `/history?execution=${LINKED}`);
+		setTestUrl(`/history?execution=${LINKED}`);
+		server.use(
+			http.get('/workspaces/{id}/executions', ({ response }) =>
+				response(200).json({ data: [makeExecution()], next_cursor: 'more' })
+			),
+			http.get('/workspaces/{id}/executions/{execution_id}/details', ({ response }) =>
+				response(200).json(makeDetails())
+			),
+			http.get('/workspaces/{id}/executions/{execution_id}/statements', ({ response }) =>
+				response(200).json([])
+			)
+		);
+	});
+
+	it('opens an execution that is not on the first page', async () => {
+		server.use(
+			http.get('/workspaces/{id}/executions/{execution_id}', ({ response }) =>
+				response(200).json(makeExecution({ id: LINKED, user_name: 'Grace Hopper' }))
+			)
+		);
+		render(HistoryPage);
+
+		expect(await screen.findByText('Execution details')).toBeTruthy();
+		const drawer = screen.getByRole('dialog', { name: 'Execution details' });
+		expect(await within(drawer).findByText(/Grace Hopper/)).toBeTruthy();
+	});
+
+	it('says so when the execution is missing or not accessible', async () => {
+		server.use(
+			http.get('/workspaces/{id}/executions/{execution_id}', () =>
+				HttpResponse.json({ code: 'not_found', message: 'gone' }, { status: 404 })
+			)
+		);
+		render(HistoryPage);
+
+		expect(await screen.findByText('Execution not found')).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Show the history' })).toBeTruthy();
+		expect(
+			screen.queryByRole('dialog', { name: 'Execution details' })?.hasAttribute('open')
+		).toBeFalsy();
+	});
+
+	it('shows a failed lookup and retries it', async () => {
+		let failing = true;
+		server.use(
+			http.get('/workspaces/{id}/executions/{execution_id}', ({ response }) =>
+				failing
+					? (HttpResponse.json(
+							{ code: 'service_unavailable', message: 'down' },
+							{ status: 503 }
+						) as never)
+					: response(200).json(makeExecution({ id: LINKED, user_name: 'Grace Hopper' }))
+			)
+		);
+		render(HistoryPage);
+		expect(await screen.findByText('Could not load the execution')).toBeTruthy();
+
+		failing = false;
+		await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		const drawer = await screen.findByRole('dialog', { name: 'Execution details' });
+		expect(await within(drawer).findByText(/Grace Hopper/)).toBeTruthy();
+	});
+
+	it('retires the open details when the URL names another execution that is missing', async () => {
+		setTestUrl(`/history?execution=${EXEC}`);
+		server.use(
+			http.get('/workspaces/{id}/executions/{execution_id}', ({ params, response }) =>
+				params.execution_id === EXEC
+					? response(200).json(makeExecution())
+					: (HttpResponse.json({ code: 'not_found', message: 'gone' }, { status: 404 }) as never)
+			)
+		);
+		render(HistoryPage);
+		const drawer = await screen.findByRole('dialog', { name: 'Execution details' });
+		expect(await within(drawer).findByText(/Ada Lovelace/)).toBeTruthy();
+
+		setTestUrl(`/history?execution=${LINKED}`);
+
+		expect(await screen.findByText('Execution not found')).toBeTruthy();
+		await waitFor(() =>
+			expect(screen.queryByRole('dialog', { name: 'Execution details' })).toBeNull()
+		);
+		// The parameter of the new execution stays.
+		expect(new URL(testPage.url.href).searchParams.get('execution')).toBe(LINKED);
+	});
+
+	it('lets a clicked row win over a link lookup still in flight', async () => {
+		server.use(
+			http.get('/workspaces/{id}/executions/{execution_id}', async ({ response }) => {
+				await delay(150);
+				return response(200).json(makeExecution({ id: LINKED, user_name: 'Grace Hopper' }));
+			})
+		);
+		render(HistoryPage);
+		await fireEvent.click(await screen.findByText('SELECT * FROM orders'));
+		const drawer = await screen.findByRole('dialog', { name: 'Execution details' });
+		expect(await within(drawer).findByText(/Ada Lovelace/)).toBeTruthy();
+
+		await delay(300);
+
+		expect(within(drawer).queryByText(/Grace Hopper/)).toBeNull();
+		expect(new URL(testPage.url.href).searchParams.get('execution')).toBe(EXEC);
+	});
+
+	it('clears the not-found state when a row is opened', async () => {
+		server.use(
+			http.get('/workspaces/{id}/executions/{execution_id}', () =>
+				HttpResponse.json({ code: 'not_found', message: 'gone' }, { status: 404 })
+			)
+		);
+		render(HistoryPage);
+		expect(await screen.findByText('Execution not found')).toBeTruthy();
+
+		await fireEvent.click(await screen.findByText('SELECT * FROM orders'));
+
+		await screen.findByRole('dialog', { name: 'Execution details' });
+		expect(screen.queryByText('Execution not found')).toBeNull();
+	});
+
+	it("does not show the previous execution's statements under the next one", async () => {
+		const SECOND = '00000000-0000-0000-0000-0000000000e2';
+		setTestUrl(`/history?execution=${EXEC}`);
+		server.use(
+			http.get('/workspaces/{id}/executions/{execution_id}', ({ params, response }) =>
+				response(200).json(
+					makeExecution({ id: String(params.execution_id), user_name: 'Ada Lovelace' })
+				)
+			),
+			http.get(
+				'/workspaces/{id}/executions/{execution_id}/statements',
+				async ({ params, response }) => {
+					const first = params.execution_id === EXEC;
+					if (first) await delay(250);
+					return response(200).json([
+						{
+							id: '00000000-0000-0000-0000-0000000000f1',
+							execution_id: String(params.execution_id),
+							position: 1,
+							sql: first ? 'SELECT from_first' : 'SELECT from_second',
+							status: 'finished',
+							duration_ms: 1,
+							rows_returned: 1,
+							result_sets: []
+						}
+					]);
+				}
+			)
+		);
+		render(HistoryPage);
+		await screen.findByRole('dialog', { name: 'Execution details' });
+
+		setTestUrl(`/history?execution=${SECOND}`);
+		expect(await screen.findByText('SELECT from_second')).toBeTruthy();
+		await delay(400);
+
+		expect(screen.queryByText('SELECT from_first')).toBeNull();
+		expect(screen.getByText('SELECT from_second')).toBeTruthy();
 	});
 });

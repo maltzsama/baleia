@@ -45,3 +45,14 @@ describe('setup admin step', () => {
 		await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
 	});
 });
+
+// #1255: the project link names the real repository and opens safely.
+describe('setup project link', () => {
+	it('points at the repository and opens in a new tab without the opener', () => {
+		render(SetupPage);
+		const link = screen.getByRole('link', { name: 'github.com/maltzsama/baleia' });
+		expect(link.getAttribute('href')).toBe('https://github.com/maltzsama/baleia');
+		expect(link.getAttribute('target')).toBe('_blank');
+		expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+	});
+});

@@ -3,6 +3,9 @@
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { untrack } from 'svelte';
+	import { createLatest } from '$lib/util/latest';
+	import { withParams } from '$lib/util/urlParams';
 	import type { components } from '$lib/api/schema';
 	import { apiErrorMessage, client } from '$lib/api/client';
 	import Badge from '$lib/ui/Badge.svelte';
@@ -65,9 +68,10 @@
 	] as const;
 
 	const agentId = $derived(page.params.agent_id ?? '');
-	const requestedTab = page.url.searchParams.get('tab') as Tab | null;
-	let tab = $state<Tab>(
-		requestedTab && tabs.some((t) => t.id === requestedTab) ? requestedTab : 'overview'
+	// The tab lives in the URL, so a direct link, a click and Back all land on
+	// the same tab and load what it shows (#1240).
+	let tab = $derived<Tab>(
+		tabs.find((t) => t.id === page.url.searchParams.get('tab'))?.id ?? 'overview'
 	);
 
 	let agent = $state<Agent | null>(null);
@@ -78,6 +82,13 @@
 	let activity = $state<AuditEvent[]>([]);
 	let catalogs = $state<Catalog[]>([]);
 	let engines = $state<Engine[]>([]);
+	type Remote = 'idle' | 'loading' | 'ready' | 'error';
+	let optionsState = $state<Remote>('idle');
+	let activityState = $state<Remote>('idle');
+	let optionsError = $state('');
+	let activityError = $state('');
+	const optionsLatest = createLatest();
+	const activityLatest = createLatest();
 
 	let loading = $state(true);
 	let error = $state('');
@@ -185,22 +196,84 @@
 		const id = agentId;
 		if (!id) return;
 		agent = null;
+		// Nothing of the previous agent stays on screen or answers late.
+		optionsLatest.cancel();
+		activityLatest.cancel();
+		catalogs = [];
+		engines = [];
+		activity = [];
+		optionsState = 'idle';
+		activityState = 'idle';
+		optionsError = '';
+		activityError = '';
 		void load();
 	});
 
-	async function openTab(next: Tab) {
-		tab = next;
-		if (next === 'policy' && catalogs.length === 0) {
+	// What a tab shows is loaded when the URL names it, whatever opened it.
+	$effect(() => {
+		const id = agentId;
+		const current = tab;
+		if (!id) return;
+		untrack(() => {
+			if (current === 'policy' && optionsState === 'idle') void loadOptions();
+			if (current === 'activity') void loadActivity(id);
+		});
+	});
+
+	async function loadOptions() {
+		const current = optionsLatest.begin();
+		optionsState = 'loading';
+		try {
 			const [c, e] = await Promise.all([client.GET('/catalogs'), client.GET('/engines')]);
+			if (!current()) return;
+			if (c.error || e.error) {
+				optionsError = apiErrorMessage(
+					c.error ?? e.error,
+					m.settings_agents_detail_options_failed()
+				);
+				optionsState = 'error';
+				return;
+			}
 			catalogs = c.data ?? [];
 			engines = e.data ?? [];
+			optionsState = 'ready';
+		} catch {
+			if (!current()) return;
+			optionsError = m.settings_agents_detail_options_failed();
+			optionsState = 'error';
 		}
-		if (next === 'activity') {
-			const { data } = await client.GET('/audit/events', {
-				params: { query: { actor_id: agentId, limit: 100 } }
+	}
+
+	async function loadActivity(id: string) {
+		const current = activityLatest.begin();
+		activityState = 'loading';
+		try {
+			const { data, error: err } = await client.GET('/audit/events', {
+				params: { query: { actor_id: id, limit: 100 } }
 			});
-			activity = data?.items ?? [];
+			if (!current()) return;
+			if (err || !data) {
+				activityError = apiErrorMessage(err, m.settings_agents_detail_activity_failed());
+				activityState = 'error';
+				return;
+			}
+			activity = data.items ?? [];
+			activityState = 'ready';
+		} catch {
+			if (!current()) return;
+			activityError = m.settings_agents_detail_activity_failed();
+			activityState = 'error';
 		}
+	}
+
+	function openTab(next: Tab) {
+		tab = next;
+		// A tab is a history entry, so Back returns to the previous one.
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		void goto(withParams(page.url, { tab: next === 'overview' ? null : next }), {
+			keepFocus: true,
+			noScroll: true
+		});
 	}
 
 	function toggleTool(name: string, checked: boolean) {
@@ -538,6 +611,10 @@
 								}}
 							/>
 							{#if !policy.allCatalogs}
+								{@render optionsStatus(
+									catalogs.length,
+									m.settings_agents_detail_no_catalogs_listed()
+								)}
 								<div class="ml-5 grid gap-2 sm:grid-cols-2">
 									{#each catalogs as catalog (catalog.id)}
 										{#if catalog.id}
@@ -569,6 +646,10 @@
 								}}
 							/>
 							{#if !policy.allEngines}
+								{@render optionsStatus(
+									engines.length,
+									m.settings_agents_detail_no_engines_listed()
+								)}
 								<div class="ml-5 grid gap-2 sm:grid-cols-2">
 									{#each engines as engine (engine.id)}
 										<Checkbox
@@ -631,7 +712,17 @@
 				</section>
 			{:else if tab === 'activity'}
 				<section class="mt-5">
-					{#if activity.length === 0}
+					{#if activityState === 'loading' || activityState === 'idle'}
+						<div role="status" aria-label={m.settings_agents_detail_activity_loading()}>
+							<Skeleton class="h-16 w-full" />
+						</div>
+					{:else if activityState === 'error'}
+						<ErrorState
+							title={m.settings_agents_detail_activity_failed()}
+							message={activityError}
+							onretry={() => loadActivity(agentId)}
+						/>
+					{:else if activity.length === 0}
 						<p class="rounded-lg border border-border bg-bg-panel p-4 text-[13px] text-text-muted">
 							{m.settings_agents_detail_no_activity_yet()}
 						</p>
@@ -661,6 +752,24 @@
 		{/if}
 	</div>
 </div>
+
+{#snippet optionsStatus(count: number, empty: string)}
+	{#if optionsState === 'loading' || optionsState === 'idle'}
+		<div class="ml-5" role="status" aria-label={m.settings_agents_detail_options_loading()}>
+			<Skeleton class="h-5 w-48" />
+		</div>
+	{:else if optionsState === 'error'}
+		<div class="ml-5">
+			<ErrorState
+				title={m.settings_agents_detail_options_failed()}
+				message={optionsError}
+				onretry={() => loadOptions()}
+			/>
+		</div>
+	{:else if count === 0}
+		<p class="ml-5 text-[12px] text-text-muted">{empty}</p>
+	{/if}
+{/snippet}
 
 <Modal bind:open={tokenOpen} title={m.settings_agents_create_token()}>
 	<div class="flex flex-col gap-3">

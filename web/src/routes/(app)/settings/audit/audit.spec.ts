@@ -1,9 +1,16 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, server } from '../../../../test/server';
 import { makeMe } from '../../../../test/factories';
+import { setTestUrl } from '../../../../test/nav.svelte';
 import { authStore } from '$lib/stores/auth.svelte';
 import type { AuditEvent } from '$lib/audit/client';
+const nav = vi.hoisted(() => ({ goto: vi.fn() }));
+vi.mock('$app/navigation', () => ({ goto: nav.goto }));
+vi.mock('$app/state', async () => ({
+	page: (await import('../../../../test/nav.svelte')).testPage
+}));
+
 import AuditPage from './+page.svelte';
 
 const ACTOR = '00000000-0000-0000-0000-000000000003';
@@ -33,7 +40,7 @@ function event(): AuditEvent {
 describe('audit page', () => {
 	beforeEach(() => {
 		authStore.set(makeMe());
-		window.history.replaceState(null, '', '/settings/audit');
+		setTestUrl('/settings/audit');
 		server.use(
 			http.get('/audit/actions', ({ response }) => response(200).json(['connection.update'])),
 			http.get('/audit/events', ({ response }) =>
@@ -120,5 +127,90 @@ describe('audit page', () => {
 		await fireEvent.submit(screen.getByRole('button', { name: 'Search' }).closest('form')!);
 
 		await waitFor(() => expect(actors).toContain(ACTOR));
+	});
+
+	// #1235: the filters go through SvelteKit navigation and keep other parameters.
+	it('reads the filters from the URL and keeps the other parameters when it updates it', async () => {
+		setTestUrl('/settings/audit?ws=w1&action=connection.update');
+		nav.goto.mockClear();
+		render(AuditPage);
+		await screen.findByText('Ada Lovelace');
+
+		expect((screen.getByLabelText('Action') as HTMLSelectElement).value).toBe('connection.update');
+		await waitFor(() => expect(nav.goto).toHaveBeenCalled());
+		const [target, options] = nav.goto.mock.calls.at(-1)!;
+		expect(target).toBe('/settings/audit?ws=w1&action=connection.update');
+		expect(options).toMatchObject({ replaceState: true });
+	});
+
+	// #1235: the filters follow the URL when it changes without leaving the page.
+	it('shows the filters of the new URL when it changes', async () => {
+		setTestUrl('/settings/audit?action=connection.update');
+		const outcomes: (string | null)[] = [];
+		server.use(
+			http.get('/audit/events', ({ request, response }) => {
+				outcomes.push(new URL(request.url).searchParams.get('outcome'));
+				return response(200).json({ items: [event()], next_cursor: null });
+			})
+		);
+		render(AuditPage);
+		await screen.findByText('Ada Lovelace');
+		const before = outcomes.length;
+
+		setTestUrl('/settings/audit?outcome=denied');
+
+		await waitFor(() => expect(outcomes.length).toBeGreaterThan(before));
+		expect(outcomes.at(-1)).toBe('denied');
+		expect((screen.getByLabelText('Action') as HTMLSelectElement).value).toBe('');
+	});
+
+	it('reloads for a URL whose filter was typed but never submitted', async () => {
+		const outcomes: (string | null)[] = [];
+		server.use(
+			http.get('/audit/events', ({ request, response }) => {
+				outcomes.push(new URL(request.url).searchParams.get('outcome'));
+				return response(200).json({ items: [event()], next_cursor: null });
+			})
+		);
+		render(AuditPage);
+		await screen.findByText('Ada Lovelace');
+		const before = outcomes.length;
+
+		await fireEvent.change(screen.getByLabelText('Outcome'), { target: { value: 'denied' } });
+		setTestUrl('/settings/audit?outcome=denied');
+
+		await waitFor(() => expect(outcomes.length).toBeGreaterThan(before));
+		expect(outcomes.at(-1)).toBe('denied');
+	});
+
+	it('drops an older load that answers after a newer one', async () => {
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		let olderAsked = false;
+		server.use(
+			http.get('/audit/events', async ({ request, response }) => {
+				const outcome = new URL(request.url).searchParams.get('outcome');
+				if (!outcome) {
+					olderAsked = true;
+					await gate;
+				}
+				return response(200).json({
+					items: [
+						{ ...event(), id: outcome ? 2 : 1, action: outcome ? 'newer.event' : 'older.event' }
+					],
+					next_cursor: null
+				});
+			})
+		);
+		render(AuditPage);
+		await waitFor(() => expect(olderAsked).toBe(true));
+
+		setTestUrl('/settings/audit?outcome=denied');
+		expect(await screen.findByText('newer.event')).toBeTruthy();
+		release();
+		await new Promise((resolve) => setTimeout(resolve, 100));
+
+		expect(screen.queryByText('older.event')).toBeNull();
+		expect(screen.getByText('newer.event')).toBeTruthy();
 	});
 });

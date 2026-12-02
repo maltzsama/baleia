@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { apiErrorMessage } from '$lib/api/errors';
 	import { m } from '$lib/paraglide/messages';
-	import { onMount } from 'svelte';
-	import { SvelteURLSearchParams } from 'svelte/reactivity';
+	import { onMount, untrack } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { withParams } from '$lib/util/urlParams';
 	import { authStore } from '$lib/stores/auth.svelte';
 	import { canGlobal } from '$lib/authz/can';
 	import {
@@ -14,6 +16,7 @@
 		type AuditFilters
 	} from '$lib/audit/client';
 	import { toasts } from '$lib/ui/toast.svelte';
+	import { createLatest } from '$lib/util/latest';
 	import Badge from '$lib/ui/Badge.svelte';
 	import Button from '$lib/ui/Button.svelte';
 	import Drawer from '$lib/ui/Drawer.svelte';
@@ -85,15 +88,17 @@
 		};
 	}
 
+	// The filters in the URL; the other parameters (such as ws) stay (#1235).
 	function syncUrl() {
-		if (typeof window === 'undefined') return;
-		const params = new SvelteURLSearchParams();
-		if (resourceType) params.set('resource_type', resourceType);
-		if (resourceId) params.set('resource_id', resourceId);
-		if (action) params.set('action', action);
-		if (outcome) params.set('outcome', outcome);
-		const query = params.toString();
-		window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
+		const target = withParams(page.url, {
+			resource_type: resourceType,
+			resource_id: resourceId,
+			action,
+			outcome
+		});
+		// The pathname is the current one, so resolve() cannot type it.
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		void goto(target, { replaceState: true, keepFocus: true, noScroll: true });
 	}
 
 	async function resolveNames(items: AuditEvent[]) {
@@ -122,34 +127,48 @@
 		}
 	}
 
+	// The filters the table on screen was loaded with. The URL is compared with
+	// these, not with the fields, which may hold edits nobody submitted.
+	let applied = { resourceType: '', resourceId: '', action: '', outcome: '' };
+	// A load or a page of more results answers only for the filters that asked.
+	const loadLatest = createLatest();
+	const moreLatest = createLatest();
+
 	async function load() {
+		const current = loadLatest.begin();
+		moreLatest.cancel();
+		applied = { resourceType, resourceId, action, outcome };
 		loading = true;
+		loadingMore = false;
 		error = '';
 		try {
-			const page = await listAuditEvents(filters());
-			events = page.items;
-			nextCursor = page.next_cursor ?? null;
+			const result = await listAuditEvents(filters());
+			if (!current()) return;
+			events = result.items;
+			nextCursor = result.next_cursor ?? null;
 			syncUrl();
-			await resolveNames(page.items);
+			await resolveNames(result.items);
 		} catch (e) {
-			error = apiErrorMessage(e);
+			if (current()) error = apiErrorMessage(e);
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
 	}
 
 	async function loadMore() {
 		if (!nextCursor) return;
+		const current = moreLatest.begin();
 		loadingMore = true;
 		try {
-			const page = await listAuditEvents(filters(nextCursor));
-			events = [...events, ...page.items];
-			nextCursor = page.next_cursor ?? null;
-			await resolveNames(page.items);
+			const result = await listAuditEvents(filters(nextCursor));
+			if (!current()) return;
+			events = [...events, ...result.items];
+			nextCursor = result.next_cursor ?? null;
+			await resolveNames(result.items);
 		} catch (e) {
-			toasts.error(apiErrorMessage(e));
+			if (current()) toasts.error(apiErrorMessage(e));
 		} finally {
-			loadingMore = false;
+			if (current()) loadingMore = false;
 		}
 	}
 
@@ -208,14 +227,42 @@
 		return value === 'allowed' ? 'success' : value === 'denied' ? 'danger' : 'warning';
 	}
 
+	// The filters follow the URL after the first load: a link or Back to another
+	// audit URL shows that URL's filters and events (#1235). The URL a search
+	// writes already matches the filters, so it starts nothing.
+	let mounted = false;
+	$effect(() => {
+		const params = page.url.searchParams;
+		const next = {
+			resourceType: params.get('resource_type') ?? '',
+			resourceId: params.get('resource_id') ?? '',
+			action: params.get('action') ?? '',
+			outcome: params.get('outcome') ?? ''
+		};
+		untrack(() => {
+			if (!mounted) return;
+			if (
+				next.resourceType === applied.resourceType &&
+				next.resourceId === applied.resourceId &&
+				next.action === applied.action &&
+				next.outcome === applied.outcome
+			)
+				return;
+			resourceType = next.resourceType;
+			resourceId = next.resourceId;
+			action = next.action;
+			outcome = next.outcome;
+			void load();
+		});
+	});
+
 	onMount(async () => {
-		if (typeof window !== 'undefined') {
-			const params = new SvelteURLSearchParams(window.location.search);
-			resourceType = params.get('resource_type') ?? '';
-			resourceId = params.get('resource_id') ?? '';
-			action = params.get('action') ?? '';
-			outcome = params.get('outcome') ?? '';
-		}
+		mounted = true;
+		const params = page.url.searchParams;
+		resourceType = params.get('resource_type') ?? '';
+		resourceId = params.get('resource_id') ?? '';
+		action = params.get('action') ?? '';
+		outcome = params.get('outcome') ?? '';
 		try {
 			actions = await listAuditActions();
 		} catch {
