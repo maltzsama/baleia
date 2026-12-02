@@ -255,17 +255,34 @@ describe('ConfirmDialog', () => {
 		expect(screen.getByRole('dialog').contains(line)).toBe(true);
 	});
 
-	it('does not repeat a name the title already holds', () => {
+	it('does not repeat a name the caller says the title holds', () => {
 		render(ConfirmDialog, {
 			props: {
 				open: true,
 				title: 'Delete policy Ada Lovelace',
+				titleNamesResource: true,
 				resourceName: 'Ada Lovelace',
 				confirmLabel: 'Delete',
 				onconfirm: async () => {}
 			}
 		});
 		expect(screen.queryByText('Affects:')).toBeNull();
+	});
+
+	// A title is not searched for the name: "Delete table" does not say which
+	// table, even when the table is called "table".
+	it('names the resource when the title only holds the same word', () => {
+		render(ConfirmDialog, {
+			props: {
+				open: true,
+				title: 'Delete table',
+				resourceName: 'table',
+				confirmLabel: 'Delete',
+				onconfirm: async () => {}
+			}
+		});
+		expect(screen.getByText('Affects:')).toBeTruthy();
+		expect(screen.getByText('table', { selector: 'strong' })).toBeTruthy();
 	});
 
 	it('leaves the name to the typed-confirmation label', () => {
