@@ -225,6 +225,42 @@ describe('teams settings', () => {
 			expect(labels.some((label) => label.includes('person10@example.test'))).toBe(true);
 		});
 
+		it('offers nobody until the team members are known, and retries a failed lookup', async () => {
+			baseHandlers();
+			let failing = true;
+			server.use(
+				http.get('/teams/{id}/members', ({ params, response }) => {
+					if (failing && params.id === team.id) {
+						return HttpResponse.json(
+							{ code: 'service_unavailable', message: 'down' },
+							{ status: 503 }
+						) as never;
+					}
+					return response(200).json(
+						params.id === team.id
+							? [{ user: bob, role: 'member', joined_at: '2026-01-01T00:00:00Z' }]
+							: []
+					);
+				})
+			);
+			serveUsers([]);
+			renderPage(TeamsPage, { me: makeMe(), url: '/settings/teams' });
+			await screen.findByText('Engineering');
+			await fireEvent.click(screen.getAllByRole('button', { name: 'Add member' })[0]);
+			const dialog = await screen.findByRole('dialog', { name: 'Add team member' });
+			const select = within(dialog).getByLabelText('User') as HTMLSelectElement;
+
+			expect(await within(dialog).findByText(/Could not load the team members/)).toBeTruthy();
+			expect(select.disabled).toBe(true);
+			expect(select.options.length).toBe(1);
+
+			failing = false;
+			await fireEvent.click(within(dialog).getByRole('button', { name: 'Retry' }));
+			await waitFor(() => expect(select.disabled).toBe(false));
+			await waitFor(() => expect(select.options.length).toBeGreaterThan(5));
+			expect([...select.options].some((o) => o.text.includes('bob@example.test'))).toBe(false);
+		});
+
 		it('shows a failed lookup and retries it', async () => {
 			baseHandlers();
 			let failing = true;

@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { workspaceStore } from '$lib/stores/workspace.svelte';
 import { http, server } from '../../../test/server';
-import { makeSpace, makeWorkspace } from '../../../test/factories';
+import { makeMe, makeSpace, makeWorkspace } from '../../../test/factories';
+import { renderPage } from '../../../test/render';
 import MetricsPage from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
@@ -55,7 +56,7 @@ describe('metrics page actions', () => {
 	it('hides New metric when no space can be edited', async () => {
 		workspaceStore.select(makeWorkspace({ id: WS }));
 		serve(['view']);
-		render(MetricsPage);
+		renderPage(MetricsPage, { me: makeMe(), url: '/metrics' });
 		await screen.findByText('No metrics');
 
 		expect(screen.queryByRole('button', { name: 'New metric' })).toBeNull();
@@ -64,7 +65,7 @@ describe('metrics page actions', () => {
 	it('shows New metric when a space can be edited', async () => {
 		workspaceStore.select(makeWorkspace({ id: WS }));
 		serve(['view', 'edit_content']);
-		render(MetricsPage);
+		renderPage(MetricsPage, { me: makeMe(), url: '/metrics' });
 
 		expect(await screen.findByRole('button', { name: 'New metric' })).toBeTruthy();
 	});

@@ -139,7 +139,11 @@
 	}
 
 	// Existing members are left out of the list instead of being offered again.
+	// They are only known once the team's members have loaded: an unknown
+	// membership is not an empty team (#1248).
+	const membersReady = $derived(memberState[addTeam?.id ?? '']?.status === 'ready');
 	const addCandidates = $derived.by(() => {
+		if (!membersReady) return [];
 		const taken = new Set((members[addTeam?.id ?? ''] ?? []).map((member) => member.user.id));
 		return users.filter((user) => !taken.has(user.id));
 	});
@@ -411,8 +415,18 @@
 			label={m.common_user()}
 			bind:value={addUserId}
 			placeholder={m.settings_teams_choose_a_user()}
+			disabled={!membersReady}
 			options={addCandidates.map((u) => ({ value: u.id, label: `${u.name} (${u.email})` }))}
 		/>
+		{#if addTeam && memberState[addTeam.id]?.status === 'error'}
+			<div class="flex flex-wrap items-center gap-2 text-[11px]" role="alert">
+				<span class="text-danger">{m.settings_teams_members_failed()}</span>
+				<Button size="sm" onclick={() => addTeam && loadMembers(addTeam)}>{m.common_retry()}</Button
+				>
+			</div>
+		{:else if !membersReady}
+			<p class="text-[11px] text-text-muted" role="status">{m.settings_teams_members_loading()}</p>
+		{/if}
 		<div class="flex flex-wrap items-center gap-2 text-[11px] text-text-muted" role="status">
 			{#if usersState === 'loading'}
 				<span>{m.settings_teams_loading_users()}</span>
@@ -423,7 +437,14 @@
 				{#if addCandidates.length === 0 && !usersLeft}
 					<span>{m.settings_teams_no_users_to_add()}</span>
 				{:else}
-					<span>{m.settings_teams_users_shown({ loaded: users.length, total: usersTotal })}</span>
+					<span>
+						{m.settings_teams_users_loaded({ loaded: users.length })} ·
+						{plural(
+							usersTotal,
+							m.settings_teams_users_total_one,
+							m.settings_teams_users_total_other
+						)}
+					</span>
 				{/if}
 				{#if usersLeft}
 					<Button size="sm" onclick={loadUsers}>{m.settings_teams_load_more_users()}</Button>
@@ -435,7 +456,7 @@
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
 			<Button onclick={() => (addOpen = false)}>{m.common_cancel()}</Button>
-			<Button variant="primary" loading={addBusy} onclick={addMember}
+			<Button variant="primary" loading={addBusy} disabled={!membersReady} onclick={addMember}
 				>{m.settings_teams_add_member()}</Button
 			>
 		</div>

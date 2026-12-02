@@ -7,12 +7,14 @@ import { http, server } from '../../../test/server';
 import {
 	makeCatalogBinding,
 	makeEngine,
+	makeMe,
 	makeSearchResult,
 	makeSemanticModel,
 	makeSpace,
 	makeTableDetail,
 	makeWorkspace
 } from '../../../test/factories';
+import { renderPage } from '../../../test/render';
 
 const WS = '00000000-0000-0000-0000-000000000001';
 
@@ -462,7 +464,7 @@ describe('models page actions', () => {
 				response(200).json([makeSpace({ allowed_actions: ['view'] })])
 			)
 		);
-		render(ModelsPage);
+		renderPage(ModelsPage, { me: makeMe(), url: '/models' });
 		await screen.findByText('Orders');
 
 		expect(screen.queryByRole('button', { name: 'New model' })).toBeNull();
@@ -472,7 +474,7 @@ describe('models page actions', () => {
 
 	it('shows them when a space can be edited', async () => {
 		baseHandlers();
-		render(ModelsPage);
+		renderPage(ModelsPage, { me: makeMe(), url: '/models' });
 
 		expect(await screen.findByRole('button', { name: 'New model' })).toBeTruthy();
 	});
