@@ -3277,5 +3277,10 @@
 	"governance_rolled_back": "Revisão #{number} publicada a partir da anterior",
 	"governance_rollback_consequence_every_catalog": "As políticas de todos os catálogos voltam às daquela revisão, com um lease novo.",
 	"governance_rollback_consequence_subjects": "Os sujeitos são considerados como estão hoje, não como eram na época.",
-	"governance_rollback_consequence_drafts": "Os rascunhos salvos são mantidos e aparecem como mudanças não publicadas."
+	"governance_rollback_consequence_drafts": "Os rascunhos salvos são mantidos e aparecem como mudanças não publicadas.",
+	"common_nothing_matches_filters": "Altere ou limpe os filtros para ver mais.",
+	"monitoring_no_matching_tables": "Nenhuma tabela corresponde a estes filtros",
+	"monitoring_could_not_load_catalogs": "Não foi possível carregar os catálogos",
+	"metrics_no_matching_metrics": "Nenhuma métrica corresponde a estes filtros",
+	"models_no_matching_models": "Nenhum modelo corresponde a estes filtros"
 }

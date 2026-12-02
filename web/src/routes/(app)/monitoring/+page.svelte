@@ -257,6 +257,8 @@
 	let queryDrawer = $state(false);
 
 	let catalogs = $state<MetadataCatalog[]>([]);
+	// A failed catalog list is not an empty one: it must not say there is none.
+	let catalogsError = $state('');
 	let catalogId = $state('');
 	// Read-only catalogs are analyzed, never maintained (#996).
 	const isReadOnly = (id: string) =>
@@ -268,6 +270,9 @@
 	let healthNamespace = $state('');
 	let needs = $state('');
 	let maxScore = $state('');
+	// Whether the rows on screen were read with a filter: an empty list then is
+	// "nothing matches", not "nothing was ever analyzed".
+	let healthFiltered = $state(false);
 	let runs = $state<MaintenanceRun[]>([]);
 	let runTrigger = $state('');
 	let runOperation = $state('');
@@ -350,6 +355,12 @@
 				refresh();
 			}
 		})();
+	}
+
+	// Retry runs the page's whole loading sequence, not only the engine list.
+	async function retryEngines() {
+		await loadEngines();
+		if (engines.length > 0) await loadActive();
 	}
 
 	async function loadEngines() {
@@ -459,14 +470,18 @@
 		const ws = workspaceId;
 		if (!ws || catalogs.length > 0) return;
 		const current = catalogsReq.begin();
+		catalogsError = '';
 		try {
 			// Table health covers the catalogs the server marks (#500, #996).
 			const list = (await loadCatalogs(ws)).filter((catalog) => catalog.table_health);
 			if (!current()) return;
 			catalogs = list;
 			catalogId = list[0]?.id ?? '';
-		} catch {
-			if (current()) catalogs = [];
+		} catch (e) {
+			if (current()) {
+				catalogs = [];
+				catalogsError = apiErrorMessage(e);
+			}
 		}
 	}
 
@@ -487,14 +502,16 @@
 		healthLoading = true;
 		healthError = '';
 		try {
-			const rows = await listHealth(target, {
+			const filters = {
 				ns: healthNamespace.trim() || undefined,
 				needs: needs || undefined,
 				maxScore: maxScore ? Number(maxScore) : undefined
-			});
+			};
+			const rows = await listHealth(target, filters);
 			const list = await listMaintenanceRuns(target, runFilter());
 			// A response for an earlier filter, or another catalog, changes nothing.
 			if (!current() || catalogId !== target) return;
+			healthFiltered = Object.values(filters).some((value) => value !== undefined);
 			health = rows;
 			runs = list;
 		} catch (e) {
@@ -808,19 +825,45 @@
 		};
 	}
 
+	function clearHealthFilters() {
+		healthNamespace = '';
+		needs = '';
+		maxScore = '';
+		void loadHealth();
+	}
+
+	// When the catalog's tables were last analyzed, whatever the filters on
+	// screen: a new pass is a later time than this one, whether or not its rows
+	// match what the user is looking at.
+	async function lastAnalysis(target: string): Promise<number> {
+		const rows = await listHealth(target, {});
+		return rows.reduce(
+			(latest, row) => Math.max(latest, Date.parse(row.captured_at ?? '') || 0),
+			0
+		);
+	}
+
 	async function analyzeNow() {
-		if (!catalogId) return;
+		const target = catalogId;
+		if (!target) return;
 		analyzing = true;
 		try {
-			await analyzeCatalogTableHealth(catalogId);
+			const before = await lastAnalysis(target);
+			await analyzeCatalogTableHealth(target);
 			toasts.success(m.maintenance_analysis_started());
-			// The pass writes rows asynchronously; watch until they appear and
-			// keep the button in-flight so it cannot start a duplicate run (#750).
-			const controller = poll(loadHealth, {
-				until: () => health.length > 0,
-				intervals: [3000, 5000, 10000],
-				maxDurationMs: 5 * 60_000
-			});
+			// The pass writes rows asynchronously; watch until a newer one appears
+			// and keep the button in-flight so it cannot start a duplicate run (#750).
+			const controller = poll(
+				async () => {
+					await loadHealth();
+					return lastAnalysis(target);
+				},
+				{
+					until: (captured) => captured > before,
+					intervals: [3000, 5000, 10000],
+					maxDurationMs: 5 * 60_000
+				}
+			);
 			polls.push(controller);
 			if ((await controller.done) === 'timeout') {
 				toasts.error(m.maintenance_analysis_timeout());
@@ -1007,7 +1050,7 @@
 		<ErrorState
 			title={m.monitoring_could_not_load_monitoring()}
 			message={error}
-			onretry={loadEngines}
+			onretry={retryEngines}
 		/>
 	{:else if engines.length === 0}
 		<EmptyState
@@ -1440,6 +1483,11 @@
 				<div class="flex items-end gap-2">
 					<Button onclick={() => loadHealth()}>{m.monitoring_refresh()}</Button>
 					<Button variant="secondary" onclick={exportHealth}>{m.monitoring_export_csv()}</Button>
+					{#if catalogs.length > 0}
+						<Button variant="secondary" loading={analyzing} onclick={analyzeNow}
+							>{m.maintenance_analyze_now()}</Button
+						>
+					{/if}
 				</div>
 			</div>
 			{#if selectedReadOnly}
@@ -1448,7 +1496,13 @@
 					{m.maintenance_catalog_read_only()}
 				</p>
 			{/if}
-			{#if catalogs.length === 0}
+			{#if catalogsError}
+				<ErrorState
+					title={m.monitoring_could_not_load_catalogs()}
+					message={catalogsError}
+					onretry={loadActive}
+				/>
+			{:else if catalogs.length === 0}
 				<EmptyState
 					title={m.monitoring_no_catalogs()}
 					description={m.maintenance_no_iceberg_catalog()}
@@ -1465,15 +1519,20 @@
 					message={healthError}
 					onretry={loadHealth}
 				/>
+			{:else if health.length === 0 && healthFiltered}
+				<EmptyState
+					title={m.monitoring_no_matching_tables()}
+					description={m.common_nothing_matches_filters()}
+				>
+					<Button size="sm" variant="secondary" onclick={clearHealthFilters}
+						>{m.common_clear_filters()}</Button
+					>
+				</EmptyState>
 			{:else if health.length === 0}
 				<EmptyState
 					title={m.monitoring_no_table_health_rows()}
 					description={m.maintenance_no_health_yet()}
-				>
-					<Button size="sm" loading={analyzing} onclick={analyzeNow}
-						>{m.maintenance_analyze_now()}</Button
-					>
-				</EmptyState>
+				/>
 			{:else}
 				<div class="overflow-x-auto rounded-lg border border-border bg-bg-panel">
 					<table class="w-full text-left text-[11px]">

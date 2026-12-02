@@ -3277,5 +3277,10 @@
 	"governance_rolled_back": "Published revision #{number} from the earlier one",
 	"governance_rollback_consequence_every_catalog": "Every catalog's policies go back to that revision's, with a fresh lease.",
 	"governance_rollback_consequence_subjects": "Subjects are taken as they are today, not as they were then.",
-	"governance_rollback_consequence_drafts": "Saved drafts are kept and show as unpublished changes."
+	"governance_rollback_consequence_drafts": "Saved drafts are kept and show as unpublished changes.",
+	"common_nothing_matches_filters": "Change or clear the filters to see more.",
+	"monitoring_no_matching_tables": "No tables match these filters",
+	"monitoring_could_not_load_catalogs": "Could not load the catalogs",
+	"metrics_no_matching_metrics": "No metrics match these filters",
+	"models_no_matching_models": "No models match these filters"
 }
