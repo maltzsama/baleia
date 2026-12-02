@@ -10,7 +10,13 @@
 	import { loadCatalogs, type MetadataCatalog } from '$lib/metadata/client';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
-	import { analyzeCatalogTableHealth, runTableMaintenance } from '$lib/maintenance/client';
+	import {
+		analyzeCatalogTableHealth,
+		dryRunTableMaintenance,
+		runTableMaintenance,
+		type MaintenanceOperation
+	} from '$lib/maintenance/client';
+	import { operationConsequence, possibleConsequences } from '$lib/maintenance/consequences';
 	import TableMaintenance from '$lib/maintenance/TableMaintenance.svelte';
 	import { operationLabel, triggerLabel } from '$lib/maintenance/labels';
 	import { poll, type PollController } from '$lib/util/poll';
@@ -703,18 +709,61 @@
 		}
 	}
 
-	// A table with parameters runs what they find due, through its own route.
-	async function runDue(row: TableHealth) {
+	// Run now starts the next due operation, which can expire snapshots or delete
+	// files, so it asks first (#1220). The dialog reads the table's own plan when it
+	// opens and names the operation that will run; the run then starts exactly that
+	// one. When the plan cannot be read it says so and lists what could start.
+	let dueRow = $state<TableHealth | null>(null);
+	let dueOpen = $state(false);
+	let dueOperation = $state<MaintenanceOperation | null>(null);
+	let dueNothing = $state(false);
+
+	function askRunDue(row: TableHealth) {
+		dueRow = row;
+		dueOperation = null;
+		dueNothing = false;
+		dueOpen = true;
+	}
+
+	function dueTable(row: TableHealth) {
+		return { catalogId: row.catalog_id, namespace: row.namespace, table: row.table_name };
+	}
+
+	async function loadDueConsequences(): Promise<string[]> {
+		const row = dueRow;
+		if (!row) return [];
+		dueOperation = null;
+		dueNothing = false;
+		let plan;
 		try {
-			await runTableMaintenance(
-				{ catalogId: row.catalog_id, namespace: row.namespace, table: row.table_name },
-				'next_due'
-			);
-			toasts.success(m.maintenance_run_started({ operation: m.maintenance_run_next_due() }));
-			await loadHealth();
-		} catch (e) {
-			toasts.error(apiErrorMessage(e));
+			plan = await dryRunTableMaintenance(dueTable(row));
+		} catch {
+			return possibleConsequences();
 		}
+		const next = plan.plan.find((step) => step.would_run);
+		if (!next) {
+			dueNothing = true;
+			return [m.maintenance_consequence_none_due()];
+		}
+		dueOperation = next.operation;
+		return [
+			m.maintenance_run_due_starts({ operation: operationLabel(next.operation) }),
+			operationConsequence(next.operation)
+		];
+	}
+
+	// A table with parameters runs what they find due, through its own route. A
+	// failure throws, so the dialog stays open with it.
+	async function runDue() {
+		const row = dueRow;
+		if (!row) return;
+		await runTableMaintenance(dueTable(row), dueOperation ?? 'next_due');
+		toasts.success(
+			m.maintenance_run_started({
+				operation: dueOperation ? operationLabel(dueOperation) : m.maintenance_run_next_due()
+			})
+		);
+		await loadHealth();
 	}
 
 	function modeLabel(mode: string): string {
@@ -1326,7 +1375,7 @@
 												<Button
 													size="sm"
 													disabled={isReadOnly(row.catalog_id)}
-													onclick={() => runDue(row)}>{m.maintenance_run_now()}</Button
+													onclick={() => askRunDue(row)}>{m.maintenance_run_now()}</Button
 												>
 											{:else if !row.maintenance_mode}
 												<Button
@@ -1570,6 +1619,17 @@
 		</div>
 	{/snippet}
 </Modal>
+
+<ConfirmDialog
+	bind:open={dueOpen}
+	title={m.maintenance_run_now()}
+	resourceName={dueRow ? `${dueRow.catalog_name}.${dueRow.namespace}.${dueRow.table_name}` : ''}
+	loadConsequences={loadDueConsequences}
+	blocked={dueNothing}
+	confirmLabel={m.maintenance_run_now()}
+	danger={false}
+	onconfirm={runDue}
+/>
 
 {#if killing}
 	<ConfirmDialog

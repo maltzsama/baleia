@@ -3,6 +3,8 @@ import { HttpResponse, http as mswHttp } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, server } from '../../../test/server';
 import {
+	makeMaintenancePlan,
+	makeMaintenanceRun,
 	makeMe,
 	makeMetadataCatalog,
 	makeTableMaintenance,
@@ -260,6 +262,130 @@ describe('monitoring page', () => {
 	});
 
 	// #1025: the cluster chart is part of the page whatever the window holds.
+	// #1220: Run now starts the next due operation, which can expire snapshots or
+	// delete files, so it asks first and sends nothing until confirmed.
+	const DUE_CATALOG = '00000000-0000-0000-0000-0000000000c1';
+	const MAINTENANCE = '/catalogs/{catalog_id}/tables/{namespace}/{table}/maintenance';
+
+	function dueTablePage(plan: 'due' | 'none' | 'fails') {
+		const runs: { operation?: string }[] = [];
+		let failRun = false;
+		server.use(
+			http.get('/workspaces/{id}/metadata/catalogs', ({ response }) =>
+				response(200).json([
+					makeMetadataCatalog({ id: DUE_CATALOG, origin: 'source', table_health: true })
+				])
+			),
+			http.get('/catalogs/{catalog_id}/table-health', ({ response }) =>
+				response(200).json([
+					{
+						catalog_id: DUE_CATALOG,
+						catalog_name: 'lake',
+						namespace: 'sales',
+						table_name: 'orders',
+						health_score: 80,
+						needs_compaction: false,
+						needs_snapshot_expiry: true,
+						due_operations: ['expire_snapshots'],
+						maintenance_mode: 'managed'
+					}
+				])
+			),
+			http.get('/catalogs/{catalog_id}/maintenance-runs', ({ response }) => response(200).json([])),
+			http.post(`${MAINTENANCE}/dry-run`, ({ response }) =>
+				plan === 'fails'
+					? HttpResponse.json({ code: 'service_unavailable', message: 'down' }, { status: 503 })
+					: response(200).json(
+							plan === 'none'
+								? makeMaintenancePlan({
+										plan: makeMaintenancePlan().plan.map((step) => ({
+											...step,
+											would_run: false
+										}))
+									})
+								: makeMaintenancePlan()
+						)
+			),
+			http.post(`${MAINTENANCE}/runs`, async ({ request, response }) => {
+				runs.push((await request.json()) as { operation?: string });
+				return failRun
+					? HttpResponse.json({ code: 'service_unavailable', message: 'down' }, { status: 503 })
+					: response(202).json(makeMaintenanceRun());
+			})
+		);
+		return {
+			runs,
+			failRuns() {
+				failRun = true;
+			}
+		};
+	}
+
+	async function openRunNow() {
+		render(MonitoringPage);
+		await fireEvent.click(await screen.findByRole('tab', { name: 'Iceberg health' }));
+		await screen.findByText('sales.orders');
+		await fireEvent.click(screen.getByRole('button', { name: 'Run now' }));
+		return within(await screen.findByRole('dialog', { name: 'Run now' }));
+	}
+
+	it('names the table and the due operation before Run now starts it (#1220)', async () => {
+		const page = dueTablePage('due');
+		const dialog = await openRunNow();
+
+		expect(dialog.getByText('lake.sales.orders')).toBeTruthy();
+		expect(await dialog.findByText(/This starts Expire snapshots on the table now/)).toBeTruthy();
+		expect(dialog.getByText(/time travel to them stops working/)).toBeTruthy();
+		expect(page.runs).toEqual([]);
+
+		await fireEvent.click(dialog.getByRole('button', { name: 'Run now' }));
+		await waitFor(() => expect(page.runs).toEqual([{ operation: 'expire_snapshots' }]));
+	});
+
+	it('sends nothing when Run now is cancelled (#1220)', async () => {
+		const page = dueTablePage('due');
+		const dialog = await openRunNow();
+		await dialog.findByText(/This starts Expire snapshots/);
+
+		await fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+		expect(page.runs).toEqual([]);
+	});
+
+	it('says the operation is unknown and lists what could start (#1220)', async () => {
+		const page = dueTablePage('fails');
+		const dialog = await openRunNow();
+
+		expect(
+			await dialog.findByText(/could not tell in advance which operation is due/)
+		).toBeTruthy();
+		expect(dialog.getByText(/Optimize rewrites the table's small data files/)).toBeTruthy();
+		expect(dialog.getByText(/Expire snapshots permanently removes/)).toBeTruthy();
+		expect(dialog.getByText(/Remove orphan files permanently deletes/)).toBeTruthy();
+
+		await fireEvent.click(dialog.getByRole('button', { name: 'Run now' }));
+		await waitFor(() => expect(page.runs).toEqual([{ operation: 'next_due' }]));
+	});
+
+	it('blocks Run now when nothing is due (#1220)', async () => {
+		const page = dueTablePage('none');
+		const dialog = await openRunNow();
+
+		expect(await dialog.findByText(/No operation is due on this table now/)).toBeTruthy();
+		expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Run now' }).disabled).toBe(true);
+		expect(page.runs).toEqual([]);
+	});
+
+	it('keeps the dialog open with the error when the run is refused (#1220)', async () => {
+		const page = dueTablePage('due');
+		page.failRuns();
+		const dialog = await openRunNow();
+		await dialog.findByText(/This starts Expire snapshots/);
+
+		await fireEvent.click(dialog.getByRole('button', { name: 'Run now' }));
+		expect(await dialog.findByText('The service is unavailable.')).toBeTruthy();
+		expect(screen.getByRole('dialog', { name: 'Run now' })).toBeTruthy();
+	});
+
 	it('draws the cluster chart for a window with a single snapshot', async () => {
 		render(MonitoringPage);
 
