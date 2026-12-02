@@ -88,3 +88,52 @@ describe('retrievers page actions', () => {
 		}
 	});
 });
+
+// #1253: the last refresh has its own labels; "Active" is the schedule's.
+describe('retrievers page last refresh', () => {
+	it('labels running, finished, failed and unknown refreshes apart from the schedule', async () => {
+		const ws = makeWorkspace({ id: WS });
+		workspaceStore.select(ws);
+		const row = (name: string, last: string) =>
+			({
+				id: `00000000-0000-0000-0000-${String(name.length).padStart(12, '0')}`,
+				name,
+				workspace_id: WS,
+				definition_sql: 'select 1',
+				dest_catalog: 'lake',
+				dest_namespace: 'sales',
+				dest_table: name,
+				cron_schedule: '0 * * * *',
+				status: 'paused',
+				last_refresh_status: last,
+				allowed_actions: ['view']
+			}) as components['schemas']['Retriever'];
+		server.use(
+			http.get('/workspaces', ({ response }) => response(200).json([ws])),
+			http.get('/workspaces/{id}/retrievers', ({ response }) =>
+				response(200).json([
+					row('a-running', 'running'),
+					row('bb-finished', 'finished'),
+					row('ccc-failed', 'failed'),
+					row('dddd-odd', 'cancelled')
+				])
+			)
+		);
+		renderPage(RetrieversPage, { me: makeMe(), url: '/retrievers' });
+		await screen.findByText('a-running');
+
+		const column = screen
+			.getAllByRole('columnheader')
+			.findIndex((header) => header.textContent?.trim() === 'Last refresh');
+		expect(column).toBeGreaterThan(-1);
+		const refreshCell = (name: string) =>
+			screen.getByText(name).closest('tr')!.querySelectorAll('td')[column];
+		expect(refreshCell('a-running').textContent).toContain('Running');
+		expect(refreshCell('bb-finished').textContent).toContain('Finished');
+		expect(refreshCell('ccc-failed').textContent).toContain('Failed');
+		expect(refreshCell('dddd-odd').textContent).toContain('Unknown');
+		// The schedule says paused, and nothing in the refresh column says Active.
+		expect(screen.queryAllByText('Active')).toHaveLength(0);
+		expect(screen.getAllByText('Paused').length).toBe(4);
+	});
+});

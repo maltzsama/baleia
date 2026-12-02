@@ -20,6 +20,7 @@
 	import Skeleton from '$lib/ui/Skeleton.svelte';
 	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
 	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
+	import { refreshStatus } from '$lib/retrievers/refreshStatus';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const retrieverId = $derived(page.params.retriever_id ?? '');
@@ -153,12 +154,8 @@
 								<tr class="border-b border-border/60 last:border-b-0">
 									<td class="px-2 py-1.5">
 										<StatusBadge
-											kind="sync"
-											status={run.status === 'finished'
-												? 'ok'
-												: run.status === 'running'
-													? 'running'
-													: 'failed'}
+											kind="retrieverRefresh"
+											status={refreshStatus(run.status)}
 											title={run.status}
 										/>
 										{#if run.error_code}
