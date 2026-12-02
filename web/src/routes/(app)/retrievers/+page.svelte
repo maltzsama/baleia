@@ -2,6 +2,8 @@
 	import { apiErrorMessage } from '$lib/api/errors';
 	import { m } from '$lib/paraglide/messages';
 	import { onMount } from 'svelte';
+	import { watchWorkspace } from '$lib/stores/workspaceScope.svelte';
+	import { createLatest } from '$lib/util/latest';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { authStore } from '$lib/stores/auth.svelte';
@@ -33,16 +35,23 @@
 	let deleting = $state<Retriever | null>(null);
 	let deleteOpen = $state(false);
 
+	const latest = createLatest();
+	// Counts workspace visits; a completion from an earlier visit is ignored.
+	let visits = 0;
+
 	async function load() {
-		if (!workspaceId) return;
+		const id = workspaceId;
+		if (!id) return;
+		const current = latest.begin();
 		loading = true;
 		error = '';
 		try {
-			retrievers = await listRetrievers(workspaceId);
+			const next = await listRetrievers(id);
+			if (current()) retrievers = next;
 		} catch (e) {
-			error = apiErrorMessage(e);
+			if (current()) error = apiErrorMessage(e);
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
 	}
 
@@ -76,19 +85,37 @@
 	async function remove() {
 		if (!deleting) return;
 		const target = deleting;
-		await deleteRetriever(workspaceId, target.id);
+		const id = workspaceId;
+		const visit = visits;
+		await deleteRetriever(id, target.id);
+		// The user may have left this workspace (and even come back to it) while
+		// it deleted: that visit's dialog is gone.
+		if (visit !== visits) return;
 		retrievers = retrievers.filter((item) => item.id !== target.id);
 		deleting = null;
 		toasts.success(m.retrievers_retriever_removed());
 	}
 
-	onMount(() => {
-		void (async () => {
-			await workspaceStore.load();
-			if (enabled) await load();
-			else loading = false;
-		})();
-	});
+	onMount(() => workspaceStore.load());
+
+	// A retriever, a pending delete or a busy row of the previous workspace must
+	// not act on this one (#1226).
+	watchWorkspace(
+		(id) => {
+			latest.cancel();
+			visits++;
+			retrievers = [];
+			error = '';
+			busyId = '';
+			deleting = null;
+			deleteOpen = false;
+			if (!enabled) loading = false;
+			else if (id) void load();
+			else loading = true;
+			// The feature flag arrives with /auth/me, maybe after the workspace.
+		},
+		() => enabled
+	);
 </script>
 
 <div class="flex-1 overflow-y-auto p-7">

@@ -5,6 +5,8 @@
 	import { m } from '$lib/paraglide/messages';
 	import { onMount } from 'svelte';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
+	import { watchWorkspace } from '$lib/stores/workspaceScope.svelte';
+	import { createLatest } from '$lib/util/latest';
 	import { savedQueries } from '$lib/stores/savedQueries.svelte';
 	import { listMetrics, type MetricDefinition, type SemanticMetric } from '$lib/metrics/client';
 	import { describeDefinition } from '$lib/metrics/definition';
@@ -27,21 +29,26 @@
 	let certified = $state<'' | 'yes' | 'no'>('');
 	let spaceId = $state('');
 
+	const latest = createLatest();
+
 	async function load() {
-		if (!workspaceId) return;
+		const id = workspaceId;
+		if (!id) return;
+		const current = latest.begin();
 		loading = true;
 		error = '';
 		try {
-			await savedQueries.reload(workspaceId);
-			metrics = await listMetrics(workspaceId, {
+			await savedQueries.reload(id);
+			const next = await listMetrics(id, {
 				q: q.trim() || undefined,
 				space_id: spaceId || undefined,
 				certified: certified === '' ? undefined : certified === 'yes'
 			});
+			if (current()) metrics = next;
 		} catch (e) {
-			error = apiErrorMessage(e);
+			if (current()) error = apiErrorMessage(e);
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
 	}
 
@@ -53,9 +60,16 @@
 		void goto(resolve(`/metrics/${metric.id}`));
 	}
 
-	onMount(async () => {
-		await workspaceStore.load();
-		await load();
+	onMount(() => workspaceStore.load());
+
+	// A space of the previous workspace is no filter of this one (#1226).
+	watchWorkspace((id, previous) => {
+		latest.cancel();
+		metrics = [];
+		error = '';
+		if (previous !== null && previous !== id) spaceId = '';
+		if (id) void load();
+		else loading = true;
 	});
 </script>
 

@@ -3,6 +3,8 @@
 	import { m } from '$lib/paraglide/messages';
 	import { restorableKinds, restorableKindsText } from '$lib/content/kinds';
 	import { onMount } from 'svelte';
+	import { watchWorkspace } from '$lib/stores/workspaceScope.svelte';
+	import { createLatest } from '$lib/util/latest';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import HistoryDrawer from '$lib/content/HistoryDrawer.svelte';
 	import { listTrash, restoreVersion, type TrashItem } from '$lib/content/history';
@@ -26,29 +28,35 @@
 	let historyKind = $state<'saved_query' | 'semantic_metric' | 'semantic_model'>('saved_query');
 	let historyId = $state('');
 
+	const latest = createLatest();
+
 	async function load() {
-		if (!workspaceId) return;
+		const id = workspaceId;
+		if (!id) return;
+		const current = latest.begin();
 		loading = true;
 		error = '';
 		try {
-			items = await listTrash(workspaceId, kind || undefined);
+			const next = await listTrash(id, kind || undefined);
+			if (current()) items = next;
 		} catch (e) {
-			error = apiErrorMessage(e);
+			if (current()) error = apiErrorMessage(e);
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
 	}
 
 	async function restore(item: TrashItem) {
+		const id = workspaceId;
 		busy = item.entity_id;
 		actionError = '';
 		try {
-			await restoreVersion(workspaceId, item.entity_type, item.entity_id, item.restore_version);
-			items = items.filter((row) => row.entity_id !== item.entity_id);
+			await restoreVersion(id, item.entity_type, item.entity_id, item.restore_version);
+			if (id === workspaceId) items = items.filter((row) => row.entity_id !== item.entity_id);
 		} catch (e) {
-			actionError = apiErrorMessage(e);
+			if (id === workspaceId) actionError = apiErrorMessage(e);
 		} finally {
-			busy = '';
+			if (id === workspaceId) busy = '';
 		}
 	}
 
@@ -58,9 +66,18 @@
 		historyOpen = true;
 	}
 
-	onMount(async () => {
-		await workspaceStore.load();
-		await load();
+	onMount(() => workspaceStore.load());
+
+	watchWorkspace((id) => {
+		latest.cancel();
+		items = [];
+		error = '';
+		actionError = '';
+		busy = '';
+		historyOpen = false;
+		historyId = '';
+		if (id) void load();
+		else loading = true;
 	});
 </script>
 
@@ -158,5 +175,6 @@
 	kind={historyKind}
 	entityId={historyId}
 	{workspaceId}
+	canRestore
 	onrestored={load}
 />

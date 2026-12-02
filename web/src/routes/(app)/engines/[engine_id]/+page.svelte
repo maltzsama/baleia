@@ -4,7 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { m } from '$lib/paraglide/messages';
 	import { plural } from '$lib/i18n/plural';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import ActivityPanel from '$lib/audit/ActivityPanel.svelte';
 	import {
@@ -73,10 +73,44 @@
 	let runDrawer = $state(false);
 	let selectedRun = $state<ReconcileRun | null>(null);
 
+	/**
+	 * Bumped when the page moves to another engine. Every request captures it and
+	 * drops its answer when it changed: SPA navigation between two engines reuses
+	 * this component, so a late response of the previous engine must not land on
+	 * the new one (#1223).
+	 */
+	let generation = 0;
+
+	function resetForEngine() {
+		generation++;
+		engine = null;
+		impact = null;
+		bindings = [];
+		observations = [];
+		runs = [];
+		error = '';
+		testOpen = false;
+		testing = false;
+		testResult = null;
+		testError = '';
+		confirmOpen = false;
+		discovering = false;
+		discoverResult = null;
+		discoverError = '';
+		driftLoading = false;
+		driftError = '';
+		report = null;
+		applyOpen = false;
+		runDrawer = false;
+		selectedRun = null;
+	}
+
 	const federated = $derived(engine?.class === 'federated');
 	const guarantees = $derived(engine ? describeGuarantees(engine) : []);
+	// Apply needs a report of the engine on screen, never another engine's.
+	const reportOfThisEngine = $derived(report?.engine_id === engineId ? report : null);
 	const mutating = $derived(
-		(report?.actions ?? []).filter((a) => a.kind !== 'none' && a.result !== 'reported')
+		(reportOfThisEngine?.actions ?? []).filter((a) => a.kind !== 'none' && a.result !== 'reported')
 	);
 
 	function healthStatus(e: Engine): string {
@@ -91,29 +125,49 @@
 	}
 
 	async function load() {
-		if (!engineId) return;
+		const id = engineId;
+		if (!id) return;
+		const gen = generation;
 		loading = true;
 		error = '';
 		try {
-			engine = await getEngine(engineId);
-			impact = await engineImpact(engineId);
-			bindings = await engineBindings(engineId);
-			if (engine.class === 'federated') {
-				observations = await engineObservations(engineId);
-				runs = await listReconcileRuns(engineId);
+			const nextEngine = await getEngine(id);
+			if (gen !== generation) return;
+			const nextImpact = await engineImpact(id);
+			if (gen !== generation) return;
+			const nextBindings = await engineBindings(id);
+			if (gen !== generation) return;
+			let nextObservations: EngineObservation[] = [];
+			let nextRuns: ReconcileRun[] = [];
+			if (nextEngine.class === 'federated') {
+				nextObservations = await engineObservations(id);
+				if (gen !== generation) return;
+				nextRuns = await listReconcileRuns(id);
+				if (gen !== generation) return;
 			}
+			engine = nextEngine;
+			impact = nextImpact;
+			bindings = nextBindings;
+			observations = nextObservations;
+			runs = nextRuns;
 		} catch (e) {
-			error = apiErrorMessage(e);
+			if (gen === generation) error = apiErrorMessage(e);
 		} finally {
-			loading = false;
+			if (gen === generation) loading = false;
 		}
 	}
 
 	async function refresh() {
-		if (!engineId) return;
-		engine = await getEngine(engineId);
-		impact = await engineImpact(engineId);
-		bindings = await engineBindings(engineId);
+		const id = engineId;
+		if (!id) return;
+		const gen = generation;
+		const nextEngine = await getEngine(id);
+		const nextImpact = await engineImpact(id);
+		const nextBindings = await engineBindings(id);
+		if (gen !== generation) return;
+		engine = nextEngine;
+		impact = nextImpact;
+		bindings = nextBindings;
 	}
 
 	function selectTab(next: Tab) {
@@ -122,19 +176,24 @@
 	}
 
 	async function runTest() {
-		if (!engineId) return;
+		const id = engineId;
+		if (!id) return;
+		const gen = generation;
 		testing = true;
 		testError = '';
 		testResult = null;
 		try {
-			testResult = await testEngine(engineId);
+			const result = await testEngine(id);
+			if (gen !== generation) return;
+			testResult = result;
 			testOpen = true;
 			await refresh();
 		} catch (e) {
+			if (gen !== generation) return;
 			testError = apiErrorMessage(e);
 			testOpen = true;
 		} finally {
-			testing = false;
+			if (gen === generation) testing = false;
 		}
 	}
 
@@ -144,52 +203,76 @@
 	}
 
 	async function confirmAction() {
-		if (!engineId || !engine) return;
+		const id = engineId;
+		if (!id || !engine) return;
 		if (pending === 'delete') {
-			await deleteEngine(engineId);
-			void goto(resolve('/engines'));
+			const gen = generation;
+			await deleteEngine(id);
+			// Leave for the list only if the user is still on the deleted engine.
+			if (gen === generation) void goto(resolve('/engines'));
 			return;
 		}
-		await updateEngine(engineId, { enabled: pending === 'enable' });
+		await updateEngine(id, { enabled: pending === 'enable' });
 		await refresh();
 	}
 
 	async function discover() {
-		if (!engineId) return;
+		const id = engineId;
+		if (!id) return;
+		const gen = generation;
 		discovering = true;
 		discoverError = '';
 		discoverResult = null;
 		try {
-			discoverResult = await discoverEngineCatalogs(engineId);
+			const result = await discoverEngineCatalogs(id);
+			if (gen !== generation) return;
+			discoverResult = result;
 			await refresh();
 		} catch (e) {
-			discoverError = apiErrorMessage(e);
+			if (gen === generation) discoverError = apiErrorMessage(e);
 		} finally {
-			discovering = false;
+			if (gen === generation) discovering = false;
 		}
 	}
 
 	async function checkDrift() {
-		if (!engineId) return;
+		const id = engineId;
+		if (!id) return;
+		const gen = generation;
 		driftLoading = true;
 		driftError = '';
 		try {
-			report = await reconcileEngine(engineId, true);
-			runs = await listReconcileRuns(engineId);
+			const next = await reconcileEngine(id, true);
+			if (gen !== generation) return;
+			report = next;
+			const history = await listReconcileRuns(id);
+			if (gen !== generation) return;
+			runs = history;
 		} catch (e) {
-			driftError = apiErrorMessage(e);
+			if (gen === generation) driftError = apiErrorMessage(e);
 		} finally {
-			driftLoading = false;
+			if (gen === generation) driftLoading = false;
 		}
 	}
 
 	async function applyDrift() {
-		if (!engineId) return;
+		const id = engineId;
+		// Apply works only on a report of the engine on screen.
+		if (!id || !reportOfThisEngine) {
+			applyOpen = false;
+			return;
+		}
+		const gen = generation;
 		try {
-			report = await reconcileEngine(engineId, false);
-			runs = await listReconcileRuns(engineId);
+			const next = await reconcileEngine(id, false);
+			if (gen !== generation) return;
+			report = next;
+			const history = await listReconcileRuns(id);
+			if (gen !== generation) return;
+			runs = history;
 			applyOpen = false;
 		} catch (e) {
+			if (gen !== generation) return;
 			driftError = apiErrorMessage(e);
 			applyOpen = false;
 		}
@@ -259,8 +342,10 @@
 	$effect(() => {
 		const id = engineId;
 		if (!id) return;
-		engine = null;
-		void load();
+		untrack(() => {
+			resetForEngine();
+			void load();
+		});
 	});
 </script>
 
@@ -533,17 +618,18 @@
 			{#if driftError}
 				<p class="mb-3 text-[11px] text-danger" role="alert">{driftError}</p>
 			{/if}
-			{#if report}
+			{#if reportOfThisEngine}
+				{@const shown = reportOfThisEngine}
 				<div class="mb-4 rounded-lg border border-border bg-bg-panel p-3">
 					<p class="text-[12px] font-semibold">
-						{report.dry_run ? m.engines_dry_run() : m.engines_applied()} · {counts(report) ||
+						{shown.dry_run ? m.engines_dry_run() : m.engines_applied()} · {counts(shown) ||
 							m.engines_no_actions()}
-						{#if report.max_actions != null}
-							{m.engines_detail_cap({ max_actions: report.max_actions })}
+						{#if shown.max_actions != null}
+							{m.engines_detail_cap({ max_actions: shown.max_actions })}
 						{/if}
 					</p>
-					{#if report.error}
-						<p class="mt-1 text-[11px] text-danger">{report.error}</p>
+					{#if shown.error}
+						<p class="mt-1 text-[11px] text-danger">{shown.error}</p>
 					{/if}
 					<table class="mt-2 w-full text-left text-[11px]">
 						<thead class="text-[10px] uppercase tracking-wide text-slate-600 dark:text-slate-300">
@@ -555,7 +641,7 @@
 							</tr>
 						</thead>
 						<tbody>
-							{#each report.actions as action, index (`${action.catalog}-${action.kind}-${index}`)}
+							{#each shown.actions as action, index (`${action.catalog}-${action.kind}-${index}`)}
 								<tr class="border-t border-border/60">
 									<td class="py-1 font-mono">{action.catalog}</td>
 									<td class="py-1"><Badge tone={actionTone(action)}>{action.kind}</Badge></td>
@@ -567,10 +653,10 @@
 							{/each}
 						</tbody>
 					</table>
-					{#if report.adopted.length > 0}
+					{#if shown.adopted.length > 0}
 						<p class="mt-2 text-[11px] text-slate-600 dark:text-slate-300">
 							{m.engines_detail_adopted_never_changed_by_baleia()}
-							<span class="font-mono">{report.adopted.join(', ')}</span>
+							<span class="font-mono">{shown.adopted.join(', ')}</span>
 						</p>
 					{/if}
 				</div>
@@ -694,7 +780,7 @@
 	consequences={[
 		...mutating.map((a) => `${a.kind} ${a.catalog} (${a.reason})`),
 		m.engines_detail_at_most_changes_run_the_rest({
-			engines_the_configured_cap: report?.max_actions ?? m.engines_the_configured_cap()
+			engines_the_configured_cap: reportOfThisEngine?.max_actions ?? m.engines_the_configured_cap()
 		}),
 		m.engines_detail_catalogs_baleia_does_not_manage_are()
 	]}

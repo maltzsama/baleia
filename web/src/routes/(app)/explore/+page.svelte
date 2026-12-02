@@ -11,6 +11,8 @@
 	let fieldsWidth = $state(browser ? loadWidth('explore-fields', FIELDS) : FIELDS.initial);
 	import { m } from '$lib/paraglide/messages';
 	import { onDestroy, onMount } from 'svelte';
+	import { watchWorkspace } from '$lib/stores/workspaceScope.svelte';
+	import { createLatest } from '$lib/util/latest';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -277,7 +279,12 @@
 		}
 	}
 
+	// The run in flight; resetting or switching workspace makes it stale, so its
+	// answers neither start a poll nor set a status on another workspace's page.
+	const runs = createLatest();
+
 	function resetRun() {
+		runs.cancel();
 		poller?.stop();
 		poller = undefined;
 		executionId = '';
@@ -287,17 +294,20 @@
 
 	async function run() {
 		if (!compiled || !bindingId || !workspaceId) return;
+		const ws = workspaceId;
 		resetRun();
+		const current = runs.begin();
 		runStatus = 'running';
 		tab = 'results';
 		const { data, error } = await client.POST('/workspaces/{id}/executions', {
-			params: { path: { id: workspaceId } },
+			params: { path: { id: ws } },
 			body: {
-				workspace_id: workspaceId,
+				workspace_id: ws,
 				sql: compiled.sql,
 				target: { binding_id: bindingId }
 			}
 		});
+		if (!current()) return;
 		if (error || !data) {
 			runStatus = 'failed';
 			const body = error as { code?: string } | undefined;
@@ -311,7 +321,7 @@
 		poller = poll(
 			async () => {
 				const res = await client.GET('/workspaces/{id}/executions/{execution_id}', {
-					params: { path: { id: workspaceId, execution_id: id } }
+					params: { path: { id: ws, execution_id: id } }
 				});
 				if (res.error || !res.data) throw new Error('poll');
 				return res.data.status;
@@ -319,19 +329,22 @@
 			{ until: (status) => status !== 'running' }
 		);
 		const result = await poller.done;
-		if (result === 'stopped') return;
+		if (result === 'stopped' || !current()) return;
 		if (result === 'timeout') {
 			runStatus = 'timeout';
 			return;
 		}
 		executionId = id;
 		runStatus = result as typeof runStatus;
-		if (result === 'failed') runError = await statementError(id);
+		if (result === 'failed') {
+			const failure = await statementError(ws, id);
+			if (current()) runError = failure;
+		}
 	}
 
-	async function statementError(id: string) {
+	async function statementError(ws: string, id: string) {
 		const { data } = await client.GET('/workspaces/{id}/executions/{execution_id}/statements', {
-			params: { path: { id: workspaceId, execution_id: id } }
+			params: { path: { id: ws, execution_id: id } }
 		});
 		const failed = (data ?? []).find((statement) => statement.status === 'failed');
 		return {
@@ -372,14 +385,27 @@
 		bindingId = model.binding_id ?? options[0]?.id ?? '';
 	}
 
+	const loads = createLatest();
+
+	// The share link is read once per workspace; a failed first load keeps it for
+	// the retry, and a workspace switch drops it.
+	let shareLinkPending = true;
+
 	async function load() {
-		if (!workspaceId) return;
+		const id = workspaceId;
+		if (!id) return;
+		const current = loads.begin();
 		loading = true;
 		loadError = '';
 		try {
-			await savedQueries.reload(workspaceId);
-			models = await listModels(workspaceId);
-			const shared = decodeShare(page.url.searchParams.get('q'));
+			await savedQueries.reload(id);
+			const next = await listModels(id);
+			if (!current()) return;
+			models = next;
+			// A share link names a model of the workspace it was made in; after a
+			// switch it does not apply (#1226).
+			const shared = shareLinkPending ? decodeShare(page.url.searchParams.get('q')) : null;
+			shareLinkPending = false;
 			if (shared && models.some((model) => model.slug === shared.model)) {
 				query = shared;
 				filterText = (shared.filters ?? []).map((f) => (f.values ?? []).join(', '));
@@ -389,15 +415,40 @@
 				loadError = m.explore_unknown_model({ model: shared.model });
 			}
 		} catch (e) {
-			loadError = apiErrorMessage(e);
+			if (current()) loadError = apiErrorMessage(e);
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
 	}
 
-	onMount(async () => {
-		await workspaceStore.load();
-		await load();
+	onMount(() => workspaceStore.load());
+
+	// Models, the query, its compiled SQL, the run and the save dialog belong to
+	// one workspace; a switch starts from nothing and drops late answers.
+	watchWorkspace((id, previous) => {
+		const switched = previous !== null && previous !== id;
+		loads.cancel();
+		if (switched) {
+			clearTimeout(compileTimer);
+			compileSeq++;
+			bindingsSeq++;
+			resetRun();
+			models = [];
+			query = { model: '' };
+			filterText = [];
+			search = '';
+			bindings = [];
+			bindingId = '';
+			compiled = null;
+			compileError = null;
+			compiling = false;
+			saveOpen = false;
+			loadError = '';
+			void goto(resolve('/explore'), { replaceState: true, keepFocus: true, noScroll: true });
+		}
+		if (switched) shareLinkPending = false;
+		if (id) void load();
+		else loading = true;
 	});
 
 	onDestroy(() => {

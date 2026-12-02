@@ -6,6 +6,7 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
+	import { createLatest } from '$lib/util/latest';
 	import { savedQueries } from '$lib/stores/savedQueries.svelte';
 	import HistoryDrawer from '$lib/content/HistoryDrawer.svelte';
 	import ModelEditor from '$lib/semantic/ModelEditor.svelte';
@@ -54,21 +55,30 @@
 	// the model itself (#735).
 	let contentLoadedFor = '';
 
+	// Only the latest load may set the model, so a slow answer for the model the
+	// user already left cannot lend its permissions to the one on screen.
+	const loads = createLatest();
+
 	async function load() {
 		if (!workspaceId || !modelId) return;
+		const current = loads.begin();
 		loading = true;
 		error = '';
 		try {
-			if (contentLoadedFor !== workspaceId) {
-				await savedQueries.reload(workspaceId);
-				contentLoadedFor = workspaceId;
+			const ws = workspaceId;
+			if (contentLoadedFor !== ws) {
+				await savedQueries.reload(ws);
+				if (!current()) return;
+				contentLoadedFor = ws;
 			}
-			model = await getModel(workspaceId, modelId);
+			const loaded = await getModel(workspaceId, modelId);
+			if (!current()) return;
+			model = loaded;
 			editorKey++;
 		} catch (e) {
-			error = apiErrorMessage(e);
+			if (current()) error = apiErrorMessage(e);
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
 	}
 
@@ -152,6 +162,7 @@
 	kind="semantic_model"
 	entityId={modelId}
 	{workspaceId}
+	canRestore={canEdit && model?.id === modelId}
 	onrestored={load}
 />
 

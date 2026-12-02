@@ -22,7 +22,17 @@ function createSavedQueriesStore() {
 	let error = $state('');
 	let workspaceId = $state('');
 
+	// A slower answer for a workspace the user already left must not replace the
+	// spaces and queries of the one on screen (#1226).
+	let reloadRun = 0;
+
 	async function reload(id = workspaceId) {
+		const run = ++reloadRun;
+		if (id !== workspaceId) {
+			list = [];
+			spaces = [];
+			folders = [];
+		}
 		workspaceId = id;
 		if (!id) {
 			list = [];
@@ -38,6 +48,7 @@ function createSavedQueriesStore() {
 			client.GET('/workspaces/{id}/queries', { params: { path: { id } } }),
 			client.GET('/workspaces/{id}/folders', { params: { path: { id } } })
 		]);
+		if (run !== reloadRun) return;
 		const firstError = spaceRes.error ?? queryRes.error ?? folderRes.error;
 		if (firstError)
 			error = apiErrorMessage(firstError, m.stores_savedqueriessvelte_failed_to_load_content());
