@@ -3,6 +3,7 @@
 	import { m } from '$lib/paraglide/messages';
 	import { page } from '$app/state';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
+	import { createLatest } from '$lib/util/latest';
 	import { savedQueries } from '$lib/stores/savedQueries.svelte';
 	import { editor } from '$lib/stores/editor.svelte';
 	import { goto } from '$app/navigation';
@@ -50,13 +51,20 @@
 	const canCertify = $derived(!!metric?.allowed_actions?.includes('certify'));
 	const canEdit = $derived(!!metric?.allowed_actions?.includes('update'));
 
+	// Only the latest load may set the metric, so a slow answer for the metric the
+	// user already left cannot lend its permissions to the one on screen.
+	const loads = createLatest();
+
 	async function load() {
 		if (!workspaceId || !metricId) return;
+		const current = loads.begin();
 		loading = true;
 		error = '';
 		try {
 			await savedQueries.reload(workspaceId);
-			metric = await getMetric(workspaceId, metricId);
+			const loaded = await getMetric(workspaceId, metricId);
+			if (!current()) return;
+			metric = loaded;
 			// A migrated v1 metric lives on in its model (#91): keep old links working.
 			const migrated = migratedModelOf(await listModels(workspaceId).catch(() => []), metric);
 			if (migrated) {
@@ -76,9 +84,9 @@
 			grain = (definition.time_grains ?? [])[0] ?? '';
 			await loadSQL();
 		} catch (e) {
-			error = apiErrorMessage(e);
+			if (current()) error = apiErrorMessage(e);
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
 	}
 
@@ -256,7 +264,7 @@
 	kind="semantic_metric"
 	entityId={metricId}
 	{workspaceId}
-	canRestore={canEdit}
+	canRestore={canEdit && metric?.id === metricId}
 	onrestored={load}
 />
 

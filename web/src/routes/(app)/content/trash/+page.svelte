@@ -175,5 +175,6 @@
 	kind={historyKind}
 	entityId={historyId}
 	{workspaceId}
+	canRestore
 	onrestored={load}
 />
