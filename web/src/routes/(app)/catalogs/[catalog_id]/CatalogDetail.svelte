@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { bindingModeLabel, originLabel } from '$lib/i18n/enumLabel';
 	import { m } from '$lib/paraglide/messages';
 	import { onMount } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
@@ -710,8 +711,8 @@
 			<div>
 				<h1 class="text-xl font-semibold tracking-[-0.3px]">{catalog.name ?? catalogId}</h1>
 				<p class="mt-1 text-[12px] text-slate-600 dark:text-slate-300">
-					{catalog.origin} · {catalog.provider_kind ?? '—'} · {catalog.connection?.name ??
-						m.catalogs_connection_hidden()}
+					{originLabel(catalog.origin)} · {catalog.provider_kind ?? '—'} · {catalog.connection
+						?.name ?? m.catalogs_connection_hidden()}
 					{#if catalog.needs_attention}
 						· <Badge tone="warning">{m.catalogs_detail_needs_attention()}</Badge>
 					{/if}
@@ -757,7 +758,7 @@
 						<dt class="text-slate-600 dark:text-slate-300">{m.catalogs_detail_description()}</dt>
 						<dd>{catalog.description ?? '—'}</dd>
 						<dt class="text-slate-600 dark:text-slate-300">{m.catalogs_detail_origin()}</dt>
-						<dd>{catalog.origin}</dd>
+						<dd>{originLabel(catalog.origin)}</dd>
 						<dt class="text-slate-600 dark:text-slate-300">{m.catalogs_detail_source_ref()}</dt>
 						<dd class="font-mono">{catalog.source_ref ?? '—'}</dd>
 						<dt class="text-slate-600 dark:text-slate-300">{m.catalogs_detail_namespaces()}</dt>
@@ -845,7 +846,7 @@
 													: m.catalogs_a_catalog_of_a_direct_engine()}
 										>
 											<Badge tone={binding.mode === 'managed' ? 'info' : 'neutral'}>
-												{binding.mode}
+												{bindingModeLabel(binding.mode)}
 											</Badge>
 										</span>
 									</div>

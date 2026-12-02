@@ -1,4 +1,5 @@
 import { fireEvent, screen, within } from '@testing-library/svelte';
+import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, server } from '../../../../../test/server';
 import {
@@ -63,6 +64,18 @@ describe('workspace BI access (#1100)', () => {
 		expect(screen.getByRole('button', { name: 'Create key' })).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'Disable BI' })).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'Revoke' })).toBeTruthy();
+	});
+
+	// #1246: a failed key list says why, instead of the generic title alone.
+	it('names the API reason when the BI keys cannot be loaded', async () => {
+		server.use(
+			http.get('/workspaces/{id}/bi-keys', () =>
+				HttpResponse.json({ code: 'rate_limited', message: 'slow down' }, { status: 429 })
+			)
+		);
+		renderPage(WorkspacePage, { me: makeMe(), url });
+
+		expect(await screen.findByText('Too many requests; try again shortly.')).toBeTruthy();
 	});
 
 	it('shows the empty state before the first key', async () => {

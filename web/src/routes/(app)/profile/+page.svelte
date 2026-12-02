@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { userRoleLabel } from '$lib/i18n/enumLabel';
 	import { m } from '$lib/paraglide/messages';
 	import { apiErrorMessage, client } from '$lib/api/client';
 	import { localeStore } from '$lib/i18n/locale.svelte';
@@ -123,7 +124,7 @@
 						<div class="min-w-0">
 							<div class="truncate text-[13px] font-semibold text-text-main">{user.name}</div>
 							<div class="truncate text-[12px] text-text-muted">
-								{user.email} &middot; {user.role}
+								{user.email} &middot; {userRoleLabel(user.role)}
 							</div>
 						</div>
 					</div>

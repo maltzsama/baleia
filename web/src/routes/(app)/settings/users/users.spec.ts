@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/svelte';
 import { HttpResponse } from 'msw';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { setAppLocale } from '$lib/i18n/locale.svelte';
 import { http, server } from '../../../../test/server';
 import { makeMe } from '../../../../test/factories';
 import { renderPage } from '../../../../test/render';
@@ -37,6 +38,8 @@ function baseHandlers() {
 }
 
 describe('users settings', () => {
+	afterEach(() => setAppLocale('en'));
+
 	beforeEach(() => {
 		localStorage.clear();
 		window.history.replaceState(null, '', '/settings/users');
@@ -48,9 +51,28 @@ describe('users settings', () => {
 
 		expect(await screen.findByText('Grace Hopper')).toBeTruthy();
 		expect(screen.getByText('Alan Turing')).toBeTruthy();
-		expect(screen.getByText('active')).toBeTruthy();
-		expect(screen.getByText('suspended')).toBeTruthy();
-		expect(screen.getByText('oidc')).toBeTruthy();
+		expect(screen.getByText('Active')).toBeTruthy();
+		expect(screen.getByText('Suspended')).toBeTruthy();
+		expect(screen.getByText('OIDC')).toBeTruthy();
+		expect(screen.getByText('Local')).toBeTruthy();
+	});
+
+	// #1246: the codes the API sends are words in the interface, in either language.
+	it('shows roles, statuses and providers in Portuguese and follows a language switch', async () => {
+		baseHandlers();
+		setAppLocale('pt-BR');
+		renderPage(UsersPage, { me: makeMe(), url: '/settings/users' });
+
+		expect(await screen.findByText('Grace Hopper')).toBeTruthy();
+		expect(screen.getByText('Membro')).toBeTruthy();
+		expect(screen.getByText('Ativo')).toBeTruthy();
+		expect(screen.getByText('Suspenso')).toBeTruthy();
+		expect(screen.queryByText('member')).toBeNull();
+		expect(screen.queryByText('suspended')).toBeNull();
+
+		setAppLocale('en');
+		expect(await screen.findByText('Member')).toBeTruthy();
+		expect(screen.getByText('Suspended')).toBeTruthy();
 	});
 
 	// #1084: a failing list renders the catalog copy with a retry, never the

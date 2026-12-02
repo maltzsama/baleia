@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { bindingModeLabel } from '$lib/i18n/enumLabel';
 	import { apiErrorMessage } from '$lib/api/errors';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import FolderIcon from '@lucide/svelte/icons/folder';
@@ -803,7 +804,7 @@
 			{#each catalog.bindings as binding (binding.binding_id)}
 				<span
 					class="inline-flex items-center gap-1 rounded border border-border px-1 py-px text-[9px] uppercase text-text-muted"
-					title={`${binding.engine_name} (${binding.mode})`}
+					title={`${binding.engine_name} (${bindingModeLabel(binding.mode)})`}
 				>
 					<KindIcon kind={binding.engine_kind ?? ''} family="engine" size={11} />
 					{binding.engine_name}

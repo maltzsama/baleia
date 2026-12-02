@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { checkStatusLabel } from '$lib/i18n/enumLabel';
 	import { m } from '$lib/paraglide/messages';
 	import { onMount } from 'svelte';
 	import type { components } from '$lib/api/schema';
@@ -288,7 +289,7 @@
 													? 'danger'
 													: 'neutral'}
 										>
-											{check.status}
+											{checkStatusLabel(check.status)}
 										</Badge>
 										<span class="font-medium">{check.name}</span>
 										{#if check.message}

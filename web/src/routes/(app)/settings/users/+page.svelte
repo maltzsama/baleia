@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { authProviderLabel, userRoleLabel, userStatusLabel } from '$lib/i18n/enumLabel';
 	import { m } from '$lib/paraglide/messages';
 	import { plural } from '$lib/i18n/plural';
 	import { onMount } from 'svelte';
@@ -237,14 +238,16 @@
 									<div class="text-[11px] text-text-muted">{user.email}</div>
 								</td>
 								<td class="px-3 py-2">
-									<Badge tone={user.role === 'admin' ? 'info' : 'neutral'}>{user.role}</Badge>
+									<Badge tone={user.role === 'admin' ? 'info' : 'neutral'}
+										>{userRoleLabel(user.role)}</Badge
+									>
 								</td>
 								<td class="px-3 py-2">
 									<Badge tone={user.status === 'suspended' ? 'warning' : 'success'}>
-										{user.status}
+										{userStatusLabel(user.status)}
 									</Badge>
 								</td>
-								<td class="px-3 py-2 text-text-muted">{user.auth_provider}</td>
+								<td class="px-3 py-2 text-text-muted">{authProviderLabel(user.auth_provider)}</td>
 								<td class="px-3 py-2">
 									<div class="flex justify-end gap-2">
 										<Button

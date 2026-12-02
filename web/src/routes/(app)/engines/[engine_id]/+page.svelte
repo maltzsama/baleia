@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { bindingModeLabel, engineClassLabel } from '$lib/i18n/enumLabel';
 	import { apiErrorMessage } from '$lib/api/errors';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -439,7 +440,7 @@
 						<dt class="text-slate-600 dark:text-slate-300">{m.engines_detail_kind()}</dt>
 						<dd class="font-mono">{engine.kind}</dd>
 						<dt class="text-slate-600 dark:text-slate-300">{m.engines_detail_class()}</dt>
-						<dd>{engine.class}</dd>
+						<dd>{engineClassLabel(engine.class)}</dd>
 						<dt class="text-slate-600 dark:text-slate-300">{m.engines_detail_version()}</dt>
 						<dd class="font-mono">{engine.version ?? '—'}</dd>
 						<dt class="text-slate-600 dark:text-slate-300">{m.engines_detail_connection()}</dt>
@@ -595,7 +596,7 @@
 									<td class="px-3 py-1.5">{observation.connector ?? '—'}</td>
 									<td class="px-3 py-1.5"
 										><Badge tone={observation.mode === 'managed' ? 'info' : 'neutral'}
-											>{observation.mode}</Badge
+											>{bindingModeLabel(observation.mode)}</Badge
 										></td
 									>
 									<td class="px-3 py-1.5">

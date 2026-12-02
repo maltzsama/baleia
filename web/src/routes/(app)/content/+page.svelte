@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { spaceRoleLabel } from '$lib/i18n/enumLabel';
 	import { apiErrorMessage } from '$lib/api/errors';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -213,7 +214,7 @@
 								? m.content_everyone_in_the_workspace()
 								: m.content_restricted()}
 						</Badge>
-						{#if space.my_role}<Badge tone="success">{space.my_role}</Badge>{/if}
+						{#if space.my_role}<Badge tone="success">{spaceRoleLabel(space.my_role)}</Badge>{/if}
 					</div>
 					<div class="text-[10px] text-slate-600 dark:text-slate-300">
 						{[

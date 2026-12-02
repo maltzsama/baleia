@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { importActionLabel, spaceRoleLabel } from '$lib/i18n/enumLabel';
 	import { apiErrorMessage } from '$lib/api/errors';
 	import ArrowUpRightIcon from '@lucide/svelte/icons/arrow-up-right';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
@@ -18,7 +19,7 @@
 		type SemanticMetric
 	} from '$lib/content/client';
 	import HistoryDrawer from '$lib/content/HistoryDrawer.svelte';
-	import { kindEntry } from '$lib/content/kinds';
+	import { contentKinds, kindEntry, type ContentKind } from '$lib/content/kinds';
 	import { listModels, type SemanticModel } from '$lib/semantic/explore';
 	import { exportSpace, importSpace, type ImportReport } from '$lib/content/history';
 	import MoveToSpaceDialog from '$lib/components/MoveToSpaceDialog.svelte';
@@ -418,7 +419,7 @@
 				<p class="mt-1 text-[12px] text-slate-600 dark:text-slate-300">
 					{space.description ?? m.content_no_description()} · {space.visibility === 'workspace'
 						? m.content_everyone_in_the_workspace()
-						: m.content_restricted()} · {space.my_role}
+						: m.content_restricted()} · {spaceRoleLabel(space.my_role)}
 				</p>
 			</div>
 			<div class="flex flex-wrap gap-2">
@@ -861,10 +862,10 @@
 		{/if}
 		{#if importReport}
 			<div class="flex flex-wrap gap-1">
-				{#each ['CREATE', 'UPDATE', m.content_spaces_no_changes(), 'ERROR'] as action (action)}
+				{#each ['CREATE', 'UPDATE', 'NO_CHANGES', 'ERROR'] as action (action)}
 					<Badge tone={action === 'ERROR' ? 'danger' : action === 'CREATE' ? 'success' : 'neutral'}>
 						{importReport.items.filter((item) => item.action === action).length}
-						{action}
+						{importActionLabel(action)}
 					</Badge>
 				{/each}
 			</div>
@@ -881,7 +882,9 @@
 					<tbody>
 						{#each importReport.items as item (item.kind + item.slug)}
 							<tr class="border-t border-border/60">
-								<td class="px-2 py-1">{item.kind}</td>
+								<td class="px-2 py-1"
+									>{contentKinds[item.kind as ContentKind]?.label ?? item.kind}</td
+								>
 								<td class="px-2 py-1">{item.title ?? item.slug}</td>
 								<td class="px-2 py-1">
 									<Badge
@@ -891,7 +894,7 @@
 												? 'success'
 												: 'neutral'}
 									>
-										{item.action}
+										{importActionLabel(item.action)}
 									</Badge>
 								</td>
 								<td class="px-2 py-1">{item.message ?? (item.warnings ?? []).join(', ')}</td>

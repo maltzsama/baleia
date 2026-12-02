@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { outcomeLabel } from '$lib/i18n/enumLabel';
 	import { apiErrorMessage } from '$lib/api/errors';
 	import { m } from '$lib/paraglide/messages';
 	import { resolve } from '$app/paths';
@@ -118,7 +119,7 @@
 									? 'danger'
 									: 'warning'}
 						>
-							{event.outcome}
+							{outcomeLabel(event.outcome)}
 						</Badge>
 						<span class="font-mono">{event.action}</span>
 						<span class="text-slate-600 dark:text-slate-300">

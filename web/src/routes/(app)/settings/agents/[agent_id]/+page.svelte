@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { agentStatusLabel, outcomeLabel } from '$lib/i18n/enumLabel';
 	import { m } from '$lib/paraglide/messages';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
@@ -451,7 +452,8 @@
 				<div>
 					<div class="flex items-center gap-2">
 						<h1 class="text-xl font-semibold tracking-[-0.3px]">{agent.name}</h1>
-						<Badge tone={isDisabled ? 'neutral' : 'success'}>{agent.status}</Badge>
+						<Badge tone={isDisabled ? 'neutral' : 'success'}>{agentStatusLabel(agent.status)}</Badge
+						>
 					</div>
 					{#if agent.description}
 						<p class="mt-1 text-[13px] text-text-muted">{agent.description}</p>
@@ -524,7 +526,9 @@
 													{#if engine.status === 'ok'}
 														<Badge tone="success">{m.settings_agents_detail_ok()}</Badge>
 													{:else if engine.status === 'read_only_not_enforced'}
-														<Badge tone="warning">read-only not enforced</Badge>
+														<Badge tone="warning"
+															>{m.settings_agents_detail_read_only_not_enforced()}</Badge
+														>
 														<span class="text-text-muted">
 															{m.settings_agents_detail_agents_cannot_query_it_until_an()}
 														</span>
@@ -768,7 +772,7 @@
 									<div class="flex flex-wrap items-center gap-2">
 										<span class="font-mono text-[11px]">{event.action}</span>
 										<Badge tone={event.outcome === 'allowed' ? 'success' : 'warning'}>
-											{event.outcome}
+											{outcomeLabel(event.outcome)}
 										</Badge>
 										<span class="text-text-muted"><RelativeTime at={event.occurred_at} /></span>
 									</div>
@@ -776,11 +780,11 @@
 										<div class="mt-1 flex flex-wrap items-center gap-1 text-[11px] text-text-muted">
 											<span class="font-mono">{event.resource_type}</span>
 											{#if event.resource_type === 'execution'}
-												<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the execution id is a query parameter -->
 												<a
 													class="font-mono text-primary hover:underline"
-													href={`${resolve('/history')}?execution=${encodeURIComponent(event.resource_id)}`}
-													>{event.resource_id}</a
+													href={resolve(
+														`/history?execution=${encodeURIComponent(event.resource_id)}`
+													)}>{event.resource_id}</a
 												>
 											{:else if event.resource_type in NAMED_KINDS}
 												<NamedResource

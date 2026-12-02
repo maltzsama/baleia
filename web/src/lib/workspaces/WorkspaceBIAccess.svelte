@@ -79,15 +79,16 @@
 				client.GET('/workspaces/{id}/bi-keys', { params: { path: { id: workspaceId } } }),
 				client.GET('/workspaces/{id}/targets', { params: { path: { id: workspaceId } } })
 			]);
-			if (statusRes.error || !statusRes.data) {
-				error = apiErrorMessage(statusRes.error, m.workspace_bi_load_failed());
+			const failed = statusRes.error ?? keysRes.error ?? targetsRes.error;
+			if (failed || !statusRes.data) {
+				error = apiErrorMessage(failed, m.workspace_bi_load_failed());
 				return;
 			}
 			status = statusRes.data;
 			keys = keysRes.data ?? [];
 			targets = (targetsRes.data ?? []).filter((target) => canOpenInBI(target.engine_kind));
-		} catch {
-			error = m.workspace_bi_load_failed();
+		} catch (e) {
+			error = apiErrorMessage(e, m.workspace_bi_load_failed());
 		} finally {
 			loading = false;
 		}

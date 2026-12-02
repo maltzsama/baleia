@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { outcomeLabel } from '$lib/i18n/enumLabel';
 	import { apiErrorMessage } from '$lib/api/errors';
 	import { m } from '$lib/paraglide/messages';
 	import { onMount, untrack } from 'svelte';
@@ -444,7 +445,7 @@
 							<td class="px-3 py-1.5">{resourceLabel(event)}</td>
 							<td class="px-3 py-1.5">{workspaceLabel(event)}</td>
 							<td class="px-3 py-1.5">
-								<Badge tone={outcomeTone(event.outcome)}>{event.outcome}</Badge>
+								<Badge tone={outcomeTone(event.outcome)}>{outcomeLabel(event.outcome)}</Badge>
 							</td>
 							<td class="px-3 py-1.5 text-slate-600 dark:text-slate-300">{event.reason ?? ''}</td>
 						</tr>
@@ -466,7 +467,7 @@
 			<dt class="text-slate-600 dark:text-slate-300">{m.common_time()}</dt>
 			<dd><RelativeTime at={selected.occurred_at} live /></dd>
 			<dt class="text-slate-600 dark:text-slate-300">{m.settings_audit_outcome()}</dt>
-			<dd><Badge tone={outcomeTone(selected.outcome)}>{selected.outcome}</Badge></dd>
+			<dd><Badge tone={outcomeTone(selected.outcome)}>{outcomeLabel(selected.outcome)}</Badge></dd>
 			<dt class="text-slate-600 dark:text-slate-300">{m.common_action()}</dt>
 			<dd class="font-mono">{selected.action}</dd>
 			<dt class="text-slate-600 dark:text-slate-300">{m.settings_audit_actor()}</dt>

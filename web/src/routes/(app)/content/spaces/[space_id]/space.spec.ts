@@ -183,6 +183,34 @@ describe('space import', () => {
 		await fireEvent.click(apply);
 	}
 
+	// #1246: the report counts and names its actions in the user's language.
+	it('counts each action of the report with its translated name', async () => {
+		const bundle = serveImport();
+		server.use(
+			http.post('/workspaces/{id}/spaces/{space_id}/import', ({ response }) =>
+				response(200).json({
+					mode: 'dry_run',
+					ok: true,
+					items: [
+						{ kind: 'query', slug: 'q', action: 'CREATE' },
+						{ kind: 'metric', slug: 'a', action: 'NO_CHANGES' },
+						{ kind: 'model', slug: 'b', action: 'NO_CHANGES' }
+					]
+				})
+			)
+		);
+		render(SpacePage);
+		await fireEvent.click(await screen.findByRole('button', { name: /^Import/ }));
+		const file = new File([JSON.stringify(bundle)], 'bundle.json', { type: 'application/json' });
+		await fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, {
+			target: { files: [file] }
+		});
+
+		expect(await screen.findByText(/^2\s+No changes$/)).toBeTruthy();
+		expect(screen.getByText(/^1\s+Created$/)).toBeTruthy();
+		expect(screen.queryByText(/NO_CHANGES|CREATE/)).toBeNull();
+	});
+
 	it('shows the imported query, metric and model without a reload', async () => {
 		await importBundle(serveImport());
 

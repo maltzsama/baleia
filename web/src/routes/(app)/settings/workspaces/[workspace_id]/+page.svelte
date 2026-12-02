@@ -134,7 +134,11 @@
 	async function refreshWorkspace() {
 		refreshError = '';
 		try {
-			const { data, response } = await client.GET('/workspaces/{id}', {
+			const {
+				data,
+				error: failed,
+				response
+			} = await client.GET('/workspaces/{id}', {
 				params: { path: { id: workspaceId } }
 			});
 			if (response.status === 404) {
@@ -143,11 +147,12 @@
 			} else if (data) {
 				ws = data;
 			} else {
-				refreshError = m.settings_workspaces_refresh_failed();
+				// The API's own reason, when it gave one, is more useful than ours.
+				refreshError = apiErrorMessage(failed, m.settings_workspaces_refresh_failed());
 			}
 			await workspaceStore.load();
-		} catch {
-			refreshError = m.settings_workspaces_refresh_failed();
+		} catch (e) {
+			refreshError = apiErrorMessage(e, m.settings_workspaces_refresh_failed());
 		}
 	}
 

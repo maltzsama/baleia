@@ -79,7 +79,7 @@
 	let previewError = $state('');
 	let rendering = $state(false);
 	let validating = $state(false);
-	let validateOk = $state('');
+	let validateOk = $state(false);
 	let validateError = $state('');
 	// The definition a validation ran on (#462): its result is only shown
 	// while the table, binding and definition are still the same.
@@ -253,7 +253,7 @@
 	async function doValidate() {
 		if (!workspaceId || !table) return;
 		validating = true;
-		validateOk = '';
+		validateOk = false;
 		validateError = '';
 		validatedKey = validationKey;
 		try {
@@ -264,7 +264,7 @@
 				definition,
 				binding_id: bindingId || null
 			});
-			validateOk = 'Valid on this engine.';
+			validateOk = true;
 		} catch (e) {
 			validateError = apiErrorMessage(e);
 		} finally {
@@ -565,7 +565,9 @@
 					class="mt-2 overflow-x-auto rounded bg-bg-toolbar p-2 font-mono text-[11px]">{preview ||
 						'—'}</pre>
 			{/if}
-			{#if validateOk && validationCurrent}<Badge tone="success">{validateOk}</Badge>{/if}
+			{#if validateOk && validationCurrent}<Badge tone="success"
+					>{m.metrics_metricbuilder_valid_on_this_engine()}</Badge
+				>{/if}
 			{#if validateError && validationCurrent}
 				<div class="mt-2">
 					<ErrorPanel error={{ code: 'engine_error', message: validateError }} />
