@@ -2758,6 +2758,7 @@
 	"service_accounts_tokens": "Baleia tokens",
 	"service_accounts_token_name": "Token name",
 	"service_accounts_issue_token": "Issue token",
+	"service_accounts_secret_title": "Copy this secret now for {account}",
 	"service_accounts_no_tokens": "No tokens yet.",
 	"service_accounts_revoke": "Revoke token",
 	"service_accounts_revoke_consequence": "Clients using this token stop signing in at once.",

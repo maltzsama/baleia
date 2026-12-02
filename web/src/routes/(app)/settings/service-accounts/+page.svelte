@@ -58,6 +58,11 @@
 	let details = $state<HTMLElement>();
 	// Only the answer for the account last chosen may fill the token list.
 	const tokenLoads = createLatest();
+	// Counts selections: a completion from an earlier visit to the same account
+	// must not touch the form of this one.
+	let selections = 0;
+	// The account a freshly issued secret belongs to, named in its dialog.
+	let secretFor = $state('');
 
 	// Global admins manage every service account (users are theirs to manage).
 	const isAdmin = $derived(canGlobal(authStore.user, 'manage_users'));
@@ -136,6 +141,7 @@
 	// details take focus so the change is announced and reachable (#1256).
 	async function select(account: ServiceAccount) {
 		tokenLoads.cancel();
+		selections++;
 		selected = account;
 		tokens = [];
 		tokenName = '';
@@ -174,23 +180,26 @@
 		const account = selected;
 		if (!account) return;
 		tokenError = '';
-		const stillSelected = () => selected?.id === account.id;
+		const visit = selections;
+		const stillSelected = () => visit === selections;
+		const body = {
+			name: account.name,
+			description: account.description ?? null,
+			identity_provider_id: providerId || null,
+			client_id: providerId ? clientId.trim() : null
+		};
 		try {
 			const { data, error } = await client.PATCH('/service-accounts/{id}', {
 				params: { path: { id: account.id } },
-				body: {
-					name: account.name,
-					description: account.description ?? null,
-					identity_provider_id: providerId || null,
-					client_id: providerId ? clientId.trim() : null
-				}
+				body
 			});
-			if (!stillSelected()) return;
 			if (error) {
-				tokenError = apiErrorMessage(error, m.service_accounts_save_failed());
+				if (stillSelected()) tokenError = apiErrorMessage(error, m.service_accounts_save_failed());
 				return;
 			}
-			if (data) selected = data;
+			if (data && stillSelected()) selected = data;
+			// The save went through whichever account is on screen now: refresh the
+			// list so reopening this account shows what was saved.
 			await load();
 		} catch (e) {
 			if (stillSelected()) tokenError = apiErrorMessage(e, m.service_accounts_save_failed());
@@ -202,7 +211,8 @@
 		const account = selected;
 		if (!account || !tokenName.trim()) return;
 		tokenError = '';
-		const stillSelected = () => selected?.id === account.id;
+		const visit = selections;
+		const stillSelected = () => visit === selections;
 		try {
 			const { data, error } = await client.POST('/service-accounts/{id}/tokens', {
 				params: { path: { id: account.id } },
@@ -212,6 +222,7 @@
 			// (FD8: shown once); the rest of the form follows the selection.
 			if (data) {
 				secret = data.secret;
+				secretFor = account.name;
 				secretOpen = true;
 			}
 			if (!stillSelected()) return;
@@ -420,7 +431,17 @@
 	</form>
 </Modal>
 
-<OneTimeSecret bind:open={secretOpen} {secret} onacknowledge={() => (secret = '')}>
+<OneTimeSecret
+	bind:open={secretOpen}
+	{secret}
+	title={secretFor
+		? m.service_accounts_secret_title({ account: secretFor })
+		: m.onetimesecret_copy_this_secret_now()}
+	onacknowledge={() => {
+		secret = '';
+		secretFor = '';
+	}}
+>
 	{#snippet details()}
 		<ApiKeyUsage {secret} />
 	{/snippet}

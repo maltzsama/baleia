@@ -2758,6 +2758,7 @@
 	"service_accounts_tokens": "Tokens do Baleia",
 	"service_accounts_token_name": "Nome do token",
 	"service_accounts_issue_token": "Emitir token",
+	"service_accounts_secret_title": "Copie este segredo agora para {account}",
 	"service_accounts_no_tokens": "Nenhum token ainda.",
 	"service_accounts_revoke": "Revogar token",
 	"service_accounts_revoke_consequence": "Clientes que usam este token deixam de entrar na hora.",
