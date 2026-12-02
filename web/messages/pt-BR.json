@@ -1695,6 +1695,7 @@
 	"settings_sections_api_keys": "Chaves de API",
 	"settings_sections_keys_for_scripts_and_agents_shown": "Chaves para scripts e agentes, mostradas uma vez na criação.",
 	"confirmdialog_type_to_confirm": "Digite \"{resourceName}\" para confirmar",
+	"confirmdialog_affects": "Afeta:",
 	"copybutton_copy": "Copiar {label}",
 	"filterbar_any": "Qualquer",
 	"keyvalueeditor_remove": "Remover {value}",

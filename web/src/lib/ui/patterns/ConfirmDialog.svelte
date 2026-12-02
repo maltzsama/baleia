@@ -53,6 +53,12 @@
 	const awaitingConsequences = $derived(
 		!!loadConsequences && (loadingConsequences || fresh === null || !!consequencesError)
 	);
+	// The dialog always says what it affects (#1222). The typed-confirmation label
+	// and a title that already holds the name say it in visible text, so the line
+	// below is left out there instead of repeating it.
+	const namesResource = $derived(
+		!!resourceName.trim() && !typeToConfirm && !title.includes(resourceName)
+	);
 	const canConfirm = $derived(
 		!blocked && (!typeToConfirm || typed === resourceName) && !awaitingConsequences
 	);
@@ -77,6 +83,12 @@
 	// be stale by the time someone decides to delete (#1164). The loader is
 	// read untracked so a caller re-rendering does not refetch in a loop.
 	$effect(() => {
+		// Typed text and an error belong to one open: neither may reach the next
+		// one, which can be for another resource (#1222).
+		untrack(() => {
+			typed = '';
+			error = '';
+		});
 		if (!open) {
 			untrack(() => {
 				loadGeneration++;
@@ -108,6 +120,12 @@
 
 <Modal bind:open {title}>
 	<div class="flex flex-col gap-3 text-[13px]">
+		{#if namesResource}
+			<p class="break-words">
+				<span class="text-text-muted">{m.confirmdialog_affects()}</span>
+				<strong class="font-semibold">{resourceName}</strong>
+			</p>
+		{/if}
 		{#if loadingConsequences}
 			<p role="status" class="text-text-muted">{m.confirmdialog_loading_consequences()}</p>
 		{:else if consequencesError}

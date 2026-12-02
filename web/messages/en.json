@@ -1697,6 +1697,7 @@
 	"settings_sections_api_keys": "API keys",
 	"settings_sections_keys_for_scripts_and_agents_shown": "Keys for scripts and agents, shown once at creation.",
 	"confirmdialog_type_to_confirm": "Type \"{resourceName}\" to confirm",
+	"confirmdialog_affects": "Affects:",
 	"copybutton_copy": "Copy {label}",
 	"filterbar_any": "Any",
 	"keyvalueeditor_remove": "Remove {value}",
