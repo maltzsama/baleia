@@ -201,6 +201,36 @@ describe('identity providers settings', () => {
 		expect(screen.getByText('Corp LDAP')).toBeTruthy();
 	});
 
+	// #1250: the read can be repeated without repeating the change that went through.
+	it('offers a retry that only reads the list again', async () => {
+		let reads = 0;
+		let patches = 0;
+		server.use(
+			http.get('/admin/identity-providers', ({ response }) => {
+				reads++;
+				return reads === 2 ? (HttpResponse.error() as never) : response(200).json([oidc, ldap]);
+			}),
+			http.get('/workspaces', ({ response }) => response(200).json([makeWorkspace()])),
+			http.patch('/admin/identity-providers/{id}', ({ response }) => {
+				patches++;
+				return response(200).json({ ...oidc, enabled: false });
+			})
+		);
+		renderPage(IdentityPage, { me: makeMe(), url: '/settings/identity' });
+		await screen.findByText('Okta');
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
+		const dialog = within(await screen.findByRole('dialog', { name: 'Disable identity provider' }));
+		await fireEvent.click(dialog.getByRole('button', { name: 'Disable' }));
+		const alert = await screen.findByRole('alert');
+
+		await fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+
+		await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+		expect(patches).toBe(1);
+		expect(screen.getByText('Okta')).toBeTruthy();
+	});
+
 	it('says a connection test failed when the request does not answer', async () => {
 		baseHandlers();
 		server.use(

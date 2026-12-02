@@ -49,6 +49,7 @@
 
 	async function refresh() {
 		if (!retriever) return;
+		const id = retriever.id;
 		refreshing = true;
 		refreshError = '';
 		try {
@@ -67,7 +68,8 @@
 			await controller.done;
 			retriever = await getRetriever(workspaceId, retriever.id);
 		} catch (e) {
-			refreshError = apiErrorMessage(e);
+			// Only the retriever still on screen owns the message.
+			if (retrieverId === id) refreshError = apiErrorMessage(e);
 		} finally {
 			refreshing = false;
 		}
@@ -84,6 +86,8 @@
 		const id = retrieverId;
 		if (!workspaceId || !id) return;
 		retriever = null;
+		// An error from the retriever that was on screen is not this one's.
+		refreshError = '';
 		void load();
 	});
 </script>

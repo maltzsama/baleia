@@ -60,7 +60,8 @@
 			return (
 				u.name.toLowerCase().includes(q) ||
 				u.email.toLowerCase().includes(q) ||
-				u.status.toLowerCase().includes(q)
+				u.status.toLowerCase().includes(q) ||
+				userStatusLabel(u.status).toLowerCase().includes(q)
 			);
 		})
 	);

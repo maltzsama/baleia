@@ -3302,5 +3302,7 @@
 	"enum_import_created": "Criado",
 	"enum_import_updated": "Atualizado",
 	"enum_import_error": "Erro",
-	"workspace_catalogs_no_grant_response": "O servidor não devolveu o acesso concedido."
+	"workspace_catalogs_no_grant_response": "O servidor não devolveu o acesso concedido.",
+	"retrievers_retrieverform_could_not_load_destinations": "Não foi possível carregar os destinos",
+	"workspace_bi_refresh_failed": "Não foi possível atualizar o acesso a BI; o que você vê pode estar desatualizado."
 }

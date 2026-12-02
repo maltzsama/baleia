@@ -24,6 +24,9 @@
 	let error = $state('');
 	// A failed action or refresh is said above the list, which stays.
 	let actionError = $state('');
+	// A failed reload keeps the providers and offers to repeat only the read, never
+	// the action that already went through (#1250).
+	let reloadError = $state('');
 	let formOpen = $state(false);
 	let editing = $state<Detail | null>(null);
 	let deleteOpen = $state(false);
@@ -36,12 +39,13 @@
 
 	// With providers already on screen a failed reload must not remove them.
 	function fail(message: string) {
-		if (providers.length > 0) actionError = message;
+		if (providers.length > 0) reloadError = message;
 		else error = message;
 	}
 
 	async function load() {
 		actionError = '';
+		reloadError = '';
 		loading = true;
 		error = '';
 		try {
@@ -202,6 +206,16 @@
 			</div>
 			<Button variant="primary" onclick={openCreate}>{m.settings_identity_add_provider()}</Button>
 		</div>
+
+		{#if reloadError}
+			<div
+				class="mt-4 flex flex-wrap items-center gap-2 rounded-md border border-danger/40 bg-danger/5 px-3 py-2 text-[12px] text-danger"
+				role="alert"
+			>
+				<span>{reloadError}</span>
+				<Button size="sm" onclick={load}>{m.common_retry()}</Button>
+			</div>
+		{/if}
 
 		{#if actionError}
 			<p

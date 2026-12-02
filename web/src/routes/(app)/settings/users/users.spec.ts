@@ -104,6 +104,23 @@ describe('users settings', () => {
 		expect(screen.getByText('Alan Turing')).toBeTruthy();
 	});
 
+	// #1246: the status is searchable by the word the page shows, and by its code.
+	it('finds users by the translated status as well as the code', async () => {
+		baseHandlers();
+		setAppLocale('pt-BR');
+		renderPage(UsersPage, { me: makeMe(), url: '/settings/users' });
+		await screen.findByText('Grace Hopper');
+		const field = screen.getByRole('textbox');
+
+		await fireEvent.input(field, { target: { value: 'suspenso' } });
+		expect(screen.queryByText('Grace Hopper')).toBeNull();
+		expect(screen.getByText('Alan Turing')).toBeTruthy();
+
+		await fireEvent.input(field, { target: { value: 'active' } });
+		expect(screen.getByText('Grace Hopper')).toBeTruthy();
+		expect(screen.queryByText('Alan Turing')).toBeNull();
+	});
+
 	it('suspends after confirmation and sends the reason', async () => {
 		baseHandlers();
 		let body: unknown = null;

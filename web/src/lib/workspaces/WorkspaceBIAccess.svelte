@@ -70,9 +70,19 @@
 		return list;
 	});
 
+	// A failed first read replaces the section; a failed refresh keeps what was
+	// loaded, says the data may be stale and offers a retry (#1250).
+	let refreshError = $state('');
+
+	function failLoad(message: string) {
+		if (status) refreshError = message;
+		else error = message;
+	}
+
 	async function load() {
 		loading = true;
 		error = '';
+		refreshError = '';
 		try {
 			const [statusRes, keysRes, targetsRes] = await Promise.all([
 				client.GET('/workspaces/{id}/bi-status', { params: { path: { id: workspaceId } } }),
@@ -81,14 +91,14 @@
 			]);
 			const failed = statusRes.error ?? keysRes.error ?? targetsRes.error;
 			if (failed || !statusRes.data) {
-				error = apiErrorMessage(failed, m.workspace_bi_load_failed());
+				failLoad(apiErrorMessage(failed, m.workspace_bi_load_failed()));
 				return;
 			}
 			status = statusRes.data;
 			keys = keysRes.data ?? [];
 			targets = (targetsRes.data ?? []).filter((target) => canOpenInBI(target.engine_kind));
 		} catch (e) {
-			error = apiErrorMessage(e, m.workspace_bi_load_failed());
+			failLoad(apiErrorMessage(e, m.workspace_bi_load_failed()));
 		} finally {
 			loading = false;
 		}
@@ -214,6 +224,15 @@
 	{:else if error}
 		<ErrorState title={m.workspace_bi_load_failed()} message={error} onretry={load} />
 	{:else if status}
+		{#if refreshError}
+			<div
+				class="flex flex-wrap items-center gap-2 rounded-lg border border-danger/40 bg-bg-panel px-3 py-2 text-[12px] text-danger"
+				role="alert"
+			>
+				<span>{m.workspace_bi_refresh_failed()} {refreshError}</span>
+				<Button size="sm" onclick={load}>{m.common_retry()}</Button>
+			</div>
+		{/if}
 		{#if status.blocked_by.length > 0}
 			<ul
 				class="list-disc rounded-lg border border-amber-300 bg-bg-panel py-3 pl-8 pr-4 text-[12px] leading-[1.55] dark:border-amber-700"

@@ -218,6 +218,27 @@ describe('RetrieverForm failures', () => {
 		);
 	});
 
+	it('says the destinations could not be loaded, and retries to show them', async () => {
+		let failing = true;
+		server.use(
+			http.get('/workspaces/{id}/retrievers/destinations', ({ response }) =>
+				failing
+					? (HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 }) as never)
+					: response(200).json([destination()])
+			)
+		);
+		render(RetrieverForm, { props: { ondone: vi.fn() } });
+
+		expect(await screen.findByText('Could not load the destinations')).toBeTruthy();
+		// A failed read is not "no writable destination".
+		expect(screen.queryByText('No writable destination')).toBeNull();
+
+		failing = false;
+		await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		await waitFor(() => expect(screen.getByText(/trino · lake/)).toBeTruthy());
+		expect(screen.queryByText('Could not load the destinations')).toBeNull();
+	});
+
 	it('says why validating failed when the request does not answer', async () => {
 		server.use(
 			http.post('/workspaces/{id}/retrievers/validate', () => HttpResponse.error() as never)

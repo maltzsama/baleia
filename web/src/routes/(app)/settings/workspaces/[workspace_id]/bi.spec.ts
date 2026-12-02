@@ -152,6 +152,38 @@ describe('workspace BI access (#1100)', () => {
 		expect(await screen.findByText('No BI keys yet.')).toBeTruthy();
 	});
 
+	// #1250: a refresh that fails keeps what was loaded, says it may be stale and retries.
+	it('keeps the keys on screen when the list cannot be refreshed, and retries', async () => {
+		let keys = [makeBiKey()];
+		let failing = false;
+		server.use(
+			http.get('/workspaces/{id}/bi-keys', ({ response }) =>
+				failing
+					? (HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 }) as never)
+					: response(200).json(keys)
+			),
+			http.delete('/workspaces/{id}/bi-keys/{key_id}', ({ response }) => {
+				keys = [];
+				failing = true;
+				return response(204).empty();
+			})
+		);
+		renderPage(WorkspacePage, { me: makeMe(), url });
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Revoke' }));
+		const dialog = await screen.findByRole('dialog', { name: 'Revoke the BI key' });
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Revoke' }));
+
+		expect(await screen.findByText(/may be out of date/)).toBeTruthy();
+		// The section is still there, not replaced by a load error.
+		expect(screen.getByText('BI keys')).toBeTruthy();
+
+		failing = false;
+		await fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+		expect(await screen.findByText('No BI keys yet.')).toBeTruthy();
+		expect(screen.queryByText(/may be out of date/)).toBeNull();
+	});
+
 	it('shows the revoke failure inside the confirmation', async () => {
 		server.use(
 			http.delete('/workspaces/{id}/bi-keys/{key_id}', ({ response }) =>
