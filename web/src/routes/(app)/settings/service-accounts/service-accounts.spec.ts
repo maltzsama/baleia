@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
+import { delay } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { http, server } from '../../../../test/server';
 import { makeMe, makeWorkspace } from '../../../../test/factories';
@@ -60,5 +61,108 @@ describe('Settings · Service accounts (#653)', () => {
 		// #1020: a token says where it is used, too.
 		expect(screen.getByText('http://localhost:3000/api/v1')).toBeTruthy();
 		expect(screen.getByText(/curl -H 'X-Api-Key: bal_the-secret'/)).toBeTruthy();
+	});
+});
+
+// #1256: choosing another account starts its details from nothing.
+describe('Settings · Service accounts · switching accounts (#1256)', () => {
+	const other = {
+		...account,
+		id: '00000000-0000-0000-0000-0000000005a2',
+		name: 'Billing bot',
+		email: 'billing-bot@service-accounts.baleia.invalid'
+	};
+	const token = (id: string, name: string) => ({
+		id,
+		name,
+		key_prefix: 'bal_abcd',
+		expires_at: null,
+		created_at: '2026-01-01T00:00:00Z'
+	});
+
+	function serve(tokens: (accountId: string) => Promise<Response | unknown> | unknown) {
+		const revoked: string[] = [];
+		server.use(
+			http.get('/service-accounts', ({ response }) => response(200).json([account, other])),
+			http.get('/auth/providers', ({ response }) => response(200).json([])),
+			http.get('/workspaces', ({ response }) => response(200).json([makeWorkspace()])),
+			http.get('/service-accounts/{id}/tokens', async ({ params, response }) => {
+				const out = (await tokens(String(params.id))) as ReturnType<typeof token>[] | 'fail';
+				if (out === 'fail') {
+					return response(404).json({ code: 'not_found', message: 'gone' });
+				}
+				return response(200).json(out);
+			}),
+			http.delete('/service-accounts/{id}/tokens/{token_id}', ({ params, response }) => {
+				revoked.push(`${params.id}:${params.token_id}`);
+				return response(204).empty();
+			})
+		);
+		return revoked;
+	}
+
+	async function manage(name: string) {
+		const row = (await screen.findByText(name)).closest('tr') as HTMLElement;
+		await fireEvent.click(within(row).getByRole('button', { name: 'Manage' }));
+	}
+
+	it("clears the previous account's tokens, form and error and focuses the details", async () => {
+		serve((id) =>
+			id === account.id
+				? [token('00000000-0000-0000-0000-0000000005c1', 'token-of-reporting')]
+				: 'fail'
+		);
+		renderPage(ServiceAccountsPage, { me: makeMe() });
+
+		await manage('Reporting bot');
+		expect(await screen.findByText(/token-of-reporting/)).toBeTruthy();
+		await fireEvent.input(screen.getByLabelText('Token name'), { target: { value: 'half-typed' } });
+
+		await manage('Billing bot');
+
+		// Its tokens failed to load: the other account's list must not remain.
+		expect(await screen.findByRole('alert')).toBeTruthy();
+		expect(screen.queryByText(/token-of-reporting/)).toBeNull();
+		expect((screen.getByLabelText('Token name') as HTMLInputElement).value).toBe('');
+		const details = screen.getByRole('region', { name: 'Billing bot' });
+		await waitFor(() => expect(document.activeElement).toBe(details));
+	});
+
+	it("ignores the previous account's late token list", async () => {
+		serve(async (id) => {
+			if (id === account.id) await delay(250);
+			return [
+				token(
+					id === account.id
+						? '00000000-0000-0000-0000-0000000005c1'
+						: '00000000-0000-0000-0000-0000000005c2',
+					id === account.id ? 'token-of-reporting' : 'token-of-billing'
+				)
+			];
+		});
+		renderPage(ServiceAccountsPage, { me: makeMe() });
+
+		await manage('Reporting bot');
+		await manage('Billing bot');
+		expect(await screen.findByText(/token-of-billing/)).toBeTruthy();
+
+		await delay(400);
+		expect(screen.queryByText(/token-of-reporting/)).toBeNull();
+		expect(screen.getByText(/token-of-billing/)).toBeTruthy();
+	});
+
+	it('revokes a token through the account it was listed under', async () => {
+		const revoked = serve((id) =>
+			id === account.id ? [token('00000000-0000-0000-0000-0000000005c1', 'token-of-reporting')] : []
+		);
+		renderPage(ServiceAccountsPage, { me: makeMe() });
+		await manage('Reporting bot');
+		await fireEvent.click(await screen.findByRole('button', { name: 'Revoke token' }));
+		await screen.findByRole('dialog');
+
+		await manage('Billing bot');
+		// Choosing another account closes the pending revoke: nothing to confirm.
+		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+		expect(revoked).toEqual([]);
 	});
 });

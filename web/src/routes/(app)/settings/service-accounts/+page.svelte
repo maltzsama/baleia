@@ -2,13 +2,14 @@
 	// Baleia service accounts (#653): non-human principals agents and other
 	// clients sign in as. A global admin manages all of them; a workspace admin
 	// those created in their workspace. The server decides; this page follows.
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { m } from '$lib/paraglide/messages';
 	import { apiErrorMessage, client } from '$lib/api/client';
 	import type { components } from '$lib/api/schema';
 	import { canGlobal } from '$lib/authz/can';
 	import { authStore } from '$lib/stores/auth.svelte';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
+	import { createLatest } from '$lib/util/latest';
 	import Button from '$lib/ui/Button.svelte';
 	import EmptyState from '$lib/ui/EmptyState.svelte';
 	import ErrorState from '$lib/ui/ErrorState.svelte';
@@ -49,7 +50,14 @@
 	let secretOpen = $state(false);
 	let revokeOpen = $state(false);
 	let revoking = $state<Token | null>(null);
+	// The account the token being revoked belongs to: the revoke goes to it, not
+	// to whichever account is selected when the dialog is confirmed (#1256).
+	let revokingFor = $state('');
 	let deleteOpen = $state(false);
+	let tokensLoading = $state(false);
+	let details = $state<HTMLElement>();
+	// Only the answer for the account last chosen may fill the token list.
+	const tokenLoads = createLatest();
 
 	// Global admins manage every service account (users are theirs to manage).
 	const isAdmin = $derived(canGlobal(authStore.user, 'manage_users'));
@@ -123,36 +131,61 @@
 		}
 	}
 
+	// Choosing an account starts its details from nothing: the tokens, forms,
+	// errors and pending actions of the previous one never carry over, and the
+	// details take focus so the change is announced and reachable (#1256).
 	async function select(account: ServiceAccount) {
+		tokenLoads.cancel();
 		selected = account;
+		tokens = [];
+		tokenName = '';
 		tokenError = '';
+		revoking = null;
+		revokingFor = '';
+		revokeOpen = false;
+		deleteOpen = false;
 		providerId = account.identity_provider_id ?? '';
 		clientId = account.client_id ?? '';
+		void tick().then(() => {
+			details?.focus();
+			details?.scrollIntoView?.({ block: 'nearest' });
+		});
+		await loadTokens(account);
+	}
+
+	async function loadTokens(account: ServiceAccount) {
+		const current = tokenLoads.begin();
+		tokensLoading = true;
 		try {
 			const { data, error } = await client.GET('/service-accounts/{id}/tokens', {
 				params: { path: { id: account.id } }
 			});
 			if (error) throw error;
-			tokens = data ?? [];
+			if (current()) tokens = data ?? [];
 		} catch (e) {
-			tokenError = apiErrorMessage(e, m.service_accounts_load_failed());
+			if (current()) tokenError = apiErrorMessage(e, m.service_accounts_load_failed());
+		} finally {
+			if (current()) tokensLoading = false;
 		}
 	}
 
 	async function saveLink(event: SubmitEvent) {
 		event.preventDefault();
-		if (!selected) return;
+		const account = selected;
+		if (!account) return;
 		tokenError = '';
+		const stillSelected = () => selected?.id === account.id;
 		try {
 			const { data, error } = await client.PATCH('/service-accounts/{id}', {
-				params: { path: { id: selected.id } },
+				params: { path: { id: account.id } },
 				body: {
-					name: selected.name,
-					description: selected.description ?? null,
+					name: account.name,
+					description: account.description ?? null,
 					identity_provider_id: providerId || null,
 					client_id: providerId ? clientId.trim() : null
 				}
 			});
+			if (!stillSelected()) return;
 			if (error) {
 				tokenError = apiErrorMessage(error, m.service_accounts_save_failed());
 				return;
@@ -160,42 +193,51 @@
 			if (data) selected = data;
 			await load();
 		} catch (e) {
-			tokenError = apiErrorMessage(e, m.service_accounts_save_failed());
+			if (stillSelected()) tokenError = apiErrorMessage(e, m.service_accounts_save_failed());
 		}
 	}
 
 	async function issueToken(event: SubmitEvent) {
 		event.preventDefault();
-		if (!selected || !tokenName.trim()) return;
+		const account = selected;
+		if (!account || !tokenName.trim()) return;
 		tokenError = '';
+		const stillSelected = () => selected?.id === account.id;
 		try {
 			const { data, error } = await client.POST('/service-accounts/{id}/tokens', {
-				params: { path: { id: selected.id } },
+				params: { path: { id: account.id } },
 				body: { name: tokenName.trim() }
 			});
+			// A secret that was issued is shown whichever account is on screen now
+			// (FD8: shown once); the rest of the form follows the selection.
+			if (data) {
+				secret = data.secret;
+				secretOpen = true;
+			}
+			if (!stillSelected()) return;
 			if (error) {
 				tokenError = apiErrorMessage(error, m.service_accounts_save_failed());
 				return;
 			}
 			tokenName = '';
-			if (data) {
-				secret = data.secret;
-				secretOpen = true;
-			}
-			await select(selected);
+			await loadTokens(account);
 		} catch (e) {
-			tokenError = apiErrorMessage(e, m.service_accounts_save_failed());
+			if (stillSelected()) tokenError = apiErrorMessage(e, m.service_accounts_save_failed());
 		}
 	}
 
 	async function revoke() {
-		if (!selected || !revoking) return;
+		const token = revoking;
+		const accountId = revokingFor;
+		if (!token || !accountId) return;
 		const { error } = await client.DELETE('/service-accounts/{id}/tokens/{token_id}', {
-			params: { path: { id: selected.id, token_id: revoking.id } }
+			params: { path: { id: accountId, token_id: token.id } }
 		});
 		if (error) throw error;
+		if (selected?.id !== accountId) return;
 		revoking = null;
-		await select(selected);
+		revokingFor = '';
+		await loadTokens(selected);
 	}
 
 	async function remove() {
@@ -271,9 +313,16 @@
 	{/if}
 
 	{#if selected}
-		<section class="flex flex-col gap-3 rounded-lg border border-border bg-bg-panel p-3">
+		<section
+			bind:this={details}
+			tabindex="-1"
+			aria-labelledby="service-account-details-title"
+			class="flex flex-col gap-3 rounded-lg border border-border bg-bg-panel p-3 outline-none focus-visible:ring-2 focus-visible:ring-primary"
+		>
 			<div class="flex items-center justify-between gap-2">
-				<h2 class="text-[13px] font-semibold">{selected.name}</h2>
+				<h2 id="service-account-details-title" class="text-[13px] font-semibold">
+					{selected.name}
+				</h2>
 				<Button size="sm" variant="danger" onclick={() => (deleteOpen = true)}>
 					{m.service_accounts_delete()}
 				</Button>
@@ -305,7 +354,9 @@
 				</Button>
 			</form>
 			{#if tokenError}<p class="text-danger" role="alert">{tokenError}</p>{/if}
-			{#if tokens.length === 0}
+			{#if tokensLoading && tokens.length === 0}
+				<Skeleton height="2rem" />
+			{:else if tokens.length === 0}
 				<p class="text-slate-600 dark:text-slate-300">{m.service_accounts_no_tokens()}</p>
 			{:else}
 				<ul class="flex flex-col gap-1">
@@ -321,6 +372,7 @@
 								variant="ghost"
 								onclick={() => {
 									revoking = token;
+									revokingFor = selected?.id ?? '';
 									revokeOpen = true;
 								}}>{m.service_accounts_revoke()}</Button
 							>
