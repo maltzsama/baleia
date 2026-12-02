@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { Field, Int64, TimestampMillisecond, Utf8 } from 'apache-arrow';
+import {
+	DateDay,
+	DateMillisecond,
+	Field,
+	Int64,
+	TimestampMillisecond,
+	Utf8,
+	vectorFromArray
+} from 'apache-arrow';
 import {
 	cellText,
 	columnMeta,
@@ -42,8 +50,20 @@ describe('formatTimestamp', () => {
 });
 
 describe('formatDate', () => {
-	it('renders a day-based date', () => {
-		expect(formatDate(18262, 0)).toBe('2020-01-01');
+	// Values come out of real Arrow vectors, which return milliseconds for both
+	// date units (#1285).
+	it('renders a Date32 value read from an Arrow vector', () => {
+		const days = vectorFromArray([1577836800000], new DateDay());
+		expect(formatDate(days.get(0))).toBe('2020-01-01');
+	});
+
+	it('renders a Date64 value read from an Arrow vector', () => {
+		const millis = vectorFromArray([1577836800000], new DateMillisecond());
+		expect(formatDate(millis.get(0))).toBe('2020-01-01');
+	});
+
+	it('shows what it cannot read as it came', () => {
+		expect(formatDate('not a date')).toBe('not a date');
 	});
 });
 
