@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { m } from '$lib/paraglide/messages';
 	import { onMount } from 'svelte';
+	import { can } from '$lib/authz/can';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { watchWorkspace } from '$lib/stores/workspaceScope.svelte';
 	import { createLatest } from '$lib/util/latest';
@@ -22,6 +23,8 @@
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const spaces = $derived(savedQueries.spaces);
+	// A new metric goes into a space the caller can edit (#1230).
+	const mayCreate = $derived(spaces.some((space) => can(space, 'edit_content')));
 
 	let metrics = $state<SemanticMetric[]>([]);
 	let loading = $state(true);
@@ -82,9 +85,11 @@
 				{m.metrics_named_aggregations_over_one_table_rendered()}
 			</p>
 		</div>
-		<Button variant="primary" onclick={() => goto(resolve('/metrics/new'))}
-			>{m.common_new_metric()}</Button
-		>
+		{#if mayCreate}
+			<Button variant="primary" onclick={() => goto(resolve('/metrics/new'))}
+				>{m.common_new_metric()}</Button
+			>
+		{/if}
 	</div>
 
 	<div

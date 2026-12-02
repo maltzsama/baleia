@@ -3,7 +3,7 @@
 	import { m } from '$lib/paraglide/messages';
 	import { plural } from '$lib/i18n/plural';
 	import { authStore } from '$lib/stores/auth.svelte';
-	import { canGlobal } from '$lib/authz/can';
+	import { can, canGlobal } from '$lib/authz/can';
 	import { eachLimited } from '$lib/util/limit';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -315,9 +315,11 @@
 				{m.connections_providers_engines_catalogs_and_the_engines()}
 			</p>
 		</div>
-		<Button variant="primary" onclick={() => goto(resolve('/connections/new'))}>
-			{m.connections_new_connection()}
-		</Button>
+		{#if canGlobal(authStore.user, 'create_connection')}
+			<Button variant="primary" onclick={() => goto(resolve('/connections/new'))}>
+				{m.connections_new_connection()}
+			</Button>
+		{/if}
 	</div>
 
 	<div class="mb-5 flex items-center gap-2.5">
@@ -455,21 +457,25 @@
 					{/if}
 
 					<div class="mt-auto flex flex-wrap gap-1.5">
-						<Button
-							size="sm"
-							onclick={() => {
-								editing = connection;
-								editOpen = true;
-							}}>{m.connections_edit()}</Button
-						>
-						<Button
-							size="sm"
-							loading={testingId === connection.id}
-							onclick={() => test(connection)}
-						>
-							{m.connections_test()}
-						</Button>
-						{#if compatibleEngines(connection.type).length > 0}
+						{#if can(connection, 'update')}
+							<Button
+								size="sm"
+								onclick={() => {
+									editing = connection;
+									editOpen = true;
+								}}>{m.connections_edit()}</Button
+							>
+						{/if}
+						{#if can(connection, 'test')}
+							<Button
+								size="sm"
+								loading={testingId === connection.id}
+								onclick={() => test(connection)}
+							>
+								{m.connections_test()}
+							</Button>
+						{/if}
+						{#if can(connection, 'create_catalog') && compatibleEngines(connection.type).length > 0}
 							<Button size="sm" onclick={() => openAdd(connection)}
 								>{m.connections_add_catalog()}</Button
 							>
@@ -483,22 +489,24 @@
 						>
 							{m.connections_activity()}
 						</Button>
-						<span
-							title={ownEngines.length > 0 ? m.connections_delete_the_engine_first() : ''}
-							class="inline-flex"
-						>
-							<Button
-								size="sm"
-								variant="danger"
-								disabled={ownEngines.length > 0}
-								onclick={() => {
-									deleting = connection;
-									deleteOpen = true;
-								}}
+						{#if can(connection, 'delete')}
+							<span
+								title={ownEngines.length > 0 ? m.connections_delete_the_engine_first() : ''}
+								class="inline-flex"
 							>
-								{m.connections_delete()}
-							</Button>
-						</span>
+								<Button
+									size="sm"
+									variant="danger"
+									disabled={ownEngines.length > 0}
+									onclick={() => {
+										deleting = connection;
+										deleteOpen = true;
+									}}
+								>
+									{m.connections_delete()}
+								</Button>
+							</span>
+						{/if}
 					</div>
 				</article>
 			{/each}

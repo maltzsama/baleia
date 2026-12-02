@@ -71,3 +71,35 @@ describe('content search by keyboard', () => {
 		await waitFor(() => expect(asked).toEqual(['revenue']));
 	});
 });
+
+// #1230: creating a space needs the workspace's create_space action.
+describe('content page actions', () => {
+	function serve(actions: string[]) {
+		const ws = makeWorkspace({ id: WS, allowed_actions: actions as never });
+		workspaceStore.select(ws);
+		server.use(
+			http.get('/workspaces', ({ response }) => response(200).json([ws])),
+			http.get('/workspaces/{id}/spaces', ({ response }) =>
+				response(200).json([makeSpace({ name: 'General' })])
+			),
+			http.get('/workspaces/{id}/queries', ({ response }) => response(200).json([])),
+			http.get('/workspaces/{id}/folders', ({ response }) => response(200).json([]))
+		);
+	}
+
+	it('hides New space without create_space', async () => {
+		serve(['view']);
+		render(ContentPage);
+		await screen.findByText('General');
+
+		expect(screen.queryByRole('button', { name: 'New space' })).toBeNull();
+	});
+
+	it('shows New space with create_space', async () => {
+		serve(['view', 'create_space']);
+		render(ContentPage);
+		await screen.findByText('General');
+
+		expect(screen.getByRole('button', { name: 'New space' })).toBeTruthy();
+	});
+});

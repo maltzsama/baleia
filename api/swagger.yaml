@@ -1311,7 +1311,7 @@ components:
       type: string
       enum: [create_connection, create_workspace, create_shared_workspace, manage_users,
              manage_identity, view_all_audit, view_system, manage_assistant, manage_workload,
-             manage_data_policies]
+             manage_data_policies, view_all_queries]
     Features:
       type: object
       required: [agents, assistant, bi_gateway, retrievers]

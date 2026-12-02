@@ -27,9 +27,12 @@
 
 	let {
 		retriever = null,
+		readOnly = false,
 		ondone
 	}: {
 		retriever?: Retriever | null;
+		/** The caller may look but not change (#1230): the fields are inert and nothing saves. */
+		readOnly?: boolean;
 		ondone?: (saved: Retriever) => void;
 	} = $props();
 
@@ -203,7 +206,7 @@
 	}
 </script>
 
-<div class="flex flex-col gap-4">
+<fieldset disabled={readOnly} class="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
 	{#if loading}
 		<p class="text-[12px] text-slate-600 dark:text-slate-300">
 			{m.retrievers_retrieverform_loading_destinations()}
@@ -314,14 +317,16 @@
 		{#if shownError}
 			<ErrorPanel error={shownError} />
 		{/if}
-		<div class="flex justify-end gap-2">
-			<Button variant="primary" loading={saving} disabled={saving} onclick={save}>
-				{retriever
-					? m.retrievers_retrieverform_save_changes()
-					: m.retrievers_retrieverform_create_retriever()}
-			</Button>
-		</div>
+		{#if !readOnly}
+			<div class="flex justify-end gap-2">
+				<Button variant="primary" loading={saving} disabled={saving} onclick={save}>
+					{retriever
+						? m.retrievers_retrieverform_save_changes()
+						: m.retrievers_retrieverform_create_retriever()}
+				</Button>
+			</div>
+		{/if}
 	{/if}
-</div>
+</fieldset>
 
 <UnsavedChanges dirty={changes.dirty} />

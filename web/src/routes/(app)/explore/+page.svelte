@@ -20,6 +20,7 @@
 	import { poll, type PollController } from '$lib/util/poll';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { savedQueries } from '$lib/stores/savedQueries.svelte';
+	import { can } from '$lib/authz/can';
 	import { editor, type EditorTab } from '$lib/stores/editor.svelte';
 	import ResultsPanel from '$lib/components/ResultsPanel.svelte';
 	import SaveQueryDialog from '$lib/workbench/SaveQueryDialog.svelte';
@@ -530,9 +531,11 @@
 			<Skeleton class="h-24 w-full" />
 		{:else if models.length === 0}
 			<EmptyState title={m.explore_no_models()} description={m.explore_no_models_hint()}>
-				<Button variant="primary" onclick={() => goto(resolve('/models/new'))}>
-					{m.models_new()}
-				</Button>
+				{#if savedQueries.spaces.some((space) => can(space, 'edit_content'))}
+					<Button variant="primary" onclick={() => goto(resolve('/models/new'))}>
+						{m.models_new()}
+					</Button>
+				{/if}
 			</EmptyState>
 		{:else if !query.model}
 			<EmptyState title={m.explore_pick_a_model()} description={m.explore_pick_hint()} />

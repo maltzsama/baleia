@@ -5,6 +5,7 @@
 	import Sparkline from '$lib/monitoring/Sparkline.svelte';
 	import { downloadCsv, toCsv } from '$lib/util/csv';
 	import { onDestroy, onMount } from 'svelte';
+	import { canGlobal } from '$lib/authz/can';
 	import { authStore } from '$lib/stores/auth.svelte';
 	import { watchWorkspace } from '$lib/stores/workspaceScope.svelte';
 	import { createLatest } from '$lib/util/latest';
@@ -64,7 +65,10 @@
 	import { getEngineQueues, type EngineQueue } from '$lib/workload/admin';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
-	const isAdmin = $derived(authStore.user?.role === 'admin');
+	// Everyone's queries and the workload settings come from the global actions,
+	// never from the role (#1230).
+	const mayViewAllQueries = $derived(canGlobal(authStore.user, 'view_all_queries'));
+	const mayManageWorkload = $derived(canGlobal(authStore.user, 'manage_workload'));
 
 	let engines = $state<MonitoringEngine[]>([]);
 	let engineId = $state('');
@@ -1016,7 +1020,7 @@
 						>
 							{m.monitoring_engines()}
 						</h2>
-						{#if isAdmin}
+						{#if mayManageWorkload}
 							<a
 								class="text-[11px] font-semibold text-primary hover:underline"
 								href={resolve('/settings/workload')}>{m.monitoring_open_workload()}</a
@@ -1140,7 +1144,7 @@
 								return m.monitoring_mine();
 							}
 						},
-						...(isAdmin ? [{ value: 'all', label: m.monitoring_everyone() }] : [])
+						...(mayViewAllQueries ? [{ value: 'all', label: m.monitoring_everyone() }] : [])
 					]}
 					onchange={() => loadQueries()}
 				/>

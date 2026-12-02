@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { workspaceStore } from '$lib/stores/workspace.svelte';
 import { http, server } from '../../../test/server';
-import { makeWorkspace } from '../../../test/factories';
+import { makeSpace, makeWorkspace } from '../../../test/factories';
 import MetricsPage from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
@@ -35,5 +35,37 @@ describe('metrics search', () => {
 		await fireEvent.keyDown(field, { key: 'Enter' });
 
 		await waitFor(() => expect(asked).toEqual([null, 'revenue']));
+	});
+});
+
+// #1230: a new metric needs a space the user can edit.
+describe('metrics page actions', () => {
+	function serve(actions: string[]) {
+		server.use(
+			http.get('/workspaces', ({ response }) => response(200).json([makeWorkspace({ id: WS })])),
+			http.get('/workspaces/{id}/spaces', ({ response }) =>
+				response(200).json([makeSpace({ allowed_actions: actions as never })])
+			),
+			http.get('/workspaces/{id}/queries', ({ response }) => response(200).json([])),
+			http.get('/workspaces/{id}/folders', ({ response }) => response(200).json([])),
+			http.get('/workspaces/{id}/semantic/metrics', ({ response }) => response(200).json([]))
+		);
+	}
+
+	it('hides New metric when no space can be edited', async () => {
+		workspaceStore.select(makeWorkspace({ id: WS }));
+		serve(['view']);
+		render(MetricsPage);
+		await screen.findByText('No metrics');
+
+		expect(screen.queryByRole('button', { name: 'New metric' })).toBeNull();
+	});
+
+	it('shows New metric when a space can be edited', async () => {
+		workspaceStore.select(makeWorkspace({ id: WS }));
+		serve(['view', 'edit_content']);
+		render(MetricsPage);
+
+		expect(await screen.findByRole('button', { name: 'New metric' })).toBeTruthy();
 	});
 });

@@ -795,9 +795,11 @@
 						<p class="mt-2 font-mono text-[11px] text-danger">{catalog.metadata_sync_error_code}</p>
 					{/if}
 					<div class="mt-3">
-						<Button loading={syncing} disabled={syncing} onclick={syncNow}
-							>{m.catalogs_detail_sync_now()}</Button
-						>
+						{#if can(catalog, 'sync_metadata')}
+							<Button loading={syncing} disabled={syncing} onclick={syncNow}
+								>{m.catalogs_detail_sync_now()}</Button
+							>
+						{/if}
 						{#if syncError}
 							<p class="mt-2 text-[11px] text-danger" role="alert">{syncError}</p>
 						{/if}
@@ -809,7 +811,9 @@
 				<p class="text-[12px] text-slate-600 dark:text-slate-300">
 					{m.catalogs_detail_adopted_and_native_bindings_are_read()}
 				</p>
-				<Button variant="primary" onclick={openAdd}>{m.catalogs_detail_add_binding()}</Button>
+				{#if can(catalog, 'create_binding')}
+					<Button variant="primary" onclick={openAdd}>{m.catalogs_detail_add_binding()}</Button>
+				{/if}
 			</div>
 			{#if bindings.length === 0}
 				<EmptyState
@@ -870,22 +874,31 @@
 								</div>
 								{#if binding.mode === 'managed'}
 									<div class="flex flex-wrap gap-1.5">
-										<Button size="sm" onclick={() => retry(binding)}
-											>{m.catalogs_detail_re_apply()}</Button
-										>
-										<Button size="sm" onclick={() => openEdit(binding)}
-											>{m.catalogs_detail_edit()}</Button
-										>
-										<Button
-											size="sm"
-											onclick={() =>
-												binding.enabled ? askBinding('disable', binding) : enableBinding(binding)}
-										>
-											{binding.enabled ? m.catalogs_detail_disable() : m.catalogs_detail_enable()}
-										</Button>
-										<Button size="sm" variant="danger" onclick={() => askBinding('delete', binding)}
-											>{m.catalogs_detail_delete()}</Button
-										>
+										{#if can(binding, 'sync')}
+											<Button size="sm" onclick={() => retry(binding)}
+												>{m.catalogs_detail_re_apply()}</Button
+											>
+										{/if}
+										{#if can(binding, 'update')}
+											<Button size="sm" onclick={() => openEdit(binding)}
+												>{m.catalogs_detail_edit()}</Button
+											>
+											<Button
+												size="sm"
+												onclick={() =>
+													binding.enabled ? askBinding('disable', binding) : enableBinding(binding)}
+											>
+												{binding.enabled ? m.catalogs_detail_disable() : m.catalogs_detail_enable()}
+											</Button>
+										{/if}
+										{#if can(binding, 'delete')}
+											<Button
+												size="sm"
+												variant="danger"
+												onclick={() => askBinding('delete', binding)}
+												>{m.catalogs_detail_delete()}</Button
+											>
+										{/if}
 									</div>
 								{/if}
 							</div>
@@ -924,9 +937,11 @@
 				<p class="text-[12px] text-slate-600 dark:text-slate-300">
 					{m.catalogs_detail_every_pass_reads_namespaces_tables_and()}
 				</p>
-				<Button loading={syncing} disabled={syncing} onclick={syncNow}
-					>{m.catalogs_detail_sync_now()}</Button
-				>
+				{#if can(catalog, 'sync_metadata')}
+					<Button loading={syncing} disabled={syncing} onclick={syncNow}
+						>{m.catalogs_detail_sync_now()}</Button
+					>
+				{/if}
 			</div>
 			{#if syncError}
 				<p class="mb-2 text-[11px] text-danger" role="alert">{syncError}</p>

@@ -448,3 +448,32 @@ describe('model editor leaving', () => {
 		expect(leave()).toHaveBeenCalledOnce();
 	});
 });
+
+// #1230: creating or migrating a model needs a space the user can edit.
+describe('models page actions', () => {
+	beforeEach(() => {
+		workspaceStore.select(makeWorkspace({ id: WS }));
+	});
+
+	it('hides New model and Migrate when no space can be edited', async () => {
+		baseHandlers();
+		server.use(
+			http.get('/workspaces/{id}/spaces', ({ response }) =>
+				response(200).json([makeSpace({ allowed_actions: ['view'] })])
+			)
+		);
+		render(ModelsPage);
+		await screen.findByText('Orders');
+
+		expect(screen.queryByRole('button', { name: 'New model' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Migrate v1 metrics' })).toBeNull();
+		expect(screen.getByRole('button', { name: 'Search glossary' })).toBeTruthy();
+	});
+
+	it('shows them when a space can be edited', async () => {
+		baseHandlers();
+		render(ModelsPage);
+
+		expect(await screen.findByRole('button', { name: 'New model' })).toBeTruthy();
+	});
+});

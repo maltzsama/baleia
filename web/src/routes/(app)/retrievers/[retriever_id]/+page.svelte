@@ -3,6 +3,7 @@
 	import { m } from '$lib/paraglide/messages';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
+	import { can } from '$lib/authz/can';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import RetrieverForm from '$lib/retrievers/RetrieverForm.svelte';
 	import {
@@ -104,9 +105,11 @@
 			</div>
 			<div class="flex items-center gap-2">
 				<StatusBadge kind="retriever" status={retriever.status} />
-				<Button loading={refreshing} disabled={refreshing} onclick={refresh}
-					>{m.retrievers_detail_refresh_now()}</Button
-				>
+				{#if can(retriever, 'refresh')}
+					<Button loading={refreshing} disabled={refreshing} onclick={refresh}
+						>{m.retrievers_detail_refresh_now()}</Button
+					>
+				{/if}
 			</div>
 		</div>
 
@@ -124,6 +127,7 @@
 		<div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
 			<RetrieverForm
 				{retriever}
+				readOnly={!can(retriever, 'update')}
 				ondone={(saved) => {
 					retriever = saved;
 					void load();

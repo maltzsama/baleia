@@ -164,6 +164,25 @@ describe('monitoring page', () => {
 		expect(within(rows[1]).getByText('SELECT slow')).toBeTruthy();
 	});
 
+	// #1230: everyone's queries follow view_all_queries, never the role.
+	it.each([
+		['view_all_queries', true],
+		['create_connection', false]
+	])('offers Everyone with %s: %s, whatever the role says', async (action, offered) => {
+		authStore.set(makeMe({ role: 'admin', global_actions: [action] as never }));
+		server.use(
+			http.get('/engines/{id}/monitoring/queries', ({ response }) =>
+				response(200).json({ items: [] })
+			)
+		);
+		render(MonitoringPage);
+
+		await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+		const scope = (await screen.findByLabelText('Scope')) as HTMLSelectElement;
+
+		expect([...scope.options].some((option) => option.text === 'Everyone')).toBe(offered);
+	});
+
 	it('marks a read-only catalog and disables its maintenance buttons (#996)', async () => {
 		const RO = '00000000-0000-0000-0000-0000000000a1';
 		const RW = '00000000-0000-0000-0000-0000000000b1';

@@ -8,6 +8,7 @@
 	import { goto } from '$app/navigation';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { savedQueries } from '$lib/stores/savedQueries.svelte';
+	import { can } from '$lib/authz/can';
 	import { definitionOf, listModels, type SemanticModel } from '$lib/semantic/explore';
 	import MigrateV1Dialog from '$lib/semantic/MigrateV1Dialog.svelte';
 	import Badge from '$lib/ui/Badge.svelte';
@@ -21,6 +22,8 @@
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const spaces = $derived(savedQueries.spaces);
+	// Models live in a space the caller can edit (#1230).
+	const mayCreate = $derived(spaces.some((space) => can(space, 'edit_content')));
 
 	let models = $state<SemanticModel[]>([]);
 	let loading = $state(true);
@@ -96,11 +99,15 @@
 		</div>
 		<div class="flex gap-2">
 			<Button onclick={() => goto(resolve('/models/glossary'))}>{m.search_glossary_title()}</Button>
-			<Button onclick={() => (migrateOpen = true)}>{m.models_migrate_button()}</Button>
+			{#if mayCreate}
+				<Button onclick={() => (migrateOpen = true)}>{m.models_migrate_button()}</Button>
+			{/if}
 			<Button onclick={() => goto(resolve('/explore'))}>{m.models_open_explore()}</Button>
-			<Button variant="primary" onclick={() => goto(resolve('/models/new'))}
-				>{m.models_new()}</Button
-			>
+			{#if mayCreate}
+				<Button variant="primary" onclick={() => goto(resolve('/models/new'))}
+					>{m.models_new()}</Button
+				>
+			{/if}
 		</div>
 	</div>
 

@@ -754,6 +754,7 @@ const (
 	ManageUsers           GlobalAction = "manage_users"
 	ManageWorkload        GlobalAction = "manage_workload"
 	ViewAllAudit          GlobalAction = "view_all_audit"
+	ViewAllQueries        GlobalAction = "view_all_queries"
 	ViewSystem            GlobalAction = "view_system"
 )
 

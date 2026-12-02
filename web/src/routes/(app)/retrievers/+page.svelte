@@ -7,6 +7,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { authStore } from '$lib/stores/auth.svelte';
+	import { can } from '$lib/authz/can';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { toasts } from '$lib/ui/toast.svelte';
 	import Button from '$lib/ui/Button.svelte';
@@ -26,6 +27,8 @@
 	} from '$lib/retrievers/client';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
+	// Retrievers are workspace content: creating one needs edit_content (#1230).
+	const mayCreate = $derived(can(workspaceStore.current, 'edit_content'));
 	const enabled = $derived(authStore.user?.features?.retrievers ?? false);
 
 	let retrievers = $state<Retriever[]>([]);
@@ -126,7 +129,7 @@
 				{m.common_run_a_select_on_a_schedule_and_keep_the_re()}
 			</p>
 		</div>
-		{#if enabled}
+		{#if enabled && mayCreate}
 			<Button variant="primary" onclick={() => goto(resolve('/retrievers/new'))}>
 				{m.common_new_retriever()}
 			</Button>
@@ -151,9 +154,11 @@
 			title={m.retrievers_no_retrievers()}
 			description={m.retrievers_a_retriever_needs_a_destination_an()}
 		>
-			<Button variant="primary" onclick={() => goto(resolve('/retrievers/new'))}>
-				{m.retrievers_new_retriever()}
-			</Button>
+			{#if mayCreate}
+				<Button variant="primary" onclick={() => goto(resolve('/retrievers/new'))}>
+					{m.retrievers_new_retriever()}
+				</Button>
+			{/if}
 		</EmptyState>
 	{:else}
 		<div class="overflow-x-auto rounded-lg border border-border bg-bg-panel">
@@ -232,34 +237,42 @@
 							</td>
 							<td class="px-3 py-2">
 								<div class="flex flex-wrap justify-end gap-1">
-									<Button
-										size="sm"
-										loading={busyId === retriever.id}
-										disabled={busyId === retriever.id}
-										onclick={() => refresh(retriever)}
-									>
-										{m.retrievers_refresh_now()}
-									</Button>
-									<Button
-										size="sm"
-										disabled={busyId === retriever.id}
-										onclick={() => togglePause(retriever)}
-									>
-										{retriever.status === 'paused' ? m.retrievers_resume() : m.retrievers_pause()}
-									</Button>
-									<Button size="sm" onclick={() => goto(resolve(`/retrievers/${retriever.id}`))}>
-										{m.retrievers_edit()}
-									</Button>
-									<Button
-										size="sm"
-										variant="danger"
-										onclick={() => {
-											deleting = retriever;
-											deleteOpen = true;
-										}}
-									>
-										{m.retrievers_delete()}
-									</Button>
+									{#if can(retriever, 'refresh')}
+										<Button
+											size="sm"
+											loading={busyId === retriever.id}
+											disabled={busyId === retriever.id}
+											onclick={() => refresh(retriever)}
+										>
+											{m.retrievers_refresh_now()}
+										</Button>
+									{/if}
+									{#if can(retriever, 'pause')}
+										<Button
+											size="sm"
+											disabled={busyId === retriever.id}
+											onclick={() => togglePause(retriever)}
+										>
+											{retriever.status === 'paused' ? m.retrievers_resume() : m.retrievers_pause()}
+										</Button>
+									{/if}
+									{#if can(retriever, 'update')}
+										<Button size="sm" onclick={() => goto(resolve(`/retrievers/${retriever.id}`))}>
+											{m.retrievers_edit()}
+										</Button>
+									{/if}
+									{#if can(retriever, 'delete')}
+										<Button
+											size="sm"
+											variant="danger"
+											onclick={() => {
+												deleting = retriever;
+												deleteOpen = true;
+											}}
+										>
+											{m.retrievers_delete()}
+										</Button>
+									{/if}
 								</div>
 							</td>
 						</tr>

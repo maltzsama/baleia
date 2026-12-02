@@ -5021,7 +5021,7 @@ export interface components {
          */
         WorkspaceAllowedAction: "view" | "update" | "delete" | "manage_grants" | "set_defaults" | "run" | "create_space" | "edit_content" | "manage_members";
         /** @enum {string} */
-        GlobalAction: "create_connection" | "create_workspace" | "create_shared_workspace" | "manage_users" | "manage_identity" | "view_all_audit" | "view_system" | "manage_assistant" | "manage_workload" | "manage_data_policies";
+        GlobalAction: "create_connection" | "create_workspace" | "create_shared_workspace" | "manage_users" | "manage_identity" | "view_all_audit" | "view_system" | "manage_assistant" | "manage_workload" | "manage_data_policies" | "view_all_queries";
         Features: {
             agents: boolean;
             assistant: boolean;
