@@ -6,6 +6,7 @@ import { page } from '$app/state';
 import * as connections from '$lib/connections/api';
 import { http, server } from '../../../../test/server';
 import {
+	asViewer,
 	makeBindingSupport,
 	makeConnection,
 	makeEngine,
@@ -223,5 +224,28 @@ describe('connection detail multi-output catalogs', () => {
 		expect(sent).toHaveLength(2);
 		expect(new Set(sent).size).toBe(2);
 		for (const name of sent) expect(name).toMatch(/^[a-z][a-z0-9_]{0,61}$/);
+	});
+});
+
+// #1230: the connection page offers what the connection's allowed_actions list.
+describe('connection detail actions', () => {
+	beforeEach(() => {
+		page.url.pathname = `/connections/${CONNECTION}`;
+		localStorage.clear();
+		mockApi();
+	});
+
+	it('hides Test, Delete and Add catalog from a view-only user', async () => {
+		server.use(
+			http.get('/catalog-connections/{id}', ({ response }) =>
+				response(200).json(asViewer(makeConnection({ id: CONNECTION, name: 'stream' })))
+			)
+		);
+		renderPage(ConnectionDetailPage, { me: makeMe(), url: `/connections/${CONNECTION}` });
+		await screen.findByText('stream');
+
+		for (const name of ['Test', 'Delete', 'Add catalog']) {
+			expect(screen.queryByRole('button', { name })).toBeNull();
+		}
 	});
 });

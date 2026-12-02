@@ -270,7 +270,9 @@ func (h *AuthHandlers) GetMe(ctx context.Context, request GetMeRequestObject) (G
 }
 
 // features are the navigation flags of /auth/me (#104). Agents exist when
-// BALEIA_AGENTS_ENABLED is on; the assistant (#62) does not exist yet;
+// BALEIA_AGENTS_ENABLED is on; Assistant is deprecated and stays false: whether
+// the assistant is on is GET /assistant/status and who may configure it is the
+// manage_assistant global action, so neither depends on this flag (#1237);
 // retrievers exist when a Trino engine can host their destination (an enabled
 // Iceberg catalog); BI files exist when the gateway has a public URL (#713).
 func (h *core) features(ctx context.Context) Features {
@@ -296,7 +298,7 @@ func (h *core) globalActions(ctx context.Context, p authz.Principal) []GlobalAct
 	}
 	acts = append(acts, CreateWorkspace)
 	if p.IsAdmin() {
-		return append(acts, CreateSharedWorkspace, ManageUsers, ManageIdentity, ViewAllAudit, ViewSystem, ManageAssistant, ManageWorkload, ManageDataPolicies)
+		return append(acts, CreateSharedWorkspace, ManageUsers, ManageIdentity, ViewAllAudit, ViewSystem, ManageAssistant, ManageWorkload, ManageDataPolicies, ViewAllQueries)
 	}
 	if h.access.OwnsTeam(ctx, p.UserID) {
 		acts = append(acts, CreateSharedWorkspace)

@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { workspaceStore } from '$lib/stores/workspace.svelte';
 import { http, server } from '../../../test/server';
-import { makeSpace, makeWorkspace } from '../../../test/factories';
+import { makeMe, makeSpace, makeWorkspace } from '../../../test/factories';
+import { renderPage } from '../../../test/render';
 import ContentPage from './+page.svelte';
 
 const WS = '00000000-0000-0000-0000-000000000001';
@@ -69,5 +70,37 @@ describe('content search by keyboard', () => {
 		await fireEvent.keyDown(field, { key: 'Enter' });
 
 		await waitFor(() => expect(asked).toEqual(['revenue']));
+	});
+});
+
+// #1230: creating a space needs the workspace's create_space action.
+describe('content page actions', () => {
+	function serve(actions: string[]) {
+		const ws = makeWorkspace({ id: WS, allowed_actions: actions as never });
+		workspaceStore.select(ws);
+		server.use(
+			http.get('/workspaces', ({ response }) => response(200).json([ws])),
+			http.get('/workspaces/{id}/spaces', ({ response }) =>
+				response(200).json([makeSpace({ name: 'General' })])
+			),
+			http.get('/workspaces/{id}/queries', ({ response }) => response(200).json([])),
+			http.get('/workspaces/{id}/folders', ({ response }) => response(200).json([]))
+		);
+	}
+
+	it('hides New space without create_space', async () => {
+		serve(['view']);
+		renderPage(ContentPage, { me: makeMe(), url: '/content' });
+		await screen.findByText('General');
+
+		expect(screen.queryByRole('button', { name: 'New space' })).toBeNull();
+	});
+
+	it('shows New space with create_space', async () => {
+		serve(['view', 'create_space']);
+		renderPage(ContentPage, { me: makeMe(), url: '/content' });
+		await screen.findByText('General');
+
+		expect(screen.getByRole('button', { name: 'New space' })).toBeTruthy();
 	});
 });

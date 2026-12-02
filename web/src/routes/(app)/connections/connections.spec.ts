@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+	asViewer,
 	makeBindingSupport,
 	makeCatalog,
 	makeCatalogBinding,
@@ -293,5 +294,37 @@ describe('connections page multi-output catalogs', () => {
 		expect(sent).toHaveLength(2);
 		expect(new Set(sent).size).toBe(2);
 		for (const name of sent) expect(name).toMatch(/^[a-z][a-z0-9_]{0,61}$/);
+	});
+});
+
+// #1230: the cards offer what each connection's allowed_actions list, and
+// New connection follows the create_connection global action.
+describe('connections page actions', () => {
+	beforeEach(() => {
+		mockApi();
+		authStore.set(makeMe({ global_actions: [] }));
+	});
+
+	it('shows a view-only user the connection with Activity only', async () => {
+		server.use(
+			http.get('/catalog-connections', ({ response }) =>
+				response(200).json([asViewer(makeConnection({ id: CONNECTION, name: 'Warehouse' }))])
+			)
+		);
+		render(ConnectionsPage);
+		await screen.findByText('Warehouse');
+
+		for (const name of ['Edit', 'Test', 'Add catalog', 'Delete', 'New connection']) {
+			expect(screen.queryByRole('button', { name })).toBeNull();
+		}
+		expect(screen.getByRole('button', { name: 'Activity' })).toBeTruthy();
+	});
+
+	it('offers New connection to a user with create_connection', async () => {
+		authStore.set(makeMe({ global_actions: ['create_connection'] }));
+		render(ConnectionsPage);
+		await screen.findByText('Warehouse');
+
+		expect(screen.getByRole('button', { name: 'New connection' })).toBeTruthy();
 	});
 });

@@ -42,7 +42,7 @@ function summary(
 	return {
 		...makeCatalog({ id, name: id === OLD ? 'old catalog' : 'current catalog' }),
 		origin: 'source' as const,
-		allowed_actions: ['view', 'grant', 'delete'],
+		allowed_actions: ['view', 'grant', 'delete', 'sync_metadata', 'create_binding'],
 		provider_kind: 'testdb',
 		bindings: [],
 		needs_attention: false,
@@ -758,4 +758,40 @@ it('asks for a workspace when Grant is pressed without one, then grants the chos
 	expect(within(dialog).queryByRole('alert')).toBeNull();
 	await fireEvent.click(grant);
 	await waitFor(() => expect(granted).toEqual([{ catalog_id: OLD }]));
+});
+
+// #1230: binding and sync actions follow the actions of the catalog and of each binding.
+it('hides Sync now, Add binding and the binding actions from a view-only user', async () => {
+	page.url.search = '?tab=bindings';
+	server.use(
+		http.get('/catalogs/{catalog_id}', ({ response }) =>
+			response(200).json(summary(OLD, { allowed_actions: ['view'] }))
+		),
+		http.get('/catalogs/{id}/bindings', ({ response }) =>
+			response(200).json([
+				makeCatalogBinding({ id: 'b1', catalog_id: OLD, allowed_actions: ['view'] })
+			])
+		)
+	);
+	renderPage(CatalogDetailPage);
+	await screen.findByRole('heading', { name: 'old catalog' });
+	await screen.findByRole('tab', { name: 'Bindings', selected: true });
+
+	for (const name of ['Add binding', 'Re-apply', 'Edit', 'Disable', 'Delete', 'Sync now']) {
+		expect(screen.queryByRole('button', { name })).toBeNull();
+	}
+});
+
+it('offers Add binding and the binding actions to a user who has them', async () => {
+	page.url.search = '?tab=bindings';
+	server.use(
+		http.get('/catalogs/{catalog_id}', ({ response }) => response(200).json(summary(OLD))),
+		http.get('/catalogs/{id}/bindings', ({ response }) =>
+			response(200).json([makeCatalogBinding({ id: 'b1', catalog_id: OLD })])
+		)
+	);
+	renderPage(CatalogDetailPage);
+
+	expect(await screen.findByRole('button', { name: 'Add binding' })).toBeTruthy();
+	expect(await screen.findByRole('button', { name: 'Re-apply' })).toBeTruthy();
 });

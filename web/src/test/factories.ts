@@ -51,7 +51,15 @@ export function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
 		created_at: '2026-01-01T00:00:00Z',
 		updated_at: '2026-01-01T00:00:00Z',
 		bi_enabled: true,
-		allowed_actions: ['view', 'update', 'delete', 'manage_grants', 'set_defaults'],
+		allowed_actions: [
+			'view',
+			'update',
+			'delete',
+			'manage_grants',
+			'set_defaults',
+			'create_space',
+			'edit_content'
+		],
 		...overrides
 	};
 }
@@ -84,6 +92,7 @@ export function makeSpace(overrides: Partial<Space> = {}): Space {
 		default_role: 'editor',
 		is_default: true,
 		my_role: 'manager',
+		allowed_actions: ['view', 'edit_content'],
 		created_by: null,
 		created_at: '2026-01-01T00:00:00Z',
 		updated_at: '2026-01-01T00:00:00Z',
@@ -126,7 +135,7 @@ export function makeEngine(overrides: Partial<Engine> = {}): Engine {
 		enabled: true,
 		data_policies: false,
 		created_at: '2026-01-01T00:00:00Z',
-		allowed_actions: ['view', 'update', 'delete'],
+		allowed_actions: ['view', 'update', 'delete', 'test', 'reconcile', 'bind_into'],
 		...overrides
 	} as Engine;
 }
@@ -355,7 +364,7 @@ export function makeConnection(overrides: Partial<CatalogConnection> = {}): Cata
 		credentials_read_only: false,
 		created_at: '2026-01-01T00:00:00Z',
 		updated_at: '2026-01-01T00:00:00Z',
-		allowed_actions: ['view', 'update', 'delete'],
+		allowed_actions: ['view', 'update', 'delete', 'test', 'create_catalog'],
 		...overrides
 	};
 }
@@ -379,7 +388,15 @@ export function makeCatalog(overrides: Partial<Catalog> = {}): Catalog {
 		discoverable: false,
 		metadata_sync_status: 'finished',
 		metadata_synced_at: '2026-01-01T00:00:00Z',
-		allowed_actions: ['view', 'update', 'delete'],
+		allowed_actions: [
+			'view',
+			'browse',
+			'update',
+			'delete',
+			'sync_metadata',
+			'grant',
+			'create_binding'
+		],
 		...overrides
 	};
 }
@@ -395,7 +412,7 @@ export function makeCatalogBinding(overrides: Partial<CatalogBinding> = {}): Cat
 		enabled: true,
 		lifecycle_state: 'active',
 		sync_status: 'synced',
-		allowed_actions: ['view', 'update', 'delete'],
+		allowed_actions: ['view', 'update', 'delete', 'sync'],
 		...overrides
 	};
 }

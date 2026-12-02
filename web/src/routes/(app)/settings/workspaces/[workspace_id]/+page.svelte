@@ -57,6 +57,7 @@
 
 	const canEdit = $derived(!!ws?.allowed_actions?.includes('update'));
 	const canDelete = $derived(!!ws?.allowed_actions?.includes('delete'));
+	const canSetDefaults = $derived(!!ws?.allowed_actions?.includes('set_defaults'));
 	const canManageGrants = $derived(!!ws?.allowed_actions?.includes('manage_grants'));
 	const currentTarget = $derived(targets.find((target) => target.is_default));
 
@@ -406,6 +407,7 @@
 					<Select
 						label={m.settings_workspaces_detail_default_target()}
 						bind:value={targetBindingId}
+						disabled={!canSetDefaults}
 						options={[
 							{ value: '', label: m.settings_workspaces_no_default_the_only_target_applies() },
 							...targets.map((target) => ({
@@ -417,29 +419,32 @@
 					<Input
 						label={m.settings_workspaces_detail_default_schema()}
 						bind:value={targetSchema}
+						disabled={!canSetDefaults}
 						class="font-mono"
 					/>
 					{#if targetError}<p class="text-danger" role="alert">{targetError}</p>{/if}
-					<div class="flex justify-end gap-2">
-						<Button
-							onclick={() => {
-								targetBindingId = '';
-								targetSchema = '';
-								void saveTarget();
-							}}
-							disabled={targetSaving}
-						>
-							{m.settings_workspaces_detail_clear()}
-						</Button>
-						<Button
-							variant="primary"
-							loading={targetSaving}
-							disabled={targetSaving}
-							onclick={saveTarget}
-						>
-							{m.settings_workspaces_detail_save()}
-						</Button>
-					</div>
+					{#if canSetDefaults}
+						<div class="flex justify-end gap-2">
+							<Button
+								onclick={() => {
+									targetBindingId = '';
+									targetSchema = '';
+									void saveTarget();
+								}}
+								disabled={targetSaving}
+							>
+								{m.settings_workspaces_detail_clear()}
+							</Button>
+							<Button
+								variant="primary"
+								loading={targetSaving}
+								disabled={targetSaving}
+								onclick={saveTarget}
+							>
+								{m.settings_workspaces_detail_save()}
+							</Button>
+						</div>
+					{/if}
 				</div>
 			</div>
 		{:else if tab === 'catalogs'}
@@ -506,13 +511,15 @@
 									<td class="px-3 py-1.5">{grant.catalog_name ?? grant.catalog_id}</td>
 									<td class="px-3 py-1.5"><RelativeTime at={grant.granted_at} /></td>
 									<td class="px-3 py-1.5 text-right">
-										<button
-											type="button"
-											class="text-danger hover:underline"
-											onclick={() => openRevoke(grant)}
-										>
-											{m.settings_workspaces_detail_revoke()}
-										</button>
+										{#if canManageGrants}
+											<button
+												type="button"
+												class="text-danger hover:underline"
+												onclick={() => openRevoke(grant)}
+											>
+												{m.settings_workspaces_detail_revoke()}
+											</button>
+										{/if}
 									</td>
 								</tr>
 							{/each}

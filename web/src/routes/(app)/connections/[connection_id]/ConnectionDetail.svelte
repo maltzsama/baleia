@@ -3,6 +3,7 @@
 	import { m } from '$lib/paraglide/messages';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { can } from '$lib/authz/can';
 	import { resolve } from '$app/paths';
 	import ActivityPanel from '$lib/audit/ActivityPanel.svelte';
 	import {
@@ -226,12 +227,16 @@
 				</p>
 			</div>
 			<div class="flex flex-wrap gap-2">
-				<Button loading={testing} disabled={testing} onclick={runTest}
-					>{m.connections_detail_test()}</Button
-				>
-				<Button variant="danger" onclick={() => (deleteOpen = true)}
-					>{m.connections_detail_delete()}</Button
-				>
+				{#if can(conn, 'test')}
+					<Button loading={testing} disabled={testing} onclick={runTest}
+						>{m.connections_detail_test()}</Button
+					>
+				{/if}
+				{#if can(conn, 'delete')}
+					<Button variant="danger" onclick={() => (deleteOpen = true)}
+						>{m.connections_detail_delete()}</Button
+					>
+				{/if}
 			</div>
 		</div>
 
@@ -270,7 +275,7 @@
 				</div>
 				<div class="mt-4 flex items-center justify-between">
 					<p class="text-[11px] font-semibold">{m.connections_detail_catalog_source()}</p>
-					{#if support && support.connectors.length > 0}
+					{#if support && support.connectors.length > 0 && can(conn, 'create_catalog')}
 						<Button size="sm" onclick={openCatalog}>{m.connections_detail_add_catalog()}</Button>
 					{/if}
 				</div>

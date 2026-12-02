@@ -3,7 +3,7 @@ import { delay } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from '$app/state';
 import { http, server } from '../../../../test/server';
-import { makeEngine, makeMe } from '../../../../test/factories';
+import { asViewer, makeEngine, makeMe } from '../../../../test/factories';
 import { renderPage } from '../../../../test/render';
 import EngineDetailPage from './+page.svelte';
 
@@ -122,5 +122,56 @@ describe('engine detail when the engine changes (#1223)', () => {
 		await delay(450);
 		await waitFor(() => expect(screen.queryByText('engine-a')).toBeNull());
 		expect(screen.getByText('engine-b')).toBeTruthy();
+	});
+});
+
+// #1230: an engine page offers what allowed_actions lists, nothing else.
+describe('engine detail actions (#1230)', () => {
+	beforeEach(() => {
+		localStorage.clear();
+		page.url.pathname = `/engines/${A}`;
+		page.url.search = '';
+	});
+
+	function serveOne(engine: ReturnType<typeof makeEngine>) {
+		serveEngines();
+		server.use(http.get('/engines/{id}', ({ response }) => response(200).json(engine)));
+	}
+
+	it('hides Test, Disable and Delete from a view-only user', async () => {
+		serveOne(asViewer(makeEngine({ id: A, name: 'engine-a', class: 'federated' })));
+		renderPage(EngineDetailPage, { me: makeMe(), url: `/engines/${A}` });
+		await screen.findByText('engine-a');
+
+		for (const name of ['Test', 'Disable', 'Delete']) {
+			expect(screen.queryByRole('button', { name })).toBeNull();
+		}
+	});
+
+	it('hides the drift check from a user without reconcile', async () => {
+		serveOne(
+			makeEngine({
+				id: A,
+				name: 'engine-a',
+				class: 'federated',
+				allowed_actions: ['view', 'update', 'delete', 'test']
+			})
+		);
+		page.url.search = '?tab=reconcile';
+		renderPage(EngineDetailPage, { me: makeMe(), url: `/engines/${A}?tab=reconcile` });
+		await screen.findByText('engine-a');
+
+		expect(screen.queryByRole('button', { name: 'Check drift' })).toBeNull();
+		expect(screen.getByRole('button', { name: 'Test' })).toBeTruthy();
+	});
+
+	it('offers every action to a user who has them', async () => {
+		serveOne(makeEngine({ id: A, name: 'engine-a', class: 'federated' }));
+		renderPage(EngineDetailPage, { me: makeMe(), url: `/engines/${A}` });
+		await screen.findByText('engine-a');
+
+		for (const name of ['Test', 'Disable', 'Delete']) {
+			expect(screen.getByRole('button', { name })).toBeTruthy();
+		}
 	});
 });

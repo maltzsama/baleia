@@ -5,6 +5,7 @@
 	import { m } from '$lib/paraglide/messages';
 	import { plural } from '$lib/i18n/plural';
 	import { onMount } from 'svelte';
+	import { can } from '$lib/authz/can';
 	import { watchWorkspace } from '$lib/stores/workspaceScope.svelte';
 	import { createLatest } from '$lib/util/latest';
 	import { onEnter } from '$lib/util/onEnter';
@@ -119,7 +120,9 @@
 				{m.content_spaces_folders_saved_queries_and_metrics_a()}
 			</p>
 		</div>
-		<Button variant="primary" onclick={() => (spaceOpen = true)}>{m.content_new_space()}</Button>
+		{#if can(workspaceStore.current, 'create_space')}
+			<Button variant="primary" onclick={() => (spaceOpen = true)}>{m.content_new_space()}</Button>
+		{/if}
 	</div>
 
 	<div class="mb-4 flex flex-wrap items-end gap-2">

@@ -14,7 +14,8 @@ export type GlobalAction =
 	| 'view_system'
 	| 'manage_assistant'
 	| 'manage_workload'
-	| 'manage_data_policies';
+	| 'manage_data_policies'
+	| 'view_all_queries';
 
 /** can reports whether the resource carries the action. An absent list is false. */
 export function can(resource: Resource | null | undefined, action: string): boolean {

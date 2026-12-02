@@ -6,6 +6,7 @@
 	import { plural } from '$lib/i18n/plural';
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
+	import { can } from '$lib/authz/can';
 	import ActivityPanel from '$lib/audit/ActivityPanel.svelte';
 	import {
 		deleteEngine,
@@ -46,6 +47,11 @@
 
 	let tab = $state<Tab>('overview');
 	let engine = $state<Engine | null>(null);
+	// What the caller may do with this engine, from the API (#1230).
+	const mayTest = $derived(can(engine, 'test'));
+	const mayUpdate = $derived(can(engine, 'update'));
+	const mayDelete = $derived(can(engine, 'delete'));
+	const mayReconcile = $derived(can(engine, 'reconcile'));
 	let impact = $state<EngineImpact | null>(null);
 	let bindings = $state<CatalogBinding[]>([]);
 	let observations = $state<EngineObservation[]>([]);
@@ -384,13 +390,20 @@
 				</p>
 			</div>
 			<div class="flex flex-wrap gap-2">
-				<Button loading={testing} disabled={testing} onclick={runTest}
-					>{m.engines_detail_test()}</Button
-				>
-				<Button onclick={() => ask(engine?.enabled ? 'disable' : 'enable')}>
-					{engine.enabled ? m.engines_detail_disable() : m.engines_detail_enable()}
-				</Button>
-				<Button variant="danger" onclick={() => ask('delete')}>{m.engines_detail_delete()}</Button>
+				{#if mayTest}
+					<Button loading={testing} disabled={testing} onclick={runTest}
+						>{m.engines_detail_test()}</Button
+					>
+				{/if}
+				{#if mayUpdate}
+					<Button onclick={() => ask(engine?.enabled ? 'disable' : 'enable')}>
+						{engine.enabled ? m.engines_detail_disable() : m.engines_detail_enable()}
+					</Button>
+				{/if}
+				{#if mayDelete}
+					<Button variant="danger" onclick={() => ask('delete')}>{m.engines_detail_delete()}</Button
+					>
+				{/if}
 			</div>
 		</div>
 
@@ -468,7 +481,7 @@
 						? m.engines_native_catalogs_discovered_on_this_engine()
 						: m.engines_catalogs_hosted_by_this_engine_managed_by()}
 				</p>
-				{#if engine.class === 'direct'}
+				{#if engine.class === 'direct' && mayUpdate}
 					<Button loading={discovering} disabled={discovering} onclick={discover}
 						>{m.engines_detail_discover_catalogs()}</Button
 					>
@@ -597,24 +610,26 @@
 				</div>
 			{/if}
 		{:else if tab === 'reconcile'}
-			<div class="mb-3 flex flex-wrap gap-2">
-				<Button loading={driftLoading} disabled={driftLoading} onclick={checkDrift}
-					>{m.engines_detail_check_drift()}</Button
-				>
-				<span
-					title={mutating.length === 0
-						? m.engines_run_a_drift_check_with_changes_first()
-						: undefined}
-				>
-					<Button
-						variant="primary"
-						disabled={mutating.length === 0}
-						onclick={() => (applyOpen = true)}
+			{#if mayReconcile}
+				<div class="mb-3 flex flex-wrap gap-2">
+					<Button loading={driftLoading} disabled={driftLoading} onclick={checkDrift}
+						>{m.engines_detail_check_drift()}</Button
 					>
-						{m.engines_detail_apply({ value: mutating.length > 0 ? `(${mutating.length})` : '' })}
-					</Button>
-				</span>
-			</div>
+					<span
+						title={mutating.length === 0
+							? m.engines_run_a_drift_check_with_changes_first()
+							: undefined}
+					>
+						<Button
+							variant="primary"
+							disabled={mutating.length === 0}
+							onclick={() => (applyOpen = true)}
+						>
+							{m.engines_detail_apply({ value: mutating.length > 0 ? `(${mutating.length})` : '' })}
+						</Button>
+					</span>
+				</div>
+			{/if}
 			{#if driftError}
 				<p class="mb-3 text-[11px] text-danger" role="alert">{driftError}</p>
 			{/if}
