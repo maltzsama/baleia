@@ -4,6 +4,7 @@
 	import type { components } from '$lib/api/schema';
 	import { formatBytes } from '$lib/util/size';
 	import { formatDuration } from '$lib/util/time';
+	import { plural } from '$lib/i18n/plural';
 	import Badge from '$lib/ui/Badge.svelte';
 	import ErrorState from '$lib/ui/ErrorState.svelte';
 	import Skeleton from '$lib/ui/Skeleton.svelte';
@@ -148,6 +149,15 @@
 							{/if}
 							{#if statement.rows_returned != null}
 								<span class="font-mono">{statement.rows_returned.toLocaleString()}</span>
+							{/if}
+							{#if statement.update_count != null}
+								<span class="font-mono">
+									{plural(
+										statement.update_count,
+										m.run_runpanel_rows_affected_one,
+										m.run_runpanel_rows_affected_other
+									)}
+								</span>
 							{/if}
 							{#if statement.result_bytes != null}
 								<span class="font-mono">{bytes(statement.result_bytes)}</span>
