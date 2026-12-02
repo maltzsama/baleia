@@ -467,6 +467,7 @@
 								onclick={() => {
 									renameFolder = node.folder;
 									renameFolderName = node.folder.name;
+									folderError = '';
 									renameFolderOpen = true;
 								}}
 							>
@@ -620,6 +621,9 @@
 													onclick={() => {
 														renameQuery = query;
 														renameQueryName = query.name;
+														// An error from an earlier action must not greet the dialog (#1227).
+														folderError = '';
+														renameQueryOpen = true;
 													}}
 												>
 													{m.content_spaces_detail_rename()}

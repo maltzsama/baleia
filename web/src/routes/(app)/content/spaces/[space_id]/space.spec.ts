@@ -188,3 +188,62 @@ describe('space folder navigation', () => {
 		expect(move.disabled).toBe(true);
 	});
 });
+
+// #1227: Rename opens its dialog with the current name and saves the new one.
+describe('rename a query on a space page', () => {
+	const QUERY = '00000000-0000-0000-0000-0000000000a1';
+
+	beforeEach(() => {
+		page.url.search = '?tab=queries';
+	});
+
+	it('opens with the current name and saves the new one', async () => {
+		useBackend({
+			queryRows: [makeSavedQuery({ id: QUERY, name: 'Weekly revenue', space_id: SPACE })]
+		});
+		let body: unknown = null;
+		server.use(
+			http.patch('/workspaces/{id}/queries/{query_id}', async ({ request, response }) => {
+				body = await request.json();
+				return response(200).json(
+					makeSavedQuery({ id: QUERY, name: 'Monthly revenue', space_id: SPACE })
+				);
+			})
+		);
+		render(SpacePage);
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Rename' }));
+		const dialog = await screen.findByRole('dialog', { name: 'Rename query' });
+		const input = within(dialog).getByLabelText('Name') as HTMLInputElement;
+		expect(input.value).toBe('Weekly revenue');
+
+		await fireEvent.input(input, { target: { value: 'Monthly revenue' } });
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+		await waitFor(() => expect(body).toEqual({ name: 'Monthly revenue' }));
+		await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Rename query' })).toBeNull());
+	});
+
+	it('does not show an error from an earlier action when it opens', async () => {
+		useBackend({
+			queryRows: [makeSavedQuery({ id: QUERY, name: 'Weekly revenue', space_id: SPACE })]
+		});
+		server.use(
+			http.patch('/workspaces/{id}/queries/{query_id}', ({ response }) =>
+				response(409).json({ code: 'conflict', message: 'taken' } as never)
+			)
+		);
+		render(SpacePage);
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Rename' }));
+		let dialog = await screen.findByRole('dialog', { name: 'Rename query' });
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+		await within(dialog).findByRole('alert');
+
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+		await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Rename query' })).toBeNull());
+		await fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+		dialog = await screen.findByRole('dialog', { name: 'Rename query' });
+		expect(within(dialog).queryByRole('alert')).toBeNull();
+	});
+});
