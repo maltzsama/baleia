@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { agentStatusLabel, outcomeLabel } from '$lib/i18n/enumLabel';
 	import { m } from '$lib/paraglide/messages';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
@@ -8,6 +9,7 @@
 	import { withParams } from '$lib/util/urlParams';
 	import type { components } from '$lib/api/schema';
 	import { apiErrorMessage, client } from '$lib/api/client';
+	import { noNames, resolveNames, type Names } from '$lib/audit/names';
 	import Badge from '$lib/ui/Badge.svelte';
 	import Button from '$lib/ui/Button.svelte';
 	import Checkbox from '$lib/ui/Checkbox.svelte';
@@ -18,6 +20,7 @@
 	import Skeleton from '$lib/ui/Skeleton.svelte';
 	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
 	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
+	import NamedResource from '$lib/ui/patterns/NamedResource.svelte';
 	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
 	import { toasts } from '$lib/ui/toast.svelte';
 
@@ -244,9 +247,41 @@
 		}
 	}
 
+	// What the agent touched, by name (#1251): one request for the whole list. A
+	// resource the caller cannot see, or that is gone, has no name here and says so.
+	let resourceNames = $state<Names>(noNames());
+	const NAMED_KINDS = {
+		user: 'users',
+		workspace: 'workspaces',
+		connection: 'connections',
+		catalog: 'catalogs'
+	} as const;
+
+	function nameOf(type: string, id: string): string | undefined {
+		const kind = NAMED_KINDS[type as keyof typeof NAMED_KINDS];
+		return kind ? resourceNames[kind][id] : undefined;
+	}
+
+	async function nameResources(events: AuditEvent[], current: () => boolean) {
+		const ids = (type: string) =>
+			events.filter((event) => event.resource_type === type).map((event) => event.resource_id);
+		try {
+			const names = await resolveNames({
+				users: ids('user'),
+				workspaces: ids('workspace'),
+				connections: ids('connection'),
+				catalogs: ids('catalog')
+			});
+			if (current()) resourceNames = names;
+		} catch {
+			// Without names the resources are shown by type and id, as before.
+		}
+	}
+
 	async function loadActivity(id: string) {
 		const current = activityLatest.begin();
 		activityState = 'loading';
+		resourceNames = noNames();
 		try {
 			const { data, error: err } = await client.GET('/audit/events', {
 				params: { query: { actor_id: id, limit: 100 } }
@@ -259,6 +294,7 @@
 			}
 			activity = data.items ?? [];
 			activityState = 'ready';
+			void nameResources(activity, current);
 		} catch {
 			if (!current()) return;
 			activityError = m.settings_agents_detail_activity_failed();
@@ -416,7 +452,8 @@
 				<div>
 					<div class="flex items-center gap-2">
 						<h1 class="text-xl font-semibold tracking-[-0.3px]">{agent.name}</h1>
-						<Badge tone={isDisabled ? 'neutral' : 'success'}>{agent.status}</Badge>
+						<Badge tone={isDisabled ? 'neutral' : 'success'}>{agentStatusLabel(agent.status)}</Badge
+						>
 					</div>
 					{#if agent.description}
 						<p class="mt-1 text-[13px] text-text-muted">{agent.description}</p>
@@ -489,7 +526,9 @@
 													{#if engine.status === 'ok'}
 														<Badge tone="success">{m.settings_agents_detail_ok()}</Badge>
 													{:else if engine.status === 'read_only_not_enforced'}
-														<Badge tone="warning">read-only not enforced</Badge>
+														<Badge tone="warning"
+															>{m.settings_agents_detail_read_only_not_enforced()}</Badge
+														>
 														<span class="text-text-muted">
 															{m.settings_agents_detail_agents_cannot_query_it_until_an()}
 														</span>
@@ -733,14 +772,28 @@
 									<div class="flex flex-wrap items-center gap-2">
 										<span class="font-mono text-[11px]">{event.action}</span>
 										<Badge tone={event.outcome === 'allowed' ? 'success' : 'warning'}>
-											{event.outcome}
+											{outcomeLabel(event.outcome)}
 										</Badge>
 										<span class="text-text-muted"><RelativeTime at={event.occurred_at} /></span>
 									</div>
 									{#if event.resource_id}
-										<div class="mt-1 font-mono text-[11px] text-text-muted">
-											{event.resource_type}
-											{event.resource_id}
+										<div class="mt-1 flex flex-wrap items-center gap-1 text-[11px] text-text-muted">
+											<span class="font-mono">{event.resource_type}</span>
+											{#if event.resource_type === 'execution'}
+												<a
+													class="font-mono text-primary hover:underline"
+													href={resolve(
+														`/history?execution=${encodeURIComponent(event.resource_id)}`
+													)}>{event.resource_id}</a
+												>
+											{:else if event.resource_type in NAMED_KINDS}
+												<NamedResource
+													id={event.resource_id}
+													name={nameOf(event.resource_type, event.resource_id)}
+												/>
+											{:else}
+												<span class="font-mono">{event.resource_id}</span>
+											{/if}
 										</div>
 									{/if}
 								</li>

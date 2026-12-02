@@ -141,6 +141,49 @@ describe('agent tabs', () => {
 		expect(await screen.findByText('query.run')).toBeTruthy();
 	});
 
+	// #1251: what the agent touched is shown by name, in one request, with a safe fallback.
+	describe('activity resources', () => {
+		const CATALOG = '00000000-0000-0000-0000-0000000000c1';
+		const HIDDEN = '00000000-0000-0000-0000-0000000000c2';
+		const EXECUTION = '00000000-0000-0000-0000-0000000000f1';
+
+		function serveActivity(asked: { catalogs?: string[] }[]) {
+			server.use(
+				http.get('/audit/events', ({ response }) =>
+					response(200).json({
+						items: [
+							{ ...event(1, 'catalog.read'), resource_type: 'catalog', resource_id: CATALOG },
+							{ ...event(2, 'catalog.read'), resource_type: 'catalog', resource_id: HIDDEN },
+							{ ...event(3, 'query.run'), resource_type: 'execution', resource_id: EXECUTION }
+						],
+						next_cursor: null
+					})
+				),
+				http.post('/audit/resolve', async ({ request, response }) => {
+					asked.push((await request.json()) as { catalogs?: string[] });
+					return response(200).json({ catalogs: { [CATALOG]: { name: 'lake' } } });
+				})
+			);
+		}
+
+		it('names a catalog, says another is unavailable and links an execution', async () => {
+			const asked: { catalogs?: string[] }[] = [];
+			serveActivity(asked);
+			page.url.href = `http://localhost/settings/agents/${A}?tab=activity`;
+			renderPage(AgentPage, { me: makeMe() });
+
+			expect(await screen.findByText('lake')).toBeTruthy();
+			expect(await screen.findByText('Unavailable')).toBeTruthy();
+			expect(screen.queryByText(CATALOG)).toBeNull();
+			expect(screen.getByRole('link', { name: EXECUTION }).getAttribute('href')).toBe(
+				`/history?execution=${EXECUTION}`
+			);
+			// One batch for the whole list.
+			expect(asked).toHaveLength(1);
+			expect(asked[0].catalogs).toEqual([CATALOG, HIDDEN]);
+		});
+	});
+
 	it('loads the catalogs and engines of a direct policy link', async () => {
 		page.url.href = `http://localhost/settings/agents/${A}?tab=policy`;
 		renderPage(AgentPage, { me: makeMe() });

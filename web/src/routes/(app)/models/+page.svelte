@@ -69,6 +69,13 @@
 		}
 	}
 
+	function clearFilters() {
+		q = '';
+		const spaceChanged = spaceId !== '';
+		spaceId = '';
+		if (spaceChanged) void load();
+	}
+
 	function source(model: SemanticModel): string {
 		const def = definitionOf(model);
 		if (def.source?.kind === 'sql') return m.models_source_sql();
@@ -132,6 +139,15 @@
 		</div>
 	{:else if error}
 		<ErrorState title={m.models_load_failed()} message={error} onretry={load} />
+	{:else if visible.length === 0 && (q.trim() || spaceId)}
+		<EmptyState
+			title={m.models_no_matching_models()}
+			description={m.common_nothing_matches_filters()}
+		>
+			<Button size="sm" variant="secondary" onclick={clearFilters}
+				>{m.common_clear_filters()}</Button
+			>
+		</EmptyState>
 	{:else if visible.length === 0}
 		<EmptyState title={m.models_empty()} description={m.models_empty_hint()} />
 	{:else}

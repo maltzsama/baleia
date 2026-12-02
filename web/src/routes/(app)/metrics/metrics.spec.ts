@@ -70,3 +70,68 @@ describe('metrics page actions', () => {
 		expect(await screen.findByRole('button', { name: 'New metric' })).toBeTruthy();
 	});
 });
+
+// #1239: a list with no match for its filters is not an empty workspace.
+describe('metrics empty states', () => {
+	beforeEach(() => workspaceStore.select(makeWorkspace({ id: WS })));
+
+	function serve(asked: (string | null)[]) {
+		server.use(
+			http.get('/workspaces', ({ response }) => response(200).json([makeWorkspace({ id: WS })])),
+			http.get('/workspaces/{id}/spaces', ({ response }) => response(200).json([])),
+			http.get('/workspaces/{id}/queries', ({ response }) => response(200).json([])),
+			http.get('/workspaces/{id}/folders', ({ response }) => response(200).json([])),
+			http.get('/workspaces/{id}/semantic/metrics', ({ request, response }) => {
+				asked.push(new URL(request.url).searchParams.get('q'));
+				return response(200).json([]);
+			})
+		);
+	}
+
+	it('says there are no metrics when nothing is filtered', async () => {
+		serve([]);
+		renderPage(MetricsPage, { me: makeMe(), url: '/metrics' });
+
+		expect(await screen.findByText('No metrics')).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+	});
+
+	it('says nothing matches a search, and clears it', async () => {
+		const asked: (string | null)[] = [];
+		serve(asked);
+		renderPage(MetricsPage, { me: makeMe(), url: '/metrics' });
+		await screen.findByText('No metrics');
+
+		await fireEvent.input(screen.getByLabelText('Search'), { target: { value: 'revenue' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+		expect(await screen.findByText('No metrics match these filters')).toBeTruthy();
+		expect(screen.queryByText('No metrics')).toBeNull();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+		expect(await screen.findByText('No metrics')).toBeTruthy();
+		expect(asked.at(-1)).toBeNull();
+		expect((screen.getByLabelText('Search') as HTMLInputElement).value).toBe('');
+	});
+	// The filters a request used and what its answer means are read together, so
+	// typing while a load waits cannot turn "no metrics" into a filtered answer.
+	it('classifies a load by the filters it was sent with', async () => {
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		const asked: (string | null)[] = [];
+		serve(asked);
+		server.use(
+			http.get('/workspaces/{id}/queries', async ({ response }) => {
+				await gate;
+				return response(200).json([]);
+			})
+		);
+		renderPage(MetricsPage, { me: makeMe(), url: '/metrics' });
+
+		await fireEvent.input(await screen.findByLabelText('Search'), { target: { value: 'revenue' } });
+		release();
+
+		expect(await screen.findByText('No metrics')).toBeTruthy();
+		expect(asked).toEqual([null]);
+	});
+});

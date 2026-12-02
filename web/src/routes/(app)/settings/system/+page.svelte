@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { healthStatusLabel } from '$lib/i18n/enumLabel';
 	import { m } from '$lib/paraglide/messages';
 	import { onMount } from 'svelte';
 	import type { components } from '$lib/api/schema';
@@ -263,9 +264,10 @@
 													<span class="font-mono text-text-muted">{item.value}</span>
 												{/if}
 												{#if item.status === 'ok'}
-													<span class="sr-only">{item.status}</span>
+													<span class="sr-only">{healthStatusLabel(item.status)}</span>
 												{:else}
-													<span class="font-semibold {texts[tone(item.status)]}">{item.status}</span
+													<span class="font-semibold {texts[tone(item.status)]}"
+														>{healthStatusLabel(item.status)}</span
 													>
 												{/if}
 											</span>

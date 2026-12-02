@@ -4,6 +4,7 @@
 	import { goto } from '$app/navigation';
 	import { m } from '$lib/paraglide/messages';
 	import { onMount } from 'svelte';
+	import { createLatest } from '$lib/util/latest';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { savedQueries } from '$lib/stores/savedQueries.svelte';
 	import { listCatalogBindings } from '$lib/connections/api';
@@ -62,6 +63,8 @@
 	let searching = $state(false);
 	let table = $state<TableDetail | null>(null);
 	let tableLoading = $state(false);
+	// A failed search or table read is said next to the table field.
+	let tableError = $state('');
 
 	let aggregation = $state('sum');
 	let column = $state('');
@@ -77,7 +80,7 @@
 	let previewError = $state('');
 	let rendering = $state(false);
 	let validating = $state(false);
-	let validateOk = $state('');
+	let validateOk = $state(false);
 	let validateError = $state('');
 	// The definition a validation ran on (#462): its result is only shown
 	// while the table, binding and definition are still the same.
@@ -184,36 +187,60 @@
 		}
 	}
 
-	async function loadBindings(catalogId: string) {
+	async function fetchBindings(catalogId: string) {
 		const rows = await listCatalogBindings(catalogId);
-		bindings = rows
+		return rows
 			.filter((b) => b.enabled)
 			.map((b) => ({ id: b.id, label: `${b.engine_catalog_name} (${b.connector ?? 'default'})` }));
+	}
+
+	async function loadBindings(catalogId: string) {
+		bindings = await fetchBindings(catalogId);
 		if (!bindingId) bindingId = bindings[0]?.id ?? '';
 	}
 
+	// Each keystroke may start a search; only the latest one may answer (#1250).
+	const searches = createLatest();
+
 	async function search() {
+		const current = searches.begin();
 		if (!workspaceId || tableQuery.trim().length < 2) {
 			results = [];
+			searching = false;
 			return;
 		}
 		searching = true;
+		tableError = '';
 		try {
-			results = await searchTables(workspaceId, tableQuery.trim());
+			const found = await searchTables(workspaceId, tableQuery.trim());
+			if (current()) results = found;
+		} catch (e) {
+			if (!current()) return;
+			results = [];
+			tableError = apiErrorMessage(e);
 		} finally {
-			searching = false;
+			if (current()) searching = false;
 		}
 	}
 
 	async function selectTable(tableId: string) {
 		if (!workspaceId) return;
 		tableLoading = true;
+		tableError = '';
 		try {
-			table = await getTable(workspaceId, tableId);
+			const loaded = await getTable(workspaceId, tableId);
+			// Everything the selection needs is read before any of it is applied, so a
+			// failed binding read leaves the results to pick the table again.
+			const available = await fetchBindings(loaded.catalog_id);
+			table = loaded;
 			results = [];
-			tableQuery = `${table.namespace.join('.')}.${table.name}`;
-			await loadBindings(table.catalog_id);
+			tableQuery = `${loaded.namespace.join('.')}.${loaded.name}`;
+			bindings = available;
+			if (!bindingId) bindingId = bindings[0]?.id ?? '';
 			if (!measureColumns.some((c) => c.name === column)) column = measureColumns[0]?.name ?? '';
+		} catch (e) {
+			// The list of results stays, so another table (or the same) can be tried.
+			tableError = apiErrorMessage(e);
 		} finally {
 			tableLoading = false;
 		}
@@ -242,7 +269,7 @@
 	async function doValidate() {
 		if (!workspaceId || !table) return;
 		validating = true;
-		validateOk = '';
+		validateOk = false;
 		validateError = '';
 		validatedKey = validationKey;
 		try {
@@ -253,7 +280,7 @@
 				definition,
 				binding_id: bindingId || null
 			});
-			validateOk = 'Valid on this engine.';
+			validateOk = true;
 		} catch (e) {
 			validateError = apiErrorMessage(e);
 		} finally {
@@ -337,7 +364,11 @@
 	}
 
 	onMount(async () => {
-		await init();
+		try {
+			await init();
+		} catch (e) {
+			tableError = apiErrorMessage(e);
+		}
 		changes.markClean();
 	});
 </script>
@@ -367,6 +398,9 @@
 			placeholder={m.common_orders()}
 			oninput={search}
 		/>
+		{#if tableError}
+			<p class="text-[11px] text-danger" role="alert">{tableError}</p>
+		{/if}
 		{#if searching}<p class="text-[11px] text-slate-600 dark:text-slate-300">
 				{m.common_searching()}
 			</p>{/if}
@@ -547,7 +581,9 @@
 					class="mt-2 overflow-x-auto rounded bg-bg-toolbar p-2 font-mono text-[11px]">{preview ||
 						'—'}</pre>
 			{/if}
-			{#if validateOk && validationCurrent}<Badge tone="success">{validateOk}</Badge>{/if}
+			{#if validateOk && validationCurrent}<Badge tone="success"
+					>{m.metrics_metricbuilder_valid_on_this_engine()}</Badge
+				>{/if}
 			{#if validateError && validationCurrent}
 				<div class="mt-2">
 					<ErrorPanel error={{ code: 'engine_error', message: validateError }} />

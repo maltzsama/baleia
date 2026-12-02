@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { checkStatusLabel } from '$lib/i18n/enumLabel';
 	import { m } from '$lib/paraglide/messages';
 	import { onMount } from 'svelte';
 	import type { components } from '$lib/api/schema';
@@ -19,7 +20,13 @@
 
 	let providers = $state<Provider[]>([]);
 	let loading = $state(true);
+	// Why the list could not be read; nothing is listed then.
 	let error = $state('');
+	// A failed action or refresh is said above the list, which stays.
+	let actionError = $state('');
+	// A failed reload keeps the providers and offers to repeat only the read, never
+	// the action that already went through (#1250).
+	let reloadError = $state('');
 	let formOpen = $state(false);
 	let editing = $state<Detail | null>(null);
 	let deleteOpen = $state(false);
@@ -30,18 +37,26 @@
 	let testResults = $state<Record<string, TestResult>>({});
 	let testing = $state<string | null>(null);
 
+	// With providers already on screen a failed reload must not remove them.
+	function fail(message: string) {
+		if (providers.length > 0) reloadError = message;
+		else error = message;
+	}
+
 	async function load() {
+		actionError = '';
+		reloadError = '';
 		loading = true;
 		error = '';
 		try {
 			const { data, error: err } = await client.GET('/admin/identity-providers');
 			if (err || !data) {
-				error = apiErrorMessage(err, m.settings_identity_could_not_load_identity_providers());
+				fail(apiErrorMessage(err, m.settings_identity_could_not_load_identity_providers()));
 				return;
 			}
 			providers = data;
-		} catch {
-			error = m.settings_identity_could_not_load_identity_providers();
+		} catch (e) {
+			fail(apiErrorMessage(e, m.settings_identity_could_not_load_identity_providers()));
 		} finally {
 			loading = false;
 		}
@@ -55,15 +70,20 @@
 	}
 
 	async function openEdit(provider: Provider) {
-		const { data, error: err } = await client.GET('/admin/identity-providers/{id}', {
-			params: { path: { id: provider.id } }
-		});
-		if (err || !data) {
-			error = apiErrorMessage(err, m.settings_identity_could_not_load_the_provider());
-			return;
+		actionError = '';
+		try {
+			const { data, error: err } = await client.GET('/admin/identity-providers/{id}', {
+				params: { path: { id: provider.id } }
+			});
+			if (err || !data) {
+				actionError = apiErrorMessage(err, m.settings_identity_could_not_load_the_provider());
+				return;
+			}
+			editing = data;
+			formOpen = true;
+		} catch (e) {
+			actionError = apiErrorMessage(e, m.settings_identity_could_not_load_the_provider());
 		}
-		editing = data;
-		formOpen = true;
 	}
 
 	async function save(body: Create | Update) {
@@ -96,10 +116,11 @@
 	}
 
 	async function enable(provider: Provider) {
+		actionError = '';
 		try {
 			await setEnabled(provider, true);
 		} catch (e) {
-			error = apiErrorMessage(e, m.settings_identity_could_not_update_the_provider());
+			actionError = apiErrorMessage(e, m.settings_identity_could_not_update_the_provider());
 		}
 	}
 
@@ -135,6 +156,20 @@
 				return;
 			}
 			testResults = { ...testResults, [provider.id]: data };
+		} catch (e) {
+			testResults = {
+				...testResults,
+				[provider.id]: {
+					ok: false,
+					checks: [
+						{
+							name: 'request',
+							status: 'failed',
+							message: apiErrorMessage(e, m.settings_identity_probe_failed())
+						}
+					]
+				}
+			};
 		} finally {
 			testing = null;
 		}
@@ -172,7 +207,26 @@
 			<Button variant="primary" onclick={openCreate}>{m.settings_identity_add_provider()}</Button>
 		</div>
 
-		{#if loading}
+		{#if reloadError}
+			<div
+				class="mt-4 flex flex-wrap items-center gap-2 rounded-md border border-danger/40 bg-danger/5 px-3 py-2 text-[12px] text-danger"
+				role="alert"
+			>
+				<span>{reloadError}</span>
+				<Button size="sm" onclick={load}>{m.common_retry()}</Button>
+			</div>
+		{/if}
+
+		{#if actionError}
+			<p
+				class="mt-4 rounded-md border border-danger/40 bg-danger/5 px-3 py-2 text-[12px] text-danger"
+				role="alert"
+			>
+				{actionError}
+			</p>
+		{/if}
+
+		{#if loading && providers.length === 0}
 			<div class="mt-6 flex flex-col gap-3">
 				<Skeleton height="4rem" />
 				<Skeleton height="4rem" />
@@ -249,7 +303,7 @@
 													? 'danger'
 													: 'neutral'}
 										>
-											{check.status}
+											{checkStatusLabel(check.status)}
 										</Badge>
 										<span class="font-medium">{check.name}</span>
 										{#if check.message}

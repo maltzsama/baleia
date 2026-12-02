@@ -95,6 +95,27 @@ describe('monitoring page', () => {
 		expect(screen.queryByLabelText('Engine')).toBeNull();
 	});
 
+	// #1239: Retry after a failed engine list runs the page's whole loading sequence.
+	it('loads the cluster after a failed engine list is retried', async () => {
+		let failing = true;
+		server.use(
+			http.get('/monitoring/engines', ({ response }) =>
+				failing
+					? (HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 }) as never)
+					: response(200).json([{ id: ENGINE, name: 'trino', kind: 'trino', class: 'federated' }])
+			)
+		);
+		render(MonitoringPage);
+
+		await screen.findByRole('button', { name: 'Try again' });
+		expect(screen.queryByText('Workers')).toBeNull();
+		failing = false;
+		await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+		expect(await screen.findByText('Workers')).toBeTruthy();
+		expect(screen.queryByText('No cluster snapshot')).toBeNull();
+	});
+
 	it('offers a five-minute window and pauses live updates', async () => {
 		render(MonitoringPage);
 		expect(await screen.findByText('Workers')).toBeTruthy();
@@ -1270,6 +1291,158 @@ describe('monitoring page', () => {
 				await fireEvent.click(screen.getByRole('button', { name: 'Analyze now' }));
 				expect(analyzed).toBe(true);
 			});
+		});
+
+		// #1239: a failure, a filter with no match and an empty catalog are different things.
+		it('says the catalogs could not be loaded, and retries them', async () => {
+			let failing = true;
+			mockTables([]);
+			server.use(
+				http.get('/workspaces/{id}/metadata/catalogs', ({ response }) =>
+					failing
+						? (HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 }) as never)
+						: response(200).json([
+								makeMetadataCatalog({ id: CATALOG, origin: 'source', table_health: true })
+							])
+				)
+			);
+			await openTables();
+
+			expect(await screen.findByText('Could not load the catalogs')).toBeTruthy();
+			expect(screen.queryByText('No catalogs')).toBeNull();
+
+			failing = false;
+			clearMetadataCache();
+			await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+			expect(await screen.findByText('sales.orders')).toBeTruthy();
+			expect(screen.queryByText('Could not load the catalogs')).toBeNull();
+		});
+
+		it('says no table matches a filter, and clears it', async () => {
+			const asked: (string | null)[] = [];
+			mockTables([]);
+			server.use(
+				http.get('/catalogs/{catalog_id}/table-health', ({ request, response }) => {
+					const ns = new URL(request.url).searchParams.get('ns');
+					asked.push(ns);
+					return response(200).json(ns ? [] : [healthRow]);
+				})
+			);
+			await openTables();
+			await screen.findByText('sales.orders');
+
+			await fireEvent.input(screen.getByLabelText('Schema'), { target: { value: 'nothing' } });
+			await fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+
+			expect(await screen.findByText('No tables match these filters')).toBeTruthy();
+			expect(screen.queryByText('No table health rows')).toBeNull();
+			expect(screen.queryByText('No analysis has run for this catalog yet.')).toBeNull();
+
+			await fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+			expect(await screen.findByText('sales.orders')).toBeTruthy();
+			expect((screen.getByLabelText('Schema') as HTMLInputElement).value).toBe('');
+		});
+
+		it('offers Analyze now when health rows already exist, whatever the filters show', async () => {
+			let analyzed = 0;
+			let captured = '2026-10-01T12:00:00Z';
+			mockTables([]);
+			server.use(
+				http.get('/catalogs/{catalog_id}/table-health', ({ request, response }) => {
+					const filtered = new URL(request.url).searchParams.get('ns');
+					return response(200).json(filtered ? [] : [{ ...healthRow, captured_at: captured }]);
+				}),
+				http.post('/catalogs/{catalog_id}/table-health/analyze', ({ response }) => {
+					analyzed++;
+					// The pass writes its rows a moment later.
+					captured = '2026-10-02T12:00:00Z';
+					return response(202).json({ analysis_id: 'analysis-1' });
+				})
+			);
+			await openTables();
+			await screen.findByText('sales.orders');
+			// A filter with no match: the analysis is still reported complete.
+			await fireEvent.input(screen.getByLabelText('Schema'), { target: { value: 'nothing' } });
+			await fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+			await screen.findByText('No tables match these filters');
+
+			await fireEvent.click(screen.getByRole('button', { name: 'Analyze now' }));
+
+			await waitFor(() => expect(analyzed).toBe(1));
+			await waitFor(() =>
+				expect(
+					screen.getByRole<HTMLButtonElement>('button', { name: 'Analyze now' }).disabled
+				).toBe(false)
+			);
+			expect(screen.queryByText(/still pending/)).toBeNull();
+		});
+
+		// A pass that publishes between two reads must not leave the old rows on screen.
+		it('shows the rows of a new analysis as soon as its capture is seen', async () => {
+			let analyzed = false;
+			let readsAfter = 0;
+			mockTables([]);
+			server.use(
+				http.get('/catalogs/{catalog_id}/table-health', ({ response }) => {
+					if (analyzed) readsAfter++;
+					// The pass publishes while the first poll is reading.
+					const published = analyzed && readsAfter >= 2;
+					return response(200).json(
+						published
+							? [
+									{
+										...healthRow,
+										table_name: 'fresh',
+										captured_at: '2026-10-02T12:00:00Z'
+									}
+								]
+							: [{ ...healthRow, captured_at: '2026-10-01T12:00:00Z' }]
+					);
+				}),
+				http.post('/catalogs/{catalog_id}/table-health/analyze', ({ response }) => {
+					analyzed = true;
+					return response(202).json({ analysis_id: 'analysis-1' });
+				})
+			);
+			await openTables();
+			await screen.findByText('sales.orders');
+
+			await fireEvent.click(screen.getByRole('button', { name: 'Analyze now' }));
+
+			expect(await screen.findByText('sales.fresh')).toBeTruthy();
+		});
+
+		it('shows loading, not an empty list, while the catalogs are read again', async () => {
+			let failing = true;
+			let release!: () => void;
+			const gate = new Promise<void>((resolve) => (release = resolve));
+			mockTables([]);
+			server.use(
+				http.get('/workspaces/{id}/metadata/catalogs', async ({ response }) => {
+					if (failing) {
+						return HttpResponse.json(
+							{ code: 'internal', message: 'down' },
+							{ status: 500 }
+						) as never;
+					}
+					await gate;
+					return response(200).json([
+						makeMetadataCatalog({ id: CATALOG, origin: 'source', table_health: true })
+					]);
+				})
+			);
+			await openTables();
+			await screen.findByText('Could not load the catalogs');
+
+			failing = false;
+			clearMetadataCache();
+			await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+			await waitFor(() => expect(screen.queryByText('Could not load the catalogs')).toBeNull());
+			expect(screen.queryByText('No catalogs')).toBeNull();
+			release();
+			expect(await screen.findByText('sales.orders')).toBeTruthy();
 		});
 
 		it('lists a run started from the modal without a reload', async () => {

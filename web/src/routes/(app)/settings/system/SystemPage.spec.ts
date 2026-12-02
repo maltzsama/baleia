@@ -1,5 +1,6 @@
 import { fireEvent, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { setAppLocale } from '$lib/i18n/locale.svelte';
 import type { components } from '$lib/api/schema';
 import { http, server } from '../../../../test/server';
 import { makeMe } from '../../../../test/factories';
@@ -56,7 +57,7 @@ describe('system status page', () => {
 		renderPage(SystemPage, { me: makeMe(), url: '/settings/system' });
 
 		const row = await screen.findByText('metadata-sync');
-		expect(row.closest('li')?.textContent).toContain('missing');
+		expect(row.closest('li')?.textContent).toContain('Missing');
 	});
 
 	// #1021: values read as labeled stats, and a healthy row stays quiet while a
@@ -77,11 +78,25 @@ describe('system status page', () => {
 		renderPage(SystemPage, { me: makeMe(), url: '/settings/system' });
 
 		const healthy = (await screen.findByText('trino')).closest('li');
-		expect(healthy?.querySelector('.sr-only')?.textContent).toBe('ok');
+		expect(healthy?.querySelector('.sr-only')?.textContent).toBe('Healthy');
 
 		const problem = screen.getByText('configured').closest('li');
 		expect(problem?.querySelector('.sr-only')).toBeNull();
-		expect(problem?.textContent).toContain('missing');
+		expect(problem?.textContent).toContain('Missing');
+	});
+
+	// #1246: a status code is a word in the user's language, and a new one is shown as sent.
+	it('names a problem in Portuguese', async () => {
+		setAppLocale('pt-BR');
+		try {
+			renderPage(SystemPage, { me: makeMe(), url: '/settings/system' });
+
+			const problem = (await screen.findByText('configured')).closest('li');
+			expect(problem?.textContent).toContain('Ausente');
+			expect(problem?.textContent).not.toContain('Missing');
+		} finally {
+			setAppLocale('en');
+		}
 	});
 
 	it('offers a manual refresh', async () => {

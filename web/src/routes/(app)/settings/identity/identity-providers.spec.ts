@@ -145,6 +145,107 @@ describe('identity providers settings', () => {
 		expect(screen.queryByRole('dialog')).toBeNull();
 	});
 
+	// #1250: a failed action is said above the list; it does not replace it.
+	it('keeps the list when opening a provider for editing fails', async () => {
+		baseHandlers();
+		server.use(http.get('/admin/identity-providers/{id}', () => HttpResponse.error() as never));
+		renderPage(IdentityPage, { me: makeMe(), url: '/settings/identity' });
+		await screen.findByText('Okta');
+
+		await fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+
+		expect(await screen.findByRole('alert')).toBeTruthy();
+		expect(screen.getByText('Okta')).toBeTruthy();
+		expect(screen.getByText('Corp LDAP')).toBeTruthy();
+	});
+
+	it('keeps the list when enabling a provider fails', async () => {
+		baseHandlers();
+		server.use(
+			http.patch('/admin/identity-providers/{id}', () =>
+				HttpResponse.json({ code: 'service_unavailable', message: 'down' }, { status: 503 })
+			)
+		);
+		renderPage(IdentityPage, { me: makeMe(), url: '/settings/identity' });
+		await screen.findByText('Corp LDAP');
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Enable' }));
+
+		expect(await screen.findByRole('alert')).toBeTruthy();
+		expect(screen.getByText('Corp LDAP')).toBeTruthy();
+		expect(screen.getByText('Okta')).toBeTruthy();
+	});
+
+	it('keeps the list when it cannot be read again after a disable', async () => {
+		let reads = 0;
+		server.use(
+			http.get('/admin/identity-providers', ({ response }) => {
+				reads++;
+				return reads === 1 ? response(200).json([oidc, ldap]) : (HttpResponse.error() as never);
+			}),
+			http.get('/workspaces', ({ response }) => response(200).json([makeWorkspace()])),
+			http.patch('/admin/identity-providers/{id}', ({ response }) =>
+				response(200).json({ ...oidc, enabled: false })
+			)
+		);
+		renderPage(IdentityPage, { me: makeMe(), url: '/settings/identity' });
+		await screen.findByText('Okta');
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
+		const dialog = within(await screen.findByRole('dialog', { name: 'Disable identity provider' }));
+		await fireEvent.click(dialog.getByRole('button', { name: 'Disable' }));
+
+		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+		expect(await screen.findByRole('alert')).toBeTruthy();
+		expect(screen.getByText('Okta')).toBeTruthy();
+		expect(screen.getByText('Corp LDAP')).toBeTruthy();
+	});
+
+	// #1250: the read can be repeated without repeating the change that went through.
+	it('offers a retry that only reads the list again', async () => {
+		let reads = 0;
+		let patches = 0;
+		server.use(
+			http.get('/admin/identity-providers', ({ response }) => {
+				reads++;
+				return reads === 2 ? (HttpResponse.error() as never) : response(200).json([oidc, ldap]);
+			}),
+			http.get('/workspaces', ({ response }) => response(200).json([makeWorkspace()])),
+			http.patch('/admin/identity-providers/{id}', ({ response }) => {
+				patches++;
+				return response(200).json({ ...oidc, enabled: false });
+			})
+		);
+		renderPage(IdentityPage, { me: makeMe(), url: '/settings/identity' });
+		await screen.findByText('Okta');
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
+		const dialog = within(await screen.findByRole('dialog', { name: 'Disable identity provider' }));
+		await fireEvent.click(dialog.getByRole('button', { name: 'Disable' }));
+		const alert = await screen.findByRole('alert');
+
+		await fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+
+		await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+		expect(patches).toBe(1);
+		expect(screen.getByText('Okta')).toBeTruthy();
+	});
+
+	it('says a connection test failed when the request does not answer', async () => {
+		baseHandlers();
+		server.use(
+			http.post('/admin/identity-providers/{id}/test', () => HttpResponse.error() as never)
+		);
+		renderPage(IdentityPage, { me: makeMe(), url: '/settings/identity' });
+		await screen.findByText('Okta');
+
+		const test = screen.getAllByRole('button', { name: 'Test' })[0] as HTMLButtonElement;
+		await fireEvent.click(test);
+
+		await waitFor(() => expect(test.disabled).toBe(false));
+		expect(screen.getAllByText(/fail/i).length).toBeGreaterThan(0);
+	});
+
 	it('creates an OIDC provider from the form', async () => {
 		baseHandlers();
 		let body: Record<string, unknown> | null = null;

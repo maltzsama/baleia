@@ -1,8 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { workspaceStore } from '$lib/stores/workspace.svelte';
 import { http, server } from '../../../../test/server';
-import { makeWorkspace } from '../../../../test/factories';
+import { clearMetadataCache } from '$lib/metadata/client';
+import { makeMetadataCatalog, makeWorkspace } from '../../../../test/factories';
+import { renderPage } from '../../../../test/render';
 
 const goto = vi.hoisted(() => vi.fn());
 vi.mock('$app/navigation', () => ({ goto }));
@@ -32,8 +34,12 @@ function doc(column: string | null) {
 describe('data docs', () => {
 	beforeEach(() => {
 		goto.mockReset();
+		clearMetadataCache();
 		workspaceStore.select(makeWorkspace({ id: WS }));
 		server.use(
+			http.get('/workspaces/{id}/metadata/catalogs', ({ response }) =>
+				response(200).json([makeMetadataCatalog({ id: CATALOG, name: 'lake' })])
+			),
 			http.get('/workspaces', ({ response }) => response(200).json([makeWorkspace({ id: WS })])),
 			http.get('/workspaces/{id}/semantic/tags', ({ response }) => response(200).json([])),
 			http.get('/workspaces/{id}/principals', ({ response }) => response(200).json([])),
@@ -43,11 +49,42 @@ describe('data docs', () => {
 		);
 	});
 
+	// #1251: a result names its catalog; a catalog the caller cannot see is unavailable.
+	it('shows the catalog of a result by name', async () => {
+		renderPage(DocsPage);
+		await fireEvent.input(screen.getByLabelText('Search'), { target: { value: 'revenue' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+
+		expect((await screen.findAllByText('lake')).length).toBe(2);
+		expect(screen.queryByText(CATALOG)).toBeNull();
+	});
+
+	it('keeps the id of a named catalog one click away', async () => {
+		renderPage(DocsPage);
+		await fireEvent.input(screen.getByLabelText('Search'), { target: { value: 'revenue' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+
+		await screen.findAllByText('lake');
+		expect(screen.getAllByRole('button', { name: 'Copy id' })).toHaveLength(2);
+	});
+
+	it('says the catalog is unavailable when the caller cannot see it', async () => {
+		server.use(
+			http.get('/workspaces/{id}/metadata/catalogs', ({ response }) => response(200).json([]))
+		);
+		renderPage(DocsPage);
+		await fireEvent.input(screen.getByLabelText('Search'), { target: { value: 'revenue' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+
+		expect((await screen.findAllByText('Unavailable')).length).toBe(2);
+		expect(screen.queryByText('lake')).toBeNull();
+	});
+
 	it.each([
 		[0, 'order note'],
 		[1, null]
 	])('opens result %i with column %s', async (index, column) => {
-		render(DocsPage);
+		renderPage(DocsPage);
 		await fireEvent.input(screen.getByLabelText('Search'), { target: { value: 'revenue' } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Search' }));
 		await waitFor(() =>
@@ -70,6 +107,7 @@ describe('data docs search by keyboard', () => {
 		workspaceStore.select(makeWorkspace({ id: WS }));
 		const asked: (string | null)[] = [];
 		server.use(
+			http.get('/workspaces/{id}/metadata/catalogs', ({ response }) => response(200).json([])),
 			http.get('/workspaces', ({ response }) => response(200).json([makeWorkspace({ id: WS })])),
 			http.get('/workspaces/{id}/semantic/tags', ({ response }) => response(200).json([])),
 			http.get('/workspaces/{id}/principals', ({ response }) => response(200).json([])),
@@ -78,7 +116,7 @@ describe('data docs search by keyboard', () => {
 				return response(200).json([]);
 			})
 		);
-		render(DocsPage);
+		renderPage(DocsPage);
 		const field = await screen.findByLabelText('Search');
 		await fireEvent.input(field, { target: { value: 'revenue' } });
 		await fireEvent.keyDown(field, { key: 'Enter' });

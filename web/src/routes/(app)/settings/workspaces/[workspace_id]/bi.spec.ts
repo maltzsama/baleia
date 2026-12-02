@@ -1,4 +1,5 @@
 import { fireEvent, screen, within } from '@testing-library/svelte';
+import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, server } from '../../../../../test/server';
 import {
@@ -63,6 +64,27 @@ describe('workspace BI access (#1100)', () => {
 		expect(screen.getByRole('button', { name: 'Create key' })).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'Disable BI' })).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'Revoke' })).toBeTruthy();
+	});
+
+	// #1246: a failed key list says why, instead of the generic title alone.
+	it('names the API reason when the BI keys cannot be loaded', async () => {
+		server.use(
+			http.get('/workspaces/{id}/bi-keys', () =>
+				HttpResponse.json({ code: 'rate_limited', message: 'slow down' }, { status: 429 })
+			)
+		);
+		renderPage(WorkspacePage, { me: makeMe(), url });
+
+		expect(await screen.findByText('Too many requests; try again shortly.')).toBeTruthy();
+	});
+
+	// A request that never answered has only runtime text; the page uses its own words.
+	it('says the BI access could not be loaded in the page language when the network fails', async () => {
+		server.use(http.get('/workspaces/{id}/bi-status', () => HttpResponse.error()));
+		renderPage(WorkspacePage, { me: makeMe(), url });
+
+		expect((await screen.findAllByText('Could not load the workspace BI access.')).length).toBe(2);
+		expect(screen.queryByText(/Failed to fetch/i)).toBeNull();
 	});
 
 	it('shows the empty state before the first key', async () => {
@@ -137,6 +159,38 @@ describe('workspace BI access (#1100)', () => {
 		await fireEvent.click(within(dialog).getByRole('button', { name: 'Revoke' }));
 
 		expect(await screen.findByText('No BI keys yet.')).toBeTruthy();
+	});
+
+	// #1250: a refresh that fails keeps what was loaded, says it may be stale and retries.
+	it('keeps the keys on screen when the list cannot be refreshed, and retries', async () => {
+		let keys = [makeBiKey()];
+		let failing = false;
+		server.use(
+			http.get('/workspaces/{id}/bi-keys', ({ response }) =>
+				failing
+					? (HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 }) as never)
+					: response(200).json(keys)
+			),
+			http.delete('/workspaces/{id}/bi-keys/{key_id}', ({ response }) => {
+				keys = [];
+				failing = true;
+				return response(204).empty();
+			})
+		);
+		renderPage(WorkspacePage, { me: makeMe(), url });
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Revoke' }));
+		const dialog = await screen.findByRole('dialog', { name: 'Revoke the BI key' });
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Revoke' }));
+
+		expect(await screen.findByText(/may be out of date/)).toBeTruthy();
+		// The section is still there, not replaced by a load error.
+		expect(screen.getByText('BI keys')).toBeTruthy();
+
+		failing = false;
+		await fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+		expect(await screen.findByText('No BI keys yet.')).toBeTruthy();
+		expect(screen.queryByText(/may be out of date/)).toBeNull();
 	});
 
 	it('shows the revoke failure inside the confirmation', async () => {

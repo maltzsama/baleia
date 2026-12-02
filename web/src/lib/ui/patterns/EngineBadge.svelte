@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { engineClassLabel } from '$lib/i18n/enumLabel';
 	import KindIcon from './KindIcon.svelte';
 
 	let {
@@ -15,7 +16,7 @@
 		<span
 			class="rounded-full border border-border px-1.5 py-px text-[9px] uppercase text-text-muted"
 		>
-			{engine.class}
+			{engineClassLabel(engine.class)}
 		</span>
 	{/if}
 </span>

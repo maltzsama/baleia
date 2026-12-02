@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { teamRoleLabel } from '$lib/i18n/enumLabel';
 	import { m } from '$lib/paraglide/messages';
 	import { plural } from '$lib/i18n/plural';
 	import { eachLimited } from '$lib/util/limit';
@@ -349,7 +350,7 @@
 										</div>
 										<div class="flex items-center gap-2">
 											<Badge tone={member.role === 'owner' ? 'info' : 'neutral'}>
-												{member.role}
+												{teamRoleLabel(member.role)}
 											</Badge>
 											{#if isAdmin}
 												<Button size="sm" onclick={() => askRole(team, member)}>

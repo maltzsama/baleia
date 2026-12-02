@@ -20,6 +20,8 @@
 		type SemanticMetric
 	} from '$lib/metrics/client';
 	import { describeDefinition } from '$lib/metrics/definition';
+	import { noNames, resolveNames, type Names } from '$lib/audit/names';
+	import { loadCatalogs } from '$lib/metadata/client';
 	import Badge from '$lib/ui/Badge.svelte';
 	import Button from '$lib/ui/Button.svelte';
 	import ErrorState from '$lib/ui/ErrorState.svelte';
@@ -28,6 +30,7 @@
 	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
 	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
 	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
+	import NamedResource from '$lib/ui/patterns/NamedResource.svelte';
 	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
@@ -46,6 +49,10 @@
 	let historyOpen = $state(false);
 	let deleteOpen = $state(false);
 	let certifyOpen = $state(false);
+	// Who and where, by name; an id that is missing here is not visible to the caller.
+	let names = $state<Names>(noNames());
+	let certifying = $state(false);
+	let certifyError = $state('');
 
 	const definition = $derived((metric?.definition ?? {}) as unknown as MetricDefinition);
 	const canCertify = $derived(!!metric?.allowed_actions?.includes('certify'));
@@ -65,6 +72,8 @@
 			const loaded = await getMetric(workspaceId, metricId);
 			if (!current()) return;
 			metric = loaded;
+			names = noNames();
+			void loadNames(loaded, current);
 			// A migrated v1 metric lives on in its model (#91): keep old links working.
 			const models = await listModels(workspaceId).catch(() => []);
 			if (!current()) return;
@@ -91,6 +100,25 @@
 		} finally {
 			if (current()) loading = false;
 		}
+	}
+
+	// Names are a convenience: where they cannot be read the page still works, and
+	// says the resource is unavailable instead of showing a bare id (#1251).
+	// Only the newest lookup may set the names: certifying starts one that must
+	// not be overwritten by the older one from the first load.
+	let namesRun = 0;
+
+	async function loadNames(loaded: SemanticMetric, current: () => boolean) {
+		const run = ++namesRun;
+		const [people, catalogs] = await Promise.all([
+			resolveNames({ users: [loaded.owner_user_id, loaded.certified_by] }).catch(noNames),
+			loadCatalogs(workspaceId).catch(() => [])
+		]);
+		if (!current() || run !== namesRun) return;
+		names = {
+			...people,
+			catalogs: Object.fromEntries(catalogs.map((catalog) => [catalog.id, catalog.name]))
+		};
 	}
 
 	async function loadSQL() {
@@ -123,7 +151,27 @@
 
 	async function setCertified(certified: boolean) {
 		if (!metric) return;
-		metric = await updateMetric(workspaceId, metric.id, { certified });
+		const id = metric.id;
+		const updated = await updateMetric(workspaceId, id, { certified });
+		// The page may have moved to another metric while the request ran.
+		if (metric?.id !== id) return;
+		metric = updated;
+		// Whoever certified it now is a new person to name.
+		void loadNames(updated, () => metric?.id === id);
+	}
+
+	// Certifying is a plain click, so its failure is said next to the buttons;
+	// removing the certification fails inside its confirmation dialog.
+	async function certify() {
+		certifying = true;
+		certifyError = '';
+		try {
+			await setCertified(true);
+		} catch (e) {
+			certifyError = apiErrorMessage(e);
+		} finally {
+			certifying = false;
+		}
 	}
 
 	async function remove() {
@@ -176,7 +224,11 @@
 			</div>
 			<div class="flex flex-wrap gap-2">
 				{#if canCertify}
-					<Button onclick={() => (metric?.certified ? (certifyOpen = true) : setCertified(true))}>
+					<Button
+						loading={certifying}
+						disabled={certifying}
+						onclick={() => (metric?.certified ? (certifyOpen = true) : certify())}
+					>
 						{metric.certified ? m.metrics_remove_certification() : m.metrics_certify()}
 					</Button>
 				{/if}
@@ -192,13 +244,17 @@
 			</div>
 		</div>
 
+		{#if certifyError}
+			<p class="mb-3 text-[12px] text-danger" role="alert">{certifyError}</p>
+		{/if}
+
 		<div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
 			<div class="flex flex-col gap-3">
 				<div class="rounded-lg border border-border bg-bg-panel p-4">
 					<h2 class="text-[13px] font-semibold">{m.metrics_detail_definition()}</h2>
 					<p class="mt-1 text-[12px]">
 						{describeDefinition(definition, {
-							catalog: metric.catalog_id,
+							catalog: names.catalogs[metric.catalog_id] ?? '',
 							namespace: metric.namespace,
 							table: metric.table
 						})}
@@ -210,10 +266,28 @@
 						<dt class="text-slate-600 dark:text-slate-300">{m.metrics_detail_table()}</dt>
 						<dd class="font-mono">{metric.namespace.join('.')}.{metric.table}</dd>
 						<dt class="text-slate-600 dark:text-slate-300">{m.metrics_detail_owner()}</dt>
-						<dd class="font-mono">{metric.owner_user_id ?? '—'}</dd>
+						<dd>
+							{#if metric.owner_user_id}
+								<NamedResource id={metric.owner_user_id} name={names.users[metric.owner_user_id]} />
+							{:else}
+								—
+							{/if}
+						</dd>
+						<dt class="text-slate-600 dark:text-slate-300">{m.common_catalog()}</dt>
+						<dd>
+							<NamedResource
+								id={metric.catalog_id}
+								name={names.catalogs[metric.catalog_id]}
+								href={names.catalogs[metric.catalog_id]
+									? resolve(`/catalogs/${metric.catalog_id}`)
+									: undefined}
+							/>
+						</dd>
 						{#if metric.certified_by}
 							<dt class="text-slate-600 dark:text-slate-300">{m.metrics_detail_certified_by()}</dt>
-							<dd class="font-mono">{metric.certified_by}</dd>
+							<dd>
+								<NamedResource id={metric.certified_by} name={names.users[metric.certified_by]} />
+							</dd>
 						{/if}
 					</dl>
 				</div>

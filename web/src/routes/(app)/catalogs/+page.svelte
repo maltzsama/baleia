@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { originLabel } from '$lib/i18n/enumLabel';
 	import { apiErrorMessage } from '$lib/api/errors';
 	import { m } from '$lib/paraglide/messages';
 	import Button from '$lib/ui/Button.svelte';
@@ -221,7 +222,7 @@
 							<td class="px-3 py-2 font-medium">{catalog.name ?? catalog.id}</td>
 							<td class="px-3 py-2"
 								><Badge tone={catalog.origin === 'native' ? 'neutral' : 'info'}
-									>{catalog.origin}</Badge
+									>{originLabel(catalog.origin)}</Badge
 								></td
 							>
 							<td class="px-3 py-2">{catalog.provider_kind ?? '—'}</td>

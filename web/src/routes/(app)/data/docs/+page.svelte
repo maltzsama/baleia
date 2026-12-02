@@ -8,6 +8,7 @@
 	import { createLatest } from '$lib/util/latest';
 	import { onEnter } from '$lib/util/onEnter';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
+	import { loadCatalogs } from '$lib/metadata/client';
 	import { listPrincipals } from '$lib/content/client';
 	import {
 		listTags,
@@ -16,6 +17,7 @@
 		type SemanticTag
 	} from '$lib/semantic/docs';
 	import Badge from '$lib/ui/Badge.svelte';
+	import NamedResource from '$lib/ui/patterns/NamedResource.svelte';
 	import Button from '$lib/ui/Button.svelte';
 	import EmptyState from '$lib/ui/EmptyState.svelte';
 	import ErrorState from '$lib/ui/ErrorState.svelte';
@@ -32,12 +34,25 @@
 	let tags = $state<SemanticTag[]>([]);
 	let owners = $state<{ id: string; name: string }[]>([]);
 	let results = $state<SemanticDocSearchResult[]>([]);
+	// Catalog names for the results: one list per workspace, never one request per row.
+	let catalogNames = $state<Record<string, string>>({});
 	let loading = $state(false);
 	let searched = $state(false);
 	let error = $state('');
 
 	const searches = createLatest();
 	const filters = createLatest();
+
+	async function nameCatalogs(ws: string, current: () => boolean) {
+		try {
+			const catalogs = await loadCatalogs(ws);
+			if (current()) {
+				catalogNames = Object.fromEntries(catalogs.map((catalog) => [catalog.id, catalog.name]));
+			}
+		} catch {
+			// A catalog without a name is shown as unavailable.
+		}
+	}
 
 	async function search() {
 		if (!workspaceId || q.trim().length < 2) return;
@@ -52,7 +67,10 @@
 				certified: certified || undefined,
 				owner_id: ownerId || undefined
 			});
-			if (current()) results = found;
+			if (current()) {
+				results = found;
+				void nameCatalogs(workspaceId, current);
+			}
 		} catch (e) {
 			if (current()) error = apiErrorMessage(e);
 		} finally {
@@ -202,9 +220,9 @@
 								· {result.column}{/if}
 						</button>
 						{#if result.certified}<Badge tone="success">{m.data_docs_certified()}</Badge>{/if}
-						<span class="font-mono text-[10px] text-slate-600 dark:text-slate-300"
-							>{result.catalog_id}</span
-						>
+						<span class="text-[10px] text-slate-600 dark:text-slate-300">
+							<NamedResource id={result.catalog_id} name={catalogNames[result.catalog_id]} />
+						</span>
 					</div>
 					<p class="mt-1 line-clamp-3 text-[11px] text-slate-600 dark:text-slate-300">
 						{#each excerptParts(result.description) as part, index (index)}

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 type Leave = (navigation: {
 	cancel: () => void;
@@ -199,5 +200,75 @@ describe('RetrieverForm leaving', () => {
 		expect(leave()).not.toHaveBeenCalled();
 		await fireEvent.input(name, { target: { value: 'daily-orders' } });
 		expect(leave()).toHaveBeenCalledOnce();
+	});
+});
+
+// #1250: a request that does not answer is said, not swallowed.
+describe('RetrieverForm failures', () => {
+	beforeEach(() => {
+		workspaceStore.select(makeWorkspace({ id: WS }));
+		server.use(
+			http.get('/workspaces', ({ response }) => response(200).json([makeWorkspace({ id: WS })])),
+			http.get('/workspaces/{id}/retrievers/destinations', ({ response }) =>
+				response(200).json([destination()])
+			),
+			http.post('/cron/preview', ({ response }) =>
+				response(200).json({ valid: true, next: [], min_interval_ok: true })
+			)
+		);
+	});
+
+	it('says the destinations could not be loaded, and retries to show them', async () => {
+		let failing = true;
+		server.use(
+			http.get('/workspaces/{id}/retrievers/destinations', ({ response }) =>
+				failing
+					? (HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 }) as never)
+					: response(200).json([destination()])
+			)
+		);
+		render(RetrieverForm, { props: { ondone: vi.fn() } });
+
+		expect(await screen.findByText('Could not load the destinations')).toBeTruthy();
+		// A failed read is not "no writable destination".
+		expect(screen.queryByText('No writable destination')).toBeNull();
+
+		failing = false;
+		await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		await waitFor(() => expect(screen.getByText(/trino · lake/)).toBeTruthy());
+		expect(screen.queryByText('Could not load the destinations')).toBeNull();
+	});
+
+	it('says why validating failed when the request does not answer', async () => {
+		server.use(
+			http.post('/workspaces/{id}/retrievers/validate', () => HttpResponse.error() as never)
+		);
+		render(RetrieverForm, { props: { ondone: vi.fn() } });
+		await waitFor(() => expect(screen.getByText(/trino · lake/)).toBeTruthy());
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Validate on the destination' }));
+
+		expect(await screen.findByRole('alert')).toBeTruthy();
+		expect(screen.queryByText('Valid on the destination')).toBeNull();
+	});
+
+	it('says why saving failed when the request does not answer, and keeps the edits', async () => {
+		server.use(http.post('/workspaces/{id}/retrievers', () => HttpResponse.error() as never));
+		render(RetrieverForm, { props: { ondone: vi.fn() } });
+		await waitFor(() => expect(screen.getByText(/trino · lake/)).toBeTruthy());
+		await fireEvent.input(screen.getByLabelText('Name *'), { target: { value: 'daily-orders' } });
+		await fireEvent.input(screen.getByLabelText('Definition (one SELECT) *'), {
+			target: { value: 'SELECT 1' }
+		});
+		await fireEvent.input(screen.getByLabelText('Namespace *'), { target: { value: 'sales' } });
+		await fireEvent.input(screen.getByLabelText('Table *'), { target: { value: 'orders' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Every day at 03:00' }));
+		const create = screen.getByRole('button', { name: 'Create retriever' }) as HTMLButtonElement;
+
+		await fireEvent.click(create);
+
+		expect(await screen.findByRole('alert')).toBeTruthy();
+		await waitFor(() => expect(create.disabled).toBe(false));
+		expect((screen.getByLabelText('Name *') as HTMLInputElement).value).toBe('daily-orders');
 	});
 });

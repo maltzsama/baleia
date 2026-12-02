@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { userRoleLabel } from '$lib/i18n/enumLabel';
 	import { m } from '$lib/paraglide/messages';
 	import { apiErrorMessage, client } from '$lib/api/client';
 	import { localeStore } from '$lib/i18n/locale.svelte';
@@ -46,18 +47,24 @@
 	async function saveProfile() {
 		saving = true;
 		error = '';
-		const { data, error: err } = await client.PATCH('/me', {
-			body: { name, email, locale: locale as 'en' | 'pt-BR' }
-		});
-		saving = false;
-		if (data) {
-			const current = authStore.user;
-			if (current?.id !== data.id) return;
-			// PATCH /me returns profile fields. Keep the session data from /auth/me.
-			authStore.set({ ...current, name: data.name, email: data.email, locale: data.locale });
-			toasts.success(m.settings_profile_profile_updated());
-		} else {
-			error = apiErrorMessage(err, m.settings_profile_failed_to_save_profile());
+		try {
+			const { data, error: err } = await client.PATCH('/me', {
+				body: { name, email, locale: locale as 'en' | 'pt-BR' }
+			});
+			if (data) {
+				const current = authStore.user;
+				if (current?.id !== data.id) return;
+				// PATCH /me returns profile fields. Keep the session data from /auth/me.
+				authStore.set({ ...current, name: data.name, email: data.email, locale: data.locale });
+				toasts.success(m.settings_profile_profile_updated());
+			} else {
+				error = apiErrorMessage(err, m.settings_profile_failed_to_save_profile());
+			}
+		} catch (e) {
+			// A request that never answered (the network) still ends the loading state.
+			error = apiErrorMessage(e, m.settings_profile_failed_to_save_profile());
+		} finally {
+			saving = false;
 		}
 	}
 
@@ -68,17 +75,22 @@
 		}
 		changingPassword = true;
 		error = '';
-		const { response, error: err } = await client.PATCH('/me/password', {
-			body: { current_password: currentPassword, new_password: newPassword }
-		});
-		changingPassword = false;
-		if (response.ok) {
-			toasts.success(m.settings_profile_password_changed());
-			currentPassword = '';
-			newPassword = '';
-			confirmPassword = '';
-		} else {
-			error = apiErrorMessage(err, m.settings_profile_failed_to_change_password());
+		try {
+			const { response, error: err } = await client.PATCH('/me/password', {
+				body: { current_password: currentPassword, new_password: newPassword }
+			});
+			if (response.ok) {
+				toasts.success(m.settings_profile_password_changed());
+				currentPassword = '';
+				newPassword = '';
+				confirmPassword = '';
+			} else {
+				error = apiErrorMessage(err, m.settings_profile_failed_to_change_password());
+			}
+		} catch (e) {
+			error = apiErrorMessage(e, m.settings_profile_failed_to_change_password());
+		} finally {
+			changingPassword = false;
 		}
 	}
 </script>
@@ -112,7 +124,7 @@
 						<div class="min-w-0">
 							<div class="truncate text-[13px] font-semibold text-text-main">{user.name}</div>
 							<div class="truncate text-[12px] text-text-muted">
-								{user.email} &middot; {user.role}
+								{user.email} &middot; {userRoleLabel(user.role)}
 							</div>
 						</div>
 					</div>

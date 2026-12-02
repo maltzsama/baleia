@@ -8,6 +8,7 @@
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import Button from '$lib/ui/Button.svelte';
 	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
+	import ErrorState from '$lib/ui/ErrorState.svelte';
 	import Input from '$lib/ui/Input.svelte';
 	import Select from '$lib/ui/Select.svelte';
 	import Textarea from '$lib/ui/Textarea.svelte';
@@ -68,6 +69,26 @@
 	let saving = $state(false);
 	let testing = $state(false);
 
+	// A failed read is an error with a retry, never the empty state: an empty list
+	// is only what a successful answer said (#1250).
+	let destinationsError = $state('');
+
+	async function loadDestinations() {
+		destinationsError = '';
+		try {
+			destinations = await listDestinations(workspaceId);
+			if (!retriever && !bindingId && destinations[0]) bindingId = destinations[0].binding_id;
+		} catch (e) {
+			destinationsError = apiErrorMessage(e);
+		}
+	}
+
+	async function retryDestinations() {
+		loading = true;
+		await loadDestinations();
+		loading = false;
+	}
+
 	onMount(async () => {
 		await workspaceStore.load();
 		if (!workspaceId) {
@@ -75,13 +96,8 @@
 			changes.markClean();
 			return;
 		}
-		try {
-			destinations = await listDestinations(workspaceId);
-		} catch (e) {
-			error = e instanceof RetrieverRequestError ? e : null;
-		} finally {
-			loading = false;
-		}
+		await loadDestinations();
+		loading = false;
 		if (retriever) {
 			name = retriever.name;
 			bindingId = retriever.destination?.binding_id ?? retriever.dest_binding_id ?? '';
@@ -89,8 +105,6 @@
 			table = retriever.dest_table;
 			definition = retriever.definition_sql;
 			cron = retriever.cron_schedule;
-		} else if (destinations[0]) {
-			bindingId = destinations[0].binding_id;
 		}
 		changes.markClean();
 	});
@@ -123,6 +137,11 @@
 		};
 	});
 
+	// Anything that is not an API answer (the network, a bug) still has a message.
+	function requestError(e: unknown): RetrieverRequestError {
+		return e instanceof RetrieverRequestError ? e : new RetrieverRequestError(apiErrorMessage(e));
+	}
+
 	async function validate() {
 		if (!workspaceId || !bindingId) return;
 		testing = true;
@@ -134,7 +153,7 @@
 			validation = 'valid';
 		} catch (e) {
 			validation = 'invalid';
-			error = e instanceof RetrieverRequestError ? e : null;
+			error = requestError(e);
 			errorFromValidation = true;
 		} finally {
 			testing = false;
@@ -195,7 +214,7 @@
 			ondone?.(saved);
 			if (!ondone) void goto(resolve(`/retrievers/${saved.id}`));
 		} catch (e) {
-			error = e instanceof RetrieverRequestError ? e : null;
+			error = requestError(e);
 		} finally {
 			saving = false;
 		}
@@ -211,6 +230,12 @@
 		<p class="text-[12px] text-slate-600 dark:text-slate-300">
 			{m.retrievers_retrieverform_loading_destinations()}
 		</p>
+	{:else if destinationsError}
+		<ErrorState
+			title={m.retrievers_retrieverform_could_not_load_destinations()}
+			message={destinationsError}
+			onretry={retryDestinations}
+		/>
 	{:else if destinations.length === 0}
 		<div class="rounded-lg border border-border bg-bg-panel p-4 text-[13px]">
 			<p class="font-semibold">{m.retrievers_retrieverform_no_writable_destination()}</p>
