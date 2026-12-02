@@ -337,6 +337,9 @@ describe('monitoring page', () => {
 						{ id: B, name: 'trino-b', kind: 'trino', class: 'federated' }
 					])
 				),
+				http.get('/engines/{id}/queues', ({ params, response }) =>
+					response(200).json({ engine_id: params.id, classes: [] })
+				),
 				http.get('/engines/{id}/monitoring/queries', async ({ params, request, response }) => {
 					const offset = Number(new URL(request.url).searchParams.get('offset'));
 					if (offset > 0) await delay(params.id === ENGINE ? 300 : 900);
@@ -366,6 +369,52 @@ describe('monitoring page', () => {
 					false
 				)
 			);
+		});
+
+		it('stops reading pages once another engine has taken over', async () => {
+			const B = '00000000-0000-0000-0000-0000000000e2';
+			let slowRefresh = false;
+			const reads: string[] = [];
+			server.use(
+				http.get('/monitoring/engines', ({ response }) =>
+					response(200).json([
+						{ id: ENGINE, name: 'trino', kind: 'trino', class: 'federated' },
+						{ id: B, name: 'trino-b', kind: 'trino', class: 'federated' }
+					])
+				),
+				http.get('/engines/{id}/queues', ({ params, response }) =>
+					response(200).json({ engine_id: params.id, classes: [] })
+				),
+				http.get('/engines/{id}/monitoring/queries', async ({ params, request, response }) => {
+					const query = new URL(request.url).searchParams;
+					const offset = Number(query.get('offset'));
+					const limit = Number(query.get('limit'));
+					if (slowRefresh && params.id === ENGINE) {
+						reads.push(`${params.id}:${offset}`);
+						await delay(300);
+					}
+					return response(200).json({
+						items: ids(offset, offset + limit),
+						next_offset: offset + limit
+					});
+				})
+			);
+			render(MonitoringPage);
+			await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+			await screen.findByText('SELECT q0');
+			await fireEvent.click(await loadMoreButton());
+			await screen.findByText('100 queries shown');
+			await fireEvent.click(await loadMoreButton());
+			await screen.findByText('150 queries shown');
+
+			// A refresh of engine A reads three pages of 50; the user leaves after the first.
+			slowRefresh = true;
+			await fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+			await waitFor(() => expect(reads).toHaveLength(1));
+			await fireEvent.change(await screen.findByLabelText('Engine'), { target: { value: B } });
+			await new Promise((resolve) => setTimeout(resolve, 800));
+
+			expect(reads).toHaveLength(1);
 		});
 
 		it('lists a query once when a refresh reads it on two pages', async () => {

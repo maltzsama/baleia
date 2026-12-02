@@ -410,6 +410,8 @@
 			while (items.length < want) {
 				const limit = Math.min(100, want - items.length);
 				const page = await listQueries(id, { ...filters, limit, offset });
+				// Another read or engine took over: do not fetch the pages left.
+				if (!current()) return queryPage;
 				// Pages are read one after the other: a running query can move from
 				// one to the next between them, so it must not be listed twice.
 				const seen = new Set(items.map((query) => query.trino_query_id));
