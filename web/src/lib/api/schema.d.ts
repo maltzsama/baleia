@@ -14435,7 +14435,7 @@ export interface operations {
                 q?: string;
                 limit?: number;
                 offset?: number;
-                /** @description Field the whole result is ordered by, largest first, across every page. Queries without a value for the field come last, newest first, so paging stays stable. */
+                /** @description Field the whole result is ordered by, largest first, across every page. Queries without a value for the field come last, newest first. Pages reflect current values: a running query's value can change between two requests, so a row may repeat or be skipped at a page boundary until the list is read again. */
                 sort?: "created_at" | "elapsed_ms" | "cpu_ms";
             };
             header?: never;
@@ -14458,6 +14458,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
         };
     };
     streamMonitoringEvents: {
