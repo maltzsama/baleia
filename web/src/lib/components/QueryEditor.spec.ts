@@ -1074,6 +1074,28 @@ describe('QueryEditor', () => {
 
 	// #1197: the documented shortcuts also work while the editor has focus.
 	describe('shortcuts with the editor focused (#1197)', () => {
+		it('leaves Alt-N and Alt-W alone while a modal dialog is open', async () => {
+			mockWorkbench();
+			render(QueryEditor);
+			await screen.findByText('trino · trino');
+			const before = editor.tabs.length;
+			const dialog = document.createElement('dialog');
+			dialog.setAttribute('open', '');
+			const button = document.createElement('button');
+			dialog.append(button);
+			document.body.append(dialog);
+			try {
+				await fireEvent.keyDown(button, { key: 'n', altKey: true });
+				expect(editor.tabs).toHaveLength(before);
+				await fireEvent.keyDown(button, { key: 'w', altKey: true });
+				expect(editor.tabs).toHaveLength(before);
+			} finally {
+				dialog.remove();
+			}
+			await fireEvent.keyDown(document.body, { key: 'n', altKey: true });
+			expect(editor.tabs).toHaveLength(before + 1);
+		});
+
 		async function focusedEditor() {
 			mockWorkbench();
 			render(QueryEditor);

@@ -478,6 +478,9 @@
 
 	function onGlobalKeydown(event: KeyboardEvent) {
 		if (isTextTarget(event.target)) return;
+		// A modal dialog keeps its keys: a focused button in it is not a text target,
+		// but Alt-N or Alt-W must not change the tabs behind it.
+		if (document.querySelector('dialog[open]')) return;
 		const mod = event.metaKey || event.ctrlKey;
 		const key = event.key.toLowerCase();
 		const [save, copy, quick, commands, explain, format, add, close] = shortcuts();
