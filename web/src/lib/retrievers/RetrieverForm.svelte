@@ -78,7 +78,7 @@
 		try {
 			destinations = await listDestinations(workspaceId);
 		} catch (e) {
-			error = e instanceof RetrieverRequestError ? e : null;
+			error = requestError(e);
 		} finally {
 			loading = false;
 		}
@@ -123,6 +123,11 @@
 		};
 	});
 
+	// Anything that is not an API answer (the network, a bug) still has a message.
+	function requestError(e: unknown): RetrieverRequestError {
+		return e instanceof RetrieverRequestError ? e : new RetrieverRequestError(apiErrorMessage(e));
+	}
+
 	async function validate() {
 		if (!workspaceId || !bindingId) return;
 		testing = true;
@@ -134,7 +139,7 @@
 			validation = 'valid';
 		} catch (e) {
 			validation = 'invalid';
-			error = e instanceof RetrieverRequestError ? e : null;
+			error = requestError(e);
 			errorFromValidation = true;
 		} finally {
 			testing = false;
@@ -195,7 +200,7 @@
 			ondone?.(saved);
 			if (!ondone) void goto(resolve(`/retrievers/${saved.id}`));
 		} catch (e) {
-			error = e instanceof RetrieverRequestError ? e : null;
+			error = requestError(e);
 		} finally {
 			saving = false;
 		}

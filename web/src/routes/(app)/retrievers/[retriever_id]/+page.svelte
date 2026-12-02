@@ -30,6 +30,8 @@
 	let loading = $state(true);
 	let error = $state('');
 	let refreshing = $state(false);
+	// A failed refresh is said next to its button: the page and its form stay.
+	let refreshError = $state('');
 
 	async function load() {
 		if (!workspaceId || !retrieverId) return;
@@ -48,6 +50,7 @@
 	async function refresh() {
 		if (!retriever) return;
 		refreshing = true;
+		refreshError = '';
 		try {
 			await refreshRetriever(workspaceId, retriever.id);
 			const controller = poll(
@@ -64,7 +67,7 @@
 			await controller.done;
 			retriever = await getRetriever(workspaceId, retriever.id);
 		} catch (e) {
-			error = apiErrorMessage(e);
+			refreshError = apiErrorMessage(e);
 		} finally {
 			refreshing = false;
 		}
@@ -113,6 +116,10 @@
 				{/if}
 			</div>
 		</div>
+
+		{#if refreshError}
+			<p class="mb-4 text-[12px] text-danger" role="alert">{refreshError}</p>
+		{/if}
 
 		{#if retriever.error_code}
 			<div

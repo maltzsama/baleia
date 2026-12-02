@@ -1,4 +1,5 @@
-import { screen } from '@testing-library/svelte';
+import { fireEvent, screen, waitFor } from '@testing-library/svelte';
+import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { components } from '$lib/api/schema';
 import { workspaceStore } from '$lib/stores/workspace.svelte';
@@ -93,5 +94,47 @@ describe('retriever detail refresh history', () => {
 		expect(screen.getByText('Finished')).toBeTruthy();
 		expect(screen.getByText('Failed')).toBeTruthy();
 		expect(screen.queryByText('Synced')).toBeNull();
+	});
+});
+
+// #1250: a refresh that fails is said next to its button; the page and its form stay.
+describe('retriever detail refresh failure', () => {
+	beforeEach(() => workspaceStore.select(makeWorkspace({ id: WS })));
+
+	it.each([
+		[
+			'an API error',
+			() => HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 })
+		],
+		['a request that does not answer', () => HttpResponse.error()]
+	])('keeps the page after %s', async (_, fail) => {
+		serve(['view', 'update', 'refresh']);
+		server.use(
+			http.get('/workspaces/{id}/retrievers/destinations', ({ response }) =>
+				response(200).json([
+					{
+						binding_id: '00000000-0000-0000-0000-0000000000b1',
+						engine_catalog_name: 'lake',
+						connector: 'iceberg',
+						catalog: { id: '00000000-0000-0000-0000-0000000000c1', name: 'lake' },
+						engine: { id: '00000000-0000-0000-0000-0000000000e1', name: 'trino', kind: 'trino' }
+					}
+				])
+			),
+			http.post('/workspaces/{id}/retrievers/{retriever_id}/refresh', () => fail() as never)
+		);
+		renderPage(RetrieverPage, { me: makeMe(), url: '/retrievers/x' });
+		const refresh = await screen.findByRole<HTMLButtonElement>('button', { name: 'Refresh now' });
+		await fireEvent.input(await screen.findByLabelText('Name *'), {
+			target: { value: 'edited-name' }
+		});
+
+		await fireEvent.click(refresh);
+
+		expect(await screen.findByRole('alert')).toBeTruthy();
+		await waitFor(() => expect(refresh.disabled).toBe(false));
+		// The form, with its edit, is still there.
+		expect((screen.getByLabelText('Name *') as HTMLInputElement).value).toBe('edited-name');
+		expect(screen.getByText('daily-orders', { selector: 'h1' })).toBeTruthy();
 	});
 });
