@@ -5249,7 +5249,9 @@ export interface components {
             owner_team_id?: string | null;
         };
         UpdateWorkspaceRequest: {
+            /** @description Omitted, unchanged. */
             name?: string;
+            /** @description Omitted, unchanged. An empty string clears the description. */
             description?: string;
             /** @description Sets the workspace default target ({"binding_id": null} clears it). The binding must be a target of the workspace (GET /workspaces/{id}/targets). Omitted, the default is unchanged. */
             default_target?: {

@@ -131,13 +131,18 @@
 		try {
 			const { data, error: err } = await client.PATCH('/workspaces/{id}', {
 				params: { path: { id: ws.id } },
-				body: { name: name.trim(), description: description.trim() || undefined }
+				// An empty string clears the description; leaving it out would keep the old one (#1247).
+				body: { name: name.trim(), description: description.trim() }
 			});
 			if (err)
 				throw new Error(
 					apiErrorMessage(err, m.settings_workspaces_detail_could_not_save_the_workspace())
 				);
-			if (data) ws = data;
+			if (data) {
+				ws = data;
+				name = data.name;
+				description = data.description ?? '';
+			}
 			await workspaceStore.load();
 		} catch (e) {
 			editError = apiErrorMessage(e);
