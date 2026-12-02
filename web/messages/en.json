@@ -1351,6 +1351,7 @@
 	"components_tabledetail_certified": "Certified",
 	"components_tabledetail_edit": "Edit",
 	"components_tabledetail_no_description_yet": "No description yet.",
+	"components_tabledetail_source_comment": "Comment from the source",
 	"components_tabledetail_properties": "Properties",
 	"components_tabledetail_columns": "Columns",
 	"components_tabledetail_filter_columns": "Filter columns...",

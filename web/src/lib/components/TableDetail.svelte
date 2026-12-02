@@ -388,8 +388,18 @@
 				</div>
 				{#if detail.doc?.description}
 					<MarkdownView source={detail.doc.description} />
-				{:else}
+				{:else if !detail.comment?.trim()}
 					<p class="text-[11px] text-text-muted">{m.components_tabledetail_no_description_yet()}</p>
+				{/if}
+				<!-- The source's own comment is plain text, never HTML, and a Baleia
+				     description neither hides nor replaces it (#1201). -->
+				{#if detail.comment?.trim()}
+					<div class="mt-2" data-testid="source-comment">
+						<p class="text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+							{m.components_tabledetail_source_comment()}
+						</p>
+						<p class="mt-0.5 whitespace-pre-line text-[12px]">{detail.comment}</p>
+					</div>
 				{/if}
 				{#if detail.doc?.tags?.length}
 					<div class="mt-2 flex flex-wrap gap-1">

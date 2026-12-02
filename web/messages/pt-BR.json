@@ -1349,6 +1349,7 @@
 	"components_tabledetail_certified": "Certificado",
 	"components_tabledetail_edit": "Editar",
 	"components_tabledetail_no_description_yet": "Ainda sem descrição.",
+	"components_tabledetail_source_comment": "Comentário da origem",
 	"components_tabledetail_properties": "Propriedades",
 	"components_tabledetail_columns": "Colunas",
 	"components_tabledetail_filter_columns": "Filtrar colunas...",

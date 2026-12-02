@@ -339,3 +339,71 @@ describe('TableDetail preview formatting (#1199)', () => {
 		expect(screen.getAllByText('NULL')).toHaveLength(7);
 	});
 });
+
+// #1201: the table's source comment is shown, labeled, and kept next to a Baleia
+// description.
+describe('TableDetail source comment (#1201)', () => {
+	beforeEach(() => {
+		clearMetadataCache();
+		workspaceStore.select(makeWorkspace());
+	});
+
+	function serveDetail(overrides: Parameters<typeof makeTableDetail>[0]) {
+		server.use(
+			http.get('/workspaces/{id}/metadata/tables/{table_id}', ({ response }) =>
+				response(200).json(makeTableDetail(overrides))
+			),
+			http.get('/workspaces/{id}/lineage', ({ response }) => response(200).json(makeLineageGraph()))
+		);
+	}
+
+	const doc = {
+		id: '00000000-0000-0000-0000-0000000000aa',
+		description: 'Documented in Baleia',
+		tags: [],
+		certified: false
+	} as never;
+
+	it('shows the comment alone, labeled as coming from the source', async () => {
+		serveDetail({ comment: 'Orders placed by customers' });
+		render(TableDetail, { props: { table: tableRef() } });
+
+		expect(await screen.findByText('Orders placed by customers')).toBeTruthy();
+		expect(screen.getByText('Comment from the source')).toBeTruthy();
+		expect(screen.queryByText('No description yet.')).toBeNull();
+	});
+
+	it('shows the description alone without a source comment', async () => {
+		serveDetail({ doc });
+		render(TableDetail, { props: { table: tableRef() } });
+
+		expect(await screen.findByText('Documented in Baleia')).toBeTruthy();
+		expect(screen.queryByText('Comment from the source')).toBeNull();
+	});
+
+	it('shows both, the description not hiding the comment', async () => {
+		serveDetail({ doc, comment: 'From the source' });
+		render(TableDetail, { props: { table: tableRef() } });
+
+		expect(await screen.findByText('Documented in Baleia')).toBeTruthy();
+		expect(screen.getByText('From the source')).toBeTruthy();
+		expect(screen.getByText('Comment from the source')).toBeTruthy();
+	});
+
+	it('says there is no description when there is neither', async () => {
+		serveDetail({});
+		render(TableDetail, { props: { table: tableRef() } });
+
+		expect(await screen.findByText('No description yet.')).toBeTruthy();
+		expect(screen.queryByText('Comment from the source')).toBeNull();
+	});
+
+	it('renders the comment as text, never as HTML', async () => {
+		serveDetail({ comment: '<img src=x onerror=alert(1)> <b>bold</b>' });
+		render(TableDetail, { props: { table: tableRef() } });
+
+		const comment = await screen.findByTestId('source-comment');
+		expect(comment.querySelector('img, b')).toBeNull();
+		expect(comment.textContent).toContain('<img src=x onerror=alert(1)>');
+	});
+});
