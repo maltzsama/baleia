@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
 	import { m } from '$lib/paraglide/messages';
 	import { apiErrorMessage } from '$lib/api/client';
 	import Button from '../Button.svelte';
@@ -17,6 +17,7 @@
 		confirmLabel = m.confirmdialog_confirm(),
 		typeToConfirm = false,
 		danger = true,
+		details,
 		onconfirm
 	}: {
 		open?: boolean;
@@ -33,6 +34,8 @@
 		confirmLabel?: string;
 		typeToConfirm?: boolean;
 		danger?: boolean;
+		/** Extra content under the consequences, such as a link to what blocks the action. */
+		details?: Snippet;
 		onconfirm: () => Promise<void>;
 	} = $props();
 
@@ -142,6 +145,9 @@
 					<li>{item}</li>
 				{/each}
 			</ul>
+		{/if}
+		{#if details}
+			{@render details()}
 		{/if}
 		{#if typeToConfirm}
 			<Input label={m.confirmdialog_type_to_confirm({ resourceName })} bind:value={typed} />

@@ -146,6 +146,49 @@ describe('connection detail', () => {
 		});
 		expect(confirm.disabled).toBe(false);
 	});
+
+	// #1231: the API refuses to delete a connection that backs an engine (409), so
+	// the page says the engine goes first, links to it and blocks confirmation, as
+	// the connections list does.
+	it('says the engine must be deleted first, links to it and blocks confirmation (#1231)', async () => {
+		server.use(
+			http.get('/catalog-connections/{id}/impact', ({ response }) =>
+				response(200).json({
+					engine: { id: ENGINE, name: 'warehouse' },
+					catalogs: 2,
+					bindings: 1,
+					running_executions: 0
+				})
+			)
+		);
+		renderPage(ConnectionDetailPage, { me: makeMe(), url: `/connections/${CONNECTION}` });
+		expect(await screen.findByText('stream')).toBeTruthy();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+		const dialog = within(await screen.findByRole('dialog', { name: 'Delete connection' }));
+		expect(await dialog.findByText('Its engine warehouse must be deleted first.')).toBeTruthy();
+		expect(dialog.queryByText(/Deletes the engine/)).toBeNull();
+		const link = dialog.getByRole('link', { name: 'Go to engine warehouse' });
+		expect(link.getAttribute('href')).toContain(`/engines/${ENGINE}`);
+
+		await fireEvent.input(dialog.getByLabelText('Type "stream" to confirm'), {
+			target: { value: 'stream' }
+		});
+		expect(
+			dialog.getByRole<HTMLButtonElement>('button', { name: 'Delete connection' }).disabled
+		).toBe(true);
+	});
+
+	it('shows no engine warning for a connection that backs none (#1231)', async () => {
+		renderPage(ConnectionDetailPage, { me: makeMe(), url: `/connections/${CONNECTION}` });
+		expect(await screen.findByText('stream')).toBeTruthy();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+		const dialog = within(await screen.findByRole('dialog', { name: 'Delete connection' }));
+		await dialog.findByText(/depend on it/);
+		expect(dialog.queryByText(/must be deleted first/)).toBeNull();
+		expect(dialog.queryByRole('link')).toBeNull();
+	});
 });
 
 // #1170: the connection detail creates every output with distinct names.

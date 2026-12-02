@@ -18,7 +18,6 @@
 		type BindingSupport,
 		type Catalog,
 		type CatalogConnection,
-		type CatalogConnectionImpact,
 		type Engine,
 		type TestResult
 	} from '$lib/connections/api';
@@ -28,6 +27,7 @@
 	import Input from '$lib/ui/Input.svelte';
 	import Modal from '$lib/ui/Modal.svelte';
 	import Skeleton from '$lib/ui/Skeleton.svelte';
+	import { connectionDeleteImpact } from '$lib/connections/deleteImpact';
 	import ProviderForm from '$lib/connections/ProviderForm.svelte';
 	import {
 		catalogDefaults,
@@ -67,6 +67,9 @@
 	const catalogSchema = $derived(provider?.catalog_schema ?? []);
 
 	let deleteOpen = $state(false);
+	// A connection that backs an engine cannot be deleted until the engine is (#1231).
+	let deleteBlocked = $state(false);
+	let deleteEngine = $state<{ id: string; name: string } | null>(null);
 
 	const engine = $derived(engines.find((item) => item.connection_id === connectionId));
 	const readOnly = $derived(conn?.credentials_read_only ?? false);
@@ -173,27 +176,15 @@
 		if (active) void goto(resolve('/connections'));
 	}
 
-	function consequences(impact: CatalogConnectionImpact): string[] {
-		return [
-			impact.engine
-				? m.connections_detail_deletes_the_engine_and_its_catalogs({ name: impact.engine.name })
-				: m.connections_detail_no_engine_backs_this_connection(),
-			m.connections_detail_catalog_s_and_binding_s_depend({
-				catalogs: impact.catalogs,
-				bindings: impact.bindings
-			}),
-			m.connections_detail_execution_s_are_running_now({
-				running_executions: impact.running_executions
-			})
-		];
-	}
-
 	/**
 	 * The delete dialog shows the impact as it is now, not as the page found
 	 * it (#1164).
 	 */
 	async function loadDeleteConsequences(): Promise<string[]> {
-		return consequences(await getConnectionImpact(connectionId));
+		const result = connectionDeleteImpact(await getConnectionImpact(connectionId));
+		deleteBlocked = result.blocked;
+		deleteEngine = result.engine;
+		return result.items;
 	}
 
 	onMount(() => {
@@ -379,5 +370,17 @@
 	confirmLabel={m.connections_detail_delete_connection()}
 	typeToConfirm
 	loadConsequences={loadDeleteConsequences}
+	blocked={deleteBlocked}
 	onconfirm={confirmDelete}
-/>
+>
+	{#snippet details()}
+		{#if deleteEngine}
+			<a
+				class="font-semibold text-primary hover:underline"
+				href={resolve(`/engines/${deleteEngine.id}`)}
+			>
+				{m.connections_open_engine({ name: deleteEngine.name })}
+			</a>
+		{/if}
+	{/snippet}
+</ConfirmDialog>
