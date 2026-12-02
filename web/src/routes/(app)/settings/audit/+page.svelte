@@ -16,6 +16,7 @@
 		type AuditFilters
 	} from '$lib/audit/client';
 	import { toasts } from '$lib/ui/toast.svelte';
+	import { createLatest } from '$lib/util/latest';
 	import Badge from '$lib/ui/Badge.svelte';
 	import Button from '$lib/ui/Button.svelte';
 	import Drawer from '$lib/ui/Drawer.svelte';
@@ -126,34 +127,48 @@
 		}
 	}
 
+	// The filters the table on screen was loaded with. The URL is compared with
+	// these, not with the fields, which may hold edits nobody submitted.
+	let applied = { resourceType: '', resourceId: '', action: '', outcome: '' };
+	// A load or a page of more results answers only for the filters that asked.
+	const loadLatest = createLatest();
+	const moreLatest = createLatest();
+
 	async function load() {
+		const current = loadLatest.begin();
+		moreLatest.cancel();
+		applied = { resourceType, resourceId, action, outcome };
 		loading = true;
+		loadingMore = false;
 		error = '';
 		try {
 			const result = await listAuditEvents(filters());
+			if (!current()) return;
 			events = result.items;
 			nextCursor = result.next_cursor ?? null;
 			syncUrl();
 			await resolveNames(result.items);
 		} catch (e) {
-			error = apiErrorMessage(e);
+			if (current()) error = apiErrorMessage(e);
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
 	}
 
 	async function loadMore() {
 		if (!nextCursor) return;
+		const current = moreLatest.begin();
 		loadingMore = true;
 		try {
 			const result = await listAuditEvents(filters(nextCursor));
+			if (!current()) return;
 			events = [...events, ...result.items];
 			nextCursor = result.next_cursor ?? null;
 			await resolveNames(result.items);
 		} catch (e) {
-			toasts.error(apiErrorMessage(e));
+			if (current()) toasts.error(apiErrorMessage(e));
 		} finally {
-			loadingMore = false;
+			if (current()) loadingMore = false;
 		}
 	}
 
@@ -227,10 +242,10 @@
 		untrack(() => {
 			if (!mounted) return;
 			if (
-				next.resourceType === resourceType &&
-				next.resourceId === resourceId &&
-				next.action === action &&
-				next.outcome === outcome
+				next.resourceType === applied.resourceType &&
+				next.resourceId === applied.resourceId &&
+				next.action === applied.action &&
+				next.outcome === applied.outcome
 			)
 				return;
 			resourceType = next.resourceType;

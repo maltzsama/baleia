@@ -163,4 +163,54 @@ describe('audit page', () => {
 		expect(outcomes.at(-1)).toBe('denied');
 		expect((screen.getByLabelText('Action') as HTMLSelectElement).value).toBe('');
 	});
+
+	it('reloads for a URL whose filter was typed but never submitted', async () => {
+		const outcomes: (string | null)[] = [];
+		server.use(
+			http.get('/audit/events', ({ request, response }) => {
+				outcomes.push(new URL(request.url).searchParams.get('outcome'));
+				return response(200).json({ items: [event()], next_cursor: null });
+			})
+		);
+		render(AuditPage);
+		await screen.findByText('Ada Lovelace');
+		const before = outcomes.length;
+
+		await fireEvent.change(screen.getByLabelText('Outcome'), { target: { value: 'denied' } });
+		setTestUrl('/settings/audit?outcome=denied');
+
+		await waitFor(() => expect(outcomes.length).toBeGreaterThan(before));
+		expect(outcomes.at(-1)).toBe('denied');
+	});
+
+	it('drops an older load that answers after a newer one', async () => {
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		let olderAsked = false;
+		server.use(
+			http.get('/audit/events', async ({ request, response }) => {
+				const outcome = new URL(request.url).searchParams.get('outcome');
+				if (!outcome) {
+					olderAsked = true;
+					await gate;
+				}
+				return response(200).json({
+					items: [
+						{ ...event(), id: outcome ? 2 : 1, action: outcome ? 'newer.event' : 'older.event' }
+					],
+					next_cursor: null
+				});
+			})
+		);
+		render(AuditPage);
+		await waitFor(() => expect(olderAsked).toBe(true));
+
+		setTestUrl('/settings/audit?outcome=denied');
+		expect(await screen.findByText('newer.event')).toBeTruthy();
+		release();
+		await new Promise((resolve) => setTimeout(resolve, 100));
+
+		expect(screen.queryByText('older.event')).toBeNull();
+		expect(screen.getByText('newer.event')).toBeTruthy();
+	});
 });
