@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { components } from '$lib/api/schema';
 import { http, server } from '../../../../test/server';
@@ -225,4 +225,123 @@ it('shows an error when the queues cannot be loaded', async () => {
 	renderPage(WorkloadPage, { me, url: '/settings/workload' });
 
 	expect(await screen.findByText('Could not load the workload settings')).toBeTruthy();
+});
+
+// #1228: the statement limits are typed into number inputs and saved.
+describe('workload rule form (#1228)', () => {
+	let created: Record<string, unknown>[];
+	let updated: Record<string, unknown>[];
+
+	function arrange(rules: WorkloadRule[] = [ruleB]) {
+		created = [];
+		updated = [];
+		server.use(
+			http.get('/engines', ({ response }) => response(200).json([makeEngine({ id: ENGINE })])),
+			http.get('/workload-rules', ({ response }) => response(200).json(rules)),
+			http.get('/engines/{id}/queues', ({ response }) => response(200).json(makeQueues())),
+			http.post('/workload-rules', async ({ request, response }) => {
+				const body = (await request.json()) as Record<string, unknown>;
+				created.push(body);
+				return response(201).json({ ...ruleB, ...body } as WorkloadRule);
+			}),
+			http.patch('/workload-rules/{rule_id}', async ({ request, response }) => {
+				const body = (await request.json()) as Record<string, unknown>;
+				updated.push(body);
+				return response(200).json({ ...rules[0], ...body } as WorkloadRule);
+			})
+		);
+		const me = makeMe();
+		me.global_actions = [...(me.global_actions ?? []), 'manage_workload'];
+		renderPage(WorkloadPage, { me, url: '/settings/workload' });
+	}
+
+	async function openAdd() {
+		await fireEvent.click(await screen.findByRole('button', { name: 'Add rule' }));
+		return screen.findByRole('dialog');
+	}
+
+	async function type(dialog: HTMLElement, label: string, value: string) {
+		await fireEvent.input(within(dialog).getByLabelText(label), { target: { value } });
+	}
+
+	beforeEach(() => {
+		localStorage.clear();
+		window.history.replaceState(null, '', '/settings/workload');
+	});
+
+	it('saves a rule with both limits typed into the inputs', async () => {
+		arrange();
+		const dialog = await openAdd();
+		await type(dialog, 'Min statements', '2');
+		await type(dialog, 'Max statements', '5');
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+		await waitFor(() => expect(created).toHaveLength(1));
+		expect(created[0].match).toEqual({ min_statements: 2, max_statements: 5 });
+	});
+
+	it('saves with only one limit, or neither', async () => {
+		arrange();
+		let dialog = await openAdd();
+		await type(dialog, 'Max statements', '7');
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+		await waitFor(() => expect(created).toHaveLength(1));
+		expect(created[0].match).toEqual({ max_statements: 7 });
+
+		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+		dialog = await openAdd();
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+		await waitFor(() => expect(created).toHaveLength(2));
+		expect(created[1].match).toEqual({});
+	});
+
+	it('drops a limit that was cleared while editing', async () => {
+		const rule = { ...ruleB, match: { min_statements: 2, max_statements: 5 } };
+		arrange([rule]);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Edit rule' }));
+		const dialog = await screen.findByRole('dialog');
+		expect((within(dialog).getByLabelText('Min statements') as HTMLInputElement).value).toBe('2');
+		await type(dialog, 'Min statements', '');
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+		await waitFor(() => expect(updated).toHaveLength(1));
+		expect(updated[0].match).toEqual({ max_statements: 5 });
+	});
+
+	it('shows a field error for an invalid limit and sends nothing', async () => {
+		arrange();
+		const dialog = await openAdd();
+		await type(dialog, 'Min statements', '0');
+		await type(dialog, 'Max statements', '2.5');
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+		expect(
+			await within(dialog).findAllByText('Enter a whole number of 1 or more, or leave it empty.')
+		).toHaveLength(2);
+		expect(within(dialog).getByRole('alert').textContent).toContain('Fix the highlighted fields');
+		expect(created).toHaveLength(0);
+	});
+
+	it('shows a field error when the minimum is above the maximum', async () => {
+		arrange();
+		const dialog = await openAdd();
+		await type(dialog, 'Min statements', '9');
+		await type(dialog, 'Max statements', '3');
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+		expect(
+			await within(dialog).findByText('The minimum cannot be above the maximum.')
+		).toBeTruthy();
+		expect(created).toHaveLength(0);
+	});
+
+	it('explains a weight below 1', async () => {
+		arrange();
+		const dialog = await openAdd();
+		await type(dialog, 'Weight', '0');
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+		expect(await within(dialog).findByText('Enter a whole number of 1 or more.')).toBeTruthy();
+		expect(created).toHaveLength(0);
+	});
 });

@@ -147,6 +147,10 @@
 	let ruleModal = $state(false);
 	let editing = $state<WorkloadRule | null>(null);
 	let formError = $state('');
+	// Field-level problems of the rule form, shown next to the field (#1228).
+	let fieldErrors = $state<{ min_statements?: string; max_statements?: string; weight?: string }>(
+		{}
+	);
 	let form = $state({
 		origin: '',
 		workspace_id: '',
@@ -440,7 +444,17 @@
 			enabled: rule.enabled
 		};
 		formError = '';
+		fieldErrors = {};
 		ruleModal = true;
+	}
+
+	// A `type="number"` input binds a number at runtime although the form holds
+	// text, so every value is read through String() before it is trimmed (#1228).
+	function statementsLimit(value: unknown): number | null | undefined {
+		const raw = String(value ?? '').trim();
+		if (raw === '') return null;
+		const n = Number(raw);
+		return Number.isInteger(n) && n >= 1 ? n : undefined;
 	}
 
 	function buildMatch(): WorkloadRuleMatch {
@@ -453,16 +467,27 @@
 		if (form.agent_id.trim()) match.agent_id = form.agent_id.trim();
 		if (form.engine_id.trim()) match.engine_id = form.engine_id.trim();
 		if (form.saved_query_id.trim()) match.saved_query_id = form.saved_query_id.trim();
-		if (form.min_statements.trim()) match.min_statements = Number(form.min_statements);
-		if (form.max_statements.trim()) match.max_statements = Number(form.max_statements);
+		const min = statementsLimit(form.min_statements);
+		const max = statementsLimit(form.max_statements);
+		if (min != null) match.min_statements = min;
+		if (max != null) match.max_statements = max;
 		return match;
 	}
 
 	async function saveRule() {
 		formError = '';
-		const weight = Number(form.weight);
-		if (!Number.isInteger(weight) || weight < 1) {
-			formError = m.workload_could_not_save();
+		const weight = Number(String(form.weight ?? '').trim());
+		const min = statementsLimit(form.min_statements);
+		const max = statementsLimit(form.max_statements);
+		const errors: typeof fieldErrors = {};
+		if (!Number.isInteger(weight) || weight < 1) errors.weight = m.workload_rule_error_weight();
+		if (min === undefined) errors.min_statements = m.workload_rule_error_statements();
+		if (max === undefined) errors.max_statements = m.workload_rule_error_statements();
+		if (min != null && max != null && min > max)
+			errors.max_statements = m.workload_rule_error_range();
+		fieldErrors = errors;
+		if (Object.keys(errors).length > 0) {
+			formError = m.workload_rule_fix_fields();
 			return;
 		}
 		rulesBusy = true;
@@ -863,13 +888,20 @@
 				label={m.workload_rule_match_min_statements()}
 				type="number"
 				bind:value={form.min_statements}
+				error={fieldErrors.min_statements}
 			/>
 			<Input
 				label={m.workload_rule_match_max_statements()}
 				type="number"
 				bind:value={form.max_statements}
+				error={fieldErrors.max_statements}
 			/>
-			<Input label={m.workload_rule_weight()} type="number" bind:value={form.weight} />
+			<Input
+				label={m.workload_rule_weight()}
+				type="number"
+				bind:value={form.weight}
+				error={fieldErrors.weight}
+			/>
 		</div>
 		<div class="grid grid-cols-2 gap-3">
 			<Select label={m.workload_rule_class()} bind:value={form.class} options={classOptions} />
@@ -881,7 +913,7 @@
 		</div>
 		<Checkbox label={m.workload_rule_enabled()} bind:checked={form.enabled} />
 		{#if formError}
-			<p class="text-xs text-red-600">{formError}</p>
+			<p class="text-xs text-red-600" role="alert">{formError}</p>
 		{/if}
 	</div>
 	{#snippet footer()}
