@@ -2,6 +2,8 @@
 	import { apiErrorMessage } from '$lib/api/errors';
 	import { m } from '$lib/paraglide/messages';
 	import { onMount } from 'svelte';
+	import { watchWorkspace } from '$lib/stores/workspaceScope.svelte';
+	import { createLatest } from '$lib/util/latest';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
@@ -41,21 +43,26 @@
 	// Reload the spaces once per workspace; changing the space filter only
 	// re-lists the models (#735).
 	let contentLoadedFor = '';
+	const latest = createLatest();
 
 	async function load() {
-		if (!workspaceId) return;
+		const id = workspaceId;
+		if (!id) return;
+		const current = latest.begin();
 		loading = true;
 		error = '';
 		try {
-			if (contentLoadedFor !== workspaceId) {
-				await savedQueries.reload(workspaceId);
-				contentLoadedFor = workspaceId;
+			if (contentLoadedFor !== id) {
+				await savedQueries.reload(id);
+				if (!current()) return;
+				contentLoadedFor = id;
 			}
-			models = await listModels(workspaceId, spaceId || undefined);
+			const next = await listModels(id, spaceId || undefined);
+			if (current()) models = next;
 		} catch (e) {
-			error = apiErrorMessage(e);
+			if (current()) error = apiErrorMessage(e);
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
 	}
 
@@ -65,9 +72,19 @@
 		return [...(def.source?.namespace ?? []), def.source?.table ?? ''].filter(Boolean).join('.');
 	}
 
-	onMount(async () => {
-		await workspaceStore.load();
-		await load();
+	onMount(() => workspaceStore.load());
+
+	// Nothing of the previous workspace stays: its models, its space filter and
+	// the migration dialog (#1226).
+	watchWorkspace((id, previous) => {
+		latest.cancel();
+		models = [];
+		error = '';
+		contentLoadedFor = '';
+		migrateOpen = false;
+		if (previous !== null && previous !== id) spaceId = '';
+		if (id) void load();
+		else loading = true;
 	});
 </script>
 

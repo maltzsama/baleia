@@ -5,6 +5,8 @@
 	import { m } from '$lib/paraglide/messages';
 	import { plural } from '$lib/i18n/plural';
 	import { onMount } from 'svelte';
+	import { watchWorkspace } from '$lib/stores/workspaceScope.svelte';
+	import { createLatest } from '$lib/util/latest';
 	import { savedQueries } from '$lib/stores/savedQueries.svelte';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { contentHref, searchContent, type ContentSearchItem } from '$lib/content/client';
@@ -34,6 +36,8 @@
 		if (workspaceId) await savedQueries.reload(workspaceId);
 	}
 
+	const searches = createLatest();
+
 	// The search has its own states (#476), apart from the spaces list: too
 	// short, searching, results, no results and error.
 	let searchedFor = $state('');
@@ -43,21 +47,26 @@
 		const q = query.trim();
 		searchError = '';
 		tooShort = q.length > 0 && q.length < 2;
+		const current = searches.begin();
 		if (!workspaceId || q.length < 2) {
 			results = [];
 			searchedFor = '';
+			searching = false;
 			return;
 		}
 		searching = true;
 		try {
-			results = await searchContent(workspaceId, q, { limit: 50 });
+			const found = await searchContent(workspaceId, q, { limit: 50 });
+			if (!current()) return;
+			results = found;
 			searchedFor = q;
 		} catch (e) {
+			if (!current()) return;
 			results = [];
 			searchedFor = '';
 			searchError = apiErrorMessage(e);
 		} finally {
-			searching = false;
+			if (current()) searching = false;
 		}
 	}
 
@@ -83,7 +92,22 @@
 		return kindEntry(kind).label;
 	}
 
-	onMount(load);
+	onMount(() => workspaceStore.load());
+
+	// The spaces come from the store; the search results belong to one workspace
+	// and are dropped with it, late answers included (#1226).
+	watchWorkspace((id) => {
+		searches.cancel();
+		results = [];
+		searchedFor = '';
+		searchError = '';
+		searching = false;
+		tooShort = false;
+		spaceOpen = false;
+		if (!id) return;
+		void savedQueries.reload(id);
+		if (query.trim().length >= 2) void search();
+	});
 </script>
 
 <div class="flex-1 overflow-y-auto p-7">

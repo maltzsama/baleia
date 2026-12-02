@@ -4,6 +4,8 @@
 	import { goto } from '$app/navigation';
 	import { m } from '$lib/paraglide/messages';
 	import { onMount } from 'svelte';
+	import { watchWorkspace } from '$lib/stores/workspaceScope.svelte';
+	import { createLatest } from '$lib/util/latest';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { listPrincipals } from '$lib/content/client';
 	import {
@@ -33,22 +35,27 @@
 	let searched = $state(false);
 	let error = $state('');
 
+	const searches = createLatest();
+	const filters = createLatest();
+
 	async function search() {
 		if (!workspaceId || q.trim().length < 2) return;
+		const current = searches.begin();
 		loading = true;
 		error = '';
 		searched = true;
 		try {
-			results = await searchDocs(workspaceId, {
+			const found = await searchDocs(workspaceId, {
 				q: q.trim(),
 				tag: tag || undefined,
 				certified: certified || undefined,
 				owner_id: ownerId || undefined
 			});
+			if (current()) results = found;
 		} catch (e) {
-			error = apiErrorMessage(e);
+			if (current()) error = apiErrorMessage(e);
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
 	}
 
@@ -92,12 +99,29 @@
 		return parts;
 	}
 
-	onMount(async () => {
-		await workspaceStore.load();
-		if (!workspaceId) return;
+	onMount(() => workspaceStore.load());
+
+	// Tags, owners and results of the previous workspace are gone, and so are the
+	// tag and owner filters that named them (#1226).
+	watchWorkspace(async (id, previous) => {
+		searches.cancel();
+		const current = filters.begin();
+		results = [];
+		searched = false;
+		error = '';
+		loading = false;
+		tags = [];
+		owners = [];
+		if (previous !== null && previous !== id) {
+			tag = '';
+			ownerId = '';
+		}
+		if (!id) return;
 		try {
-			tags = await listTags(workspaceId);
-			const users = await listPrincipals(workspaceId, '', 'user');
+			const nextTags = await listTags(id);
+			const users = await listPrincipals(id, '', 'user');
+			if (!current()) return;
+			tags = nextTags;
 			owners = users.map((user) => ({ id: user.id, name: user.name }));
 		} catch {
 			// Filters still work without suggestions.
