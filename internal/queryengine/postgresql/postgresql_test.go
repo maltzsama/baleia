@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/apache/arrow-go/v18/arrow"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/queryengine"
 )
@@ -165,4 +166,42 @@ func TestBackendPID(t *testing.T) {
 	if err != nil || pid != 4242 {
 		t.Errorf("pid=%d err=%v", pid, err)
 	}
+}
+
+// PostgreSQL counts the error position in the text it received, which starts
+// with the comment Baleia adds; the position reported is in the statement the
+// user wrote (#1204).
+func TestMapStatementErrorPosition(t *testing.T) {
+	t.Parallel()
+	original := "SELECT 1,\n  regionn FROM t"
+	tagged := queryengine.TagStatement(original, "tag")
+	prefix := len(tagged) - len(original)
+
+	pgErr := func(position int32) error {
+		return &pgconn.PgError{Code: "42703", Message: "column \"regionn\" does not exist", Position: position}
+	}
+	t.Run("past the tag", func(t *testing.T) {
+		t.Parallel()
+		// "regionn" starts at column 3 of line 2: character 13 of the original.
+		line, column, ok := queryengine.PositionOf(mapStatementError(pgErr(int32(prefix+13)), original, tagged))
+		if !ok || line != 2 || column != 3 {
+			t.Errorf("position = %d:%d ok=%v, want 2:3", line, column, ok)
+		}
+	})
+	t.Run("inside the tag is no position", func(t *testing.T) {
+		t.Parallel()
+		if _, _, ok := queryengine.PositionOf(mapStatementError(pgErr(5), original, tagged)); ok {
+			t.Error("a position inside Baleia's own comment must not be reported")
+		}
+	})
+	t.Run("an error without one", func(t *testing.T) {
+		t.Parallel()
+		err := mapStatementError(&pgconn.PgError{Code: "42P01", Message: "m"}, original, tagged)
+		if _, _, ok := queryengine.PositionOf(err); ok {
+			t.Error("no position was reported")
+		}
+		if got := queryengine.CodeOf(err); got != queryengine.CodeNotFound {
+			t.Errorf("code = %s, want %s", got, queryengine.CodeNotFound)
+		}
+	})
 }

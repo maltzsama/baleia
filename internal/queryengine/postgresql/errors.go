@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/maltzsama/baleia/internal/queryengine"
@@ -38,6 +39,27 @@ func mapError(err error) error {
 		return queryengine.NewError(queryengine.CodeUnavailable, Kind, "", err.Error())
 	}
 	return queryengine.NewError(queryengine.CodeInternal, Kind, "", err.Error())
+}
+
+// mapStatementError is mapError for the statement that was sent. PostgreSQL
+// counts the error position in characters of the text it received, which starts
+// with the comment Baleia adds to tell statements apart (tagged); the position
+// is reported inside the statement the user wrote (original), or not at all.
+func mapStatementError(err error, original, tagged string) error {
+	mapped := mapError(err)
+	var pge *pgconn.PgError
+	var qe *queryengine.Error
+	if !errors.As(err, &pge) || !errors.As(mapped, &qe) || pge.Position < 1 {
+		return mapped
+	}
+	prefix := utf8.RuneCountInString(tagged) - utf8.RuneCountInString(original)
+	if !strings.HasSuffix(tagged, original) || prefix < 0 {
+		return mapped
+	}
+	if line, column, ok := queryengine.LineColumn(original, int(pge.Position)-prefix); ok {
+		_ = qe.WithPosition(line, column)
+	}
+	return mapped
 }
 
 // sqlState maps a SQLSTATE to an engine error code.

@@ -128,6 +128,23 @@ func TestErrorMapping_CatalogRefusal(t *testing.T) {
 	}
 }
 
+// TestMapErrorPosition: the position Trino reported crosses the adapter as
+// structured fields, and an error without one has none (#1204).
+func TestMapErrorPosition(t *testing.T) {
+	t.Parallel()
+	err := mapError(&trinoclient.QueryError{
+		ErrorName: "COLUMN_NOT_FOUND", ErrorType: "USER_ERROR", Message: "line 2:8: Column 'regionn' cannot be resolved",
+		Line: 2, Column: 8,
+	})
+	line, column, ok := queryengine.PositionOf(err)
+	if !ok || line != 2 || column != 8 {
+		t.Errorf("position = %d:%d ok=%v, want 2:8", line, column, ok)
+	}
+	if _, _, ok := queryengine.PositionOf(mapError(&trinoclient.QueryError{ErrorName: "SYNTAX_ERROR", Message: "m"})); ok {
+		t.Error("an error without a position must report none")
+	}
+}
+
 // fakeCoordinator answers the statement protocol and records request headers.
 type fakeCoordinator struct {
 	mu       sync.Mutex

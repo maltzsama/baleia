@@ -99,13 +99,14 @@ func (s *session) Execute(ctx context.Context, sql string, cb queryengine.Callba
 			},
 		})
 	}
+	original := sql
 	sql = queryengine.TagStatement(sql, tag)
 	if s.readOnly {
-		return s.executeReadOnly(ctx, sql, sink, start)
+		return s.executeReadOnly(ctx, original, sql, sink, start)
 	}
 	rows, err := s.conn.Query(ctx, sql)
 	if err != nil {
-		return mapError(err)
+		return mapStatementError(err, original, sql)
 	}
 	defer rows.Close()
 	return s.stream(rows, sink, start)
@@ -113,7 +114,7 @@ func (s *session) Execute(ctx context.Context, sql string, cb queryengine.Callba
 
 // executeReadOnly runs one statement in a read-only transaction and rolls it
 // back, so no write can commit even if the connection's user could write.
-func (s *session) executeReadOnly(ctx context.Context, sql string, sink queryengine.RecordSink, start time.Time) error {
+func (s *session) executeReadOnly(ctx context.Context, original, sql string, sink queryengine.RecordSink, start time.Time) error {
 	tx, err := s.conn.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return mapError(err)
@@ -121,7 +122,7 @@ func (s *session) executeReadOnly(ctx context.Context, sql string, sink queryeng
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	rows, err := tx.Query(ctx, sql)
 	if err != nil {
-		return mapError(err)
+		return mapStatementError(err, original, sql)
 	}
 	err = s.stream(rows, sink, start)
 	rows.Close()
