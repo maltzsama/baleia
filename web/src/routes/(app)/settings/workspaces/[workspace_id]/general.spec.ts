@@ -73,4 +73,34 @@ describe('workspace general settings', () => {
 		await waitFor(() => expect(patches).toHaveLength(1));
 		expect(patches[0]).toEqual({ name: 'Analytics', description: 'Ops' });
 	});
+
+	it('keeps what was typed while the save is pending', async () => {
+		let release = () => {};
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		server.use(
+			http.patch('/workspaces/{id}', async ({ request, response }) => {
+				const body = (await request.json()) as { name: string; description: string };
+				await gate;
+				stored = body.description;
+				return response(200).json(
+					makeWorkspace({
+						id: WS,
+						name: body.name,
+						description: body.description,
+						allowed_actions: ['view', 'update']
+					})
+				);
+			})
+		);
+		renderPage(WorkspacePage, { me: makeMe(), url });
+		const field = (await screen.findByLabelText('Description')) as HTMLInputElement;
+		await fireEvent.input(field, { target: { value: 'Ops' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+		await fireEvent.input(field, { target: { value: 'Finance' } });
+
+		release();
+		await waitFor(() => expect(stored).toBe('Ops'));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(field.value).toBe('Finance');
+	});
 });

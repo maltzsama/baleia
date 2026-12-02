@@ -348,4 +348,42 @@ describe('workload rule form (#1228)', () => {
 		expect(await within(dialog).findByText('Enter a whole number of 1 or more.')).toBeTruthy();
 		expect(created).toHaveLength(0);
 	});
+
+	it('does not read an incomplete number as a cleared limit', async () => {
+		const rule = { ...ruleB, match: { min_statements: 2, max_statements: 5 } };
+		arrange([rule]);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Edit rule' }));
+		const dialog = await screen.findByRole('dialog');
+		const min = within(dialog).getByLabelText('Min statements') as HTMLInputElement;
+		// The browser reports text such as "1e" as blank with badInput set.
+		Object.defineProperty(min, 'validity', { value: { badInput: true }, configurable: true });
+		await fireEvent.input(min, { target: { value: '' } });
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+		expect(
+			await within(dialog).findByText('Enter a whole number of 1 or more, or leave it empty.')
+		).toBeTruthy();
+		expect(updated).toHaveLength(0);
+
+		// Deliberately clearing it still saves without that bound.
+		Object.defineProperty(min, 'validity', { value: { badInput: false }, configurable: true });
+		await fireEvent.input(min, { target: { value: '' } });
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+		await waitFor(() => expect(updated).toHaveLength(1));
+		expect(updated[0].match).toEqual({ max_statements: 5 });
+	});
+
+	it('opens Add rule without the errors of an earlier attempt', async () => {
+		arrange();
+		let dialog = await openAdd();
+		await type(dialog, 'Weight', '0');
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+		expect(await within(dialog).findByText('Enter a whole number of 1 or more.')).toBeTruthy();
+
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+		dialog = await openAdd();
+		expect((within(dialog).getByLabelText('Weight') as HTMLInputElement).value).toBe('1');
+		expect(within(dialog).queryByText('Enter a whole number of 1 or more.')).toBeNull();
+	});
 });

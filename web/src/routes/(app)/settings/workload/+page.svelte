@@ -416,6 +416,8 @@
 			enabled: true
 		};
 		formError = '';
+		fieldErrors = {};
+		badInput = { min_statements: false, max_statements: false };
 	}
 
 	function openAdd() {
@@ -445,12 +447,18 @@
 		};
 		formError = '';
 		fieldErrors = {};
+		badInput = { min_statements: false, max_statements: false };
 		ruleModal = true;
 	}
 
 	// A `type="number"` input binds a number at runtime although the form holds
 	// text, so every value is read through String() before it is trimmed (#1228).
-	function statementsLimit(value: unknown): number | null | undefined {
+	// A number input reads as blank while its text is incomplete (`1e`); that is bad
+	// input, not a cleared limit, so it is an error rather than an omitted bound.
+	let badInput = $state({ min_statements: false, max_statements: false });
+
+	function statementsLimit(value: unknown, bad = false): number | null | undefined {
+		if (bad) return undefined;
 		const raw = String(value ?? '').trim();
 		if (raw === '') return null;
 		const n = Number(raw);
@@ -477,8 +485,8 @@
 	async function saveRule() {
 		formError = '';
 		const weight = Number(String(form.weight ?? '').trim());
-		const min = statementsLimit(form.min_statements);
-		const max = statementsLimit(form.max_statements);
+		const min = statementsLimit(form.min_statements, badInput.min_statements);
+		const max = statementsLimit(form.max_statements, badInput.max_statements);
 		const errors: typeof fieldErrors = {};
 		if (!Number.isInteger(weight) || weight < 1) errors.weight = m.workload_rule_error_weight();
 		if (min === undefined) errors.min_statements = m.workload_rule_error_statements();
@@ -888,12 +896,16 @@
 				label={m.workload_rule_match_min_statements()}
 				type="number"
 				bind:value={form.min_statements}
+				oninput={(event) =>
+					(badInput.min_statements = (event.target as HTMLInputElement).validity.badInput)}
 				error={fieldErrors.min_statements}
 			/>
 			<Input
 				label={m.workload_rule_match_max_statements()}
 				type="number"
 				bind:value={form.max_statements}
+				oninput={(event) =>
+					(badInput.max_statements = (event.target as HTMLInputElement).validity.badInput)}
 				error={fieldErrors.max_statements}
 			/>
 			<Input

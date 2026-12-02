@@ -128,11 +128,13 @@
 		if (!ws) return;
 		saving = true;
 		editError = '';
+		const sentName = name;
+		const sentDescription = description;
 		try {
 			const { data, error: err } = await client.PATCH('/workspaces/{id}', {
 				params: { path: { id: ws.id } },
 				// An empty string clears the description; leaving it out would keep the old one (#1247).
-				body: { name: name.trim(), description: description.trim() }
+				body: { name: sentName.trim(), description: sentDescription.trim() }
 			});
 			if (err)
 				throw new Error(
@@ -140,8 +142,10 @@
 				);
 			if (data) {
 				ws = data;
-				name = data.name;
-				description = data.description ?? '';
+				// Normalize a draft that was not edited while the request ran; a newer
+				// edit stays.
+				if (name === sentName) name = data.name;
+				if (description === sentDescription) description = data.description ?? '';
 			}
 			await workspaceStore.load();
 		} catch (e) {
