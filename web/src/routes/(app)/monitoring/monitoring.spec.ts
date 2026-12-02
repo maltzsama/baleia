@@ -7,6 +7,7 @@ import {
 	makeMaintenanceRun,
 	makeMe,
 	makeMetadataCatalog,
+	makeTableHealth,
 	makeTableMaintenance,
 	makeWorkspace
 } from '../../../test/factories';
@@ -346,17 +347,14 @@ describe('monitoring page', () => {
 	// opened, must not choose that table's operation or lock its confirmation.
 	it('ignores a plan that answers after another table was opened (#1220)', async () => {
 		const runs: { path: string; operation?: string }[] = [];
-		const row = (table: string) => ({
-			catalog_id: DUE_CATALOG,
-			catalog_name: 'lake',
-			namespace: 'sales',
-			table_name: table,
-			health_score: 80,
-			needs_compaction: false,
-			needs_snapshot_expiry: true,
-			due_operations: ['expire_snapshots'],
-			maintenance_mode: 'managed' as const
-		});
+		const row = (table: string) =>
+			makeTableHealth({
+				catalog_id: DUE_CATALOG,
+				table_name: table,
+				needs_snapshot_expiry: true,
+				due_operations: ['expire_snapshots'],
+				maintenance_mode: 'managed'
+			});
 		const nothingDue = makeMaintenancePlan({
 			plan: makeMaintenancePlan().plan.map((step) => ({ ...step, would_run: false }))
 		});
