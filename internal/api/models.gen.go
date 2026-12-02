@@ -3459,6 +3459,9 @@ type ExecutionStatement struct {
 	RowsReturned *int                     `json:"rows_returned"`
 	Sql          string                   `json:"sql"`
 	Status       ExecutionStatementStatus `json:"status"`
+
+	// UpdateCount Affected rows for DML/DDL when the engine reports it; null when it does not, which is not zero
+	UpdateCount *int `json:"update_count"`
 }
 
 // ExecutionStatementStatus defines model for ExecutionStatement.Status.
@@ -4584,7 +4587,13 @@ type QueryStatement struct {
 	EngineQueryId *string `json:"engine_query_id"`
 
 	// ErrorCode Typed reason of a failed or cancelled statement: an engine code (syntax, not_found, permission_denied, timeout, cancelled, resource_exhausted, engine_unavailable, read_only_unsupported, conflict, storage_error, internal), `editor_rejected`, or `interrupted` when the worker stopped mid-statement (its outcome on the engine is unknown).
-	ErrorCode    *string `json:"error_code"`
+	ErrorCode *string `json:"error_code"`
+
+	// ErrorColumn The 1-based column on `error_line`, in characters; null when the engine reported no position
+	ErrorColumn *int `json:"error_column"`
+
+	// ErrorLine The 1-based line the engine reported for a failure, counted in this statement's `sql`; null when it reported none
+	ErrorLine    *int    `json:"error_line"`
 	ErrorMessage *string `json:"error_message"`
 
 	// ErrorNative The engine's own error identifier (SQLSTATE, Trino errorName, gRPC status)
@@ -4613,7 +4622,7 @@ type QueryStatement struct {
 	Status    QueryStatementStatus `json:"status"`
 	Truncated *bool                `json:"truncated"`
 
-	// UpdateCount Affected rows for DML/DDL when the engine reports it
+	// UpdateCount Affected rows for DML/DDL when the engine reports it; null when it does not, which is not zero
 	UpdateCount *int `json:"update_count"`
 }
 

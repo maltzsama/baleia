@@ -305,7 +305,31 @@ func AllMigrations() (*Registry, error) {
 				return createForeignKeys(db, added)
 			},
 		},
+		Migration{
+			// What a statement reports about itself: the rows a write affected
+			// (#1209) and the line and column of an engine error (#1204).
+			// Statements that already ran keep NULL: nothing was recorded.
+			Version: 26,
+			Name:    "add statement update count and error position",
+			Up:      addStatementOutcomeColumns,
+		},
 	)
+}
+
+// addStatementOutcomeColumns adds the three nullable columns to
+// query_statements. That table is partitioned (ADR 0024), so only the columns
+// are added: reconciling its indexes and constraints as AutoMigrate does is not
+// needed and is not done on a partitioned table.
+func addStatementOutcomeColumns(db *gorm.DB) error {
+	for _, field := range []string{"UpdateCount", "ErrorLine", "ErrorColumn"} {
+		if db.Migrator().HasColumn(&model.QueryStatement{}, field) {
+			continue
+		}
+		if err := db.Migrator().AddColumn(&model.QueryStatement{}, field); err != nil {
+			return fmt.Errorf("add query_statements.%s: %w", field, err)
+		}
+	}
+	return nil
 }
 
 // backfillAccessMode sets access_mode on single-path connections (ADR 0021

@@ -5,6 +5,9 @@ import "gorm.io/gorm"
 // GuardPartialKeys exposes migration 17 to the external tests.
 var GuardPartialKeys = guardPartialKeys
 
+// AddStatementOutcomeColumns exposes migration 26 to the external tests.
+var AddStatementOutcomeColumns = addStatementOutcomeColumns
+
 // IndexSpansGuard reports whether the named index of a guarded table exists and
 // includes that table's guard column.
 func IndexSpansGuard(db *gorm.DB, table, index string) (exists, spans bool, err error) {

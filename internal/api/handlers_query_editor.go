@@ -1393,6 +1393,14 @@ func dbStatementToPublic(s db.QueryStatement) QueryStatement {
 		qs.ErrorMessage = s.ErrorMessage
 	}
 	qs.ErrorCode = s.ErrorCode
+	if s.UpdateCount != nil {
+		n := int(*s.UpdateCount)
+		qs.UpdateCount = &n
+	}
+	if s.ErrorLine != nil && s.ErrorColumn != nil {
+		line, column := int(*s.ErrorLine), int(*s.ErrorColumn)
+		qs.ErrorLine, qs.ErrorColumn = &line, &column
+	}
 	return qs
 }
 
