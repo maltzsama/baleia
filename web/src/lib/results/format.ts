@@ -116,7 +116,9 @@ export function formatCell(value: unknown, column: ColumnMeta): CellDisplay {
 			};
 		case 'timestamp':
 			return {
-				text: formatTimestamp(value, column.unit),
+				// Arrow JS returns epoch milliseconds whatever the column's unit, so the
+				// unit is not applied a second time (#1286).
+				text: formatTimestamp(value),
 				align: 'left',
 				null: false,
 				nested: false
