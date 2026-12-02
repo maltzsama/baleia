@@ -7,6 +7,7 @@ import { workspaceStore } from '$lib/stores/workspace.svelte';
 import { http, server } from '../../../../../test/server';
 import {
 	makeFolder,
+	makeSemanticMetric,
 	makeSavedQuery,
 	makeSemanticModel,
 	makeSpace,
@@ -122,6 +123,111 @@ describe('space page', () => {
 		render(SpacePage);
 
 		expect(await screen.findByText('Nothing here')).toBeTruthy();
+	});
+});
+
+// #1252: an import refreshes every content type, and says so when it cannot.
+describe('space import', () => {
+	const METRIC = makeSemanticMetric({
+		id: '00000000-0000-0000-0000-0000000000a1',
+		space_id: SPACE,
+		slug: 'imported-metric',
+		label: 'Imported metric'
+	});
+
+	function serveImport(options: { failRefresh?: () => boolean } = {}) {
+		let imported = false;
+		const bundle = { format: 'baleia.bundle', format_version: 1, items: [] };
+		useBackend({ queryRows: [] });
+		server.use(
+			http.get('/workspaces/{id}/queries', ({ response }) =>
+				options.failRefresh?.() && imported
+					? (HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 }) as never)
+					: response(200).json(
+							imported ? [makeSavedQuery({ name: 'Imported query', space_id: SPACE })] : []
+						)
+			),
+			http.get('/workspaces/{id}/semantic/metrics', ({ response }) =>
+				response(200).json(imported ? [METRIC] : [])
+			),
+			http.get('/workspaces/{id}/semantic/models', ({ response }) =>
+				response(200).json(imported ? [makeSemanticModel({ label: 'Imported model' })] : [])
+			),
+			http.post('/workspaces/{id}/spaces/{space_id}/import', ({ request, response }) => {
+				const apply = new URL(request.url).searchParams.get('mode') === 'apply';
+				if (apply) imported = true;
+				return response(200).json({
+					mode: apply ? 'apply' : 'dry_run',
+					ok: true,
+					items: [
+						{ kind: 'query', slug: 'q', action: 'CREATE' },
+						{ kind: 'metric', slug: 'imported-metric', action: 'CREATE' },
+						{ kind: 'model', slug: 'm', action: 'CREATE' }
+					]
+				});
+			})
+		);
+		return bundle;
+	}
+
+	async function importBundle(bundle: unknown) {
+		render(SpacePage);
+		await fireEvent.click(await screen.findByRole('button', { name: /^Import/ }));
+		const file = new File([JSON.stringify(bundle)], 'bundle.json', { type: 'application/json' });
+		const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+		await fireEvent.change(input, { target: { files: [file] } });
+		const apply = await screen.findByRole<HTMLButtonElement>('button', { name: 'Apply' });
+		await waitFor(() => expect(apply.disabled).toBe(false));
+		await fireEvent.click(apply);
+	}
+
+	it('shows the imported query, metric and model without a reload', async () => {
+		await importBundle(serveImport());
+
+		expect(await screen.findByText('Imported query')).toBeTruthy();
+		expect(await screen.findByText('Imported metric')).toBeTruthy();
+		expect(await screen.findByText('Imported model')).toBeTruthy();
+	});
+
+	it('says the import succeeded when the refresh fails, and retries it', async () => {
+		let failing = true;
+		await importBundle(serveImport({ failRefresh: () => failing }));
+
+		expect(
+			await screen.findByText(/import succeeded, but the space could not be refreshed/i)
+		).toBeTruthy();
+
+		failing = false;
+		await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		expect(await screen.findByText('Imported query')).toBeTruthy();
+		expect(screen.queryByText(/could not be refreshed/i)).toBeNull();
+	});
+
+	it('keeps the report open with its errors when the import fails', async () => {
+		useBackend({});
+		server.use(
+			http.post('/workspaces/{id}/spaces/{space_id}/import', ({ request, response }) =>
+				response(200).json({
+					mode: new URL(request.url).searchParams.get('mode') === 'apply' ? 'apply' : 'dry_run',
+					ok: false,
+					items: [{ kind: 'query', slug: 'q', action: 'ERROR', message: 'bad query' }]
+				})
+			)
+		);
+		render(SpacePage);
+		await fireEvent.click(await screen.findByRole('button', { name: /^Import/ }));
+		const file = new File(
+			[JSON.stringify({ format: 'baleia.bundle', format_version: 1 })],
+			'b.json'
+		);
+		await fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, {
+			target: { files: [file] }
+		});
+
+		expect(await screen.findByText('bad query')).toBeTruthy();
+		expect((screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(
+			true
+		);
 	});
 });
 

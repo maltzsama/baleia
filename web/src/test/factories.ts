@@ -5,6 +5,7 @@ import type { components } from '$lib/api/schema';
 type Workspace = components['schemas']['Workspace'];
 type SavedQuery = components['schemas']['SavedQuery'];
 type SemanticModel = components['schemas']['SemanticModel'];
+type SemanticMetric = components['schemas']['SemanticMetric'];
 type Space = components['schemas']['Space'];
 type SpaceMember = components['schemas']['SpaceMember'];
 type QueryFolder = components['schemas']['QueryFolder'];
@@ -461,6 +462,28 @@ export function makeSemanticModel(overrides: Partial<SemanticModel> = {}): Seman
 			],
 			metrics: [{ name: 'revenue', label: 'Revenue', aggregation: 'sum', dimension: 'id' }]
 		},
+		format_version: 1,
+		updated_at: '2026-01-01T00:00:00Z',
+		version: 1,
+		allowed_actions: ['view', 'update', 'delete'],
+		...overrides
+	};
+}
+
+export function makeSemanticMetric(overrides: Partial<SemanticMetric> = {}): SemanticMetric {
+	return {
+		id: '00000000-0000-0000-0000-0000000000a9',
+		workspace_id: '00000000-0000-0000-0000-000000000001',
+		space_id: '00000000-0000-0000-0000-000000000011',
+		slug: 'revenue',
+		label: 'Revenue',
+		description: '',
+		certified: false,
+		catalog_id: '00000000-0000-0000-0000-0000000000e2',
+		namespace: ['public'],
+		table: 'orders',
+		binding_id: '00000000-0000-0000-0000-0000000000e3',
+		definition: { type: 'simple', aggregation: 'sum', column: 'amount' },
 		format_version: 1,
 		updated_at: '2026-01-01T00:00:00Z',
 		version: 1,

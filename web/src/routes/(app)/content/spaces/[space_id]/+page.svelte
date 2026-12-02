@@ -340,6 +340,18 @@
 		}
 	}
 
+	// An import can add queries, metrics and models: all of them are read again.
+	// The import itself already succeeded, so a failed refresh says only that
+	// what is on screen may be stale, and offers to try again.
+	let refreshFailed = $state(false);
+
+	async function refreshAfterImport() {
+		refreshFailed = false;
+		await savedQueries.reload(workspaceId);
+		await loadSemantic();
+		refreshFailed = !!(savedQueries.error || metricsError || modelsError);
+	}
+
 	async function applyImport() {
 		if (!importBundle || !importReport?.ok) return;
 		importApplying = true;
@@ -349,7 +361,7 @@
 			importReport = report ?? null;
 			if (report?.ok) {
 				importOpen = false;
-				await savedQueries.reload(workspaceId);
+				await refreshAfterImport();
 			}
 		} catch (e) {
 			importError = apiErrorMessage(e);
@@ -431,6 +443,15 @@
 			</div>
 		</div>
 
+		{#if refreshFailed}
+			<div
+				class="mb-3 flex flex-wrap items-center gap-3 rounded-md border border-danger/40 bg-danger/5 px-3 py-2 text-[12px] text-danger"
+				role="alert"
+			>
+				<span>{m.content_spaces_import_refresh_failed()}</span>
+				<Button size="sm" onclick={refreshAfterImport}>{m.ui_errorstate_try_again()}</Button>
+			</div>
+		{/if}
 		{#if error}
 			<p class="mb-2 text-[11px] text-danger" role="alert">{error}</p>
 		{/if}
