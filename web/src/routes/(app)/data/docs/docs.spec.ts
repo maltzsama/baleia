@@ -58,6 +58,15 @@ describe('data docs', () => {
 		expect(screen.queryByText(CATALOG)).toBeNull();
 	});
 
+	it('keeps the id of a named catalog one click away', async () => {
+		render(DocsPage);
+		await fireEvent.input(screen.getByLabelText('Search'), { target: { value: 'revenue' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+
+		await screen.findAllByText('lake');
+		expect(screen.getAllByRole('button', { name: 'Copy id' })).toHaveLength(2);
+	});
+
 	it('says the catalog is unavailable when the caller cannot see it', async () => {
 		server.use(
 			http.get('/workspaces/{id}/metadata/catalogs', ({ response }) => response(200).json([]))

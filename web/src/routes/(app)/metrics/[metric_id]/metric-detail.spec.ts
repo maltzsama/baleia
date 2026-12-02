@@ -41,7 +41,9 @@ function serve(metric = makeSemanticMetric({ allowed_actions: ['view', 'update',
 		),
 		http.get('/workspaces/{id}/semantic/metrics/{metric_id}/sql', ({ response }) =>
 			response(200).json({ sql: 'SELECT 1', portable: true })
-		)
+		),
+		http.get('/workspaces/{id}/metadata/catalogs', ({ response }) => response(200).json([])),
+		http.post('/audit/resolve', ({ response }) => response(200).json({}))
 	);
 }
 
@@ -139,6 +141,42 @@ describe('metric detail names', () => {
 		expect(await screen.findAllByText('Unavailable')).toHaveLength(2);
 		expect(screen.getByText(CERTIFIER)).toBeTruthy();
 		expect(screen.queryByRole('link', { name: 'lake' })).toBeNull();
+	});
+
+	// Certifying changes who certified it, and that person needs a name too.
+	it('names the certifier after certifying', async () => {
+		serve(
+			makeSemanticMetric({
+				allowed_actions: ['view', 'update', 'certify'],
+				owner_user_id: OWNER,
+				catalog_id: CATALOG
+			})
+		);
+		server.use(
+			http.post('/audit/resolve', async ({ request, response }) => {
+				const body = (await request.json()) as { users?: string[] };
+				return response(200).json({
+					users: body.users?.includes(CERTIFIER) ? { [CERTIFIER]: { name: 'Grace' } } : {}
+				});
+			}),
+			http.patch('/workspaces/{id}/semantic/metrics/{metric_id}', ({ response }) =>
+				response(200).json(
+					makeSemanticMetric({
+						certified: true,
+						certified_by: CERTIFIER,
+						owner_user_id: OWNER,
+						catalog_id: CATALOG,
+						allowed_actions: ['view', 'certify']
+					})
+				)
+			)
+		);
+		renderPage(MetricPage, { me: makeMe(), url: '/metrics/x' });
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Certify' }));
+
+		expect(await screen.findByText('Grace')).toBeTruthy();
+		expect(screen.queryByText(CERTIFIER)).toBeNull();
 	});
 
 	it('copies the id of a named resource', async () => {

@@ -113,4 +113,25 @@ describe('metrics empty states', () => {
 		expect(asked.at(-1)).toBeNull();
 		expect((screen.getByLabelText('Search') as HTMLInputElement).value).toBe('');
 	});
+	// The filters a request used and what its answer means are read together, so
+	// typing while a load waits cannot turn "no metrics" into a filtered answer.
+	it('classifies a load by the filters it was sent with', async () => {
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		const asked: (string | null)[] = [];
+		serve(asked);
+		server.use(
+			http.get('/workspaces/{id}/queries', async ({ response }) => {
+				await gate;
+				return response(200).json([]);
+			})
+		);
+		renderPage(MetricsPage, { me: makeMe(), url: '/metrics' });
+
+		await fireEvent.input(await screen.findByLabelText('Search'), { target: { value: 'revenue' } });
+		release();
+
+		expect(await screen.findByText('No metrics')).toBeTruthy();
+		expect(asked).toEqual([null]);
+	});
 });

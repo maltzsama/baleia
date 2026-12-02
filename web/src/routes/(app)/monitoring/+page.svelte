@@ -259,6 +259,8 @@
 	let catalogs = $state<MetadataCatalog[]>([]);
 	// A failed catalog list is not an empty one: it must not say there is none.
 	let catalogsError = $state('');
+	// A retry in flight is loading, not an empty list.
+	let catalogsLoading = $state(false);
 	let catalogId = $state('');
 	// Read-only catalogs are analyzed, never maintained (#996).
 	const isReadOnly = (id: string) =>
@@ -471,6 +473,7 @@
 		if (!ws || catalogs.length > 0) return;
 		const current = catalogsReq.begin();
 		catalogsError = '';
+		catalogsLoading = true;
 		try {
 			// Table health covers the catalogs the server marks (#500, #996).
 			const list = (await loadCatalogs(ws)).filter((catalog) => catalog.table_health);
@@ -482,6 +485,8 @@
 				catalogs = [];
 				catalogsError = apiErrorMessage(e);
 			}
+		} finally {
+			if (current()) catalogsLoading = false;
 		}
 	}
 
@@ -855,8 +860,11 @@
 			// and keep the button in-flight so it cannot start a duplicate run (#750).
 			const controller = poll(
 				async () => {
+					// Read the capture time first: the rows loaded after it are at least
+					// as new as the pass it announced, so the list never lags behind.
+					const captured = await lastAnalysis(target);
 					await loadHealth();
-					return lastAnalysis(target);
+					return captured;
 				},
 				{
 					until: (captured) => captured > before,
@@ -1502,6 +1510,8 @@
 					message={catalogsError}
 					onretry={loadActive}
 				/>
+			{:else if catalogsLoading && catalogs.length === 0}
+				<Skeleton class="h-32 w-full" />
 			{:else if catalogs.length === 0}
 				<EmptyState
 					title={m.monitoring_no_catalogs()}

@@ -42,15 +42,19 @@
 		const id = workspaceId;
 		if (!id) return;
 		const current = latest.begin();
-		const hasFilter = !!(q.trim() || spaceId || certified);
+		// One snapshot of the filters, used for the request and for what it means.
+		const search = q.trim();
+		const space = spaceId;
+		const status = certified;
+		const hasFilter = !!(search || space || status);
 		loading = true;
 		error = '';
 		try {
 			await savedQueries.reload(id);
 			const next = await listMetrics(id, {
-				q: q.trim() || undefined,
-				space_id: spaceId || undefined,
-				certified: certified === '' ? undefined : certified === 'yes'
+				q: search || undefined,
+				space_id: space || undefined,
+				certified: status === '' ? undefined : status === 'yes'
 			});
 			if (current()) {
 				metrics = next;

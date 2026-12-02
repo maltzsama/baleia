@@ -4,6 +4,7 @@
 	import { goto } from '$app/navigation';
 	import { m } from '$lib/paraglide/messages';
 	import { onMount } from 'svelte';
+	import { createLatest } from '$lib/util/latest';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { savedQueries } from '$lib/stores/savedQueries.svelte';
 	import { listCatalogBindings } from '$lib/connections/api';
@@ -186,28 +187,39 @@
 		}
 	}
 
-	async function loadBindings(catalogId: string) {
+	async function fetchBindings(catalogId: string) {
 		const rows = await listCatalogBindings(catalogId);
-		bindings = rows
+		return rows
 			.filter((b) => b.enabled)
 			.map((b) => ({ id: b.id, label: `${b.engine_catalog_name} (${b.connector ?? 'default'})` }));
+	}
+
+	async function loadBindings(catalogId: string) {
+		bindings = await fetchBindings(catalogId);
 		if (!bindingId) bindingId = bindings[0]?.id ?? '';
 	}
 
+	// Each keystroke may start a search; only the latest one may answer (#1250).
+	const searches = createLatest();
+
 	async function search() {
+		const current = searches.begin();
 		if (!workspaceId || tableQuery.trim().length < 2) {
 			results = [];
+			searching = false;
 			return;
 		}
 		searching = true;
 		tableError = '';
 		try {
-			results = await searchTables(workspaceId, tableQuery.trim());
+			const found = await searchTables(workspaceId, tableQuery.trim());
+			if (current()) results = found;
 		} catch (e) {
+			if (!current()) return;
 			results = [];
 			tableError = apiErrorMessage(e);
 		} finally {
-			searching = false;
+			if (current()) searching = false;
 		}
 	}
 
@@ -217,10 +229,14 @@
 		tableError = '';
 		try {
 			const loaded = await getTable(workspaceId, tableId);
+			// Everything the selection needs is read before any of it is applied, so a
+			// failed binding read leaves the results to pick the table again.
+			const available = await fetchBindings(loaded.catalog_id);
 			table = loaded;
 			results = [];
 			tableQuery = `${loaded.namespace.join('.')}.${loaded.name}`;
-			await loadBindings(loaded.catalog_id);
+			bindings = available;
+			if (!bindingId) bindingId = bindings[0]?.id ?? '';
 			if (!measureColumns.some((c) => c.name === column)) column = measureColumns[0]?.name ?? '';
 		} catch (e) {
 			// The list of results stays, so another table (or the same) can be tried.

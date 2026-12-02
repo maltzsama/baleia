@@ -1378,6 +1378,73 @@ describe('monitoring page', () => {
 			expect(screen.queryByText(/still pending/)).toBeNull();
 		});
 
+		// A pass that publishes between two reads must not leave the old rows on screen.
+		it('shows the rows of a new analysis as soon as its capture is seen', async () => {
+			let analyzed = false;
+			let readsAfter = 0;
+			mockTables([]);
+			server.use(
+				http.get('/catalogs/{catalog_id}/table-health', ({ response }) => {
+					if (analyzed) readsAfter++;
+					// The pass publishes while the first poll is reading.
+					const published = analyzed && readsAfter >= 2;
+					return response(200).json(
+						published
+							? [
+									{
+										...healthRow,
+										table_name: 'fresh',
+										captured_at: '2026-10-02T12:00:00Z'
+									}
+								]
+							: [{ ...healthRow, captured_at: '2026-10-01T12:00:00Z' }]
+					);
+				}),
+				http.post('/catalogs/{catalog_id}/table-health/analyze', ({ response }) => {
+					analyzed = true;
+					return response(202).json({ analysis_id: 'analysis-1' });
+				})
+			);
+			await openTables();
+			await screen.findByText('sales.orders');
+
+			await fireEvent.click(screen.getByRole('button', { name: 'Analyze now' }));
+
+			expect(await screen.findByText('sales.fresh')).toBeTruthy();
+		});
+
+		it('shows loading, not an empty list, while the catalogs are read again', async () => {
+			let failing = true;
+			let release!: () => void;
+			const gate = new Promise<void>((resolve) => (release = resolve));
+			mockTables([]);
+			server.use(
+				http.get('/workspaces/{id}/metadata/catalogs', async ({ response }) => {
+					if (failing) {
+						return HttpResponse.json(
+							{ code: 'internal', message: 'down' },
+							{ status: 500 }
+						) as never;
+					}
+					await gate;
+					return response(200).json([
+						makeMetadataCatalog({ id: CATALOG, origin: 'source', table_health: true })
+					]);
+				})
+			);
+			await openTables();
+			await screen.findByText('Could not load the catalogs');
+
+			failing = false;
+			clearMetadataCache();
+			await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+			await waitFor(() => expect(screen.queryByText('Could not load the catalogs')).toBeNull());
+			expect(screen.queryByText('No catalogs')).toBeNull();
+			release();
+			expect(await screen.findByText('sales.orders')).toBeTruthy();
+		});
+
 		it('lists a run started from the modal without a reload', async () => {
 			let listed: ReturnType<typeof run>[] = [];
 			mockTables([]);

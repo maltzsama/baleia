@@ -17,6 +17,7 @@
 		type SemanticTag
 	} from '$lib/semantic/docs';
 	import Badge from '$lib/ui/Badge.svelte';
+	import NamedResource from '$lib/ui/patterns/NamedResource.svelte';
 	import Button from '$lib/ui/Button.svelte';
 	import EmptyState from '$lib/ui/EmptyState.svelte';
 	import ErrorState from '$lib/ui/ErrorState.svelte';
@@ -219,11 +220,9 @@
 								· {result.column}{/if}
 						</button>
 						{#if result.certified}<Badge tone="success">{m.data_docs_certified()}</Badge>{/if}
-						<span
-							class="text-[10px] text-slate-600 dark:text-slate-300"
-							title={catalogNames[result.catalog_id] ? undefined : result.catalog_id}
-							>{catalogNames[result.catalog_id] ?? m.resource_unavailable()}</span
-						>
+						<span class="text-[10px] text-slate-600 dark:text-slate-300">
+							<NamedResource id={result.catalog_id} name={catalogNames[result.catalog_id]} />
+						</span>
 					</div>
 					<p class="mt-1 line-clamp-3 text-[11px] text-slate-600 dark:text-slate-300">
 						{#each excerptParts(result.description) as part, index (index)}

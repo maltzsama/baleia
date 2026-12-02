@@ -146,7 +146,13 @@
 
 	async function setCertified(certified: boolean) {
 		if (!metric) return;
-		metric = await updateMetric(workspaceId, metric.id, { certified });
+		const id = metric.id;
+		const updated = await updateMetric(workspaceId, id, { certified });
+		// The page may have moved to another metric while the request ran.
+		if (metric?.id !== id) return;
+		metric = updated;
+		// Whoever certified it now is a new person to name.
+		void loadNames(updated, () => metric?.id === id);
 	}
 
 	// Certifying is a plain click, so its failure is said next to the buttons;
