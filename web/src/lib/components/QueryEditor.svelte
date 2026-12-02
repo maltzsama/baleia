@@ -444,32 +444,53 @@
 		return !!el.closest('input, textarea, select, [contenteditable="true"], .cm-editor');
 	}
 
+	// The workbench shortcuts, one list for both places they can fire. Outside the
+	// editor the window handler below matches them; inside it the CodeMirror keymap
+	// does, at the highest precedence, because the window handler leaves a focused
+	// editor alone (#1197). `Mod` is Cmd on a Mac and Ctrl elsewhere, so Ctrl-K, Ctrl-P
+	// and Ctrl-E keep CodeMirror's own emacs-style meaning on a Mac.
+	type Shortcut = { key: string; run: () => void };
+	function shortcuts(): Shortcut[] {
+		return [
+			{ key: 'Mod-s', run: () => openSave('save') },
+			{ key: 'Shift-Mod-s', run: () => openSave('copy') },
+			{
+				key: 'Mod-p',
+				run: () => {
+					paletteMode = 'quick';
+					paletteOpen = true;
+				}
+			},
+			{
+				key: 'Mod-k',
+				run: () => {
+					paletteMode = 'commands';
+					paletteOpen = true;
+				}
+			},
+			{ key: 'Mod-e', run: () => void explainQuery() },
+			{ key: 'Shift-Alt-f', run: () => void formatSQL() },
+			{ key: 'Alt-n', run: () => newTab() },
+			{ key: 'Alt-w', run: () => closeTab(activeIdx) }
+		];
+	}
+
 	function onGlobalKeydown(event: KeyboardEvent) {
 		if (isTextTarget(event.target)) return;
 		const mod = event.metaKey || event.ctrlKey;
-		if (mod && event.key.toLowerCase() === 's') {
+		const key = event.key.toLowerCase();
+		const [save, copy, quick, commands, explain, format, add, close] = shortcuts();
+		let match: Shortcut | undefined;
+		if (mod && key === 's') match = event.shiftKey ? copy : save;
+		else if (mod && key === 'p') match = quick;
+		else if (mod && key === 'k') match = commands;
+		else if (mod && key === 'e') match = explain;
+		else if (event.shiftKey && event.altKey && key === 'f') match = format;
+		else if (event.altKey && key === 'n') match = add;
+		else if (event.altKey && key === 'w') match = close;
+		if (match) {
 			event.preventDefault();
-			openSave(event.shiftKey ? 'copy' : 'save');
-		} else if (mod && event.key.toLowerCase() === 'p') {
-			event.preventDefault();
-			paletteMode = 'quick';
-			paletteOpen = true;
-		} else if (mod && event.key.toLowerCase() === 'k') {
-			event.preventDefault();
-			paletteMode = 'commands';
-			paletteOpen = true;
-		} else if (mod && event.key.toLowerCase() === 'e') {
-			event.preventDefault();
-			void explainQuery();
-		} else if (event.shiftKey && event.altKey && event.key.toLowerCase() === 'f') {
-			event.preventDefault();
-			void formatSQL();
-		} else if (event.altKey && event.key.toLowerCase() === 'n') {
-			event.preventDefault();
-			newTab();
-		} else if (event.altKey && event.key.toLowerCase() === 'w') {
-			event.preventDefault();
-			closeTab(activeIdx);
+			match.run();
 		} else if (event.key === '?') {
 			shortcutsOpen = true;
 		}
@@ -748,7 +769,17 @@
 							void runAll();
 							return true;
 						}
-					}
+					},
+					// Returning true makes CodeMirror cancel the browser's own action
+					// (save page, print, search), as the window handler does outside.
+					...shortcuts().map(({ key, run }) => ({
+						key,
+						preventDefault: true,
+						run: () => {
+							run();
+							return true;
+						}
+					}))
 				])
 			),
 			keymap.of([indentWithTab]),

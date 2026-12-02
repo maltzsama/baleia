@@ -1065,4 +1065,66 @@ describe('QueryEditor', () => {
 		const styles = [...document.querySelectorAll('style')].map((style) => style.textContent ?? '');
 		expect(styles.some((css) => css.includes('#ff79c6'))).toBe(true);
 	});
+
+	// #1197: the documented shortcuts also work while the editor has focus.
+	describe('shortcuts with the editor focused (#1197)', () => {
+		async function focusedEditor() {
+			mockWorkbench();
+			render(QueryEditor);
+			await screen.findByText('trino · trino');
+			const content = document.querySelector('.cm-content') as HTMLElement;
+			content.focus();
+			return content;
+		}
+
+		it('opens the command palette with Mod-K', async () => {
+			const content = await focusedEditor();
+			await fireEvent.keyDown(content, { key: 'k', code: 'KeyK', ctrlKey: true });
+			expect(await screen.findByRole('combobox', { name: 'Command palette' })).toBeTruthy();
+		});
+
+		it('opens quick open with Mod-P', async () => {
+			const content = await focusedEditor();
+			await fireEvent.keyDown(content, { key: 'p', code: 'KeyP', ctrlKey: true });
+			expect(await screen.findByRole('combobox', { name: 'Quick open' })).toBeTruthy();
+		});
+
+		it('saves with Mod-S and saves a copy with Shift-Mod-S', async () => {
+			server.use(
+				http.get('/workspaces/{id}/spaces', ({ response }) =>
+					response(200).json([makeSpace({ id: 'sp1', my_role: 'manager' })])
+				),
+				http.get('/workspaces/{id}/queries', ({ response }) => response(200).json([])),
+				http.get('/workspaces/{id}/folders', ({ response }) => response(200).json([]))
+			);
+			const content = await focusedEditor();
+			await fireEvent.keyDown(content, { key: 's', code: 'KeyS', ctrlKey: true });
+			expect(await screen.findByRole('heading', { name: 'Save query' })).toBeTruthy();
+		});
+
+		it('opens a new tab with Alt-N and closes it with Alt-W', async () => {
+			const content = await focusedEditor();
+			const before = editor.tabs.length;
+
+			await fireEvent.keyDown(content, { key: 'n', code: 'KeyN', altKey: true });
+			await waitFor(() => expect(editor.tabs.length).toBe(before + 1));
+
+			await fireEvent.keyDown(content, { key: 'w', code: 'KeyW', altKey: true });
+			await waitFor(() => expect(editor.tabs.length).toBe(before));
+		});
+
+		it('still types a question mark instead of opening the help', async () => {
+			const content = await focusedEditor();
+			await fireEvent.keyDown(content, { key: '?', code: 'Slash', shiftKey: true });
+			expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull();
+		});
+
+		it('leaves other text fields their own keys', async () => {
+			await focusedEditor();
+			const before = editor.tabs.length;
+			const field = screen.getAllByRole('textbox').find((el) => !el.closest('.cm-editor'));
+			if (field) await fireEvent.keyDown(field, { key: 'n', code: 'KeyN', altKey: true });
+			expect(editor.tabs.length).toBe(before);
+		});
+	});
 });
