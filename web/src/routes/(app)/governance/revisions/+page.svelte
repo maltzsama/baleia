@@ -194,6 +194,7 @@
 	<ConfirmDialog
 		bind:open={rollbackOpen}
 		title={m.governance_rollback_to({ number: String(target.number) })}
+		titleNamesResource
 		resourceName={`#${target.number}`}
 		confirmLabel={m.governance_rollback()}
 		consequences={[

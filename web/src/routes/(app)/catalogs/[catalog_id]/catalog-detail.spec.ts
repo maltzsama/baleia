@@ -407,6 +407,11 @@ it('ignores an older poll after a newer binding update', async () => {
 	try {
 		renderPage(CatalogDetailPage);
 		await fireEvent.click(await screen.findByRole('button', { name: 'Disable' }));
+		await fireEvent.click(
+			within(await screen.findByRole('dialog', { name: 'Disable binding' })).getByRole('button', {
+				name: 'Disable'
+			})
+		);
 		await fireEvent.click(await screen.findByRole('button', { name: 'Enable' }));
 		await screen.findByRole('button', { name: 'Disable' });
 		await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
@@ -556,12 +561,13 @@ it('sends no second discoverable update while one is saving', async () => {
 });
 
 // #1168: a binding action failure belongs to its row and goes away on retry.
+// Enabling is the action with no confirmation, so its failure shows on the row.
 it('shows a binding action error on its row and clears it on the next attempt', async () => {
 	page.url.search = '?tab=bindings';
 	let fail = true;
 	server.use(
 		http.get('/catalogs/{id}/bindings', ({ response }) =>
-			response(200).json([makeCatalogBinding({ id: CURRENT })])
+			response(200).json([makeCatalogBinding({ id: CURRENT, enabled: false })])
 		),
 		http.patch('/bindings/{id}', ({ response }) =>
 			fail
@@ -569,21 +575,124 @@ it('shows a binding action error on its row and clears it on the next attempt', 
 						{ code: 'service_unavailable', message: 'unavailable' },
 						{ status: 503 }
 					)
-				: response(200).json(makeCatalogBinding({ id: CURRENT, enabled: false }))
+				: response(200).json(makeCatalogBinding({ id: CURRENT, enabled: true }))
 		),
 		http.get('/bindings/{id}', ({ response }) =>
-			response(200).json(makeCatalogBinding({ id: CURRENT, enabled: false }))
+			response(200).json(makeCatalogBinding({ id: CURRENT, enabled: true }))
 		)
 	);
 	renderPage(CatalogDetailPage);
 
-	await fireEvent.click(await screen.findByRole('button', { name: 'Disable' }));
+	await fireEvent.click(await screen.findByRole('button', { name: 'Enable' }));
 	expect(await screen.findByRole('alert')).toBeTruthy();
 
 	fail = false;
-	await fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
+	await fireEvent.click(screen.getByRole('button', { name: 'Enable' }));
 	await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+	expect(await screen.findByRole('button', { name: 'Disable' })).toBeTruthy();
+});
+
+// #1219: Disable and Delete take the catalog off its engine, so neither sends a
+// request before the dialog is confirmed; Enable needs no question.
+// The binding's own buttons: the page header has a Delete of its own.
+async function rowButton(name: string) {
+	const row = (await screen.findByText('analytics')).closest('.rounded-lg') as HTMLElement;
+	return within(row).getByRole('button', { name });
+}
+
+function mockBinding(enabled = true) {
+	const calls = { patch: 0, delete: 0 };
+	server.use(
+		http.get('/engines', ({ response }) => response(200).json([makeEngine({ name: 'warehouse' })])),
+		http.get('/catalogs/{id}/bindings', ({ response }) =>
+			response(200).json([makeCatalogBinding({ id: CURRENT, enabled })])
+		),
+		http.patch('/bindings/{id}', ({ response }) => {
+			calls.patch += 1;
+			return response(200).json(makeCatalogBinding({ id: CURRENT, enabled: !enabled }));
+		}),
+		http.get('/bindings/{id}', ({ response }) =>
+			response(200).json(makeCatalogBinding({ id: CURRENT, enabled: !enabled }))
+		),
+		http.delete('/bindings/{id}', () => {
+			calls.delete += 1;
+			return new HttpResponse(null, { status: 204 });
+		})
+	);
+	return calls;
+}
+
+it('asks before disabling a binding and names it, its engine and the consequences (#1219)', async () => {
+	page.url.search = '?tab=bindings';
+	const calls = mockBinding();
+	renderPage(CatalogDetailPage);
+
+	await fireEvent.click(await screen.findByRole('button', { name: 'Disable' }));
+	const dialog = within(await screen.findByRole('dialog', { name: 'Disable binding' }));
+	expect(dialog.getByText('analytics on warehouse')).toBeTruthy();
+	expect(dialog.getByText(/warehouse stops serving the catalog as analytics/)).toBeTruthy();
+	expect(calls.patch).toBe(0);
+
+	await fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+	expect(calls.patch).toBe(0);
+
+	await fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
+	await fireEvent.click(
+		within(await screen.findByRole('dialog', { name: 'Disable binding' })).getByRole('button', {
+			name: 'Disable'
+		})
+	);
+	await waitFor(() => expect(calls.patch).toBe(1));
 	expect(await screen.findByRole('button', { name: 'Enable' })).toBeTruthy();
+});
+
+it('asks before deleting a binding and sends nothing until confirmed (#1219)', async () => {
+	page.url.search = '?tab=bindings';
+	const calls = mockBinding();
+	renderPage(CatalogDetailPage);
+
+	await fireEvent.click(await rowButton('Delete'));
+	const dialog = within(await screen.findByRole('dialog', { name: 'Delete binding' }));
+	expect(dialog.getByText('analytics on warehouse')).toBeTruthy();
+	expect(dialog.getByText(/cannot be restored/)).toBeTruthy();
+	expect(calls.delete).toBe(0);
+
+	await fireEvent.click(dialog.getByRole('button', { name: 'Delete' }));
+	await waitFor(() => expect(calls.delete).toBe(1));
+	await waitFor(() => expect(screen.queryByRole('button', { name: 'Disable' })).toBeNull());
+});
+
+it('keeps the dialog open with the error when the binding action fails (#1219)', async () => {
+	page.url.search = '?tab=bindings';
+	const calls = mockBinding();
+	server.use(
+		http.delete('/bindings/{id}', () => {
+			calls.delete += 1;
+			return HttpResponse.json(
+				{ code: 'service_unavailable', message: 'unavailable' },
+				{ status: 503 }
+			);
+		})
+	);
+	renderPage(CatalogDetailPage);
+
+	await fireEvent.click(await rowButton('Delete'));
+	const dialog = within(await screen.findByRole('dialog', { name: 'Delete binding' }));
+	await fireEvent.click(dialog.getByRole('button', { name: 'Delete' }));
+
+	await waitFor(() => expect(calls.delete).toBe(1));
+	expect(await screen.findByRole('dialog', { name: 'Delete binding' })).toBeTruthy();
+	expect(await dialog.findByText('The service is unavailable.')).toBeTruthy();
+});
+
+it('enables a binding without asking (#1219)', async () => {
+	page.url.search = '?tab=bindings';
+	const calls = mockBinding(false);
+	renderPage(CatalogDetailPage);
+
+	await fireEvent.click(await screen.findByRole('button', { name: 'Enable' }));
+	await waitFor(() => expect(calls.patch).toBe(1));
+	expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 // #1168: a pending access action that rejects before answering still reports

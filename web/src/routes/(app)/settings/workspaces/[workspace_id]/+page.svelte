@@ -26,7 +26,6 @@
 	type Tab = 'general' | 'target' | 'catalogs' | 'members' | 'bi' | 'activity';
 	type Target = components['schemas']['WorkspaceTarget'];
 	type Access = components['schemas']['WorkspaceCatalogAccess'];
-	type Impact = components['schemas']['WorkspaceImpact'];
 
 	const workspaceId = $derived(page.params.workspace_id ?? '');
 
@@ -36,7 +35,6 @@
 	let error = $state('');
 	let targets = $state<Target[]>([]);
 	let grants = $state<Access[]>([]);
-	let impact = $state<Impact | null>(null);
 
 	let name = $state('');
 	let description = $state('');
@@ -56,7 +54,6 @@
 	let deleteOpen = $state(false);
 	let revokeOpen = $state(false);
 	let revokeCatalog = $state<Access | null>(null);
-	let revokeImpact = $state<Impact | null>(null);
 
 	const canEdit = $derived(!!ws?.allowed_actions?.includes('update'));
 	const canDelete = $derived(!!ws?.allowed_actions?.includes('delete'));
@@ -82,15 +79,13 @@
 			}
 			name = ws.name;
 			description = ws.description ?? '';
-			const [targetRes, grantRes, impactRes, pendingRes] = await Promise.all([
+			const [targetRes, grantRes, pendingRes] = await Promise.all([
 				client.GET('/workspaces/{id}/targets', { params: { path: { id: workspaceId } } }),
 				client.GET('/workspaces/{id}/catalog-access', { params: { path: { id: workspaceId } } }),
-				client.GET('/workspaces/{id}/impact', { params: { path: { id: workspaceId } } }),
 				client.GET('/catalog-grants', { params: { query: { workspace_id: workspaceId } } })
 			]);
 			targets = targetRes.data ?? [];
 			grants = grantRes.data ?? [];
-			impact = impactRes.data ?? null;
 			pending = (pendingRes.data ?? []).filter((item) => item.state === 'pending');
 			targetBindingId = currentTarget?.binding_id ?? '';
 			targetSchema = currentTarget ? '' : (ws.default_schema ?? '');
@@ -138,7 +133,10 @@
 				params: { path: { id: ws.id } },
 				body: { name: name.trim(), description: description.trim() || undefined }
 			});
-			if (err) throw new Error('Could not save the workspace');
+			if (err)
+				throw new Error(
+					apiErrorMessage(err, m.settings_workspaces_detail_could_not_save_the_workspace())
+				);
 			if (data) ws = data;
 			await workspaceStore.load();
 		} catch (e) {
@@ -162,7 +160,10 @@
 					}
 				}
 			});
-			if (err) throw new Error('Could not set the default target');
+			if (err)
+				throw new Error(
+					apiErrorMessage(err, m.settings_workspaces_detail_could_not_set_the_default_target())
+				);
 			if (data) ws = data;
 			await load();
 		} catch (e) {
@@ -172,15 +173,51 @@
 		}
 	}
 
-	async function openRevoke(grant: Access) {
+	function openRevoke(grant: Access) {
 		revokeCatalog = grant;
-		revokeImpact = null;
 		revokeOpen = true;
-		if (!ws) return;
-		const { data } = await client.GET('/workspaces/{id}/catalog-access/{catalog_id}/impact', {
-			params: { path: { id: ws.id, catalog_id: grant.catalog_id } }
+	}
+
+	// The dialogs read the impact when they open, and confirmation waits for it:
+	// a missing or failed answer is never shown as zero (#1232).
+	async function loadRevokeConsequences(): Promise<string[]> {
+		const target = ws && revokeCatalog ? { ws: ws.id, catalog: revokeCatalog.catalog_id } : null;
+		if (!target) return [];
+		const { data, error: err } = await client.GET(
+			'/workspaces/{id}/catalog-access/{catalog_id}/impact',
+			{ params: { path: { id: target.ws, catalog_id: target.catalog } } }
+		);
+		if (err || !data) throw new Error(apiErrorMessage(err));
+		return [
+			m.settings_workspaces_detail_saved_quer_ies_target_this_catalog({
+				value: data.saved_queries
+			}),
+			m.settings_workspaces_detail_metric_s_use_it({ value: data.metrics }),
+			data.default_target_affected
+				? m.settings_workspaces_detail_the_workspace_default_target_uses_this()
+				: m.settings_workspaces_detail_the_workspace_default_target_is_not(),
+			m.settings_workspaces_detail_execution_s_are_running_and_continue({
+				value: data.running_executions
+			})
+		];
+	}
+
+	async function loadDeleteConsequences(): Promise<string[]> {
+		const { data, error: err } = await client.GET('/workspaces/{id}/impact', {
+			params: { path: { id: workspaceId } }
 		});
-		revokeImpact = data ?? null;
+		if (err || !data) throw new Error(apiErrorMessage(err));
+		return [
+			m.settings_workspaces_detail_space_s_saved_quer_ies_and({
+				value: data.spaces,
+				value2: data.saved_queries,
+				value3: data.metrics
+			}),
+			m.settings_workspaces_detail_execution_s_must_finish_first({
+				value: data.running_executions
+			}),
+			m.settings_workspaces_detail_grants_and_defaults_are_removed_with()
+		];
 	}
 
 	async function confirmRevoke() {
@@ -188,7 +225,8 @@
 		const { error: err } = await client.DELETE('/workspaces/{id}/catalog-access/{catalog_id}', {
 			params: { path: { id: ws.id, catalog_id: revokeCatalog.catalog_id } }
 		});
-		if (err) throw new Error('Could not revoke access');
+		if (err)
+			throw new Error(apiErrorMessage(err, m.settings_workspaces_detail_could_not_revoke_access()));
 		catalogAccessStore.changed();
 		await load();
 	}
@@ -220,7 +258,10 @@
 		const { error: err } = await client.DELETE('/workspaces/{id}', {
 			params: { path: { id: ws.id } }
 		});
-		if (err) throw new Error('Could not delete the workspace');
+		if (err)
+			throw new Error(
+				apiErrorMessage(err, m.settings_workspaces_detail_could_not_delete_the_workspace())
+			);
 		await workspaceStore.load();
 		void goto(resolve('/sql'));
 	}
@@ -508,18 +549,7 @@
 	title={m.common_revoke_catalog_access()}
 	resourceName={revokeCatalog?.catalog_name ?? ''}
 	confirmLabel={m.settings_workspaces_detail_revoke()}
-	consequences={[
-		m.settings_workspaces_detail_saved_quer_ies_target_this_catalog({
-			value: revokeImpact?.saved_queries ?? 0
-		}),
-		m.settings_workspaces_detail_metric_s_use_it({ value: revokeImpact?.metrics ?? 0 }),
-		revokeImpact?.default_target_affected
-			? m.settings_workspaces_detail_the_workspace_default_target_uses_this()
-			: m.settings_workspaces_detail_the_workspace_default_target_is_not(),
-		m.settings_workspaces_detail_execution_s_are_running_and_continue({
-			value: revokeImpact?.running_executions ?? 0
-		})
-	]}
+	loadConsequences={loadRevokeConsequences}
 	onconfirm={confirmRevoke}
 />
 
@@ -529,16 +559,6 @@
 	resourceName={ws?.name ?? ''}
 	confirmLabel={m.settings_workspaces_detail_delete_workspace()}
 	typeToConfirm
-	consequences={[
-		m.settings_workspaces_detail_space_s_saved_quer_ies_and({
-			value: impact?.spaces ?? 0,
-			value2: impact?.saved_queries ?? 0,
-			value3: impact?.metrics ?? 0
-		}),
-		m.settings_workspaces_detail_execution_s_must_finish_first({
-			value: impact?.running_executions ?? 0
-		}),
-		m.settings_workspaces_detail_grants_and_defaults_are_removed_with()
-	]}
+	loadConsequences={loadDeleteConsequences}
 	onconfirm={confirmDelete}
 />

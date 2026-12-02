@@ -181,10 +181,9 @@ export class AssistantStore {
 		const { error } = await client.DELETE('/assistant/conversations/{id}', {
 			params: { path: { id } }
 		});
-		if (error) {
-			this.error = apiErrorMessage(error, m.assistant_storesvelte_could_not_load_conversations());
-			return;
-		}
+		// The delete dialog shows a failure and stays open, so it is thrown, not
+		// stored (#1221).
+		if (error) throw new Error(apiErrorMessage(error, m.confirmdialog_the_action_failed()));
 		if (removingActive && this.active?.id !== id) return;
 		if (removingActive) this.stop();
 		this.conversations = this.conversations.filter((c) => c.id !== id);

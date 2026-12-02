@@ -171,7 +171,10 @@
 					target: detail.binding_id ? { binding_id: detail.binding_id } : undefined
 				}
 			});
-			if (startError || !data) throw new Error('Could not start the preview');
+			if (startError || !data)
+				throw new Error(
+					apiErrorMessage(startError, m.components_tabledetail_could_not_start_the_preview())
+				);
 
 			const executionId = data.id;
 			if (runId !== previewRun) return;

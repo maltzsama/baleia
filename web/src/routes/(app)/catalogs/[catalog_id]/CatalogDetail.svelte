@@ -89,6 +89,11 @@
 
 	let deleteOpen = $state(false);
 
+	// Disabling or deleting a binding takes it off its engine: both ask first
+	// (#1219). Enabling puts it back and needs no question.
+	let bindingAction = $state<{ kind: 'disable' | 'delete'; binding: CatalogBinding } | null>(null);
+	let bindingActionOpen = $state(false);
+
 	let addOpen = $state(false);
 	let supports = $state<Record<string, Record<string, BindingSupport>>>({});
 	let addEngineId = $state('');
@@ -389,15 +394,25 @@
 		}
 	}
 
-	async function toggleBinding(binding: CatalogBinding) {
+	async function setBindingEnabled(binding: CatalogBinding, enabled: boolean) {
+		const updated = await updateBinding(binding.id, { enabled });
+		bindings = bindings.map((item) => (item.id === updated.id ? updated : item));
+		void pollBinding(updated.id);
+	}
+
+	async function enableBinding(binding: CatalogBinding) {
 		bindingErrors.delete(binding.id);
 		try {
-			const updated = await updateBinding(binding.id, { enabled: !binding.enabled });
-			bindings = bindings.map((item) => (item.id === updated.id ? updated : item));
-			void pollBinding(updated.id);
+			await setBindingEnabled(binding, true);
 		} catch (e) {
 			if (active) bindingErrors.set(binding.id, apiErrorMessage(e));
 		}
+	}
+
+	function askBinding(kind: 'disable' | 'delete', binding: CatalogBinding) {
+		bindingErrors.delete(binding.id);
+		bindingAction = { kind, binding };
+		bindingActionOpen = true;
 	}
 
 	async function retry(binding: CatalogBinding) {
@@ -412,16 +427,39 @@
 	}
 
 	async function removeBinding(binding: CatalogBinding) {
-		bindingErrors.delete(binding.id);
-		try {
-			await deleteBinding(binding.id);
-			bindingPolls.get(binding.id)?.stop();
-			bindingPolls.delete(binding.id);
-			bindings = bindings.filter((item) => item.id !== binding.id);
-		} catch (e) {
-			if (active) bindingErrors.set(binding.id, apiErrorMessage(e));
-		}
+		await deleteBinding(binding.id);
+		bindingPolls.get(binding.id)?.stop();
+		bindingPolls.delete(binding.id);
+		bindings = bindings.filter((item) => item.id !== binding.id);
 	}
+
+	// A failure throws: the dialog stays open and shows it.
+	async function confirmBindingAction() {
+		const action = bindingAction;
+		if (!action) return;
+		if (action.kind === 'disable') await setBindingEnabled(action.binding, false);
+		else await removeBinding(action.binding);
+	}
+
+	const bindingActionEngine = $derived(
+		bindingAction ? (engineFor(bindingAction.binding)?.name ?? bindingAction.binding.engine_id) : ''
+	);
+	const bindingActionConsequences = $derived.by(() => {
+		if (!bindingAction) return [];
+		const values = {
+			engine: bindingActionEngine,
+			name: bindingAction.binding.engine_catalog_name
+		};
+		return bindingAction.kind === 'disable'
+			? [
+					m.catalogs_detail_disable_binding_engine_stops(values),
+					m.catalogs_detail_disable_binding_kept()
+				]
+			: [
+					m.catalogs_detail_delete_binding_engine_stops(values),
+					m.catalogs_detail_delete_binding_gone()
+				];
+	});
 
 	async function openProjection(binding: CatalogBinding) {
 		bindingErrors.delete(binding.id);
@@ -830,10 +868,14 @@
 										<Button size="sm" onclick={() => openEdit(binding)}
 											>{m.catalogs_detail_edit()}</Button
 										>
-										<Button size="sm" onclick={() => toggleBinding(binding)}>
+										<Button
+											size="sm"
+											onclick={() =>
+												binding.enabled ? askBinding('disable', binding) : enableBinding(binding)}
+										>
 											{binding.enabled ? m.catalogs_detail_disable() : m.catalogs_detail_enable()}
 										</Button>
-										<Button size="sm" variant="danger" onclick={() => removeBinding(binding)}
+										<Button size="sm" variant="danger" onclick={() => askBinding('delete', binding)}
 											>{m.catalogs_detail_delete()}</Button
 										>
 									</div>
@@ -1216,6 +1258,24 @@
 	onconfirm={async () => {
 		if (revokeWorkspace) await revoke(revokeWorkspace.id);
 	}}
+/>
+
+<ConfirmDialog
+	bind:open={bindingActionOpen}
+	title={bindingAction?.kind === 'disable'
+		? m.catalogs_detail_disable_binding()
+		: m.catalogs_detail_delete_binding()}
+	resourceName={bindingAction
+		? m.catalogs_detail_binding_on_engine({
+				name: bindingAction.binding.engine_catalog_name,
+				engine: bindingActionEngine
+			})
+		: ''}
+	confirmLabel={bindingAction?.kind === 'disable'
+		? m.catalogs_detail_disable()
+		: m.catalogs_detail_delete()}
+	consequences={bindingActionConsequences}
+	onconfirm={confirmBindingAction}
 />
 
 <ConfirmDialog

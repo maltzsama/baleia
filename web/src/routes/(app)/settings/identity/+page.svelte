@@ -24,6 +24,9 @@
 	let editing = $state<Detail | null>(null);
 	let deleteOpen = $state(false);
 	let deleting = $state<Provider | null>(null);
+	// Disabling stops sign-in through the provider, so it asks first (#1221).
+	let disableOpen = $state(false);
+	let disabling = $state<Provider | null>(null);
 	let testResults = $state<Record<string, TestResult>>({});
 	let testing = $state<string | null>(null);
 
@@ -81,16 +84,32 @@
 		await load();
 	}
 
-	async function toggle(provider: Provider) {
+	// A failure throws: the disable dialog shows it, and enable reports it on the page.
+	async function setEnabled(provider: Provider, enabled: boolean) {
 		const { error: err } = await client.PATCH('/admin/identity-providers/{id}', {
 			params: { path: { id: provider.id } },
-			body: { enabled: !provider.enabled }
+			body: { enabled }
 		});
-		if (err) {
-			error = apiErrorMessage(err, m.settings_identity_could_not_update_the_provider());
-			return;
-		}
+		if (err)
+			throw new Error(apiErrorMessage(err, m.settings_identity_could_not_update_the_provider()));
 		await load();
+	}
+
+	async function enable(provider: Provider) {
+		try {
+			await setEnabled(provider, true);
+		} catch (e) {
+			error = apiErrorMessage(e, m.settings_identity_could_not_update_the_provider());
+		}
+	}
+
+	function askDisable(provider: Provider) {
+		disabling = provider;
+		disableOpen = true;
+	}
+
+	async function confirmDisable() {
+		if (disabling) await setEnabled(disabling, false);
 	}
 
 	async function test(provider: Provider) {
@@ -207,7 +226,10 @@
 								<Button size="sm" onclick={() => openEdit(provider)}
 									>{m.settings_identity_edit()}</Button
 								>
-								<Button size="sm" onclick={() => toggle(provider)}>
+								<Button
+									size="sm"
+									onclick={() => (provider.enabled ? askDisable(provider) : enable(provider))}
+								>
 									{provider.enabled ? m.settings_identity_disable() : m.settings_identity_enable()}
 								</Button>
 								<Button size="sm" variant="danger" onclick={() => askDelete(provider)}
@@ -245,6 +267,18 @@
 </div>
 
 <IdentityProviderForm bind:open={formOpen} provider={editing} onsubmit={save} />
+
+<ConfirmDialog
+	bind:open={disableOpen}
+	title={m.settings_identity_disable_identity_provider()}
+	resourceName={disabling?.name ?? ''}
+	consequences={[
+		m.settings_identity_disable_consequence_sign_in(),
+		m.settings_identity_disable_consequence_kept()
+	]}
+	confirmLabel={m.settings_identity_disable()}
+	onconfirm={confirmDisable}
+/>
 
 <ConfirmDialog
 	bind:open={deleteOpen}

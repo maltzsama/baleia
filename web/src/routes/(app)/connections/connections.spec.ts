@@ -169,6 +169,9 @@ describe('connections page', () => {
 
 		await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 		expect(await screen.findByText('Its engine warehouse must be deleted first.')).toBeTruthy();
+		expect(
+			screen.getByRole('link', { name: 'Go to engine warehouse' }).getAttribute('href')
+		).toContain(`/engines/${ENGINE}`);
 		await fireEvent.input(screen.getByLabelText('Type "Warehouse" to confirm'), {
 			target: { value: 'Warehouse' }
 		});

@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
+import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { http, server } from '../../../../test/server';
 import { makeMe, makeWorkspace } from '../../../../test/factories';
@@ -74,6 +75,74 @@ describe('identity providers settings', () => {
 
 		await waitFor(() => expect(deleted).toBe(true));
 		expect(suspend).toBe('true');
+	});
+
+	// #1221: disabling stops sign-in through the provider, so it asks first;
+	// enabling puts it back and does not.
+	it('asks before disabling a provider and sends nothing until confirmed', async () => {
+		baseHandlers();
+		const patches: unknown[] = [];
+		server.use(
+			http.patch('/admin/identity-providers/{id}', async ({ request, response }) => {
+				patches.push(await request.json());
+				return response(200).json({ ...oidc, enabled: false });
+			})
+		);
+		renderPage(IdentityPage, { me: makeMe(), url: '/settings/identity' });
+		await screen.findByText('Okta');
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
+		const dialog = within(await screen.findByRole('dialog', { name: 'Disable identity provider' }));
+		expect(dialog.getByText('Okta')).toBeTruthy();
+		expect(dialog.getByText(/Nobody can sign in through this provider/)).toBeTruthy();
+		expect(patches).toEqual([]);
+
+		await fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+		expect(patches).toEqual([]);
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
+		await fireEvent.click(
+			within(await screen.findByRole('dialog', { name: 'Disable identity provider' })).getByRole(
+				'button',
+				{ name: 'Disable' }
+			)
+		);
+		await waitFor(() => expect(patches).toEqual([{ enabled: false }]));
+	});
+
+	it('keeps the dialog open with the error when disabling fails', async () => {
+		baseHandlers();
+		server.use(
+			http.patch('/admin/identity-providers/{id}', () =>
+				HttpResponse.json({ code: 'service_unavailable', message: 'down' }, { status: 503 })
+			)
+		);
+		renderPage(IdentityPage, { me: makeMe(), url: '/settings/identity' });
+		await screen.findByText('Okta');
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
+		const dialog = within(await screen.findByRole('dialog', { name: 'Disable identity provider' }));
+		await fireEvent.click(dialog.getByRole('button', { name: 'Disable' }));
+
+		expect(await dialog.findByText('The service is unavailable.')).toBeTruthy();
+		expect(screen.getByRole('dialog', { name: 'Disable identity provider' })).toBeTruthy();
+	});
+
+	it('enables a provider without asking', async () => {
+		baseHandlers();
+		const patches: unknown[] = [];
+		server.use(
+			http.patch('/admin/identity-providers/{id}', async ({ request, response }) => {
+				patches.push(await request.json());
+				return response(200).json({ ...ldap, enabled: true });
+			})
+		);
+		renderPage(IdentityPage, { me: makeMe(), url: '/settings/identity' });
+		await screen.findByText('Corp LDAP');
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Enable' }));
+		await waitFor(() => expect(patches).toEqual([{ enabled: true }]));
+		expect(screen.queryByRole('dialog')).toBeNull();
 	});
 
 	it('creates an OIDC provider from the form', async () => {

@@ -581,6 +581,7 @@
 	<ConfirmDialog
 		bind:open={deleteOpen}
 		title={m.governance_delete_policy({ name: deleting.name })}
+		titleNamesResource
 		resourceName={deleting.name}
 		confirmLabel={m.common_delete()}
 		consequences={[
@@ -594,6 +595,7 @@
 <ConfirmDialog
 	bind:open={publishOpen}
 	title={m.governance_publish_title({ catalog: catalog?.name ?? '' })}
+	titleNamesResource
 	resourceName={catalog?.name ?? ''}
 	confirmLabel={m.governance_publish()}
 	danger={false}

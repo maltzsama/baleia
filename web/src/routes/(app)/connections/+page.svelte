@@ -36,10 +36,10 @@
 		type Catalog,
 		type CatalogBinding,
 		type CatalogConnection,
-		type CatalogConnectionImpact,
 		type ConnectionProvider,
 		type Engine
 	} from '$lib/connections/api';
+	import { connectionDeleteImpact } from '$lib/connections/deleteImpact';
 	import EditConnectionDialog from '$lib/connections/EditConnectionDialog.svelte';
 	import ActivityPanel from '$lib/audit/ActivityPanel.svelte';
 	import ProviderForm from '$lib/connections/ProviderForm.svelte';
@@ -74,6 +74,7 @@
 	let deleting = $state<CatalogConnection | null>(null);
 	let deleteOpen = $state(false);
 	let deleteBlocked = $state(false);
+	let deleteEngine = $state<{ id: string; name: string } | null>(null);
 	/** The latest delete-impact call; an older one cannot change the dialog. */
 	let deleteLoad = 0;
 	let adding = $state<CatalogConnection | null>(null);
@@ -259,30 +260,6 @@
 		toasts.success(m.connections_connection_saved());
 	}
 
-	function consequences(impact: CatalogConnectionImpact, listed: CatalogInfo[]): string[] {
-		const items: string[] = [];
-		// The impact endpoint is authoritative: an engine attached after the
-		// page loaded is not in the cached engine list yet.
-		if (impact.engine) {
-			items.push(m.connections_its_engine_must_be_deleted_first({ value: impact.engine.name }));
-		}
-		if (listed.length > 0) {
-			items.push(
-				m.connections_catalog_s_and_their_bindings_will({
-					length: listed.length,
-					value: listed.map((item) => item.catalog.name).join(', ')
-				})
-			);
-		}
-		items.push(
-			m.connections_detail_execution_s_are_running_now({
-				running_executions: impact.running_executions
-			})
-		);
-		items.push(m.connections_saved_queries_and_metrics_that_target());
-		return items;
-	}
-
 	/**
 	 * The cards load their catalogs in the background (#477); the delete dialog
 	 * waits for a fresh lookup and the current impact so it never omits a
@@ -292,6 +269,9 @@
 		const connection = deleting;
 		if (!connection) return [];
 		const token = ++deleteLoad;
+		// Nothing of the previous connection's engine stays on screen meanwhile.
+		deleteBlocked = false;
+		deleteEngine = null;
 		const [impact, lookup] = await Promise.all([
 			getConnectionImpact(connection.id),
 			loadCatalogs(connection)
@@ -302,8 +282,15 @@
 		if (lookup.error) throw new Error(lookup.error);
 		// A dialog opened for another connection (or reopened) supersedes this
 		// call; only the latest one may decide whether removal is blocked.
-		if (token === deleteLoad) deleteBlocked = !!impact.engine;
-		return consequences(impact, lookup.list);
+		const result = connectionDeleteImpact(
+			impact,
+			lookup.list.map((item) => item.catalog.name ?? item.catalog.id ?? '')
+		);
+		if (token === deleteLoad) {
+			deleteBlocked = result.blocked;
+			deleteEngine = result.engine;
+		}
+		return result.items;
 	}
 
 	async function remove() {
@@ -543,7 +530,18 @@
 		confirmLabel={m.connections_remove_connection()}
 		typeToConfirm
 		onconfirm={remove}
-	/>
+	>
+		{#snippet details()}
+			{#if deleteEngine}
+				<a
+					class="font-semibold text-primary hover:underline"
+					href={resolve(`/engines/${deleteEngine.id}`)}
+				>
+					{m.connections_open_engine({ name: deleteEngine.name })}
+				</a>
+			{/if}
+		{/snippet}
+	</ConfirmDialog>
 {/if}
 
 {#if adding}

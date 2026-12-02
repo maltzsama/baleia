@@ -8,10 +8,21 @@
 	import EmptyState from '$lib/ui/EmptyState.svelte';
 	import ErrorState from '$lib/ui/ErrorState.svelte';
 	import Skeleton from '$lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
 	import MarkdownView from '$lib/ui/patterns/MarkdownView.svelte';
 	import { assistantStore } from './store.svelte';
 
 	let input = $state('');
+	// Deleting a conversation cannot be undone, so it asks first (#1221).
+	let removeOpen = $state(false);
+	let removeTarget = $state<{ id: string; title: string } | null>(null);
+
+	function askRemove() {
+		const active = assistantStore.active;
+		if (!active) return;
+		removeTarget = { id: active.id, title: active.title || m.assistant_panel_new_conversation() };
+		removeOpen = true;
+	}
 	// The panel mounts when the user opens the assistant tab, so moving focus to
 	// the composer answers that action instead of surprising a page load (#637).
 	function focusComposer(el: HTMLTextAreaElement) {
@@ -101,7 +112,7 @@
 			variant="ghost"
 			disabled={!assistantStore.active}
 			ariaLabel={m.assistant_panel_delete_conversation()}
-			onclick={() => assistantStore.active && assistantStore.remove(assistantStore.active.id)}
+			onclick={askRemove}
 		>
 			<Trash2Icon class="h-3.5 w-3.5" />
 		</Button>
@@ -228,3 +239,17 @@
 		</div>
 	{/if}
 </div>
+
+<ConfirmDialog
+	bind:open={removeOpen}
+	title={m.assistant_panel_delete_conversation()}
+	resourceName={removeTarget?.title ?? ''}
+	consequences={[
+		m.assistant_panel_delete_consequence_messages(),
+		m.assistant_panel_delete_consequence_running()
+	]}
+	confirmLabel={m.common_delete()}
+	onconfirm={async () => {
+		if (removeTarget) await assistantStore.remove(removeTarget.id);
+	}}
+/>
