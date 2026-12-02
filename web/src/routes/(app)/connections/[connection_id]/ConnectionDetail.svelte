@@ -70,6 +70,8 @@
 	// A connection that backs an engine cannot be deleted until the engine is (#1231).
 	let deleteBlocked = $state(false);
 	let deleteEngine = $state<{ id: string; name: string } | null>(null);
+	/** The latest impact read; the answer to an older one is dropped. */
+	let deleteLoad = 0;
 
 	const engine = $derived(engines.find((item) => item.connection_id === connectionId));
 	const readOnly = $derived(conn?.credentials_read_only ?? false);
@@ -181,9 +183,14 @@
 	 * it (#1164).
 	 */
 	async function loadDeleteConsequences(): Promise<string[]> {
+		const token = ++deleteLoad;
+		deleteBlocked = false;
+		deleteEngine = null;
 		const result = connectionDeleteImpact(await getConnectionImpact(connectionId));
-		deleteBlocked = result.blocked;
-		deleteEngine = result.engine;
+		if (token === deleteLoad) {
+			deleteBlocked = result.blocked;
+			deleteEngine = result.engine;
+		}
 		return result.items;
 	}
 

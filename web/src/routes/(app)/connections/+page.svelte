@@ -269,6 +269,9 @@
 		const connection = deleting;
 		if (!connection) return [];
 		const token = ++deleteLoad;
+		// Nothing of the previous connection's engine stays on screen meanwhile.
+		deleteBlocked = false;
+		deleteEngine = null;
 		const [impact, lookup] = await Promise.all([
 			getConnectionImpact(connection.id),
 			loadCatalogs(connection)
