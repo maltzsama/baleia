@@ -152,6 +152,7 @@
 	kind="semantic_model"
 	entityId={modelId}
 	{workspaceId}
+	canRestore={canEdit}
 	onrestored={load}
 />
 

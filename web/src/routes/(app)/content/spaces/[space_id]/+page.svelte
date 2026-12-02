@@ -788,6 +788,7 @@
 	kind={historyKind}
 	entityId={historyId}
 	{workspaceId}
+	canRestore={canEdit}
 	onrestored={() => savedQueries.reload(workspaceId)}
 />
 

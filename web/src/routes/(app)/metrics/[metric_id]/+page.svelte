@@ -256,6 +256,7 @@
 	kind="semantic_metric"
 	entityId={metricId}
 	{workspaceId}
+	canRestore={canEdit}
 	onrestored={load}
 />
 
