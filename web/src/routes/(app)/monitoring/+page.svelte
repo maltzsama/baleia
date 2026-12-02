@@ -6,6 +6,8 @@
 	import { downloadCsv, toCsv } from '$lib/util/csv';
 	import { onDestroy, onMount } from 'svelte';
 	import { authStore } from '$lib/stores/auth.svelte';
+	import { watchWorkspace } from '$lib/stores/workspaceScope.svelte';
+	import { createLatest } from '$lib/util/latest';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { loadCatalogs, type MetadataCatalog } from '$lib/metadata/client';
 	import { resolve } from '$app/paths';
@@ -125,9 +127,31 @@
 		overviewLoading = false;
 	}
 
+	// Each list keeps only its latest request: an answer for an engine or filter
+	// the user already left is dropped (#1234).
+	const clusterReq = createLatest();
+	const queriesReq = createLatest();
+	const catalogsReq = createLatest();
+
 	function selectEngine(id: string) {
 		if (id === engineId) return;
 		engineId = id;
+		// Nothing of the previous engine stays on screen or actionable.
+		clusterReq.cancel();
+		queriesReq.cancel();
+		cluster = null;
+		clusterError = '';
+		clusterLoading = false;
+		queryPage = { items: [] };
+		queriesError = '';
+		queriesLoading = false;
+		selectedQuery = null;
+		queryOpening = null;
+		queryError = '';
+		queryLoading = false;
+		queryDrawer = false;
+		killing = null;
+		killOpen = false;
 		void loadActive();
 	}
 
@@ -316,45 +340,55 @@
 	}
 
 	async function loadCluster() {
-		if (!engineId) return;
+		const id = engineId;
+		if (!id) return;
+		const current = clusterReq.begin();
 		clusterLoading = true;
 		clusterError = '';
 		try {
-			cluster = await getCluster(engineId, clusterWindow);
+			const next = await getCluster(id, clusterWindow);
+			if (current()) cluster = next;
 		} catch (e) {
-			clusterError = apiErrorMessage(e);
+			if (current()) clusterError = apiErrorMessage(e);
 		} finally {
-			clusterLoading = false;
+			if (current()) clusterLoading = false;
 		}
 	}
 
 	async function loadQueries(): Promise<MonitoringQueryPage> {
-		if (!engineId) return queryPage;
+		const id = engineId;
+		if (!id) return queryPage;
+		const current = queriesReq.begin();
 		queriesLoading = true;
 		queriesError = '';
 		try {
-			queryPage = await listQueries(engineId, {
+			const next = await listQueries(id, {
 				scope,
 				state: queryState || undefined,
 				q: queryText.trim() || undefined,
 				limit: 50
 			});
+			if (current()) queryPage = next;
 		} catch (e) {
-			queriesError = apiErrorMessage(e);
+			if (current()) queriesError = apiErrorMessage(e);
 		} finally {
-			queriesLoading = false;
+			if (current()) queriesLoading = false;
 		}
 		return queryPage;
 	}
 
 	async function loadCatalogList() {
-		if (!workspaceId || catalogs.length > 0) return;
+		const ws = workspaceId;
+		if (!ws || catalogs.length > 0) return;
+		const current = catalogsReq.begin();
 		try {
 			// Table health covers the catalogs the server marks (#500, #996).
-			catalogs = (await loadCatalogs(workspaceId)).filter((catalog) => catalog.table_health);
-			catalogId = catalogs[0]?.id ?? '';
+			const list = (await loadCatalogs(ws)).filter((catalog) => catalog.table_health);
+			if (!current()) return;
+			catalogs = list;
+			catalogId = list[0]?.id ?? '';
 		} catch {
-			catalogs = [];
+			if (current()) catalogs = [];
 		}
 	}
 
@@ -499,7 +533,8 @@
 	}
 
 	async function exportQueries() {
-		if (!engineId || exportingQueries) return;
+		const id = engineId;
+		if (!id || exportingQueries) return;
 		exportingQueries = true;
 		try {
 			// The visible table is one page; the export walks every page with the
@@ -507,7 +542,7 @@
 			const rows: MonitoringQuery[] = [];
 			let offset = 0;
 			for (;;) {
-				const page = await listQueries(engineId, {
+				const page = await listQueries(id, {
 					state: queryState || undefined,
 					scope,
 					q: queryText.trim() || undefined,
@@ -571,14 +606,16 @@
 	let queryError = $state('');
 
 	async function openQuery(query: MonitoringQuery) {
-		if (!engineId) return;
+		// The detail is read from the engine the list was loaded for.
+		const id = engineId;
+		if (!id) return;
 		queryOpening = query;
 		selectedQuery = null;
 		queryError = '';
 		queryLoading = true;
 		queryDrawer = true;
 		try {
-			const detail = await getQuery(engineId, query.trino_query_id);
+			const detail = await getQuery(id, query.trino_query_id);
 			if (queryOpening === query) selectedQuery = detail;
 		} catch (e) {
 			if (queryOpening === query) queryError = apiErrorMessage(e);
@@ -591,18 +628,24 @@
 	let killing = $state<MonitoringQuery | null>(null);
 	let killOpen = $state(false);
 
+	// The engine the query was listed under; the kill goes to it, never to
+	// whatever engine is selected when the dialog is confirmed.
+	let killEngineId = $state('');
+
 	function askKill(query: MonitoringQuery) {
 		killing = query;
+		killEngineId = engineId;
 		killOpen = true;
 	}
 
 	async function kill() {
 		const target = killing;
-		if (!engineId || !target) return;
+		const id = killEngineId;
+		if (!id || !target) return;
 		// ConfirmDialog shows a thrown error and stays open.
-		await killQuery(engineId, target.trino_query_id);
+		await killQuery(id, target.trino_query_id);
 		toasts.success(m.monitoring_query_killed());
-		await loadQueries();
+		if (id === engineId) await loadQueries();
 	}
 
 	function openEditor(catalogId: string, namespace: string, table: string) {
@@ -803,6 +846,30 @@
 		stopEvents();
 	});
 
+	// The catalogs of the workspace, their health, runs and the dialogs opened
+	// over them belong to it: a switch drops them all so no row of the previous
+	// workspace stays actionable (#1226).
+	watchWorkspace((id, previous) => {
+		if (!previous || previous === id) return;
+		catalogsReq.cancel();
+		catalogs = [];
+		catalogId = '';
+		healthCatalog = '';
+		health = [];
+		runs = [];
+		healthError = '';
+		healthLoading = false;
+		healthNamespace = '';
+		maintainOpen = false;
+		maintainTarget = null;
+		dueOpen = false;
+		dueRow = null;
+		dueOperation = null;
+		editorOpen = false;
+		editor = null;
+		if (tab === 'tables') void loadActive();
+	});
+
 	// What a query used (#407): the list's figures plus what the engine
 	// reported when the detail was opened. Unknown figures are left out.
 	function queryUsage(q: MonitoringQueryDetail): { label: string; value: string }[] {
@@ -838,9 +905,9 @@
 			<div class="w-56">
 				<Select
 					label={m.common_engine()}
-					bind:value={engineId}
+					value={engineId}
 					options={engines.map((engine) => ({ value: engine.id, label: engine.name }))}
-					onchange={() => loadActive()}
+					onchange={(event) => selectEngine((event.target as HTMLSelectElement).value)}
 				/>
 			</div>
 		{/if}
@@ -1645,7 +1712,7 @@
 		consequences={[
 			m.monitoring_kill_consequence_stop({
 				query: killing.sql_first_line || killing.trino_query_id,
-				engine: engines.find((engine) => engine.id === engineId)?.name ?? engineId,
+				engine: engines.find((engine) => engine.id === killEngineId)?.name ?? killEngineId,
 				user: killing.user
 			}),
 			m.monitoring_kill_consequence_undo()
