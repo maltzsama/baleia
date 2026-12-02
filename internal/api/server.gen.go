@@ -20227,6 +20227,17 @@ func (response ListMonitoringQueries404JSONResponse) VisitListMonitoringQueriesR
 	return json.NewEncoder(w).Encode(response)
 }
 
+type ListMonitoringQueries422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response ListMonitoringQueries422JSONResponse) VisitListMonitoringQueriesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type GetMonitoringQueryRequestObject struct {
 	Id      PathId `json:"id"`
 	QueryId string `json:"query_id"`

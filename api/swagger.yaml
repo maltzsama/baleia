@@ -9985,7 +9985,9 @@ paths:
           description: >
             Field the whole result is ordered by, largest first, across every
             page. Queries without a value for the field come last, newest
-            first, so paging stays stable.
+            first. Pages reflect current values: a running query's value can
+            change between two requests, so a row may repeat or be skipped at
+            a page boundary until the list is read again.
           schema:
             type: string
             enum: [created_at, elapsed_ms, cpu_ms]
@@ -9999,6 +10001,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
 
   /engines/{id}/monitoring/events:
     parameters:

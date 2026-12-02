@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"time"
@@ -214,10 +215,12 @@ func newestFirst(q *gorm.DB) *gorm.DB {
 // ListTrinoQuerySnapshotsByEngine lists an engine's queries, newest first, or
 // largest first by a sort column. Rows without a value for the column come
 // after those with one, newest first, on every backend (ORDER BY ... NULLS LAST
-// is dialect-specific, so the two groups are read one after the other).
+// is dialect-specific, so the two groups are read one after the other). A
+// sorted page is read in one repeatable-read transaction: the count and the
+// two reads must see the same rows, or the page boundary lands on the wrong one.
 func (r *Repo) ListTrinoQuerySnapshotsByEngine(ctx context.Context, arg db.ListTrinoQuerySnapshotsByEngineParams) ([]db.TrinoQuerySnapshot, error) {
-	filtered := func() *gorm.DB {
-		q := r.Users.db.WithContext(ctx).Model(&model.TrinoQuerySnapshot{}).
+	filtered := func(conn *gorm.DB) *gorm.DB {
+		q := conn.Model(&model.TrinoQuerySnapshot{}).
 			Where("engine_id = ?", UUIDString(arg.EngineID))
 		if arg.State != nil {
 			q = q.Where("state = ?", *arg.State)
@@ -235,34 +238,42 @@ func (r *Repo) ListTrinoQuerySnapshotsByEngine(ctx context.Context, arg db.ListT
 		}
 		return q
 	}
+	conn := r.Users.db.WithContext(ctx)
 	limit, offset := int(arg.Lim), int(arg.Off)
 	var rows []model.TrinoQuerySnapshot
 	if !querySortColumns[arg.Sort] {
-		if err := newestFirst(filtered()).Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
+		if err := newestFirst(filtered(conn)).Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
 			return nil, err
 		}
 		return toDBTrinoQuerySnapshots(rows), nil
 	}
 	column := clause.Column{Name: arg.Sort}
-	withValue := func() *gorm.DB { return filtered().Where(clause.Neq{Column: column, Value: nil}) }
-	var present int64
-	if err := withValue().Count(&present).Error; err != nil {
+	err := conn.Transaction(func(tx *gorm.DB) error {
+		withValue := func() *gorm.DB { return filtered(tx).Where(clause.Neq{Column: column, Value: nil}) }
+		var present int64
+		if err := withValue().Count(&present).Error; err != nil {
+			return err
+		}
+		rows = nil
+		if int64(offset) < present {
+			if err := newestFirst(withValue().Order(clause.OrderByColumn{Column: column, Desc: true})).
+				Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
+				return err
+			}
+		}
+		if len(rows) < limit {
+			var missing []model.TrinoQuerySnapshot
+			skip := max(0, offset-int(present))
+			if err := newestFirst(filtered(tx).Where(clause.Eq{Column: column, Value: nil})).
+				Limit(limit - len(rows)).Offset(skip).Find(&missing).Error; err != nil {
+				return err
+			}
+			rows = append(rows, missing...)
+		}
+		return nil
+	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	if err != nil {
 		return nil, err
-	}
-	if int64(offset) < present {
-		if err := newestFirst(withValue().Order(clause.OrderByColumn{Column: column, Desc: true})).
-			Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
-			return nil, err
-		}
-	}
-	if len(rows) < limit {
-		var missing []model.TrinoQuerySnapshot
-		skip := max(0, offset-int(present))
-		if err := newestFirst(filtered().Where(clause.Eq{Column: column, Value: nil})).
-			Limit(limit - len(rows)).Offset(skip).Find(&missing).Error; err != nil {
-			return nil, err
-		}
-		rows = append(rows, missing...)
 	}
 	return toDBTrinoQuerySnapshots(rows), nil
 }

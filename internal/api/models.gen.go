@@ -6311,7 +6311,7 @@ type ListMonitoringQueriesParams struct {
 	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
 	Offset *int    `form:"offset,omitempty" json:"offset,omitempty"`
 
-	// Sort Field the whole result is ordered by, largest first, across every page. Queries without a value for the field come last, newest first, so paging stays stable.
+	// Sort Field the whole result is ordered by, largest first, across every page. Queries without a value for the field come last, newest first. Pages reflect current values: a running query's value can change between two requests, so a row may repeat or be skipped at a page boundary until the list is read again.
 	Sort *ListMonitoringQueriesParamsSort `form:"sort,omitempty" json:"sort,omitempty"`
 }
 
