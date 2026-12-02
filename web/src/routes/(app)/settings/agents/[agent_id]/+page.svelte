@@ -11,6 +11,7 @@
 	import ErrorState from '$lib/ui/ErrorState.svelte';
 	import Input from '$lib/ui/Input.svelte';
 	import Modal from '$lib/ui/Modal.svelte';
+	import OneTimeSecret from '$lib/ui/patterns/OneTimeSecret.svelte';
 	import Skeleton from '$lib/ui/Skeleton.svelte';
 	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
 	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
@@ -88,7 +89,6 @@
 	let tokenError = $state('');
 	let secret = $state('');
 	let secretOpen = $state(false);
-	let acknowledged = $state(false);
 	let revokeTarget = $state<AgentToken | null>(null);
 	let revokeOpen = $state(false);
 
@@ -262,7 +262,6 @@
 			tokenName = '';
 			tokenDays = '';
 			secret = data.token;
-			acknowledged = false;
 			secretOpen = true;
 			await load();
 		} finally {
@@ -688,15 +687,13 @@
 	{/snippet}
 </Modal>
 
-<Modal bind:open={secretOpen} title={m.settings_agents_copy_this_token_now()}>
-	<div class="flex flex-col gap-3 text-[13px]">
-		<p class="text-text-muted">{m.common_this_value_is_shown_once_and_is_never_stor()}</p>
-		<div
-			class="flex items-center gap-2 rounded-md border border-border bg-bg-toolbar px-3 py-2 font-mono text-xs"
-		>
-			<span class="flex-1 break-all">{secret}</span>
-			<CopyButton value={secret} label={m.settings_agents_token()} />
-		</div>
+<OneTimeSecret
+	bind:open={secretOpen}
+	{secret}
+	title={m.settings_agents_copy_this_token_now()}
+	onacknowledge={() => (secret = '')}
+>
+	{#snippet details()}
 		<div>
 			<div class="flex items-center justify-between">
 				<span class="text-[12px] font-medium">{m.settings_agents_mcp_client_snippet()}</span>
@@ -705,21 +702,8 @@
 			<pre
 				class="mt-1 overflow-auto rounded-md border border-border bg-bg-toolbar p-3 text-[11px]">{mcpSnippet}</pre>
 		</div>
-		<Checkbox bind:checked={acknowledged} label={m.common_i_have_copied_this_value()} />
-	</div>
-	{#snippet footer()}
-		<Button
-			variant="primary"
-			disabled={!acknowledged}
-			onclick={() => {
-				secretOpen = false;
-				secret = '';
-			}}
-		>
-			{m.common_done()}
-		</Button>
 	{/snippet}
-</Modal>
+</OneTimeSecret>
 
 <ConfirmDialog
 	bind:open={revokeOpen}
