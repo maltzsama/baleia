@@ -1271,6 +1271,7 @@
 	"components_datasourcetree_generate_sql": "Generate SQL",
 	"components_datasourcetree_generate_sql_for": "Generate SQL for {table}",
 	"components_datasourcetree_generate_sql_without_columns": "Column metadata is unavailable: inserted a template with placeholders.",
+	"components_datasourcetree_generate_sql_other_engine": "The table's catalog is not bound to this tab's engine; check the generated reference.",
 	"components_leftsidebar_search_tables_and_columns": "Search tables and columns...",
 	"components_leftsidebar_search_tables_and_columns_2": "Search tables and columns",
 	"components_movetospacedialog_destination_space": "Destination space",

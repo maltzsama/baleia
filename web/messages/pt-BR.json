@@ -1269,6 +1269,7 @@
 	"components_datasourcetree_generate_sql": "Gerar SQL",
 	"components_datasourcetree_generate_sql_for": "Gerar SQL para {table}",
 	"components_datasourcetree_generate_sql_without_columns": "Os metadados das colunas não estão disponíveis: foi inserido um modelo com marcadores.",
+	"components_datasourcetree_generate_sql_other_engine": "O catálogo da tabela não está vinculado ao motor desta aba; confira a referência gerada.",
 	"components_leftsidebar_search_tables_and_columns": "Buscar tabelas e colunas...",
 	"components_leftsidebar_search_tables_and_columns_2": "Buscar tabelas e colunas",
 	"components_movetospacedialog_destination_space": "Espaço de destino",

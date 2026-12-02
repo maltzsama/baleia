@@ -219,6 +219,7 @@ describe('DataSourceTree', () => {
 			tableId: TABLE_ID,
 			tableName: 'orders',
 			namespace: ['sales'],
+			catalogId: makeMetadataCatalog().id,
 			catalog: 'lake_t'
 		});
 	});

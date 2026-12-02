@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { EditorState } from '@codemirror/state';
+import { snippet } from '@codemirror/autocomplete';
 import { MySQL, StandardSQL, type SQLDialect } from '@maltzsama/lang-sql';
 import { identifier } from './sqlCompletion';
 import { generateDml, stripSnippet, type GenerateTarget, type TemplateInput } from './sqlTemplates';
@@ -7,6 +9,7 @@ const target = (overrides: Partial<GenerateTarget> = {}): GenerateTarget => ({
 	tableId: '00000000-0000-0000-0000-0000000000d1',
 	tableName: 'orders',
 	namespace: ['sales'],
+	catalogId: '00000000-0000-0000-0000-0000000000c1',
 	catalog: 'lake_t',
 	...overrides
 });
@@ -22,6 +25,24 @@ const input = (overrides: Partial<TemplateInput> = {}): TemplateInput => ({
 
 // A dialect value that must quote with backticks; typed as SQLDialect.
 const MYSQL: SQLDialect = MySQL;
+
+/** What CodeMirror's snippet parser inserts for a template (the editor path). */
+function insert(template: string): string {
+	const state = EditorState.create({ doc: '', selection: { anchor: 0 } });
+	let out = '';
+	snippet(template)(
+		{
+			state,
+			dispatch: (tr: { newDoc: { toString(): string } }) => {
+				out = tr.newDoc.toString();
+			}
+		} as never,
+		null,
+		0,
+		0
+	);
+	return out;
+}
 
 describe('generateDml', () => {
 	it('builds each statement with the table qualified and quoted (#1190)', () => {
@@ -79,10 +100,15 @@ describe('generateDml', () => {
 		expect(withColumns.missingColumns).toBe(false);
 	});
 
-	it('escapes snippet syntax in a name so the template stays one field', () => {
-		// A column named with a closing brace would otherwise end the tab-stop.
-		const escaped = generateDml('select', target(), input({ columns: ['a}b'] })).template;
-		expect(escaped).toBe('SELECT ${1:"a\\}b"} FROM lake_t.sales.orders ${2:WHERE ...}');
+	it('inserts a name with braces or backslashes unchanged (#1190)', () => {
+		// The snippet parser must not drop a backslash or stop at a brace, and
+		// the plain-text path must agree with what the editor inserts.
+		for (const column of ['a\\b', 'a\\\\b', 'a}b', 'a{b']) {
+			const template = generateDml('select', target(), input({ columns: [column] })).template;
+			const expected = `SELECT ${identifier(column, StandardSQL)} FROM lake_t.sales.orders WHERE ...`;
+			expect(insert(template)).toBe(expected);
+			expect(stripSnippet(template)).toBe(expected);
+		}
 	});
 
 	it('qualifies a flat-engine table by its catalog and name', () => {
@@ -100,12 +126,5 @@ describe('stripSnippet', () => {
 
 	it('removes empty tab-stops and unescapes literal braces', () => {
 		expect(stripSnippet('SELECT ${1:x} FROM ${2:} t \\{a\\}')).toBe('SELECT x FROM  t {a}');
-	});
-
-	it('unescapes exactly once, so a name with backslashes survives', () => {
-		// Two backslashes in the name must not collapse into one.
-		const column = 'a\\\\b';
-		const template = generateDml('select', target(), input({ columns: [column] })).template;
-		expect(stripSnippet(template)).toContain(identifier(column, StandardSQL));
 	});
 });

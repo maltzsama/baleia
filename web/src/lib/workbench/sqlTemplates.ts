@@ -14,7 +14,10 @@ export type GenerateTarget = {
 	tableId: string;
 	tableName: string;
 	namespace: string[];
-	/** The engine catalog name, as a query writes it; empty for a flat engine. */
+	/** The table's catalog, so the editor resolves its name on the tab's engine. */
+	catalogId: string;
+	/** The engine catalog name the tree resolved, as a query writes it; empty
+	 *  for a flat engine. Used when no binding matches the tab's engine. */
 	catalog: string;
 };
 
@@ -32,13 +35,19 @@ export type GeneratedTemplate = {
 	missingColumns: boolean;
 };
 
-// The snippet parser reads `\`, `{` and `}` as syntax; escape them so a name
-// with one of those characters survives. A backslash escapes the next character
-// and is removed when the template is inserted.
-const escapeSnippet = (text: string): string => text.replace(/[\\{}]/g, (char) => `\\${char}`);
+// The snippet parser reads `{` and `}` as syntax and leaves every other
+// backslash alone (it only removes the one that escapes a brace), so only the
+// braces are escaped. A backslash before a brace survives because the escaped
+// brace adds the second one the parser needs (`\\{` -> `\{`).
+const escapeLiteral = (text: string): string => text.replace(/[{}]/g, (char) => `\\${char}`);
 
-/** A tab-stop with a default: `${index:default}`. */
-const stop = (index: number, text: string): string => `\${${index}:${escapeSnippet(text)}}`;
+/**
+ * A tab-stop with a default: `${index:default}`. The parser stops a default at
+ * the first brace, so text that holds one is inserted literally instead of
+ * corrupting the field. Callers pass the text unescaped.
+ */
+const field = (index: number, text: string): string =>
+	/[{}]/.test(text) ? escapeLiteral(text) : `\${${index}:${text}}`;
 
 /** `catalog.schema.table`, quoting each part for the dialect. The catalog is
  *  the name the drag path inserts (#1189), so a reference generated here names
@@ -46,7 +55,7 @@ const stop = (index: number, text: string): string => `\${${index}:${escapeSnipp
 function qualify(target: GenerateTarget, dialect: SQLDialect): string {
 	return [target.catalog, ...target.namespace, target.tableName]
 		.filter(Boolean)
-		.map((part) => escapeSnippet(identifier(part, dialect)))
+		.map((part) => escapeLiteral(identifier(part, dialect)))
 		.join('.');
 }
 
@@ -71,12 +80,12 @@ export function generateDml(
 		case 'select':
 			return {
 				// Without columns, `*` keeps the statement valid on first edit.
-				template: `${kw('select')} ${stop(1, missingColumns ? '*' : columnList)} ${kw('from')} ${table} ${stop(2, `${kw('where')} ...`)}`,
+				template: `${kw('select')} ${field(1, missingColumns ? '*' : columnList)} ${kw('from')} ${table} ${field(2, `${kw('where')} ...`)}`,
 				missingColumns
 			};
 		case 'insert':
 			return {
-				template: `${kw('insert into')} ${table} (${stop(1, missingColumns ? '...' : columnList)}) ${kw('values')} (${stop(2, '...')})`,
+				template: `${kw('insert into')} ${table} (${field(1, missingColumns ? '...' : columnList)}) ${kw('values')} (${field(2, '...')})`,
 				missingColumns
 			};
 		case 'update': {
@@ -86,7 +95,7 @@ export function generateDml(
 				? '...'
 				: quoted.map((column) => `${column} = ...`).join(', ');
 			return {
-				template: `${kw('update')} ${table} ${kw('set')} ${stop(1, assignments)} ${kw('where')} ${stop(2, '...')}`,
+				template: `${kw('update')} ${table} ${kw('set')} ${field(1, assignments)} ${kw('where')} ${field(2, '...')}`,
 				missingColumns
 			};
 		}
@@ -94,7 +103,7 @@ export function generateDml(
 			// The WHERE is literal and its condition a mandatory tab-stop, so a
 			// DELETE is never inserted bare.
 			return {
-				template: `${kw('delete from')} ${table} ${kw('where')} ${stop(1, '...')}`,
+				template: `${kw('delete from')} ${table} ${kw('where')} ${field(1, '...')}`,
 				missingColumns
 			};
 	}
@@ -108,10 +117,11 @@ export function generateDml(
 export function stripSnippet(template: string): string {
 	return (
 		template
-			// Drop the placeholder syntax first, keeping each default's escapes.
-			.replace(/\$\{\d+:((?:\\.|[^}])*)\}/g, '$1')
+			// A default is brace-free (see `field`), so it ends at the first `}`.
+			.replace(/\$\{\d+:([^}]*)\}/g, '$1')
 			.replace(/\$\{\d+\}/g, '')
-			// Then unescape exactly once, so a name with a backslash survives.
-			.replace(/\\([\\{}])/g, '$1')
+			// Mirror the parser: only the brace escapes are removed, so a name
+			// with a backslash comes through unchanged.
+			.replace(/\\([{}])/g, '$1')
 	);
 }

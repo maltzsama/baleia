@@ -141,6 +141,7 @@
 			tableId: table.id,
 			tableName: table.name,
 			namespace: path,
+			catalogId: catalog.id,
 			catalog: queryCatalogName(catalog, engineId)
 		};
 	}

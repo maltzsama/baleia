@@ -73,6 +73,8 @@
 	} from '$lib/results/stream';
 
 	let editorView: EditorView;
+	// Set on unmount: a pending metadata load must not write to the detached view.
+	let unmounted = false;
 	let editorEl: HTMLDivElement;
 	let editorReady = $state(false);
 	const themeCompartment = new Compartment();
@@ -690,7 +692,7 @@
 	let sqlSyncTimer: ReturnType<typeof setTimeout> | undefined;
 
 	function flushSql() {
-		if (!editorView) return;
+		if (!editorView || unmounted) return;
 		if (sqlSyncTimer) {
 			clearTimeout(sqlSyncTimer);
 			sqlSyncTimer = undefined;
@@ -805,6 +807,7 @@
 
 		return () => {
 			observer.disconnect();
+			unmounted = true;
 			// A pending SQL sync must not fire after this editor is gone and
 			// overwrite a newer edit in the remounted one (#729).
 			if (sqlSyncTimer) clearTimeout(sqlSyncTimer);
@@ -862,6 +865,9 @@
 		if (editor.activeId !== request.tabId) return;
 		const tabId = request.tabId;
 		const generation = editor.generation;
+		// The dialect we quote for: if the tab changes target while the metadata
+		// loads, these no longer describe it, so the result is dropped.
+		const bindingId = activeTab.bindingId;
 		const scope = completionScope;
 		let columns: string[] = [];
 		// Column metadata is best effort: without it the template still inserts,
@@ -877,22 +883,39 @@
 				metadataFailed = true;
 			}
 		}
-		const { template, missingColumns } = generateDml(request.kind, request.target, {
+		// The tabs were replaced, the tab was closed/switched, or its target
+		// changed while the metadata loaded: never write the template into a
+		// buffer that no longer matches.
+		if (editor.generation !== generation) return;
+		if (!isOpen(tabId) || editor.activeId !== tabId) return;
+		if (activeTab.bindingId !== bindingId) return;
+
+		// The table's catalog as *this engine* names it, not as the tree's own
+		// binding does (#1190); fall back to the tree's name and warn when the
+		// catalog is not bound to this tab's engine.
+		const engineId = selectedTarget?.engine_id ?? '';
+		const bound = targets.find(
+			(target) => target.catalog_id === request.target.catalogId && target.engine_id === engineId
+		);
+		const target = {
+			...request.target,
+			catalog: bound?.engine_catalog_name || request.target.catalog
+		};
+		const { template, missingColumns } = generateDml(request.kind, target, {
 			dialect: scope?.cmDialect ?? codemirrorDialect(undefined),
 			upperCase: scope?.upperCase ?? true,
 			columns
 		});
-		// The tabs were replaced or the tab was closed/switched while the
-		// metadata loaded: never write the template into a different buffer.
-		if (editor.generation !== generation) return;
-		if (!isOpen(tabId) || editor.activeId !== tabId) return;
 		if (metadataFailed || missingColumns) {
 			toasts.error(m.components_datasourcetree_generate_sql_without_columns());
 		}
-		// A view-only tab (or a missing view) opens the statement in a new tab,
-		// keeping the source tab's target so a destructive statement is not run
-		// against the workspace default (#1190).
-		if (!editorView || activeTab.readOnly) {
+		if (engineId && request.target.catalogId && !bound) {
+			toasts.error(m.components_datasourcetree_generate_sql_other_engine());
+		}
+		// A view-only tab, a missing view or an unmounted editor opens the
+		// statement in a new tab, keeping the source tab's target so a
+		// destructive statement is not run against the workspace default (#1190).
+		if (unmounted || !editorView || activeTab.readOnly) {
 			flushSql();
 			editor.addTab({
 				sql: stripSnippet(template),

@@ -53,6 +53,7 @@ describe('editor store', () => {
 			tableId: 't1',
 			tableName: 'orders',
 			namespace: ['sales'],
+			catalogId: 'c1',
 			catalog: 'lake'
 		};
 		editor.generateSql('delete', target);
