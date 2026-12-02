@@ -135,14 +135,16 @@ describe('space import', () => {
 		label: 'Imported metric'
 	});
 
-	function serveImport(options: { failRefresh?: () => boolean } = {}) {
+	function serveImport(options: { failRefresh?: () => boolean; network?: boolean } = {}) {
 		let imported = false;
 		const bundle = { format: 'baleia.bundle', format_version: 1, items: [] };
 		useBackend({ queryRows: [] });
 		server.use(
 			http.get('/workspaces/{id}/queries', ({ response }) =>
 				options.failRefresh?.() && imported
-					? (HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 }) as never)
+					? options.network
+						? (HttpResponse.error() as never)
+						: (HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 }) as never)
 					: response(200).json(
 							imported ? [makeSavedQuery({ name: 'Imported query', space_id: SPACE })] : []
 						)
@@ -201,6 +203,14 @@ describe('space import', () => {
 		await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
 		expect(await screen.findByText('Imported query')).toBeTruthy();
 		expect(screen.queryByText(/could not be refreshed/i)).toBeNull();
+	});
+
+	it('says so too when the refresh is rejected by the network', async () => {
+		await importBundle(serveImport({ failRefresh: () => true, network: true }));
+
+		expect(
+			await screen.findByText(/import succeeded, but the space could not be refreshed/i)
+		).toBeTruthy();
 	});
 
 	it('keeps the report open with its errors when the import fails', async () => {

@@ -347,9 +347,14 @@
 
 	async function refreshAfterImport() {
 		refreshFailed = false;
-		await savedQueries.reload(workspaceId);
-		await loadSemantic();
-		refreshFailed = !!(savedQueries.error || metricsError || modelsError);
+		try {
+			await savedQueries.reload(workspaceId);
+			await loadSemantic();
+			refreshFailed = !!(savedQueries.error || metricsError || modelsError);
+		} catch {
+			// A rejected request (the network) reaches the page-level alert too.
+			refreshFailed = true;
+		}
 	}
 
 	async function applyImport() {
