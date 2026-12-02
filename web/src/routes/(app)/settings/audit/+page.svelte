@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { apiErrorMessage } from '$lib/api/errors';
 	import { m } from '$lib/paraglide/messages';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { withParams } from '$lib/util/urlParams';
@@ -212,7 +212,37 @@
 		return value === 'allowed' ? 'success' : value === 'denied' ? 'danger' : 'warning';
 	}
 
+	// The filters follow the URL after the first load: a link or Back to another
+	// audit URL shows that URL's filters and events (#1235). The URL a search
+	// writes already matches the filters, so it starts nothing.
+	let mounted = false;
+	$effect(() => {
+		const params = page.url.searchParams;
+		const next = {
+			resourceType: params.get('resource_type') ?? '',
+			resourceId: params.get('resource_id') ?? '',
+			action: params.get('action') ?? '',
+			outcome: params.get('outcome') ?? ''
+		};
+		untrack(() => {
+			if (!mounted) return;
+			if (
+				next.resourceType === resourceType &&
+				next.resourceId === resourceId &&
+				next.action === action &&
+				next.outcome === outcome
+			)
+				return;
+			resourceType = next.resourceType;
+			resourceId = next.resourceId;
+			action = next.action;
+			outcome = next.outcome;
+			void load();
+		});
+	});
+
 	onMount(async () => {
+		mounted = true;
 		const params = page.url.searchParams;
 		resourceType = params.get('resource_type') ?? '';
 		resourceId = params.get('resource_id') ?? '';

@@ -142,4 +142,25 @@ describe('audit page', () => {
 		expect(target).toBe('/settings/audit?ws=w1&action=connection.update');
 		expect(options).toMatchObject({ replaceState: true });
 	});
+
+	// #1235: the filters follow the URL when it changes without leaving the page.
+	it('shows the filters of the new URL when it changes', async () => {
+		setTestUrl('/settings/audit?action=connection.update');
+		const outcomes: (string | null)[] = [];
+		server.use(
+			http.get('/audit/events', ({ request, response }) => {
+				outcomes.push(new URL(request.url).searchParams.get('outcome'));
+				return response(200).json({ items: [event()], next_cursor: null });
+			})
+		);
+		render(AuditPage);
+		await screen.findByText('Ada Lovelace');
+		const before = outcomes.length;
+
+		setTestUrl('/settings/audit?outcome=denied');
+
+		await waitFor(() => expect(outcomes.length).toBeGreaterThan(before));
+		expect(outcomes.at(-1)).toBe('denied');
+		expect((screen.getByLabelText('Action') as HTMLSelectElement).value).toBe('');
+	});
 });
