@@ -20,6 +20,8 @@
 		type SemanticMetric
 	} from '$lib/metrics/client';
 	import { describeDefinition } from '$lib/metrics/definition';
+	import { noNames, resolveNames, type Names } from '$lib/audit/names';
+	import { loadCatalogs } from '$lib/metadata/client';
 	import Badge from '$lib/ui/Badge.svelte';
 	import Button from '$lib/ui/Button.svelte';
 	import ErrorState from '$lib/ui/ErrorState.svelte';
@@ -28,6 +30,7 @@
 	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
 	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
 	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
+	import NamedResource from '$lib/ui/patterns/NamedResource.svelte';
 	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
@@ -46,6 +49,8 @@
 	let historyOpen = $state(false);
 	let deleteOpen = $state(false);
 	let certifyOpen = $state(false);
+	// Who and where, by name; an id that is missing here is not visible to the caller.
+	let names = $state<Names>(noNames());
 	let certifying = $state(false);
 	let certifyError = $state('');
 
@@ -67,6 +72,8 @@
 			const loaded = await getMetric(workspaceId, metricId);
 			if (!current()) return;
 			metric = loaded;
+			names = noNames();
+			void loadNames(loaded, current);
 			// A migrated v1 metric lives on in its model (#91): keep old links working.
 			const models = await listModels(workspaceId).catch(() => []);
 			if (!current()) return;
@@ -93,6 +100,20 @@
 		} finally {
 			if (current()) loading = false;
 		}
+	}
+
+	// Names are a convenience: where they cannot be read the page still works, and
+	// says the resource is unavailable instead of showing a bare id (#1251).
+	async function loadNames(loaded: SemanticMetric, current: () => boolean) {
+		const [people, catalogs] = await Promise.all([
+			resolveNames({ users: [loaded.owner_user_id, loaded.certified_by] }).catch(noNames),
+			loadCatalogs(workspaceId).catch(() => [])
+		]);
+		if (!current()) return;
+		names = {
+			...people,
+			catalogs: Object.fromEntries(catalogs.map((catalog) => [catalog.id, catalog.name]))
+		};
 	}
 
 	async function loadSQL() {
@@ -222,7 +243,7 @@
 					<h2 class="text-[13px] font-semibold">{m.metrics_detail_definition()}</h2>
 					<p class="mt-1 text-[12px]">
 						{describeDefinition(definition, {
-							catalog: metric.catalog_id,
+							catalog: names.catalogs[metric.catalog_id] ?? '',
 							namespace: metric.namespace,
 							table: metric.table
 						})}
@@ -234,10 +255,28 @@
 						<dt class="text-slate-600 dark:text-slate-300">{m.metrics_detail_table()}</dt>
 						<dd class="font-mono">{metric.namespace.join('.')}.{metric.table}</dd>
 						<dt class="text-slate-600 dark:text-slate-300">{m.metrics_detail_owner()}</dt>
-						<dd class="font-mono">{metric.owner_user_id ?? '—'}</dd>
+						<dd>
+							{#if metric.owner_user_id}
+								<NamedResource id={metric.owner_user_id} name={names.users[metric.owner_user_id]} />
+							{:else}
+								—
+							{/if}
+						</dd>
+						<dt class="text-slate-600 dark:text-slate-300">{m.common_catalog()}</dt>
+						<dd>
+							<NamedResource
+								id={metric.catalog_id}
+								name={names.catalogs[metric.catalog_id]}
+								href={names.catalogs[metric.catalog_id]
+									? resolve(`/catalogs/${metric.catalog_id}`)
+									: undefined}
+							/>
+						</dd>
 						{#if metric.certified_by}
 							<dt class="text-slate-600 dark:text-slate-300">{m.metrics_detail_certified_by()}</dt>
-							<dd class="font-mono">{metric.certified_by}</dd>
+							<dd>
+								<NamedResource id={metric.certified_by} name={names.users[metric.certified_by]} />
+							</dd>
 						{/if}
 					</dl>
 				</div>

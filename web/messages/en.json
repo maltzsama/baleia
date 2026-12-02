@@ -3284,5 +3284,7 @@
 	"metrics_no_matching_metrics": "No metrics match these filters",
 	"models_no_matching_models": "No models match these filters",
 	"audit_activitypanel_empty": "No activity recorded yet.",
-	"audit_activitypanel_could_not_load": "Could not load {title}"
+	"audit_activitypanel_could_not_load": "Could not load {title}",
+	"resource_unavailable": "Unavailable",
+	"resource_id": "id"
 }

@@ -8,6 +8,7 @@
 	import { withParams } from '$lib/util/urlParams';
 	import type { components } from '$lib/api/schema';
 	import { apiErrorMessage, client } from '$lib/api/client';
+	import { noNames, resolveNames, type Names } from '$lib/audit/names';
 	import Badge from '$lib/ui/Badge.svelte';
 	import Button from '$lib/ui/Button.svelte';
 	import Checkbox from '$lib/ui/Checkbox.svelte';
@@ -18,6 +19,7 @@
 	import Skeleton from '$lib/ui/Skeleton.svelte';
 	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
 	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
+	import NamedResource from '$lib/ui/patterns/NamedResource.svelte';
 	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
 	import { toasts } from '$lib/ui/toast.svelte';
 
@@ -244,9 +246,41 @@
 		}
 	}
 
+	// What the agent touched, by name (#1251): one request for the whole list. A
+	// resource the caller cannot see, or that is gone, has no name here and says so.
+	let resourceNames = $state<Names>(noNames());
+	const NAMED_KINDS = {
+		user: 'users',
+		workspace: 'workspaces',
+		connection: 'connections',
+		catalog: 'catalogs'
+	} as const;
+
+	function nameOf(type: string, id: string): string | undefined {
+		const kind = NAMED_KINDS[type as keyof typeof NAMED_KINDS];
+		return kind ? resourceNames[kind][id] : undefined;
+	}
+
+	async function nameResources(events: AuditEvent[], current: () => boolean) {
+		const ids = (type: string) =>
+			events.filter((event) => event.resource_type === type).map((event) => event.resource_id);
+		try {
+			const names = await resolveNames({
+				users: ids('user'),
+				workspaces: ids('workspace'),
+				connections: ids('connection'),
+				catalogs: ids('catalog')
+			});
+			if (current()) resourceNames = names;
+		} catch {
+			// Without names the resources are shown by type and id, as before.
+		}
+	}
+
 	async function loadActivity(id: string) {
 		const current = activityLatest.begin();
 		activityState = 'loading';
+		resourceNames = noNames();
 		try {
 			const { data, error: err } = await client.GET('/audit/events', {
 				params: { query: { actor_id: id, limit: 100 } }
@@ -259,6 +293,7 @@
 			}
 			activity = data.items ?? [];
 			activityState = 'ready';
+			void nameResources(activity, current);
 		} catch {
 			if (!current()) return;
 			activityError = m.settings_agents_detail_activity_failed();
@@ -738,9 +773,23 @@
 										<span class="text-text-muted"><RelativeTime at={event.occurred_at} /></span>
 									</div>
 									{#if event.resource_id}
-										<div class="mt-1 font-mono text-[11px] text-text-muted">
-											{event.resource_type}
-											{event.resource_id}
+										<div class="mt-1 flex flex-wrap items-center gap-1 text-[11px] text-text-muted">
+											<span class="font-mono">{event.resource_type}</span>
+											{#if event.resource_type === 'execution'}
+												<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the execution id is a query parameter -->
+												<a
+													class="font-mono text-primary hover:underline"
+													href={`${resolve('/history')}?execution=${encodeURIComponent(event.resource_id)}`}
+													>{event.resource_id}</a
+												>
+											{:else if event.resource_type in NAMED_KINDS}
+												<NamedResource
+													id={event.resource_id}
+													name={nameOf(event.resource_type, event.resource_id)}
+												/>
+											{:else}
+												<span class="font-mono">{event.resource_id}</span>
+											{/if}
 										</div>
 									{/if}
 								</li>

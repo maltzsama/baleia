@@ -7,6 +7,7 @@
 	import { apiErrorMessage, client } from '$lib/api/client';
 	import { toasts } from '$lib/ui/toast.svelte';
 	import ActivityPanel from '$lib/audit/ActivityPanel.svelte';
+	import { resolveNames } from '$lib/audit/names';
 	import WorkspaceBIAccess from '$lib/workspaces/WorkspaceBIAccess.svelte';
 	import WorkspaceCatalogs from '$lib/workspaces/WorkspaceCatalogs.svelte';
 	import WorkspaceMembers from '$lib/workspaces/WorkspaceMembers.svelte';
@@ -21,6 +22,7 @@
 	import Select from '$lib/ui/Select.svelte';
 	import Skeleton from '$lib/ui/Skeleton.svelte';
 	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
+	import NamedResource from '$lib/ui/patterns/NamedResource.svelte';
 	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
 
 	type Tab = 'general' | 'target' | 'catalogs' | 'members' | 'bi' | 'activity';
@@ -68,6 +70,27 @@
 	const canManageGrants = $derived(!!ws?.allowed_actions?.includes('manage_grants'));
 	const currentTarget = $derived(targets.find((target) => target.is_default));
 
+	// The owner by name (#1251): a team from the teams list, a person from the
+	// names the caller may see. Without a name the page says it is unavailable.
+	let ownerName = $state<string | undefined>(undefined);
+
+	async function loadOwner(shown: Workspace) {
+		ownerName = undefined;
+		try {
+			if (shown.owner_team_id) {
+				const { data } = await client.GET('/teams');
+				if (ws?.id !== shown.id) return;
+				ownerName = data?.find((team) => team.id === shown.owner_team_id)?.name;
+			} else if (shown.owner_user_id) {
+				const names = await resolveNames({ users: [shown.owner_user_id] });
+				if (ws?.id !== shown.id) return;
+				ownerName = names.users[shown.owner_user_id];
+			}
+		} catch {
+			// The owner stays unavailable; the rest of the page works.
+		}
+	}
+
 	async function load() {
 		if (!workspaceId) return;
 		loading = true;
@@ -87,6 +110,7 @@
 			}
 			name = ws.name;
 			description = ws.description ?? '';
+			void loadOwner(ws);
 			const [targetRes, grantRes, pendingRes] = await Promise.all([
 				client.GET('/workspaces/{id}/targets', { params: { path: { id: workspaceId } } }),
 				client.GET('/workspaces/{id}/catalog-access', { params: { path: { id: workspaceId } } }),
@@ -364,7 +388,13 @@
 						<dt class="text-slate-600 dark:text-slate-300">
 							{m.settings_workspaces_detail_owner()}
 						</dt>
-						<dd class="font-mono">{ws.owner_team_id ?? ws.owner_user_id ?? '—'}</dd>
+						<dd>
+							{#if ws.owner_team_id ?? ws.owner_user_id}
+								<NamedResource id={(ws.owner_team_id ?? ws.owner_user_id)!} name={ownerName} />
+							{:else}
+								—
+							{/if}
+						</dd>
 						<dt class="text-slate-600 dark:text-slate-300">
 							{m.settings_workspaces_detail_updated()}
 						</dt>
