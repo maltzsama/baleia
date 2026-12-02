@@ -151,6 +151,8 @@
 		clusterLoading = false;
 		queryPage = { items: [] };
 		applied = null;
+		loadingMoreQueries = false;
+		moreQueriesError = '';
 		queriesError = '';
 		queriesLoading = false;
 		selectedQuery = null;
@@ -398,6 +400,8 @@
 		const want = opts.reset ? QUERY_PAGE : Math.max(QUERY_PAGE, queryPage.items.length);
 		queriesLoading = true;
 		queriesError = '';
+		// Reading the list again ends a continuation that was under way.
+		loadingMoreQueries = false;
 		moreQueriesError = '';
 		try {
 			const items: MonitoringQuery[] = [];
@@ -443,7 +447,9 @@
 		} catch (e) {
 			if (current()) moreQueriesError = apiErrorMessage(e);
 		} finally {
-			loadingMoreQueries = false;
+			// Only the continuation that still owns the list clears its flag: a
+			// newer read or another engine has already reset it.
+			if (current()) loadingMoreQueries = false;
 		}
 	}
 

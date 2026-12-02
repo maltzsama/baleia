@@ -328,6 +328,46 @@ describe('monitoring page', () => {
 			);
 		});
 
+		it('does not carry a slow Load more over to another engine', async () => {
+			const B = '00000000-0000-0000-0000-0000000000e2';
+			server.use(
+				http.get('/monitoring/engines', ({ response }) =>
+					response(200).json([
+						{ id: ENGINE, name: 'trino', kind: 'trino', class: 'federated' },
+						{ id: B, name: 'trino-b', kind: 'trino', class: 'federated' }
+					])
+				),
+				http.get('/engines/{id}/monitoring/queries', async ({ params, request, response }) => {
+					const offset = Number(new URL(request.url).searchParams.get('offset'));
+					if (offset > 0) await delay(params.id === ENGINE ? 300 : 900);
+					return response(200).json({ items: [row(`of-${params.id}`)], next_offset: 1 });
+				})
+			);
+			render(MonitoringPage);
+			await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+			await screen.findByText(`SELECT of-${ENGINE}`);
+			// Engine A's Load more is slow; the user moves on to engine B.
+			await fireEvent.click(await loadMoreButton());
+			await fireEvent.change(await screen.findByLabelText('Engine'), { target: { value: B } });
+			await screen.findByText(`SELECT of-${B}`);
+
+			// B can load more right away, not when A answers...
+			await fireEvent.click(await loadMoreButton());
+			expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Load more' }).disabled).toBe(
+				true
+			);
+			// ...and A answering must not release B's own request in progress.
+			await new Promise((resolve) => setTimeout(resolve, 450));
+			expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Load more' }).disabled).toBe(
+				true
+			);
+			await waitFor(() =>
+				expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Load more' }).disabled).toBe(
+					false
+				)
+			);
+		});
+
 		it('lists a query once when a refresh reads it on two pages', async () => {
 			let refreshing = false;
 			let refreshReads = 0;
