@@ -14435,6 +14435,8 @@ export interface operations {
                 q?: string;
                 limit?: number;
                 offset?: number;
+                /** @description Field the whole result is ordered by, largest first, across every page. Queries without a value for the field come last, newest first, so paging stays stable. */
+                sort?: "created_at" | "elapsed_ms" | "cpu_ms";
             };
             header?: never;
             path: {

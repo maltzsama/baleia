@@ -234,7 +234,17 @@
 		if (querySort === 'memory') return (b.peak_memory_bytes ?? -1) - (a.peak_memory_bytes ?? -1);
 		return b.created_at.localeCompare(a.created_at);
 	};
-	const sortedQueries = $derived([...queryPage.items].sort(compareQueries));
+	// Duration and CPU are ordered by the server across every page; peak memory
+	// is not a column, so it orders only what has been loaded.
+	const serverSort = $derived(
+		querySort === 'elapsed' ? 'elapsed_ms' : querySort === 'cpu' ? 'cpu_ms' : undefined
+	);
+	const sortedQueries = $derived(
+		querySort === 'memory' ? [...queryPage.items].sort(compareQueries) : queryPage.items
+	);
+	const QUERY_PAGE = 50;
+	let loadingMoreQueries = $state(false);
+	let moreQueriesError = $state('');
 	let selectedQuery = $state<MonitoringQueryDetail | null>(null);
 	let queryDrawer = $state(false);
 
@@ -363,26 +373,73 @@
 		}
 	}
 
-	async function loadQueries(): Promise<MonitoringQueryPage> {
+	// Reads the queries the user is looking at: the first page, or as many as
+	// they have loaded, so a refresh does not drop the pages they asked for.
+	// A change of filter or sort starts again from the first page.
+	async function loadQueries(opts: { reset?: boolean } = {}): Promise<MonitoringQueryPage> {
 		const id = engineId;
 		if (!id) return queryPage;
 		const current = queriesReq.begin();
+		const want = opts.reset ? QUERY_PAGE : Math.max(QUERY_PAGE, queryPage.items.length);
 		queriesLoading = true;
 		queriesError = '';
+		moreQueriesError = '';
 		try {
-			const next = await listQueries(id, {
-				scope,
-				state: queryState || undefined,
-				q: queryText.trim() || undefined,
-				limit: 50
-			});
-			if (current()) queryPage = next;
+			const items: MonitoringQuery[] = [];
+			let offset = 0;
+			let next: number | null = null;
+			while (items.length < want) {
+				const limit = Math.min(100, want - items.length);
+				const page = await listQueries(id, {
+					scope,
+					state: queryState || undefined,
+					q: queryText.trim() || undefined,
+					sort: serverSort,
+					limit,
+					offset
+				});
+				items.push(...page.items);
+				next = page.next_offset ?? null;
+				// A short page is the last one, whatever it says next.
+				if (next == null || page.items.length < limit) break;
+				offset = next;
+			}
+			if (current()) queryPage = { items, next_offset: next };
 		} catch (e) {
 			if (current()) queriesError = apiErrorMessage(e);
 		} finally {
 			if (current()) queriesLoading = false;
 		}
 		return queryPage;
+	}
+
+	async function loadMoreQueries() {
+		const id = engineId;
+		const offset = queryPage.next_offset;
+		if (!id || offset == null || loadingMoreQueries) return;
+		const current = queriesReq.begin();
+		loadingMoreQueries = true;
+		moreQueriesError = '';
+		try {
+			const page = await listQueries(id, {
+				scope,
+				state: queryState || undefined,
+				q: queryText.trim() || undefined,
+				sort: serverSort,
+				limit: QUERY_PAGE,
+				offset
+			});
+			if (!current()) return;
+			const seen = new Set(queryPage.items.map((query) => query.trino_query_id));
+			queryPage = {
+				items: [...queryPage.items, ...page.items.filter((q) => !seen.has(q.trino_query_id))],
+				next_offset: page.next_offset ?? null
+			};
+		} catch (e) {
+			if (current()) moreQueriesError = apiErrorMessage(e);
+		} finally {
+			loadingMoreQueries = false;
+		}
 	}
 
 	async function loadCatalogList() {
@@ -452,7 +509,7 @@
 			await loadQueries();
 			if (seq !== activeSeq || !live) return;
 			polls.push(
-				poll(loadQueries, {
+				poll(() => loadQueries(), {
 					until: () => false,
 					// Fallback only: live updates arrive over SSE. Stay responsive
 					// while queries run, back off when the list is idle.
@@ -1146,7 +1203,7 @@
 						},
 						...(mayViewAllQueries ? [{ value: 'all', label: m.monitoring_everyone() }] : [])
 					]}
-					onchange={() => loadQueries()}
+					onchange={() => loadQueries({ reset: true })}
 				/>
 				<Select
 					label={m.monitoring_state()}
@@ -1178,17 +1235,18 @@
 							}
 						}
 					]}
-					onchange={() => loadQueries()}
+					onchange={() => loadQueries({ reset: true })}
 				/>
 				<Input
 					label={m.monitoring_sql_contains()}
 					bind:value={queryText}
 					placeholder="orders"
-					onkeydown={onEnter(() => loadQueries())}
+					onkeydown={onEnter(() => loadQueries({ reset: true }))}
 				/>
 				<Select
 					label={m.monitoring_sort()}
 					bind:value={querySort}
+					onchange={() => loadQueries({ reset: true })}
 					options={[
 						{ value: 'created', label: m.monitoring_sort_created() },
 						{ value: 'elapsed', label: m.monitoring_sort_elapsed() },
@@ -1197,7 +1255,7 @@
 					]}
 				/>
 				<div class="flex items-end gap-2">
-					<Button onclick={() => loadQueries()}>{m.monitoring_search()}</Button>
+					<Button onclick={() => loadQueries({ reset: true })}>{m.monitoring_search()}</Button>
 					<Button
 						variant="secondary"
 						loading={exportingQueries}
@@ -1212,7 +1270,7 @@
 				<ErrorState
 					title={m.monitoring_could_not_load_queries()}
 					message={queriesError}
-					onretry={loadQueries}
+					onretry={() => loadQueries()}
 				/>
 			{:else if queryPage.items.length === 0}
 				<EmptyState
@@ -1303,6 +1361,25 @@
 							{/each}
 						</tbody>
 					</table>
+				</div>
+				<div class="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-text-muted">
+					<span>{m.monitoring_queries_shown({ count: queryPage.items.length })}</span>
+					{#if querySort === 'memory'}
+						<span>{m.monitoring_sort_memory_loaded_only()}</span>
+					{/if}
+					{#if moreQueriesError}
+						<span class="text-danger" role="alert">
+							{m.monitoring_could_not_load_more_queries()}: {moreQueriesError}
+						</span>
+					{/if}
+					{#if queryPage.next_offset != null}
+						<Button
+							size="sm"
+							loading={loadingMoreQueries}
+							disabled={loadingMoreQueries}
+							onclick={loadMoreQueries}>{m.monitoring_load_more_queries()}</Button
+						>
+					{/if}
 				</div>
 			{/if}
 		{:else if tab === 'tables'}

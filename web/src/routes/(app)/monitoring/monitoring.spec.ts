@@ -170,22 +170,34 @@ describe('monitoring page', () => {
 		expect(nav.goto).toHaveBeenCalledWith(`/history?execution=${EXECUTION}`);
 	});
 
-	it('sorts the query page by duration', async () => {
+	// #1238: duration and CPU are ordered by the server across every page, and a
+	// costly query that is not on the first page can be loaded.
+	it('asks the server to sort by duration and shows its order', async () => {
 		const base = {
 			state: 'finished',
 			user: 'ada',
 			catalog: 'lake',
 			created_at: '2026-10-01T12:00:00Z'
 		};
+		const sorts: (string | null)[] = [];
 		server.use(
-			http.get('/engines/{id}/monitoring/queries', ({ response }) =>
-				response(200).json({
-					items: [
-						{ ...base, trino_query_id: 'fast', sql_first_line: 'SELECT fast', elapsed_ms: 100 },
-						{ ...base, trino_query_id: 'slow', sql_first_line: 'SELECT slow', elapsed_ms: 5000 }
-					]
-				})
-			)
+			http.get('/engines/{id}/monitoring/queries', ({ request, response }) => {
+				const sort = new URL(request.url).searchParams.get('sort');
+				sorts.push(sort);
+				const fast = {
+					...base,
+					trino_query_id: 'fast',
+					sql_first_line: 'SELECT fast',
+					elapsed_ms: 100
+				};
+				const slow = {
+					...base,
+					trino_query_id: 'slow',
+					sql_first_line: 'SELECT slow',
+					elapsed_ms: 5000
+				};
+				return response(200).json({ items: sort === 'elapsed_ms' ? [slow, fast] : [fast, slow] });
+			})
 		);
 		render(MonitoringPage);
 
@@ -193,8 +205,71 @@ describe('monitoring page', () => {
 		await screen.findByText('SELECT fast');
 		await fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'elapsed' } });
 
-		const rows = screen.getAllByRole('row');
-		expect(within(rows[1]).getByText('SELECT slow')).toBeTruthy();
+		await waitFor(() => expect(sorts).toContain('elapsed_ms'));
+		await waitFor(() =>
+			expect(within(screen.getAllByRole('row')[1]).getByText('SELECT slow')).toBeTruthy()
+		);
+	});
+
+	it('loads more queries, including a costly one beyond the first page', async () => {
+		const row = (id: string, elapsed: number) => ({
+			trino_query_id: id,
+			state: 'finished',
+			user: 'ada',
+			sql_first_line: `SELECT ${id}`,
+			catalog: 'lake',
+			created_at: '2026-10-01T12:00:00Z',
+			elapsed_ms: elapsed
+		});
+		const offsets: string[] = [];
+		server.use(
+			http.get('/engines/{id}/monitoring/queries', ({ request, response }) => {
+				const params = new URL(request.url).searchParams;
+				offsets.push(params.get('offset') ?? '');
+				return Number(params.get('offset')) > 0
+					? response(200).json({ items: [row('costly', 90_000)], next_offset: null })
+					: response(200).json({ items: [row('cheap', 5)], next_offset: 1 });
+			})
+		);
+		render(MonitoringPage);
+
+		await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+		await screen.findByText('SELECT cheap');
+		expect(screen.queryByText('SELECT costly')).toBeNull();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+
+		expect(await screen.findByText('SELECT costly')).toBeTruthy();
+		expect(offsets).toContain('1');
+		expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+	});
+
+	it('says that a peak memory sort only covers the loaded queries', async () => {
+		server.use(
+			http.get('/engines/{id}/monitoring/queries', ({ response }) =>
+				response(200).json({
+					items: [
+						{
+							trino_query_id: 'q1',
+							state: 'finished',
+							user: 'ada',
+							sql_first_line: 'SELECT one',
+							catalog: 'lake',
+							created_at: '2026-10-01T12:00:00Z'
+						}
+					],
+					next_offset: 1
+				})
+			)
+		);
+		render(MonitoringPage);
+		await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+		await screen.findByText('SELECT one');
+		expect(screen.queryByText(/loaded so far/)).toBeNull();
+
+		await fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'memory' } });
+
+		expect(await screen.findByText(/loaded so far/)).toBeTruthy();
 	});
 
 	// #1230: everyone's queries follow view_all_queries, never the role.

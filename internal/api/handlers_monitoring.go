@@ -148,6 +148,9 @@ func (h *OpsHandlers) ListMonitoringQueries(ctx context.Context, request ListMon
 		state := string(*request.Params.State)
 		filter.State = &state
 	}
+	if request.Params.Sort != nil && *request.Params.Sort != CreatedAt {
+		filter.Sort = string(*request.Params.Sort)
+	}
 	rows, err := h.monitor.Queries(ctx, engineID, filter)
 	if err != nil {
 		return nil, err

@@ -1851,8 +1851,11 @@ type ListTrinoQuerySnapshotsByEngineParams struct {
 	State    *string `json:"state"`
 	UserName *string `json:"user_name"`
 	Q        *string `json:"q"`
-	Off      int32   `json:"off"`
-	Lim      int32   `json:"lim"`
+	// Sort names the column the whole result is ordered by, largest first:
+	// "elapsed_ms" or "cpu_ms". Empty is newest first.
+	Sort string `json:"sort"`
+	Off  int32  `json:"off"`
+	Lim  int32  `json:"lim"`
 }
 
 type ListTrinoQuerySnapshotsByUserParams struct {

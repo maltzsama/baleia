@@ -9980,6 +9980,16 @@ paths:
         - name: offset
           in: query
           schema: { type: integer, minimum: 0, default: 0 }
+        - name: sort
+          in: query
+          description: >
+            Field the whole result is ordered by, largest first, across every
+            page. Queries without a value for the field come last, newest
+            first, so paging stays stable.
+          schema:
+            type: string
+            enum: [created_at, elapsed_ms, cpu_ms]
+            default: created_at
       responses:
         "200":
           description: "One page of queries"

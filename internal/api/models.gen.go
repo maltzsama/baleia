@@ -1480,6 +1480,13 @@ const (
 	ListMaintenanceRunsParamsStatusRunning  ListMaintenanceRunsParamsStatus = "running"
 )
 
+// Defines values for ListMonitoringQueriesParamsSort.
+const (
+	CpuMs     ListMonitoringQueriesParamsSort = "cpu_ms"
+	CreatedAt ListMonitoringQueriesParamsSort = "created_at"
+	ElapsedMs ListMonitoringQueriesParamsSort = "elapsed_ms"
+)
+
 // Defines values for ListMigrationItemsParamsStatus.
 const (
 	ListMigrationItemsParamsStatusFailed   ListMigrationItemsParamsStatus = "failed"
@@ -6303,7 +6310,13 @@ type ListMonitoringQueriesParams struct {
 	Q      *string `form:"q,omitempty" json:"q,omitempty"`
 	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
 	Offset *int    `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Sort Field the whole result is ordered by, largest first, across every page. Queries without a value for the field come last, newest first, so paging stays stable.
+	Sort *ListMonitoringQueriesParamsSort `form:"sort,omitempty" json:"sort,omitempty"`
 }
+
+// ListMonitoringQueriesParamsSort defines parameters for ListMonitoringQueries.
+type ListMonitoringQueriesParamsSort string
 
 // ReconcileEngineParams defines parameters for ReconcileEngine.
 type ReconcileEngineParams struct {

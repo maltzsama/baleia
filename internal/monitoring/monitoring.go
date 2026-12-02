@@ -150,15 +150,17 @@ type QueryFilter struct {
 	UserName *string
 	State    *string
 	Q        *string
-	Limit    *int
-	Offset   *int
+	// Sort is "elapsed_ms" or "cpu_ms"; empty orders newest first.
+	Sort   string
+	Limit  *int
+	Offset *int
 }
 
 // Queries lists an engine's query snapshots.
 func (s *Service) Queries(ctx context.Context, engineID db.UUID, f QueryFilter) ([]db.TrinoQuerySnapshot, error) {
 	limit, offset := page(f.Limit, f.Offset, DefaultQueries)
 	return s.store.ListTrinoQuerySnapshotsByEngine(ctx, db.ListTrinoQuerySnapshotsByEngineParams{
-		EngineID: engineID, UserName: f.UserName, Q: f.Q, State: f.State, Lim: limit, Off: offset,
+		EngineID: engineID, UserName: f.UserName, Q: f.Q, State: f.State, Sort: f.Sort, Lim: limit, Off: offset,
 	})
 }
 

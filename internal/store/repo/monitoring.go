@@ -201,34 +201,78 @@ func (r *Repo) GetTrinoQuerySnapshotByEngine(ctx context.Context, arg db.GetTrin
 	return toDBTrinoQuerySnapshot(row), nil
 }
 
-// ListTrinoQuerySnapshotsByEngine lists an engine's queries, newest first.
+// querySortColumns allowlists the columns a query list may be ordered by.
+var querySortColumns = map[string]bool{"elapsed_ms": true, "cpu_ms": true}
+
+// newestFirst is the order of a query list, and the tie-break of a sorted one:
+// the query id is unique, so a page boundary never splits or repeats a row.
+func newestFirst(q *gorm.DB) *gorm.DB {
+	return q.Order(clause.OrderByColumn{Column: clause.Column{Name: "created_at"}, Desc: true}).
+		Order(clause.OrderByColumn{Column: clause.Column{Name: "trino_query_id"}, Desc: true})
+}
+
+// ListTrinoQuerySnapshotsByEngine lists an engine's queries, newest first, or
+// largest first by a sort column. Rows without a value for the column come
+// after those with one, newest first, on every backend (ORDER BY ... NULLS LAST
+// is dialect-specific, so the two groups are read one after the other).
 func (r *Repo) ListTrinoQuerySnapshotsByEngine(ctx context.Context, arg db.ListTrinoQuerySnapshotsByEngineParams) ([]db.TrinoQuerySnapshot, error) {
-	q := r.Users.db.WithContext(ctx).Where("engine_id = ?", UUIDString(arg.EngineID))
-	if arg.State != nil {
-		q = q.Where("state = ?", *arg.State)
+	filtered := func() *gorm.DB {
+		q := r.Users.db.WithContext(ctx).Model(&model.TrinoQuerySnapshot{}).
+			Where("engine_id = ?", UUIDString(arg.EngineID))
+		if arg.State != nil {
+			q = q.Where("state = ?", *arg.State)
+		}
+		if arg.UserName != nil {
+			q = q.Where(map[string]any{"user": *arg.UserName})
+		}
+		if arg.Q != nil && *arg.Q != "" {
+			// Both operands are lower-cased by the database and the caller: no
+			// ILIKE and no Go-only case folding for the stored column.
+			pattern := "%" + strings.ToLower(*arg.Q) + "%"
+			// sql is a reserved word in MySQL, so the column goes in as an identifier
+			// and the dialect quotes it.
+			q = q.Where("LOWER(?) LIKE ?", clause.Column{Name: "sql"}, pattern)
+		}
+		return q
 	}
-	if arg.UserName != nil {
-		q = q.Where(map[string]any{"user": *arg.UserName})
-	}
-	if arg.Q != nil && *arg.Q != "" {
-		// Both operands are lower-cased by the database and the caller: no
-		// ILIKE and no Go-only case folding for the stored column.
-		pattern := "%" + strings.ToLower(*arg.Q) + "%"
-		// sql is a reserved word in MySQL, so the column goes in as an identifier
-		// and the dialect quotes it.
-		q = q.Where("LOWER(?) LIKE ?", clause.Column{Name: "sql"}, pattern)
-	}
+	limit, offset := int(arg.Lim), int(arg.Off)
 	var rows []model.TrinoQuerySnapshot
-	if err := q.Order("created_at DESC").
-		Limit(int(arg.Lim)).Offset(int(arg.Off)).
-		Find(&rows).Error; err != nil {
+	if !querySortColumns[arg.Sort] {
+		if err := newestFirst(filtered()).Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
+			return nil, err
+		}
+		return toDBTrinoQuerySnapshots(rows), nil
+	}
+	column := clause.Column{Name: arg.Sort}
+	withValue := func() *gorm.DB { return filtered().Where(clause.Neq{Column: column, Value: nil}) }
+	var present int64
+	if err := withValue().Count(&present).Error; err != nil {
 		return nil, err
 	}
+	if int64(offset) < present {
+		if err := newestFirst(withValue().Order(clause.OrderByColumn{Column: column, Desc: true})).
+			Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
+			return nil, err
+		}
+	}
+	if len(rows) < limit {
+		var missing []model.TrinoQuerySnapshot
+		skip := max(0, offset-int(present))
+		if err := newestFirst(filtered().Where(clause.Eq{Column: column, Value: nil})).
+			Limit(limit - len(rows)).Offset(skip).Find(&missing).Error; err != nil {
+			return nil, err
+		}
+		rows = append(rows, missing...)
+	}
+	return toDBTrinoQuerySnapshots(rows), nil
+}
+
+func toDBTrinoQuerySnapshots(rows []model.TrinoQuerySnapshot) []db.TrinoQuerySnapshot {
 	out := make([]db.TrinoQuerySnapshot, len(rows))
 	for i, row := range rows {
 		out[i] = toDBTrinoQuerySnapshot(row)
 	}
-	return out, nil
+	return out
 }
 
 // SetTrinoQueryProfile replaces the stored profile payload of one query.
