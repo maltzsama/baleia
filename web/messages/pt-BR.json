@@ -3282,5 +3282,7 @@
 	"monitoring_no_matching_tables": "Nenhuma tabela corresponde a estes filtros",
 	"monitoring_could_not_load_catalogs": "Não foi possível carregar os catálogos",
 	"metrics_no_matching_metrics": "Nenhuma métrica corresponde a estes filtros",
-	"models_no_matching_models": "Nenhum modelo corresponde a estes filtros"
+	"models_no_matching_models": "Nenhum modelo corresponde a estes filtros",
+	"audit_activitypanel_empty": "Nenhuma atividade registrada ainda.",
+	"audit_activitypanel_could_not_load": "Não foi possível carregar {title}"
 }
