@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
-import { HttpResponse, delay } from 'msw';
+import { delay } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from '$app/state';
 import { http, server } from '../../../../../test/server';
@@ -40,9 +40,6 @@ function serveBase() {
 		http.get('/catalog-grants', ({ response }) => response(200).json([]))
 	);
 }
-
-const unavailable = () =>
-	HttpResponse.json({ code: 'service_unavailable', message: 'down' }, { status: 503 });
 
 // #1232: a workspace dialog never shows zeros for an impact it does not know.
 describe('workspace impact dialogs (#1232)', () => {
@@ -85,12 +82,14 @@ describe('workspace impact dialogs (#1232)', () => {
 			let fail = true;
 			server.use(
 				http.get('/workspaces/{id}/catalog-access/{catalog_id}/impact', ({ response }) =>
-					fail ? unavailable() : response(200).json({ ...ZERO, saved_queries: 1 })
+					fail
+						? response(404).json({ code: 'not_found', message: 'gone' })
+						: response(200).json({ ...ZERO, saved_queries: 1 })
 				)
 			);
 			const dialog = await openRevoke();
 
-			expect(await dialog.findByText('The service is unavailable.')).toBeTruthy();
+			expect(await dialog.findByText('The resource was not found.')).toBeTruthy();
 			expect(dialog.queryByText(/0 saved quer/)).toBeNull();
 			expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Revoke' }).disabled).toBe(true);
 
@@ -136,10 +135,14 @@ describe('workspace impact dialogs (#1232)', () => {
 		}
 
 		it('blocks confirmation and shows no zeros when the impact fails', async () => {
-			server.use(http.get('/workspaces/{id}/impact', () => unavailable()));
+			server.use(
+				http.get('/workspaces/{id}/impact', ({ response }) =>
+					response(404).json({ code: 'not_found', message: 'gone' })
+				)
+			);
 			const dialog = await openDelete();
 
-			expect(await dialog.findByText('The service is unavailable.')).toBeTruthy();
+			expect(await dialog.findByText('The resource was not found.')).toBeTruthy();
 			expect(dialog.queryByText(/0 space/)).toBeNull();
 			await fireEvent.input(dialog.getByLabelText('Type "Team" to confirm'), {
 				target: { value: 'Team' }
