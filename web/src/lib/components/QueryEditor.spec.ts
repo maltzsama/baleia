@@ -11,8 +11,14 @@ import { http, server } from '../../test/server';
 import { makeSavedQuery, makeSpace, makeTableDetail, makeWorkspace } from '../../test/factories';
 import { formatKeys } from '$lib/util/keys';
 import { toasts } from '$lib/ui/toast.svelte';
+import { formatSQL, SqlToolLoadError } from '$lib/workbench/sqlingo';
 import QueryEditor from './QueryEditor.svelte';
 import RightSidebar from './RightSidebar.svelte';
+
+vi.mock('$lib/workbench/sqlingo', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('$lib/workbench/sqlingo')>();
+	return { ...actual, formatSQL: vi.fn(actual.formatSQL) };
+});
 
 vi.mock('$lib/workbench/drafts', async (importOriginal) => ({
 	...(await importOriginal<typeof import('$lib/workbench/drafts')>()),
@@ -1125,6 +1131,54 @@ describe('QueryEditor', () => {
 			const field = screen.getAllByRole('textbox').find((el) => !el.closest('.cm-editor'));
 			if (field) await fireEvent.keyDown(field, { key: 'n', code: 'KeyN', altKey: true });
 			expect(editor.tabs.length).toBe(before);
+		});
+	});
+
+	// #1202: Format leaves the SQL alone and says why it could not run.
+	describe('Format failures (#1202)', () => {
+		async function clickFormat(sql: string) {
+			mockWorkbench();
+			editor.updateSql(editor.activeId, sql);
+			toasts.items.length = 0;
+			render(QueryEditor);
+			await screen.findByText('trino · trino');
+			await fireEvent.click(screen.getByRole('button', { name: 'Format' }));
+		}
+
+		it('reports invalid SQL and keeps it as typed', async () => {
+			await clickFormat('SELECT FROM WHERE (');
+
+			await waitFor(
+				() =>
+					expect(toasts.items.map((toast) => toast.message)).toContain(
+						'Could not format: the SQL has a syntax error. It was left unchanged.'
+					),
+				{ timeout: 5000 }
+			);
+			expect(document.querySelector('.cm-content')?.textContent).toBe('SELECT FROM WHERE (');
+		});
+
+		it('reports a formatter that failed to load, in other words', async () => {
+			vi.mocked(formatSQL).mockRejectedValueOnce(new SqlToolLoadError());
+			await clickFormat('select 1');
+
+			await waitFor(() =>
+				expect(toasts.items.map((toast) => toast.message)).toContain(
+					'Could not load the SQL formatter. Check your connection and try again; the SQL was left unchanged.'
+				)
+			);
+			expect(document.querySelector('.cm-content')?.textContent).toBe('select 1');
+		});
+
+		it('still formats valid SQL without a message', async () => {
+			await clickFormat('select 1');
+			const view = () =>
+				EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement)!;
+
+			await waitFor(() => expect(view().state.doc.toString()).toBe('SELECT\n  1'), {
+				timeout: 5000
+			});
+			expect(toasts.items).toHaveLength(0);
 		});
 	});
 });

@@ -645,6 +645,8 @@
 	"components_queryeditor_run": "Run",
 	"components_queryeditor_run_current_statement": "Run current statement",
 	"components_queryeditor_format_sql": "Format SQL",
+	"components_queryeditor_format_invalid": "Could not format: the SQL has a syntax error. It was left unchanged.",
+	"components_queryeditor_format_unavailable": "Could not load the SQL formatter. Check your connection and try again; the SQL was left unchanged.",
 	"components_queryeditor_explain_current_query": "Explain current query",
 	"components_queryeditor_new_tab": "New tab",
 	"components_queryeditor_save_as_a_copy": "Save as a copy",

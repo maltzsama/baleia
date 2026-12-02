@@ -54,6 +54,7 @@
 		DEFAULT_TARGET_DIALECT,
 		formatSQL as formatSql,
 		defaultTargetDialect,
+		SqlToolLoadError,
 		statementSpans
 	} from '$lib/workbench/sqlingo';
 	import { completionConfig, completionTheme } from '$lib/workbench/completionTheme';
@@ -1192,8 +1193,14 @@
 			editorView.dispatch({
 				changes: { from: 0, to: sqlText.length, insert: formatted }
 			});
-		} catch {
-			/* invalid SQL: leave the editor untouched */
+		} catch (e) {
+			// The SQL is left as it was; say why, since the button would otherwise
+			// look broken (#1202). A formatter that failed to load is not a syntax error.
+			toasts.error(
+				e instanceof SqlToolLoadError
+					? m.components_queryeditor_format_unavailable()
+					: m.components_queryeditor_format_invalid()
+			);
 		}
 	}
 

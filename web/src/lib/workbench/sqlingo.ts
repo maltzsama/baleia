@@ -181,8 +181,23 @@ async function render(read: DialectClass, write: DialectClass, text: string): Pr
  *  malformed script throws rather than being rewritten, so the editor keeps the
  *  original text. */
 export async function formatSQL(name: string | null | undefined, text: string): Promise<string> {
-	const dialect = await loadDialect(name);
+	let dialect: DialectClass;
+	try {
+		dialect = await loadDialect(name);
+		await import('sqlingo');
+	} catch (cause) {
+		throw new SqlToolLoadError(cause);
+	}
 	return render(dialect, dialect, text);
+}
+
+/** The SQL library or the dialect could not be loaded (a network or chunk failure),
+ *  as opposed to the SQL being invalid: the caller words the two differently. */
+export class SqlToolLoadError extends Error {
+	constructor(cause?: unknown) {
+		super('The SQL tools could not be loaded', { cause });
+		this.name = 'SqlToolLoadError';
+	}
 }
 
 /** Transpile `text` from the `source` dialect to the `target` dialect. A

@@ -645,6 +645,8 @@
 	"components_queryeditor_run": "Executar",
 	"components_queryeditor_run_current_statement": "Executar comando atual",
 	"components_queryeditor_format_sql": "Formatar SQL",
+	"components_queryeditor_format_invalid": "Não foi possível formatar: o SQL tem um erro de sintaxe. Ele foi mantido como está.",
+	"components_queryeditor_format_unavailable": "Não foi possível carregar o formatador de SQL. Verifique a conexão e tente de novo; o SQL foi mantido como está.",
 	"components_queryeditor_explain_current_query": "Explicar consulta atual",
 	"components_queryeditor_new_tab": "Nova aba",
 	"components_queryeditor_save_as_a_copy": "Salvar como cópia",

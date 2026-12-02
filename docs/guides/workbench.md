@@ -22,7 +22,7 @@ Workspace administrators can open **Workspace catalogs** from the data-source si
 - **Autocomplete** suggests what fits at the cursor (statement keywords, tables, columns, clause keywords) from the target catalog's stored metadata.
 - **Join suggestions:** right after `JOIN <table> ON`, autocomplete offers whole join conditions. They come from joins your workspace has run before (with how often and when) and from foreign keys.
 - **SQL reference:** the **SQL reference** tab of the Inspector lists the functions of the engine the tab runs on. Search it, filter by kind, and click a function to insert it at the cursor with the cursor inside its parentheses.
-- **Format SQL** reformats the tab for the engine's dialect.
+- **Format SQL** reformats the tab for the engine's dialect. When the SQL cannot be formatted (a syntax error, or the formatter could not load) it stays as typed and a message says which.
 - **Transform** holds the two actions that rewrite the SQL for review: **Convert dialect** and **Optimize SQL** show the result next to your SQL and never change the editor.
 - **Explain** shows the engine's plan for the selection, or for the statement at the cursor when nothing is selected, when the engine supports `EXPLAIN`. It takes one statement: a selection holding more than one is refused, and nothing runs.
 - **Save** is the blue button: it shows **Save** for a new or edited document (with a mark for pending changes) and a subdued **Saved** when nothing has changed.
