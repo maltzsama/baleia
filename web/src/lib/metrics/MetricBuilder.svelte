@@ -62,6 +62,8 @@
 	let searching = $state(false);
 	let table = $state<TableDetail | null>(null);
 	let tableLoading = $state(false);
+	// A failed search or table read is said next to the table field.
+	let tableError = $state('');
 
 	let aggregation = $state('sum');
 	let column = $state('');
@@ -198,8 +200,12 @@
 			return;
 		}
 		searching = true;
+		tableError = '';
 		try {
 			results = await searchTables(workspaceId, tableQuery.trim());
+		} catch (e) {
+			results = [];
+			tableError = apiErrorMessage(e);
 		} finally {
 			searching = false;
 		}
@@ -208,12 +214,17 @@
 	async function selectTable(tableId: string) {
 		if (!workspaceId) return;
 		tableLoading = true;
+		tableError = '';
 		try {
-			table = await getTable(workspaceId, tableId);
+			const loaded = await getTable(workspaceId, tableId);
+			table = loaded;
 			results = [];
-			tableQuery = `${table.namespace.join('.')}.${table.name}`;
-			await loadBindings(table.catalog_id);
+			tableQuery = `${loaded.namespace.join('.')}.${loaded.name}`;
+			await loadBindings(loaded.catalog_id);
 			if (!measureColumns.some((c) => c.name === column)) column = measureColumns[0]?.name ?? '';
+		} catch (e) {
+			// The list of results stays, so another table (or the same) can be tried.
+			tableError = apiErrorMessage(e);
 		} finally {
 			tableLoading = false;
 		}
@@ -337,7 +348,11 @@
 	}
 
 	onMount(async () => {
-		await init();
+		try {
+			await init();
+		} catch (e) {
+			tableError = apiErrorMessage(e);
+		}
 		changes.markClean();
 	});
 </script>
@@ -367,6 +382,9 @@
 			placeholder={m.common_orders()}
 			oninput={search}
 		/>
+		{#if tableError}
+			<p class="text-[11px] text-danger" role="alert">{tableError}</p>
+		{/if}
 		{#if searching}<p class="text-[11px] text-slate-600 dark:text-slate-300">
 				{m.common_searching()}
 			</p>{/if}

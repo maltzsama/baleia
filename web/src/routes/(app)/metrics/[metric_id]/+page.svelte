@@ -46,6 +46,8 @@
 	let historyOpen = $state(false);
 	let deleteOpen = $state(false);
 	let certifyOpen = $state(false);
+	let certifying = $state(false);
+	let certifyError = $state('');
 
 	const definition = $derived((metric?.definition ?? {}) as unknown as MetricDefinition);
 	const canCertify = $derived(!!metric?.allowed_actions?.includes('certify'));
@@ -126,6 +128,20 @@
 		metric = await updateMetric(workspaceId, metric.id, { certified });
 	}
 
+	// Certifying is a plain click, so its failure is said next to the buttons;
+	// removing the certification fails inside its confirmation dialog.
+	async function certify() {
+		certifying = true;
+		certifyError = '';
+		try {
+			await setCertified(true);
+		} catch (e) {
+			certifyError = apiErrorMessage(e);
+		} finally {
+			certifying = false;
+		}
+	}
+
 	async function remove() {
 		if (!metric) return;
 		await deleteMetric(workspaceId, metric.id);
@@ -176,7 +192,11 @@
 			</div>
 			<div class="flex flex-wrap gap-2">
 				{#if canCertify}
-					<Button onclick={() => (metric?.certified ? (certifyOpen = true) : setCertified(true))}>
+					<Button
+						loading={certifying}
+						disabled={certifying}
+						onclick={() => (metric?.certified ? (certifyOpen = true) : certify())}
+					>
 						{metric.certified ? m.metrics_remove_certification() : m.metrics_certify()}
 					</Button>
 				{/if}
@@ -191,6 +211,10 @@
 				<Button onclick={() => (historyOpen = true)}>{m.metrics_detail_history()}</Button>
 			</div>
 		</div>
+
+		{#if certifyError}
+			<p class="mb-3 text-[12px] text-danger" role="alert">{certifyError}</p>
+		{/if}
 
 		<div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
 			<div class="flex flex-col gap-3">
