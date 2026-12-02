@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { workspaceStore } from '$lib/stores/workspace.svelte';
 import { http, server } from '../../../../test/server';
 import { clearMetadataCache } from '$lib/metadata/client';
 import { makeMetadataCatalog, makeWorkspace } from '../../../../test/factories';
+import { renderPage } from '../../../../test/render';
 
 const goto = vi.hoisted(() => vi.fn());
 vi.mock('$app/navigation', () => ({ goto }));
@@ -50,7 +51,7 @@ describe('data docs', () => {
 
 	// #1251: a result names its catalog; a catalog the caller cannot see is unavailable.
 	it('shows the catalog of a result by name', async () => {
-		render(DocsPage);
+		renderPage(DocsPage);
 		await fireEvent.input(screen.getByLabelText('Search'), { target: { value: 'revenue' } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Search' }));
 
@@ -59,7 +60,7 @@ describe('data docs', () => {
 	});
 
 	it('keeps the id of a named catalog one click away', async () => {
-		render(DocsPage);
+		renderPage(DocsPage);
 		await fireEvent.input(screen.getByLabelText('Search'), { target: { value: 'revenue' } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Search' }));
 
@@ -71,7 +72,7 @@ describe('data docs', () => {
 		server.use(
 			http.get('/workspaces/{id}/metadata/catalogs', ({ response }) => response(200).json([]))
 		);
-		render(DocsPage);
+		renderPage(DocsPage);
 		await fireEvent.input(screen.getByLabelText('Search'), { target: { value: 'revenue' } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Search' }));
 
@@ -83,7 +84,7 @@ describe('data docs', () => {
 		[0, 'order note'],
 		[1, null]
 	])('opens result %i with column %s', async (index, column) => {
-		render(DocsPage);
+		renderPage(DocsPage);
 		await fireEvent.input(screen.getByLabelText('Search'), { target: { value: 'revenue' } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Search' }));
 		await waitFor(() =>
@@ -115,7 +116,7 @@ describe('data docs search by keyboard', () => {
 				return response(200).json([]);
 			})
 		);
-		render(DocsPage);
+		renderPage(DocsPage);
 		const field = await screen.findByLabelText('Search');
 		await fireEvent.input(field, { target: { value: 'revenue' } });
 		await fireEvent.keyDown(field, { key: 'Enter' });

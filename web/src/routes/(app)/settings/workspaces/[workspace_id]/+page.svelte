@@ -151,8 +151,8 @@
 				refreshError = apiErrorMessage(failed, m.settings_workspaces_refresh_failed());
 			}
 			await workspaceStore.load();
-		} catch (e) {
-			refreshError = apiErrorMessage(e, m.settings_workspaces_refresh_failed());
+		} catch {
+			refreshError = m.settings_workspaces_refresh_failed();
 		}
 	}
 

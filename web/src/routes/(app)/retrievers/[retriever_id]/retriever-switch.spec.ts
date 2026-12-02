@@ -50,6 +50,9 @@ describe('retriever detail after switching retrievers', () => {
 		workspaceStore.select(makeWorkspace({ id: WS }));
 		server.use(
 			http.get('/workspaces', ({ response }) => response(200).json([makeWorkspace({ id: WS })])),
+			http.get('/workspaces/{id}/retrievers/destinations', ({ response }) =>
+				response(200).json([])
+			),
 			http.get('/workspaces/{id}/retrievers/{retriever_id}', ({ params, response }) =>
 				response(200).json(
 					params.retriever_id === A ? retriever(A, 'first') : retriever(B, 'second')
@@ -57,9 +60,6 @@ describe('retriever detail after switching retrievers', () => {
 			),
 			http.get('/workspaces/{id}/retrievers/{retriever_id}/history', ({ response }) =>
 				response(200).json({ data: [] })
-			),
-			http.get('/workspaces/{id}/retrievers/destinations', ({ response }) =>
-				response(200).json([])
 			),
 			http.post('/cron/preview', ({ response }) =>
 				response(200).json({ valid: true, next: [], min_interval_ok: true })
@@ -79,5 +79,40 @@ describe('retriever detail after switching retrievers', () => {
 
 		expect(await screen.findByRole('heading', { name: 'second' })).toBeTruthy();
 		await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+	});
+	// The refresh of the retriever that was left must stop, and must not lock the next one.
+	it('stops polling the retriever that was left and frees the refresh button', async () => {
+		const historyCalls: string[] = [];
+		server.use(
+			http.post('/workspaces/{id}/retrievers/{retriever_id}/refresh', ({ response }) =>
+				response(202).json({ status: 'running' } as never)
+			),
+			http.get('/workspaces/{id}/retrievers/{retriever_id}/history', ({ params, response }) => {
+				historyCalls.push(String(params.retriever_id));
+				return response(200).json({
+					data: [
+						{
+							id: '00000000-0000-0000-0000-0000000000f1',
+							retriever_id: String(params.retriever_id),
+							refresh_type: 'full',
+							status: 'running',
+							started_at: '2026-10-01T12:00:00Z'
+						}
+					]
+				} as never);
+			})
+		);
+		renderPage(RetrieverPage, { me: makeMe(), url: '/retrievers/a' });
+		await fireEvent.click(await screen.findByRole('button', { name: 'Refresh now' }));
+		await waitFor(() => expect(historyCalls.filter((id) => id === A).length).toBeGreaterThan(1));
+
+		route.params?.set('retriever_id', B);
+		await screen.findByRole('heading', { name: 'second' });
+		const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'Refresh now' });
+		expect(button.disabled).toBe(false);
+
+		const seen = historyCalls.filter((id) => id === A).length;
+		await new Promise((resolve) => setTimeout(resolve, 1600));
+		expect(historyCalls.filter((id) => id === A).length).toBe(seen);
 	});
 });

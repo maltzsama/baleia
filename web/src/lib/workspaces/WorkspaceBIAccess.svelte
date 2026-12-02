@@ -97,8 +97,10 @@
 			status = statusRes.data;
 			keys = keysRes.data ?? [];
 			targets = (targetsRes.data ?? []).filter((target) => canOpenInBI(target.engine_kind));
-		} catch (e) {
-			failLoad(apiErrorMessage(e, m.workspace_bi_load_failed()));
+		} catch {
+			// A request that never answered has only runtime text ("Failed to fetch"),
+			// which is not in the user's language.
+			failLoad(m.workspace_bi_load_failed());
 		} finally {
 			loading = false;
 		}

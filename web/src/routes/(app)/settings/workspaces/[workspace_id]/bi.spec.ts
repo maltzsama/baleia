@@ -78,6 +78,15 @@ describe('workspace BI access (#1100)', () => {
 		expect(await screen.findByText('Too many requests; try again shortly.')).toBeTruthy();
 	});
 
+	// A request that never answered has only runtime text; the page uses its own words.
+	it('says the BI access could not be loaded in the page language when the network fails', async () => {
+		server.use(http.get('/workspaces/{id}/bi-status', () => HttpResponse.error()));
+		renderPage(WorkspacePage, { me: makeMe(), url });
+
+		expect((await screen.findAllByText('Could not load the workspace BI access.')).length).toBe(2);
+		expect(screen.queryByText(/Failed to fetch/i)).toBeNull();
+	});
+
 	it('shows the empty state before the first key', async () => {
 		server.use(http.get('/workspaces/{id}/bi-keys', ({ response }) => response(200).json([])));
 		renderPage(WorkspacePage, { me: makeMe(), url });

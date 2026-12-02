@@ -47,17 +47,33 @@
 		}
 	}
 
+	// The refresh on screen: leaving its retriever stops the poll and ends the run,
+	// so a late answer never lands on the next retriever.
+	let refreshRun = 0;
+	let refreshPoll: { stop: () => void } | null = null;
+
+	function endRefresh() {
+		refreshRun++;
+		refreshPoll?.stop();
+		refreshPoll = null;
+		refreshing = false;
+	}
+
 	async function refresh() {
 		if (!retriever) return;
 		const id = retriever.id;
+		const ws = workspaceId;
+		const run = ++refreshRun;
+		const owns = () => run === refreshRun && retrieverId === id;
 		refreshing = true;
 		refreshError = '';
 		try {
-			await refreshRetriever(workspaceId, retriever.id);
+			await refreshRetriever(ws, id);
+			if (!owns()) return;
 			const controller = poll(
 				async () => {
-					const rows = await listHistory(workspaceId, retriever!.id);
-					history = rows;
+					const rows = await listHistory(ws, id);
+					if (owns()) history = rows;
 					return rows;
 				},
 				{
@@ -65,18 +81,25 @@
 					intervals: [1000, 2000, 5000]
 				}
 			);
+			refreshPoll = controller;
 			await controller.done;
-			retriever = await getRetriever(workspaceId, retriever.id);
+			if (!owns()) return;
+			const fresh = await getRetriever(ws, id);
+			if (owns()) retriever = fresh;
 		} catch (e) {
 			// Only the retriever still on screen owns the message.
-			if (retrieverId === id) refreshError = apiErrorMessage(e);
+			if (owns()) refreshError = apiErrorMessage(e);
 		} finally {
-			refreshing = false;
+			if (run === refreshRun) {
+				refreshing = false;
+				refreshPoll = null;
+			}
 		}
 	}
 
 	onMount(() => {
 		void workspaceStore.load();
+		return endRefresh;
 	});
 
 	// Reload when the URL id changes (#739): SPA navigation between two
@@ -86,8 +109,9 @@
 		const id = retrieverId;
 		if (!workspaceId || !id) return;
 		retriever = null;
-		// An error from the retriever that was on screen is not this one's.
+		// An error or a refresh of the retriever that was on screen is not this one's.
 		refreshError = '';
+		endRefresh();
 		void load();
 	});
 </script>

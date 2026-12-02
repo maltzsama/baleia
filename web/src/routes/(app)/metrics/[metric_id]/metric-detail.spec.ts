@@ -179,6 +179,49 @@ describe('metric detail names', () => {
 		expect(screen.queryByText(CERTIFIER)).toBeNull();
 	});
 
+	// The lookup the first load started may finish after the one certifying started.
+	it('keeps the new certifier named when the first lookup answers last', async () => {
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		serve(
+			makeSemanticMetric({
+				allowed_actions: ['view', 'update', 'certify'],
+				owner_user_id: OWNER,
+				catalog_id: CATALOG
+			})
+		);
+		server.use(
+			http.post('/audit/resolve', async ({ request, response }) => {
+				const body = (await request.json()) as { users?: string[] };
+				if (body.users?.includes(CERTIFIER)) {
+					return response(200).json({ users: { [CERTIFIER]: { name: 'Grace' } } });
+				}
+				await gate;
+				return response(200).json({ users: { [OWNER]: { name: 'Ada' } } });
+			}),
+			http.patch('/workspaces/{id}/semantic/metrics/{metric_id}', ({ response }) =>
+				response(200).json(
+					makeSemanticMetric({
+						certified: true,
+						certified_by: CERTIFIER,
+						owner_user_id: OWNER,
+						catalog_id: CATALOG,
+						allowed_actions: ['view', 'certify']
+					})
+				)
+			)
+		);
+		renderPage(MetricPage, { me: makeMe(), url: '/metrics/x' });
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Certify' }));
+		expect(await screen.findByText('Grace')).toBeTruthy();
+		release();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		expect(screen.getByText('Grace')).toBeTruthy();
+		expect(screen.queryByText(CERTIFIER)).toBeNull();
+	});
+
 	it('copies the id of a named resource', async () => {
 		serveNames({ [OWNER]: { name: 'Ada' }, [CERTIFIER]: { name: 'Grace' } });
 		renderPage(MetricPage, { me: makeMe(), url: '/metrics/x' });

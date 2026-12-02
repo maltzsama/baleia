@@ -104,12 +104,17 @@
 
 	// Names are a convenience: where they cannot be read the page still works, and
 	// says the resource is unavailable instead of showing a bare id (#1251).
+	// Only the newest lookup may set the names: certifying starts one that must
+	// not be overwritten by the older one from the first load.
+	let namesRun = 0;
+
 	async function loadNames(loaded: SemanticMetric, current: () => boolean) {
+		const run = ++namesRun;
 		const [people, catalogs] = await Promise.all([
 			resolveNames({ users: [loaded.owner_user_id, loaded.certified_by] }).catch(noNames),
 			loadCatalogs(workspaceId).catch(() => [])
 		]);
-		if (!current()) return;
+		if (!current() || run !== namesRun) return;
 		names = {
 			...people,
 			catalogs: Object.fromEntries(catalogs.map((catalog) => [catalog.id, catalog.name]))
