@@ -136,6 +136,8 @@
 	let linkState = $state<'idle' | 'loading' | 'missing' | 'error'>('idle');
 	let linkError = $state('');
 	const linkLatest = createLatest();
+	// The requests of the details drawer: only the open execution's may write.
+	const drawerLatest = createLatest();
 
 	$effect(() => {
 		const id = executionParam;
@@ -151,6 +153,7 @@
 		// The URL names another execution than the one open: retire that one, so
 		// its details never sit above the lookup of the new one.
 		if (untrack(() => selected && selected.id !== id)) {
+			drawerLatest.cancel();
 			selected = null;
 			drawerOpen = false;
 		}
@@ -197,8 +200,12 @@
 	}
 
 	async function openDetails(execution: Execution) {
-		// A row chosen now supersedes a link lookup still in flight.
+		// A row chosen now supersedes a link lookup still in flight, and what the
+		// link said (missing, failed) no longer applies to it.
 		linkLatest.cancel();
+		linkState = 'idle';
+		linkError = '';
+		const current = drawerLatest.begin();
 		if (executionParam !== execution.id) setParam('execution', execution.id);
 		selected = execution;
 		drawerOpen = true;
@@ -213,7 +220,7 @@
 				params: { path: { id: workspaceId, execution_id: execution.id } }
 			})
 			.then(({ data }) => {
-				if (data) details = data;
+				if (data && current()) details = data;
 			})
 			.catch(() => {});
 		try {
@@ -221,14 +228,15 @@
 				'/workspaces/{id}/executions/{execution_id}/statements',
 				{ params: { path: { id: workspaceId, execution_id: execution.id } } }
 			);
+			if (!current()) return;
 			if (readError || !data) {
 				throw new Error(apiErrorMessage(readError, m.history_failed_to_load_the_statements()));
 			}
 			statements = data;
 		} catch (e) {
-			statementsError = apiErrorMessage(e);
+			if (current()) statementsError = apiErrorMessage(e);
 		} finally {
-			statementsLoading = false;
+			if (current()) statementsLoading = false;
 		}
 	}
 
@@ -565,6 +573,7 @@
 		// Only the execution that was open takes its parameter with it: the URL
 		// may already name another one.
 		if (executionParam && executionParam === selected?.id) setParam('execution', '');
+		drawerLatest.cancel();
 		selected = null;
 	}}
 >

@@ -415,7 +415,7 @@ describe('history execution link', () => {
 			expect(screen.queryByRole('dialog', { name: 'Execution details' })).toBeNull()
 		);
 		// The parameter of the new execution stays.
-		expect(window.location.search + new URL(testPage.url.href).search).toContain(LINKED);
+		expect(new URL(testPage.url.href).searchParams.get('execution')).toBe(LINKED);
 	});
 
 	it('lets a clicked row win over a link lookup still in flight', async () => {
@@ -434,5 +434,60 @@ describe('history execution link', () => {
 
 		expect(within(drawer).queryByText(/Grace Hopper/)).toBeNull();
 		expect(new URL(testPage.url.href).searchParams.get('execution')).toBe(EXEC);
+	});
+
+	it('clears the not-found state when a row is opened', async () => {
+		server.use(
+			http.get('/workspaces/{id}/executions/{execution_id}', () =>
+				HttpResponse.json({ code: 'not_found', message: 'gone' }, { status: 404 })
+			)
+		);
+		render(HistoryPage);
+		expect(await screen.findByText('Execution not found')).toBeTruthy();
+
+		await fireEvent.click(await screen.findByText('SELECT * FROM orders'));
+
+		await screen.findByRole('dialog', { name: 'Execution details' });
+		expect(screen.queryByText('Execution not found')).toBeNull();
+	});
+
+	it("does not show the previous execution's statements under the next one", async () => {
+		const SECOND = '00000000-0000-0000-0000-0000000000e2';
+		setTestUrl(`/history?execution=${EXEC}`);
+		server.use(
+			http.get('/workspaces/{id}/executions/{execution_id}', ({ params, response }) =>
+				response(200).json(
+					makeExecution({ id: String(params.execution_id), user_name: 'Ada Lovelace' })
+				)
+			),
+			http.get(
+				'/workspaces/{id}/executions/{execution_id}/statements',
+				async ({ params, response }) => {
+					const first = params.execution_id === EXEC;
+					if (first) await delay(250);
+					return response(200).json([
+						{
+							id: '00000000-0000-0000-0000-0000000000f1',
+							execution_id: String(params.execution_id),
+							position: 1,
+							sql: first ? 'SELECT from_first' : 'SELECT from_second',
+							status: 'finished',
+							duration_ms: 1,
+							rows_returned: 1,
+							result_sets: []
+						}
+					]);
+				}
+			)
+		);
+		render(HistoryPage);
+		await screen.findByRole('dialog', { name: 'Execution details' });
+
+		setTestUrl(`/history?execution=${SECOND}`);
+		expect(await screen.findByText('SELECT from_second')).toBeTruthy();
+		await delay(400);
+
+		expect(screen.queryByText('SELECT from_first')).toBeNull();
+		expect(screen.getByText('SELECT from_second')).toBeTruthy();
 	});
 });
