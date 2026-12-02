@@ -16,8 +16,16 @@ import {
 
 const WS = '00000000-0000-0000-0000-000000000001';
 
-const nav = vi.hoisted(() => ({ goto: vi.fn() }));
-vi.mock('$app/navigation', () => ({ goto: nav.goto }));
+type Leave = (navigation: {
+	cancel: () => void;
+	to: { url: URL } | null;
+	willUnload: boolean;
+}) => void;
+const nav = vi.hoisted(() => ({ goto: vi.fn(), guards: [] as Leave[] }));
+vi.mock('$app/navigation', () => ({
+	goto: nav.goto,
+	beforeNavigate: (callback: Leave) => nav.guards.push(callback)
+}));
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/models'), params: {} } }));
 
 import ModelsPage from './+page.svelte';
@@ -407,5 +415,36 @@ describe('v1 migration dialog', () => {
 		expect(bar).toBeTruthy();
 		expect(bar?.className).toContain('bottom-0');
 		expect(bar?.querySelector('button')?.textContent?.trim()).toBe('Cancel');
+	});
+});
+
+// #1236: leaving the model editor with edits asks first.
+describe('model editor leaving', () => {
+	beforeEach(() => {
+		nav.guards.length = 0;
+		workspaceStore.select(makeWorkspace({ id: WS }));
+		baseHandlers();
+	});
+
+	function leave() {
+		const cancel = vi.fn();
+		nav.guards.at(-1)?.({
+			cancel,
+			to: { url: new URL('/models', window.location.origin) },
+			willUnload: false
+		});
+		return cancel;
+	}
+
+	it('asks after an edit and not before', async () => {
+		render(ModelEditor, {});
+		const label = await screen.findByLabelText(/^Label/);
+		await waitFor(() => expect(nav.guards.length).toBeGreaterThan(0));
+		// Let the lookups the editor starts with settle before taking the baseline.
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		expect(leave()).not.toHaveBeenCalled();
+		await fireEvent.input(label, { target: { value: 'Orders v2' } });
+		expect(leave()).toHaveBeenCalledOnce();
 	});
 });

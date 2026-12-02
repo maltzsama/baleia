@@ -2,6 +2,8 @@
 	import { apiErrorMessage } from '$lib/api/errors';
 	import { m } from '$lib/paraglide/messages';
 	import { onDestroy, onMount } from 'svelte';
+	import UnsavedChanges from '$lib/ui/patterns/UnsavedChanges.svelte';
+	import { trackChanges } from '$lib/util/changes.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
@@ -110,6 +112,25 @@
 	let metrics = $state<EditMetric[]>([]);
 	let joins = $state<ModelJoin[]>([]);
 	let others = $state<SemanticModel[]>([]);
+
+	// What the user can lose by leaving (#1236).
+	const changes = trackChanges(() => ({
+		label,
+		slug,
+		description,
+		spaceId,
+		certified,
+		catalogId,
+		bindingId,
+		sourceKind,
+		namespace,
+		table,
+		sourceSql,
+		primaryKey,
+		dimensions,
+		metrics,
+		joins
+	}));
 
 	let saving = $state(false);
 	let saveError = $state<SemanticRequestError | null>(null);
@@ -400,6 +421,7 @@
 					})
 				: await createModel(workspaceId, { ...body(), slug, space_id: spaceId || null });
 			toasts.success(m.models_saved());
+			changes.markClean();
 			if (onsaved) onsaved(saved);
 			else void goto(resolve(`/models/${saved.id}`));
 		} catch (e) {
@@ -477,6 +499,7 @@
 				savedQueries.spaces.find((s) => s.my_role === 'editor' || s.my_role === 'manager')?.id ??
 				'';
 		}
+		changes.markClean();
 	});
 </script>
 
@@ -949,3 +972,5 @@
 		</div>
 	</div>
 </div>
+
+<UnsavedChanges dirty={changes.dirty} />

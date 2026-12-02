@@ -262,6 +262,97 @@ describe('monitoring page', () => {
 		expect(within(dialog).getByText('Optimize')).toBeTruthy();
 	});
 
+	// #1236: the maintenance drawer asks before Escape or the close button throws
+	// away an edited policy, and not when nothing was changed.
+	it('asks before the maintenance drawer closes with edits', async () => {
+		const CATALOG = '00000000-0000-0000-0000-0000000000c1';
+		server.use(
+			http.get('/workspaces/{id}/metadata/catalogs', ({ response }) =>
+				response(200).json([
+					makeMetadataCatalog({ id: CATALOG, origin: 'source', table_health: true })
+				])
+			),
+			http.get('/catalogs/{catalog_id}/table-health', ({ response }) =>
+				response(200).json([
+					{
+						catalog_id: CATALOG,
+						catalog_name: 'lake',
+						namespace: 'sales',
+						table_name: 'orders',
+						health_score: 80,
+						needs_compaction: false,
+						needs_snapshot_expiry: false,
+						due_operations: []
+					}
+				])
+			),
+			http.get('/catalogs/{catalog_id}/maintenance-runs', ({ response }) => response(200).json([])),
+			http.get('/catalogs/{catalog_id}/tables/{namespace}/{table}/maintenance', ({ response }) =>
+				response(200).json(makeTableMaintenance({ properties: {} }))
+			)
+		);
+		render(MonitoringPage);
+		await fireEvent.click(await screen.findByRole('tab', { name: 'Iceberg health' }));
+		await screen.findByText('sales.orders');
+		await fireEvent.click(screen.getByRole('button', { name: 'Configure' }));
+		const drawer = await screen.findByRole('dialog');
+		const form = within(drawer);
+		await form.findByLabelText('Writer commit interval (seconds)');
+		const cancel = () => {
+			const event = new Event('cancel', { cancelable: true });
+			drawer.dispatchEvent(event);
+			return event;
+		};
+
+		// Untouched: Escape closes the drawer.
+		await waitFor(() => expect(cancel().defaultPrevented).toBe(false));
+	});
+
+	it('keeps the maintenance drawer open and asks once the policy was edited', async () => {
+		const CATALOG = '00000000-0000-0000-0000-0000000000c1';
+		server.use(
+			http.get('/workspaces/{id}/metadata/catalogs', ({ response }) =>
+				response(200).json([
+					makeMetadataCatalog({ id: CATALOG, origin: 'source', table_health: true })
+				])
+			),
+			http.get('/catalogs/{catalog_id}/table-health', ({ response }) =>
+				response(200).json([
+					{
+						catalog_id: CATALOG,
+						catalog_name: 'lake',
+						namespace: 'sales',
+						table_name: 'orders',
+						health_score: 80,
+						needs_compaction: false,
+						needs_snapshot_expiry: false,
+						due_operations: []
+					}
+				])
+			),
+			http.get('/catalogs/{catalog_id}/maintenance-runs', ({ response }) => response(200).json([])),
+			http.get('/catalogs/{catalog_id}/tables/{namespace}/{table}/maintenance', ({ response }) =>
+				response(200).json(makeTableMaintenance({ properties: {} }))
+			)
+		);
+		render(MonitoringPage);
+		await fireEvent.click(await screen.findByRole('tab', { name: 'Iceberg health' }));
+		await screen.findByText('sales.orders');
+		await fireEvent.click(screen.getByRole('button', { name: 'Configure' }));
+		const drawer = await screen.findByRole('dialog');
+		const form = within(drawer);
+		const interval = (await form.findByLabelText(
+			'Writer commit interval (seconds)'
+		)) as HTMLInputElement;
+
+		await fireEvent.input(interval, { target: { value: '120' } });
+		const event = new Event('cancel', { cancelable: true });
+		drawer.dispatchEvent(event);
+		expect(event.defaultPrevented).toBe(true);
+		expect(await form.findByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeTruthy();
+		expect(interval.value).toBe('120');
+	});
+
 	// #1025: the cluster chart is part of the page whatever the window holds.
 	// #1220: Run now starts the next due operation, which can expire snapshots or
 	// delete files, so it asks first and sends nothing until confirmed.

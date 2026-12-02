@@ -218,4 +218,45 @@ describe('identity providers settings', () => {
 			}
 		});
 	});
+
+	// #1236: the provider form asks before Escape or Cancel throws edits away.
+	describe('closing the provider form', () => {
+		async function openForm() {
+			baseHandlers();
+			renderPage(IdentityPage, { me: makeMe(), url: '/settings/identity' });
+			await fireEvent.click(await screen.findByRole('button', { name: 'Add provider' }));
+			return screen.findByRole('dialog', { name: 'Add identity provider' });
+		}
+
+		const escape = (dialog: HTMLElement) => {
+			const event = new Event('cancel', { cancelable: true });
+			dialog.dispatchEvent(event);
+			return event;
+		};
+
+		it('closes at once when nothing was typed', async () => {
+			const dialog = await openForm();
+
+			expect(escape(dialog).defaultPrevented).toBe(false);
+			await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+			await waitFor(() => expect(dialog.hasAttribute('open')).toBe(false));
+		});
+
+		it('asks once a field or a secret was typed, and keeps the edits on Keep editing', async () => {
+			const dialog = await openForm();
+			const form = within(dialog);
+			await fireEvent.input(form.getByLabelText('Name'), { target: { value: 'Okta 2' } });
+
+			expect(escape(dialog).defaultPrevented).toBe(true);
+			expect(
+				await form.findByRole('alertdialog', { name: 'Discard unsaved changes?' })
+			).toBeTruthy();
+			await fireEvent.click(form.getByRole('button', { name: 'Keep editing' }));
+			expect((form.getByLabelText('Name') as HTMLInputElement).value).toBe('Okta 2');
+
+			await fireEvent.click(form.getByRole('button', { name: 'Cancel' }));
+			await fireEvent.click(await form.findByRole('button', { name: 'Discard changes' }));
+			await waitFor(() => expect(dialog.hasAttribute('open')).toBe(false));
+		});
+	});
 });

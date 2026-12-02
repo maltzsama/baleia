@@ -29,6 +29,8 @@
 	import Select from '$lib/ui/Select.svelte';
 	import Textarea from '$lib/ui/Textarea.svelte';
 	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
+	import UnsavedChanges from '$lib/ui/patterns/UnsavedChanges.svelte';
+	import { trackChanges } from '$lib/util/changes.svelte';
 
 	let { metric = null }: { metric?: SemanticMetric | null } = $props();
 
@@ -109,6 +111,22 @@
 		time_grains: timeColumn ? grains : [],
 		custom_sql: useCustom && customSql.trim() ? customSql.trim() : null
 	});
+	// What the user can lose by leaving: the fields they filled in (#1236).
+	const changes = trackChanges(() => ({
+		label,
+		slug,
+		description,
+		spaceId,
+		table: table?.id ?? '',
+		aggregation,
+		column,
+		filters,
+		timeColumn,
+		grains,
+		useCustom,
+		customSql,
+		bindingId
+	}));
 	const validationKey = $derived(JSON.stringify([table?.id ?? '', bindingId, definition]));
 	const validationCurrent = $derived(validatedKey === validationKey);
 
@@ -263,6 +281,7 @@
 					definition: definition as unknown as Record<string, unknown>,
 					expected_version: metric.version
 				});
+				changes.markClean();
 				void goto(resolve(`/metrics/${updated.id}`));
 			} else {
 				const created = await createMetric(workspaceId, {
@@ -276,6 +295,7 @@
 					space_id: spaceId || undefined,
 					definition: definition as unknown as Record<string, unknown>
 				});
+				changes.markClean();
 				void goto(resolve(`/metrics/${created.id}`));
 			}
 		} catch (e) {
@@ -316,7 +336,10 @@
 		return base;
 	}
 
-	onMount(init);
+	onMount(async () => {
+		await init();
+		changes.markClean();
+	});
 </script>
 
 <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -533,3 +556,5 @@
 		</div>
 	</div>
 </div>
+
+<UnsavedChanges dirty={changes.dirty} />

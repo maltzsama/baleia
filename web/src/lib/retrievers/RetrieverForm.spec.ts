@@ -1,5 +1,16 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+type Leave = (navigation: {
+	cancel: () => void;
+	to: { url: URL } | null;
+	willUnload: boolean;
+}) => void;
+const nav = vi.hoisted(() => ({ guards: [] as Leave[] }));
+vi.mock('$app/navigation', () => ({
+	goto: vi.fn(),
+	beforeNavigate: (callback: Leave) => nav.guards.push(callback)
+}));
+
 import { http, server } from '../../test/server';
 import { makeWorkspace } from '../../test/factories';
 import { workspaceStore } from '$lib/stores/workspace.svelte';
@@ -152,5 +163,41 @@ describe('RetrieverForm required fields (#1229)', () => {
 		await fireEvent.input(name, { target: { value: 'daily-orders' } });
 
 		await waitFor(() => expect(name.getAttribute('aria-invalid')).toBeNull());
+	});
+});
+
+// #1236: leaving the retriever form with edits asks first.
+describe('RetrieverForm leaving', () => {
+	beforeEach(() => {
+		nav.guards.length = 0;
+		workspaceStore.select(makeWorkspace({ id: WS }));
+		server.use(
+			http.get('/workspaces', ({ response }) => response(200).json([makeWorkspace({ id: WS })])),
+			http.get('/workspaces/{id}/retrievers/destinations', ({ response }) =>
+				response(200).json([destination()])
+			),
+			http.post('/cron/preview', ({ response }) =>
+				response(200).json({ valid: true, next: [], min_interval_ok: true })
+			)
+		);
+	});
+
+	function leave() {
+		const cancel = vi.fn();
+		nav.guards.at(-1)?.({
+			cancel,
+			to: { url: new URL('/retrievers', window.location.origin) },
+			willUnload: false
+		});
+		return cancel;
+	}
+
+	it('asks after an edit and not before', async () => {
+		render(RetrieverForm, { props: { ondone: vi.fn() } });
+		const name = await screen.findByLabelText('Name *');
+
+		expect(leave()).not.toHaveBeenCalled();
+		await fireEvent.input(name, { target: { value: 'daily-orders' } });
+		expect(leave()).toHaveBeenCalledOnce();
 	});
 });

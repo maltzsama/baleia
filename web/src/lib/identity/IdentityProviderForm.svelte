@@ -10,6 +10,7 @@
 	import Modal from '$lib/ui/Modal.svelte';
 	import Select from '$lib/ui/Select.svelte';
 	import Textarea from '$lib/ui/Textarea.svelte';
+	import { trackChanges } from '$lib/util/changes.svelte';
 
 	type Detail = components['schemas']['IdentityProviderDetail'];
 	type Create = components['schemas']['CreateIdentityProviderRequest'];
@@ -120,6 +121,36 @@
 	let previewError = $state('');
 	let previewing = $state(false);
 
+	// Secrets count as a change without being copied into the baseline (#1236).
+	const changes = trackChanges(() => ({
+		name,
+		type,
+		enabled,
+		issuerUrl,
+		clientId,
+		hasClientSecret: clientSecret !== '',
+		autoCreate,
+		allowedDomains,
+		oidcDefaultRole,
+		url,
+		startTls,
+		caPem,
+		bindDn,
+		hasBindPassword: bindPassword !== '',
+		baseDn,
+		userFilter,
+		groupAttribute,
+		emailAttribute,
+		nameAttribute,
+		nestedGroups,
+		requiredGroup,
+		timeoutSeconds,
+		ldapDefaultRole,
+		roleMappings,
+		teamMappings,
+		workspaceMappings
+	}));
+
 	let loadedKey = '';
 
 	function populate(source: Detail | null) {
@@ -169,6 +200,7 @@
 			workspace_id: m.workspace_id,
 			role: m.role
 		}));
+		changes.markClean();
 	}
 
 	$effect(() => {
@@ -314,6 +346,7 @@
 	title={provider
 		? m.identity_identityproviderform_edit_identity_provider()
 		: m.identity_identityproviderform_add_identity_provider()}
+	dirty={changes.dirty}
 >
 	<!-- The modal body is the one scroll region (#468). -->
 	<div class="flex flex-col gap-3">
@@ -569,9 +602,9 @@
 		</div>
 	</div>
 
-	{#snippet footer()}
+	{#snippet footer({ requestClose })}
 		<div class="flex justify-end gap-2">
-			<Button onclick={() => (open = false)}>{m.common_cancel()}</Button>
+			<Button onclick={requestClose}>{m.common_cancel()}</Button>
 			<Button variant="primary" loading={busy} onclick={submit}>
 				{provider
 					? m.retrievers_retrieverform_save_changes()

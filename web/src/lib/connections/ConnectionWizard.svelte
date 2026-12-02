@@ -5,6 +5,8 @@
 	import { m } from '$lib/paraglide/messages';
 	import { plural } from '$lib/i18n/plural';
 	import { onMount } from 'svelte';
+	import UnsavedChanges from '$lib/ui/patterns/UnsavedChanges.svelte';
+	import { trackChanges } from '$lib/util/changes.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import Badge from '$lib/ui/Badge.svelte';
@@ -84,6 +86,20 @@
 	let bindEngineIds = $state<string[]>([]);
 	let catalogName = $state('');
 	let catalogValues = $state<Record<string, string>>({});
+
+	// Credentials count as a change without being copied into the baseline
+	// (#1236); once the connection exists there is nothing left to lose.
+	const changes = trackChanges(() => ({
+		provider: provider?.kind ?? '',
+		name,
+		values,
+		hasSecrets: Object.values(secrets).some((value) => value !== ''),
+		credentialsReadOnly,
+		accessMode,
+		bindEngineIds,
+		catalogName,
+		catalogValues
+	}));
 
 	let testing = $state(false);
 	let testResult = $state<TestResult | null>(null);
@@ -889,3 +905,5 @@
 		</div>
 	{/if}
 </div>
+
+<UnsavedChanges dirty={!created && changes.dirty} />
