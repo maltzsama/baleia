@@ -283,6 +283,7 @@
 	// The run in flight; resetting or switching workspace makes it stale, so its
 	// answers neither start a poll nor set a status on another workspace's page.
 	const runs = createLatest();
+	const TERMINAL = new Set(['finished', 'failed', 'cancelled']);
 
 	function resetRun() {
 		runs.cancel();
@@ -327,7 +328,8 @@
 				if (res.error || !res.data) throw new Error('poll');
 				return res.data.status;
 			},
-			{ until: (status) => status !== 'running' }
+			// A queued run is still on its way: only an end state stops the poll.
+			{ until: (status) => TERMINAL.has(status) }
 		);
 		const result = await poller.done;
 		if (result === 'stopped' || !current()) return;
@@ -750,7 +752,17 @@
 					<p class="mt-2 font-mono text-[11px] text-text-muted">{compileError.message}</p>
 				{:else if runStatus === 'running'}
 					<Skeleton class="h-32 w-full" />
-				{:else if runStatus === 'failed' || runStatus === 'cancelled' || runStatus === 'timeout'}
+				{:else if runStatus === 'timeout'}
+					<!-- Giving up on waiting does not end the run: it may still finish. -->
+					<p class="mb-1 text-[13px] font-semibold">{m.explore_run_still_waiting()}</p>
+					<p class="text-[12px] text-text-muted">{m.explore_run_still_waiting_hint()}</p>
+					<div class="mt-2 flex items-center gap-3">
+						<a class="text-[12px] text-primary hover:underline" href={resolve('/history')}
+							>{m.nav_page_history()}</a
+						>
+						<Button onclick={run}>{m.explore_run_again()}</Button>
+					</div>
+				{:else if runStatus === 'failed' || runStatus === 'cancelled'}
 					<p class="mb-2 text-[13px] font-semibold">{m.explore_run_failed()}</p>
 					{#if runError}
 						<ErrorPanel error={runError} />

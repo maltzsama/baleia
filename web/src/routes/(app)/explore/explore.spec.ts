@@ -226,6 +226,67 @@ describe('explore page', () => {
 		expect(alert.textContent).toContain('Access Denied: Cannot select from table orders');
 	});
 
+	// #1225: a queued run is not an ended run. Polling goes on until it finishes,
+	// fails or is cancelled.
+	describe('a run that starts queued', () => {
+		const EXEC = '00000000-0000-0000-0000-0000000000e8';
+		const execution = (status: string) => ({
+			id: EXEC,
+			workspace_id: WS,
+			status,
+			sql: 'SELECT 1',
+			read_only: true
+		});
+
+		async function runQueued(statuses: string[]) {
+			useBackend(() => ok('SELECT 1'));
+			let reads = 0;
+			server.use(
+				http.post('/workspaces/{id}/executions', ({ response }) =>
+					response(202).json(execution('queued') as never)
+				),
+				http.get('/workspaces/{id}/executions/{execution_id}', ({ response }) => {
+					const status = statuses[Math.min(reads++, statuses.length - 1)];
+					return response(200).json(execution(status) as never);
+				}),
+				http.get('/workspaces/{id}/executions/{execution_id}/statements', ({ response }) =>
+					response(200).json([
+						{
+							id: '00000000-0000-0000-0000-0000000000f8',
+							execution_id: EXEC,
+							position: 1,
+							sql: 'SELECT 1',
+							status: 'failed',
+							error_code: 'permission_denied'
+						}
+					])
+				)
+			);
+			nav.url = new URL(
+				`http://localhost/explore?q=${encodeShare({ model: 'orders', metrics: ['revenue'] })}`
+			);
+			render(ExplorePage);
+			const run = await screen.findByRole('button', { name: 'Run' });
+			await waitFor(() => expect((run as HTMLButtonElement).disabled).toBe(false));
+			await fireEvent.click(run);
+			return () => reads;
+		}
+
+		it('keeps polling through queued and running until it finishes', async () => {
+			const reads = await runQueued(['queued', 'running', 'finished']);
+
+			await waitFor(() => expect(reads()).toBe(3), { timeout: 8000 });
+			expect(screen.queryByText('The query did not complete')).toBeNull();
+		}, 12000);
+
+		it('reports a failure that happens while queued', async () => {
+			await runQueued(['queued', 'failed']);
+
+			expect(await screen.findByRole('alert', {}, { timeout: 5000 })).toBeTruthy();
+			expect(screen.getByText('The query did not complete')).toBeTruthy();
+		}, 10000);
+	});
+
 	it('explains a link to a model the user cannot see', async () => {
 		useBackend(() => ok('SELECT 1'));
 		nav.url = new URL(`http://localhost/explore?q=${encodeShare({ model: 'ghost' })}`);
