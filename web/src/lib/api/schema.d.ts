@@ -2622,7 +2622,7 @@ export interface paths {
         put?: never;
         /**
          * The dialect's EXPLAIN statement for a query
-         * @description Returns the statement that explains sql on this dialect, or `{supported: false}` for engines without EXPLAIN. The client runs the returned SQL; it never prefixes EXPLAIN itself.
+         * @description Returns the statement that explains sql on this dialect, or `{supported: false}` for engines without EXPLAIN. The client runs the returned SQL; it never prefixes EXPLAIN itself. sql must be exactly one statement, split with the dialect (a trailing terminator is fine): a script, an empty input or SQL the dialect cannot split answers 422, because an execution runs every statement of a script.
          */
         post: operations["explainSQL"];
         delete?: never;
