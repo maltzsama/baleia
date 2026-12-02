@@ -1,10 +1,25 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import {
+	Binary,
+	DateDay,
+	Decimal,
+	Int32,
+	List,
+	Table,
+	TimestampMillisecond,
+	Utf8,
+	Field,
+	vectorFromArray,
+	tableToIPC
+} from 'apache-arrow';
+import { HttpResponse, http as mswHttp } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { workspaceStore } from '$lib/stores/workspace.svelte';
 import { clearMetadataCache } from '$lib/metadata/client';
 import { http, server } from '../../test/server';
 import {
 	makeBiKey,
+	makeLineageGraph,
 	makeMetadataBinding,
 	makeTableDetail,
 	makeWorkspace,
@@ -242,5 +257,85 @@ describe('BI connection file', () => {
 		render(TableDetail, { props: { table: tableRef([postgres]) } });
 		await screen.findByText('orders');
 		expect(screen.queryByRole('button', { name: 'Download Tableau connection' })).toBeNull();
+	});
+});
+
+// #1199: the preview formats cells with the result grid's rules.
+describe('TableDetail preview formatting (#1199)', () => {
+	const EXECUTION = '00000000-0000-0000-0000-0000000000e1';
+
+	beforeEach(() => {
+		clearMetadataCache();
+		workspaceStore.select(makeWorkspace());
+	});
+
+	function servePreview(table: Table) {
+		const ipc = tableToIPC(table, 'stream');
+		const body = new Uint8Array(ipc.byteLength);
+		body.set(ipc);
+		server.use(
+			http.get('/workspaces/{id}/metadata/tables/{table_id}', ({ response }) =>
+				response(200).json(makeTableDetail())
+			),
+			http.get('/workspaces/{id}/lineage', ({ response }) =>
+				response(200).json(makeLineageGraph())
+			),
+			http.post('/workspaces/{id}/executions', ({ response }) =>
+				response(202).json({
+					id: EXECUTION,
+					workspace_id: '00000000-0000-0000-0000-000000000001',
+					status: 'running',
+					sql: 'SELECT 1',
+					started_at: '2026-01-01T00:00:00Z'
+				})
+			),
+			http.get('/workspaces/{id}/executions/{execution_id}', ({ response }) =>
+				response(200).json({
+					id: EXECUTION,
+					workspace_id: '00000000-0000-0000-0000-000000000001',
+					status: 'finished',
+					sql: 'SELECT 1',
+					started_at: '2026-01-01T00:00:00Z'
+				})
+			),
+			mswHttp.get(
+				'/api/v1/workspaces/:id/executions/:executionId/results',
+				() =>
+					new HttpResponse(body.buffer as ArrayBuffer, {
+						status: 200,
+						headers: { 'Content-Type': 'application/vnd.apache.arrow.stream' }
+					})
+			)
+		);
+	}
+
+	async function openPreview() {
+		render(TableDetail, { props: { table: tableRef() } });
+		await screen.findByText('orders');
+		await fireEvent.click(await screen.findByRole('button', { name: 'Preview' }));
+	}
+
+	it('shows timestamps, dates, decimals, binary, nested values and NULL as the grid does', async () => {
+		servePreview(
+			new Table({
+				created: vectorFromArray([1760000000000, null], new TimestampMillisecond()),
+				day: vectorFromArray([1760000000000, null], new DateDay()),
+				price: vectorFromArray([new Uint32Array([12345, 0, 0, 0]), null], new Decimal(2, 10, 128)),
+				blob: vectorFromArray([new Uint8Array([1, 2]), null], new Binary()),
+				tags: vectorFromArray([['a', 'b'], null], new List(new Field('item', new Utf8()))),
+				note: vectorFromArray(['hello', null], new Utf8()),
+				count: vectorFromArray([7, null], new Int32())
+			})
+		);
+		await openPreview();
+
+		expect(await screen.findByText('2025-10-09T08:53:20.000Z', {}, { timeout: 4000 })).toBeTruthy();
+		expect(screen.getByText('2025-10-09')).toBeTruthy();
+		expect(screen.getByText('123.45')).toBeTruthy();
+		expect(screen.getByText('<binary>')).toBeTruthy();
+		expect(screen.getByText('["a","b"]')).toBeTruthy();
+		expect(screen.queryByText('1760000000000')).toBeNull();
+		// A NULL is marked in every column of the second row.
+		expect(screen.getAllByText('NULL')).toHaveLength(7);
 	});
 });

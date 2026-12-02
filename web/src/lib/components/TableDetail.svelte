@@ -5,6 +5,7 @@
 	import { editor } from '$lib/stores/editor.svelte';
 	import { toasts } from '$lib/ui/toast.svelte';
 	import { poll } from '$lib/util/poll';
+	import { columnMeta, formatCell, type ColumnMeta } from '$lib/results/format';
 	import { canOpenInBI } from '$lib/ui/patterns/kindIcon';
 	import { loadTable, type MetadataTableDetail, type TableRef } from '$lib/metadata/client';
 	import { unsupportedReason } from '$lib/metadata/unsupported';
@@ -149,8 +150,10 @@
 	let previewOpen = $state(false);
 	let previewLoading = $state(false);
 	let previewError = $state('');
-	let previewColumns = $state<string[]>([]);
-	let previewRows = $state<unknown[][]>([]);
+	// The preview formats cells like the result grid: one set of rules from the
+	// Arrow schema (#1199).
+	let previewColumns = $state.raw<ColumnMeta[]>([]);
+	let previewRows = $state.raw<unknown[][]>([]);
 	let previewRun = 0;
 	let stopPreviewPoll: (() => void) | undefined;
 
@@ -218,11 +221,12 @@
 			}
 			const { tableFromIPC } = await import('apache-arrow/ipc/serialization');
 			const decoded = tableFromIPC(new Uint8Array(buffer));
-			previewColumns = decoded.schema.fields.map((field) => field.name);
-			previewRows = decoded
-				.toArray()
-				.slice(0, 100)
-				.map((row) => previewColumns.map((name) => (row as Record<string, unknown>)[name]));
+			const columns = decoded.schema.fields.map(columnMeta);
+			const vectors = columns.map((_, index) => decoded.getChildAt(index));
+			previewColumns = columns;
+			previewRows = Array.from({ length: Math.min(decoded.numRows, 100) }, (_, row) =>
+				vectors.map((vector) => vector?.get(row) ?? null)
+			);
 		} catch (e) {
 			previewError = apiErrorMessage(e);
 		} finally {
@@ -552,10 +556,10 @@
 		<table class="w-full border-separate border-spacing-0 text-left text-xs">
 			<thead>
 				<tr>
-					{#each previewColumns as column (column)}
+					{#each previewColumns as column, columnIndex (columnIndex)}
 						<th
 							class="sticky top-0 border-b border-border bg-bg-toolbar px-3 py-2 text-[11px] font-semibold uppercase text-text-muted"
-							>{column}</th
+							>{column.name}</th
 						>
 					{/each}
 				</tr>
@@ -564,8 +568,15 @@
 				{#each previewRows as row, index (index)}
 					<tr class="hover:[&>td]:bg-bg-toolbar">
 						{#each row as cell, cellIndex (cellIndex)}
-							<td class="whitespace-nowrap border-b border-border px-3 py-1.5 font-mono">
-								{cell === null ? 'NULL' : String(cell)}
+							{@const display = formatCell(cell, previewColumns[cellIndex])}
+							<td
+								class="whitespace-nowrap border-b border-border px-3 py-1.5 font-mono {display.align ===
+								'right'
+									? 'text-right'
+									: ''} {display.null ? 'italic text-text-muted' : ''}"
+								title={display.text}
+							>
+								{display.text}
 							</td>
 						{/each}
 					</tr>
