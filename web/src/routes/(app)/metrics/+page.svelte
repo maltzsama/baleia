@@ -32,6 +32,9 @@
 	let q = $state('');
 	let certified = $state<'' | 'yes' | 'no'>('');
 	let spaceId = $state('');
+	// Whether the list on screen was read with a filter: an empty one then means
+	// "nothing matches", not "there are no metrics".
+	let filtered = $state(false);
 
 	const latest = createLatest();
 
@@ -39,6 +42,7 @@
 		const id = workspaceId;
 		if (!id) return;
 		const current = latest.begin();
+		const hasFilter = !!(q.trim() || spaceId || certified);
 		loading = true;
 		error = '';
 		try {
@@ -48,12 +52,22 @@
 				space_id: spaceId || undefined,
 				certified: certified === '' ? undefined : certified === 'yes'
 			});
-			if (current()) metrics = next;
+			if (current()) {
+				metrics = next;
+				filtered = hasFilter;
+			}
 		} catch (e) {
 			if (current()) error = apiErrorMessage(e);
 		} finally {
 			if (current()) loading = false;
 		}
+	}
+
+	function clearFilters() {
+		q = '';
+		spaceId = '';
+		certified = '';
+		void load();
 	}
 
 	function definition(metric: SemanticMetric): MetricDefinition {
@@ -136,6 +150,15 @@
 		</div>
 	{:else if error}
 		<ErrorState title={m.metrics_could_not_load_metrics()} message={error} onretry={load} />
+	{:else if metrics.length === 0 && filtered}
+		<EmptyState
+			title={m.metrics_no_matching_metrics()}
+			description={m.common_nothing_matches_filters()}
+		>
+			<Button size="sm" variant="secondary" onclick={clearFilters}
+				>{m.common_clear_filters()}</Button
+			>
+		</EmptyState>
 	{:else if metrics.length === 0}
 		<EmptyState
 			title={m.metrics_no_metrics()}

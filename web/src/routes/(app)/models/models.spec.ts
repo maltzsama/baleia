@@ -479,3 +479,30 @@ describe('models page actions', () => {
 		expect(await screen.findByRole('button', { name: 'New model' })).toBeTruthy();
 	});
 });
+
+// #1239: a list with no match for its filters is not an empty workspace.
+describe('models empty states', () => {
+	beforeEach(() => workspaceStore.select(makeWorkspace({ id: WS })));
+
+	it('says there are no models when nothing is filtered', async () => {
+		baseHandlers([]);
+		renderPage(ModelsPage, { me: makeMe(), url: '/models' });
+
+		expect(await screen.findByText('No models')).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+	});
+
+	it('says nothing matches a search, and clears it', async () => {
+		baseHandlers([makeSemanticModel({ label: 'Orders model', slug: 'orders' })]);
+		renderPage(ModelsPage, { me: makeMe(), url: '/models' });
+		await screen.findByText('Orders model');
+
+		await fireEvent.input(screen.getByLabelText('Search'), { target: { value: 'zzz' } });
+
+		expect(await screen.findByText('No models match these filters')).toBeTruthy();
+		expect(screen.queryByText('No models')).toBeNull();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+		expect(await screen.findByText('Orders model')).toBeTruthy();
+	});
+});
