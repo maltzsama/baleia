@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { apiErrorMessage } from '$lib/api/errors';
 	import { m } from '$lib/paraglide/messages';
+	import { plural } from '$lib/i18n/plural';
 	import TimeSeriesChart from '$lib/monitoring/TimeSeriesChart.svelte';
 	import Sparkline from '$lib/monitoring/Sparkline.svelte';
 	import { downloadCsv, toCsv } from '$lib/util/csv';
@@ -149,6 +150,7 @@
 		clusterError = '';
 		clusterLoading = false;
 		queryPage = { items: [] };
+		applied = null;
 		queriesError = '';
 		queriesLoading = false;
 		selectedQuery = null;
@@ -243,6 +245,10 @@
 		querySort === 'memory' ? [...queryPage.items].sort(compareQueries) : queryPage.items
 	);
 	const QUERY_PAGE = 50;
+	// What the list on screen was read with. Load more and refreshes continue
+	// with these, never with filters typed since: those apply on Search (#1238).
+	type AppliedQuery = { scope: string; state?: string; q?: string; sort?: 'elapsed_ms' | 'cpu_ms' };
+	let applied: AppliedQuery | null = null;
 	let loadingMoreQueries = $state(false);
 	let moreQueriesError = $state('');
 	let selectedQuery = $state<MonitoringQueryDetail | null>(null);
@@ -380,6 +386,15 @@
 		const id = engineId;
 		if (!id) return queryPage;
 		const current = queriesReq.begin();
+		if (opts.reset || !applied) {
+			applied = {
+				scope,
+				state: queryState || undefined,
+				q: queryText.trim() || undefined,
+				sort: serverSort
+			};
+		}
+		const filters = applied;
 		const want = opts.reset ? QUERY_PAGE : Math.max(QUERY_PAGE, queryPage.items.length);
 		queriesLoading = true;
 		queriesError = '';
@@ -390,15 +405,11 @@
 			let next: number | null = null;
 			while (items.length < want) {
 				const limit = Math.min(100, want - items.length);
-				const page = await listQueries(id, {
-					scope,
-					state: queryState || undefined,
-					q: queryText.trim() || undefined,
-					sort: serverSort,
-					limit,
-					offset
-				});
-				items.push(...page.items);
+				const page = await listQueries(id, { ...filters, limit, offset });
+				// Pages are read one after the other: a running query can move from
+				// one to the next between them, so it must not be listed twice.
+				const seen = new Set(items.map((query) => query.trino_query_id));
+				items.push(...page.items.filter((query) => !seen.has(query.trino_query_id)));
 				next = page.next_offset ?? null;
 				// A short page is the last one, whatever it says next.
 				if (next == null || page.items.length < limit) break;
@@ -416,19 +427,13 @@
 	async function loadMoreQueries() {
 		const id = engineId;
 		const offset = queryPage.next_offset;
-		if (!id || offset == null || loadingMoreQueries) return;
+		if (!id || !applied || offset == null || loadingMoreQueries || queriesLoading) return;
+		const filters = applied;
 		const current = queriesReq.begin();
 		loadingMoreQueries = true;
 		moreQueriesError = '';
 		try {
-			const page = await listQueries(id, {
-				scope,
-				state: queryState || undefined,
-				q: queryText.trim() || undefined,
-				sort: serverSort,
-				limit: QUERY_PAGE,
-				offset
-			});
+			const page = await listQueries(id, { ...filters, limit: QUERY_PAGE, offset });
 			if (!current()) return;
 			const seen = new Set(queryPage.items.map((query) => query.trino_query_id));
 			queryPage = {
@@ -1363,7 +1368,13 @@
 					</table>
 				</div>
 				<div class="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-text-muted">
-					<span>{m.monitoring_queries_shown({ count: queryPage.items.length })}</span>
+					<span
+						>{plural(
+							queryPage.items.length,
+							m.monitoring_queries_shown_one,
+							m.monitoring_queries_shown_other
+						)}</span
+					>
 					{#if querySort === 'memory'}
 						<span>{m.monitoring_sort_memory_loaded_only()}</span>
 					{/if}
@@ -1376,7 +1387,7 @@
 						<Button
 							size="sm"
 							loading={loadingMoreQueries}
-							disabled={loadingMoreQueries}
+							disabled={loadingMoreQueries || queriesLoading}
 							onclick={loadMoreQueries}>{m.monitoring_load_more_queries()}</Button
 						>
 					{/if}
