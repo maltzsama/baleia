@@ -7,7 +7,7 @@ description: "Use the Baleia SQL workbench: tabs, autocomplete from your catalog
 
 The workbench (**SQL** in the navigation rail) is where you write and run SQL:
 
-- **Left sidebar:** your data sources (with a search over tables and columns) and your saved queries.
+- **Left sidebar:** your data sources (with a search over tables and columns) and your saved queries (the search box follows the tab: tables and columns, or saved queries by name or slug).
 - **Middle:** the editor, with the results below it.
 - **Right sidebar:** the **Inspector**, with the details of the selected table, and the optional [assistant](../assistant.md).
 
