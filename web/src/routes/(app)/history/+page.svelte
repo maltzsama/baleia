@@ -148,6 +148,12 @@
 			return;
 		}
 		if (!ws) return;
+		// The URL names another execution than the one open: retire that one, so
+		// its details never sit above the lookup of the new one.
+		if (untrack(() => selected && selected.id !== id)) {
+			selected = null;
+			drawerOpen = false;
+		}
 		// The row that was clicked is already open: only a link needs a lookup.
 		if (untrack(() => selected?.id === id)) return;
 		void openLinked(id, ws);
@@ -191,6 +197,8 @@
 	}
 
 	async function openDetails(execution: Execution) {
+		// A row chosen now supersedes a link lookup still in flight.
+		linkLatest.cancel();
 		if (executionParam !== execution.id) setParam('execution', execution.id);
 		selected = execution;
 		drawerOpen = true;
@@ -554,8 +562,10 @@
 	bind:open={drawerOpen}
 	title={m.history_execution_details()}
 	onclose={() => {
+		// Only the execution that was open takes its parameter with it: the URL
+		// may already name another one.
+		if (executionParam && executionParam === selected?.id) setParam('execution', '');
 		selected = null;
-		if (executionParam) setParam('execution', '');
 	}}
 >
 	{#if selected}

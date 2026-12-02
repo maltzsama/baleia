@@ -1,11 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { HttpResponse } from 'msw';
+import { HttpResponse, delay } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { workspaceStore } from '$lib/stores/workspace.svelte';
 import { http, server } from '../../../test/server';
 import { makeMe, makeWorkspace } from '../../../test/factories';
 import { renderPage } from '../../../test/render';
-import { setTestUrl } from '../../../test/nav.svelte';
+import { setTestUrl, testPage } from '../../../test/nav.svelte';
 
 vi.mock('$app/state', async () => ({ page: (await import('../../../test/nav.svelte')).testPage }));
 // The mocked navigation moves the mocked URL, as the router moves the real one.
@@ -393,5 +393,46 @@ describe('history execution link', () => {
 		await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
 		const drawer = await screen.findByRole('dialog', { name: 'Execution details' });
 		expect(await within(drawer).findByText(/Grace Hopper/)).toBeTruthy();
+	});
+
+	it('retires the open details when the URL names another execution that is missing', async () => {
+		setTestUrl(`/history?execution=${EXEC}`);
+		server.use(
+			http.get('/workspaces/{id}/executions/{execution_id}', ({ params, response }) =>
+				params.execution_id === EXEC
+					? response(200).json(makeExecution())
+					: (HttpResponse.json({ code: 'not_found', message: 'gone' }, { status: 404 }) as never)
+			)
+		);
+		render(HistoryPage);
+		const drawer = await screen.findByRole('dialog', { name: 'Execution details' });
+		expect(await within(drawer).findByText(/Ada Lovelace/)).toBeTruthy();
+
+		setTestUrl(`/history?execution=${LINKED}`);
+
+		expect(await screen.findByText('Execution not found')).toBeTruthy();
+		await waitFor(() =>
+			expect(screen.queryByRole('dialog', { name: 'Execution details' })).toBeNull()
+		);
+		// The parameter of the new execution stays.
+		expect(window.location.search + new URL(testPage.url.href).search).toContain(LINKED);
+	});
+
+	it('lets a clicked row win over a link lookup still in flight', async () => {
+		server.use(
+			http.get('/workspaces/{id}/executions/{execution_id}', async ({ response }) => {
+				await delay(150);
+				return response(200).json(makeExecution({ id: LINKED, user_name: 'Grace Hopper' }));
+			})
+		);
+		render(HistoryPage);
+		await fireEvent.click(await screen.findByText('SELECT * FROM orders'));
+		const drawer = await screen.findByRole('dialog', { name: 'Execution details' });
+		expect(await within(drawer).findByText(/Ada Lovelace/)).toBeTruthy();
+
+		await delay(300);
+
+		expect(within(drawer).queryByText(/Grace Hopper/)).toBeNull();
+		expect(new URL(testPage.url.href).searchParams.get('execution')).toBe(EXEC);
 	});
 });
