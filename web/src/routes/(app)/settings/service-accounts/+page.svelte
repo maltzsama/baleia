@@ -197,7 +197,7 @@
 				if (stillSelected()) tokenError = apiErrorMessage(error, m.service_accounts_save_failed());
 				return;
 			}
-			if (data && stillSelected()) selected = data;
+			if (data && stillSelected() && selected?.id === account.id) selected = data;
 			// The save went through whichever account is on screen now: refresh the
 			// list so reopening this account shows what was saved.
 			await load();
@@ -225,13 +225,16 @@
 				secretFor = account.name;
 				secretOpen = true;
 			}
-			if (!stillSelected()) return;
-			if (error) {
-				tokenError = apiErrorMessage(error, m.service_accounts_save_failed());
-				return;
+			if (stillSelected()) {
+				if (error) {
+					tokenError = apiErrorMessage(error, m.service_accounts_save_failed());
+					return;
+				}
+				tokenName = '';
 			}
-			tokenName = '';
-			await loadTokens(account);
+			// A token that was issued is in the list of its account whenever that
+			// account is the one on screen, even in a later visit to it.
+			if (!error && selected?.id === account.id) await loadTokens(account);
 		} catch (e) {
 			if (stillSelected()) tokenError = apiErrorMessage(e, m.service_accounts_save_failed());
 		}
@@ -258,6 +261,9 @@
 		});
 		if (error) throw error;
 		selected = null;
+		// A save or token request of the deleted account must not bring it back.
+		selections++;
+		tokenLoads.cancel();
 		await load();
 	}
 

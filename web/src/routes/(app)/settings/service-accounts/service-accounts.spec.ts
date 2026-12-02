@@ -167,4 +167,41 @@ describe('Settings · Service accounts · switching accounts (#1256)', () => {
 		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 		expect(revoked).toEqual([]);
 	});
+
+	it('lists a token issued while the user left and came back to the account', async () => {
+		let issued = false;
+		server.use(
+			http.get('/service-accounts', ({ response }) => response(200).json([account, other])),
+			http.get('/auth/providers', ({ response }) => response(200).json([])),
+			http.get('/workspaces', ({ response }) => response(200).json([makeWorkspace()])),
+			http.get('/service-accounts/{id}/tokens', ({ params, response }) =>
+				response(200).json(
+					params.id === account.id && issued
+						? [token('00000000-0000-0000-0000-0000000005c9', 'fresh-token')]
+						: []
+				)
+			),
+			http.post('/service-accounts/{id}/tokens', async ({ response }) => {
+				await delay(200);
+				issued = true;
+				return response(201).json({
+					...token('00000000-0000-0000-0000-0000000005c9', 'fresh-token'),
+					secret: 'bal_secret'
+				});
+			})
+		);
+		renderPage(ServiceAccountsPage, { me: makeMe() });
+		await manage('Reporting bot');
+		await fireEvent.input(await screen.findByLabelText('Token name'), {
+			target: { value: 'fresh-token' }
+		});
+		await fireEvent.click(screen.getByRole('button', { name: 'Issue token' }));
+
+		// Away and back before the request finishes.
+		await manage('Billing bot');
+		await manage('Reporting bot');
+
+		expect(await screen.findByText('bal_secret')).toBeTruthy();
+		await waitFor(() => expect(screen.getAllByText(/fresh-token/).length).toBeGreaterThan(0));
+	});
 });
