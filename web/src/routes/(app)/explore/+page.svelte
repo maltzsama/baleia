@@ -387,7 +387,11 @@
 
 	const loads = createLatest();
 
-	async function load(useShareLink: boolean) {
+	// The share link is read once per workspace; a failed first load keeps it for
+	// the retry, and a workspace switch drops it.
+	let shareLinkPending = true;
+
+	async function load() {
 		const id = workspaceId;
 		if (!id) return;
 		const current = loads.begin();
@@ -400,7 +404,8 @@
 			models = next;
 			// A share link names a model of the workspace it was made in; after a
 			// switch it does not apply (#1226).
-			const shared = useShareLink ? decodeShare(page.url.searchParams.get('q')) : null;
+			const shared = shareLinkPending ? decodeShare(page.url.searchParams.get('q')) : null;
+			shareLinkPending = false;
 			if (shared && models.some((model) => model.slug === shared.model)) {
 				query = shared;
 				filterText = (shared.filters ?? []).map((f) => (f.values ?? []).join(', '));
@@ -441,7 +446,8 @@
 			loadError = '';
 			void goto(resolve('/explore'), { replaceState: true, keepFocus: true, noScroll: true });
 		}
-		if (id) void load(!switched);
+		if (switched) shareLinkPending = false;
+		if (id) void load();
 		else loading = true;
 	});
 
@@ -519,7 +525,7 @@
 		</div>
 
 		{#if loadError}
-			<ErrorState title={m.explore_load_failed()} message={loadError} onretry={() => load(false)} />
+			<ErrorState title={m.explore_load_failed()} message={loadError} onretry={load} />
 		{:else if loading}
 			<Skeleton class="h-24 w-full" />
 		{:else if models.length === 0}

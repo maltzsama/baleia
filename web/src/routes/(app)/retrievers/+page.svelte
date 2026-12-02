@@ -36,6 +36,8 @@
 	let deleteOpen = $state(false);
 
 	const latest = createLatest();
+	// Counts workspace visits; a completion from an earlier visit is ignored.
+	let visits = 0;
 
 	async function load() {
 		const id = workspaceId;
@@ -84,9 +86,11 @@
 		if (!deleting) return;
 		const target = deleting;
 		const id = workspaceId;
+		const visit = visits;
 		await deleteRetriever(id, target.id);
-		// The user may have switched workspace while it deleted.
-		if (id !== workspaceId) return;
+		// The user may have left this workspace (and even come back to it) while
+		// it deleted: that visit's dialog is gone.
+		if (visit !== visits) return;
 		retrievers = retrievers.filter((item) => item.id !== target.id);
 		deleting = null;
 		toasts.success(m.retrievers_retriever_removed());
@@ -96,17 +100,22 @@
 
 	// A retriever, a pending delete or a busy row of the previous workspace must
 	// not act on this one (#1226).
-	watchWorkspace((id) => {
-		latest.cancel();
-		retrievers = [];
-		error = '';
-		busyId = '';
-		deleting = null;
-		deleteOpen = false;
-		if (!enabled) loading = false;
-		else if (id) void load();
-		else loading = true;
-	});
+	watchWorkspace(
+		(id) => {
+			latest.cancel();
+			visits++;
+			retrievers = [];
+			error = '';
+			busyId = '';
+			deleting = null;
+			deleteOpen = false;
+			if (!enabled) loading = false;
+			else if (id) void load();
+			else loading = true;
+			// The feature flag arrives with /auth/me, maybe after the workspace.
+		},
+		() => enabled
+	);
 </script>
 
 <div class="flex-1 overflow-y-auto p-7">

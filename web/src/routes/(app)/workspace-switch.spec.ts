@@ -199,4 +199,35 @@ describe('workspace switch (#1226)', () => {
 		expect(await screen.findByText('retriever-b')).toBeTruthy();
 		expect(screen.queryByText('retriever-a')).toBeNull();
 	});
+
+	it('retrievers: loads when the feature flag arrives after the workspace', async () => {
+		authStore.set(makeMe({ features: { retrievers: false } } as never));
+		server.use(
+			http.get('/workspaces/{id}/retrievers', ({ response }) =>
+				response(200).json([
+					{
+						id: '00000000-0000-0000-0000-0000000000f1',
+						name: 'late-flag',
+						workspace_id: A,
+						definition_sql: 'SELECT 1',
+						dest_catalog: 'lake',
+						dest_namespace: 'public',
+						dest_table: 't',
+						cron_schedule: '0 * * * *',
+						refresh_type: 'full',
+						status: 'active',
+						created_at: '2026-01-01T00:00:00Z',
+						updated_at: '2026-01-01T00:00:00Z'
+					} as never
+				])
+			)
+		);
+		render(RetrieversPage);
+		await delay(50);
+		expect(screen.queryByText('late-flag')).toBeNull();
+
+		authStore.set(makeMe({ features: { retrievers: true } } as never));
+
+		expect(await screen.findByText('late-flag')).toBeTruthy();
+	});
 });

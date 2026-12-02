@@ -46,6 +46,9 @@ describe('monitoring when the engine changes (#1234)', () => {
 			http.get('/engines/{id}/monitoring/cluster', ({ response }) =>
 				response(200).json({ series: [] })
 			),
+			http.get('/engines/{id}/queues', ({ params, response }) =>
+				response(200).json({ engine_id: String(params.id), classes: [] })
+			),
 			mswHttp.get(
 				'/api/v1/engines/:id/monitoring/events',
 				() =>
