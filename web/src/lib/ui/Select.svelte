@@ -53,6 +53,6 @@
 		{/each}
 	</select>
 	{#if error}
-		<p id={errorId} class="text-[11px] text-danger">{error}</p>
+		<p id={errorId} class="text-[11px] text-danger" role="alert">{error}</p>
 	{/if}
 </div>

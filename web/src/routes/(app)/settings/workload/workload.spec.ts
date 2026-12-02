@@ -318,7 +318,11 @@ describe('workload rule form (#1228)', () => {
 		expect(
 			await within(dialog).findAllByText('Enter a whole number of 1 or more, or leave it empty.')
 		).toHaveLength(2);
-		expect(within(dialog).getByRole('alert').textContent).toContain('Fix the highlighted fields');
+		expect(
+			within(dialog)
+				.getAllByRole('alert')
+				.some((alert) => alert.textContent?.includes('Fix the highlighted fields'))
+		).toBe(true);
 		expect(created).toHaveLength(0);
 	});
 

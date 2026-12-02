@@ -392,4 +392,41 @@ describe('governance by object', () => {
 			template: 'sha256'
 		});
 	});
+
+	// #1229: Save explains what blocks it instead of staying disabled.
+	it('shows the allowed name format and what is missing when Save is pressed', async () => {
+		mockCatalog();
+		const created = vi.fn();
+		server.use(
+			http.post('/catalogs/{id}/data-policies', async ({ request, response }) => {
+				created(await request.json());
+				return response(201).json(makeDataPolicy());
+			})
+		);
+		renderPage(GovernancePage, { me: admin() });
+		await fireEvent.click(
+			await screen.findByRole('button', { name: 'Add policy to sales.customers' })
+		);
+		const form = within(await screen.findByRole('dialog', { name: 'New data policy' }));
+		const format =
+			'Use lowercase letters, digits, hyphens or underscores, starting with a letter or digit, up to 64 characters.';
+		const name = form.getByLabelText('Name') as HTMLInputElement;
+		// The rule is next to the field before anything is typed.
+		expect(form.getByText(format)).toBeTruthy();
+
+		await fireEvent.input(name, { target: { value: 'EU Only' } });
+		const save = form.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+		expect(save.disabled).toBe(false);
+		await fireEvent.click(save);
+
+		await waitFor(() => expect(document.activeElement).toBe(name));
+		expect(name.getAttribute('aria-invalid')).toBe('true');
+		expect(form.getAllByRole('alert').some((alert) => alert.textContent === format)).toBe(true);
+		expect(form.getByText('A policy needs at least one subject.')).toBeTruthy();
+		expect(form.getByLabelText('Expression').getAttribute('aria-invalid')).toBe('true');
+		expect(created).not.toHaveBeenCalled();
+
+		await fireEvent.input(name, { target: { value: 'eu-only' } });
+		await waitFor(() => expect(name.getAttribute('aria-invalid')).toBeNull());
+	});
 });

@@ -14,6 +14,7 @@
 		required = false,
 		disabled = false,
 		error,
+		hint,
 		class: className = '',
 		oninput,
 		onkeydown
@@ -32,6 +33,8 @@
 		required?: boolean;
 		disabled?: boolean;
 		error?: string;
+		/** A rule the value must follow, shown under the field until an error replaces it. */
+		hint?: string;
 		class?: string;
 		oninput?: (event: Event) => void;
 		onkeydown?: (event: KeyboardEvent) => void;
@@ -40,6 +43,7 @@
 	const uid = $props.id();
 	const inputId = $derived(id ?? `input-${uid}`);
 	const errorId = $derived(`${inputId}-error`);
+	const hintId = $derived(`${inputId}-hint`);
 
 	const base =
 		'w-full rounded-md border bg-bg-toolbar px-2.5 text-xs text-text-main outline-none transition-shadow duration-150 placeholder:text-text-muted focus:border-primary focus:bg-bg-panel focus:shadow-[0_0_0_3px_var(--color-focus-ring)] disabled:cursor-not-allowed disabled:opacity-60';
@@ -64,9 +68,11 @@
 		aria-label={ariaLabel}
 		aria-labelledby={ariaLabelledby}
 		aria-invalid={error ? 'true' : undefined}
-		aria-describedby={error ? errorId : undefined}
+		aria-describedby={error ? errorId : hint ? hintId : undefined}
 	/>
 	{#if error}
-		<p id={errorId} class="text-[11px] text-danger">{error}</p>
+		<p id={errorId} class="text-[11px] text-danger" role="alert">{error}</p>
+	{:else if hint}
+		<p id={hintId} class="text-[11px] text-text-muted">{hint}</p>
 	{/if}
 </div>

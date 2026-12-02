@@ -10,7 +10,8 @@ import {
 	makeBindingSupport,
 	makeCatalog,
 	makeCatalogBinding,
-	makeEngine
+	makeEngine,
+	makeWorkspace
 } from '../../../../test/factories';
 import { renderPage } from '../../../../test/render';
 import { http, server } from '../../../../test/server';
@@ -18,6 +19,7 @@ import CatalogDetailPage from './+page.svelte';
 
 const OLD = '00000000-0000-0000-0000-0000000000e2';
 const CURRENT = '00000000-0000-0000-0000-0000000000e9';
+const WORKSPACE = '00000000-0000-0000-0000-000000000001';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$app/state', async () => {
@@ -720,4 +722,40 @@ it('reports a rejected pending access action and re-enables it', async () => {
 	);
 	expect(screen.getByText('First workspace')).toBeTruthy();
 	expect(approve.disabled).toBe(false);
+});
+
+// #1229: Grant says what is missing instead of doing nothing.
+it('asks for a workspace when Grant is pressed without one, then grants the chosen one', async () => {
+	page.url.search = '?tab=access';
+	const granted: unknown[] = [];
+	server.use(
+		http.get('/workspaces', ({ response }) =>
+			response(200).json([makeWorkspace({ id: WORKSPACE, name: 'Analytics' })])
+		),
+		http.post('/workspaces/{id}/catalog-access', async ({ request, response }) => {
+			granted.push(await request.json());
+			return response(201).json({} as never);
+		})
+	);
+	renderPage(CatalogDetailPage);
+	// The pending-access refresh disables Grant while it runs.
+	const open = await screen.findByRole<HTMLButtonElement>('button', { name: 'Grant access' });
+	await waitFor(() => expect(open.disabled).toBe(false));
+	await fireEvent.click(open);
+	const dialog = await screen.findByRole('dialog');
+	const select = within(dialog).getByLabelText('Workspace') as HTMLSelectElement;
+	expect(within(dialog).getByRole('option', { name: 'Choose a workspace' })).toBeTruthy();
+
+	const grant = within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Grant' });
+	await waitFor(() => expect(grant.disabled).toBe(false));
+	await fireEvent.click(grant);
+	expect((await within(dialog).findByRole('alert')).textContent).toBe('Choose an option.');
+	expect(select.getAttribute('aria-invalid')).toBe('true');
+	await waitFor(() => expect(document.activeElement).toBe(select));
+	expect(granted).toHaveLength(0);
+
+	await fireEvent.change(select, { target: { value: WORKSPACE } });
+	expect(within(dialog).queryByRole('alert')).toBeNull();
+	await fireEvent.click(grant);
+	await waitFor(() => expect(granted).toEqual([{ catalog_id: OLD }]));
 });

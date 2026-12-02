@@ -101,3 +101,56 @@ describe('RetrieverForm', () => {
 		expect(screen.getByText('Valid on the destination')).toBeTruthy();
 	});
 });
+
+// #1229: Create says what is missing and moves focus to the first field.
+describe('RetrieverForm required fields (#1229)', () => {
+	beforeEach(() => {
+		workspaceStore.select(makeWorkspace({ id: WS }));
+		server.use(
+			http.get('/workspaces', ({ response }) => response(200).json([makeWorkspace({ id: WS })])),
+			http.get('/workspaces/{id}/retrievers/destinations', ({ response }) =>
+				response(200).json([destination()])
+			),
+			http.post('/cron/preview', ({ response }) =>
+				response(200).json({ valid: true, next: [], min_interval_ok: true })
+			)
+		);
+	});
+
+	it('marks each empty required field and focuses the first', async () => {
+		let created = 0;
+		server.use(
+			http.post('/workspaces/{id}/retrievers', ({ response }) => {
+				created += 1;
+				return response(201).json({} as never);
+			})
+		);
+		render(RetrieverForm, { props: { ondone: vi.fn() } });
+		const create = await screen.findByRole('button', { name: 'Create retriever' });
+		expect(screen.queryByRole('alert')).toBeNull();
+
+		await fireEvent.click(create);
+
+		const name = screen.getByLabelText('Name *');
+		await waitFor(() => expect(document.activeElement).toBe(name));
+		expect(name.getAttribute('aria-invalid')).toBe('true');
+		for (const label of ['Namespace', 'Table']) {
+			expect(screen.getByLabelText(new RegExp('^' + label)).getAttribute('aria-invalid')).toBe(
+				'true'
+			);
+		}
+		expect(screen.getAllByText('This field is required.').length).toBeGreaterThanOrEqual(3);
+		expect(created).toBe(0);
+	});
+
+	it('clears a mark as soon as its field is filled', async () => {
+		render(RetrieverForm, { props: { ondone: vi.fn() } });
+		await fireEvent.click(await screen.findByRole('button', { name: 'Create retriever' }));
+		const name = screen.getByLabelText('Name *');
+		await waitFor(() => expect(name.getAttribute('aria-invalid')).toBe('true'));
+
+		await fireEvent.input(name, { target: { value: 'daily-orders' } });
+
+		await waitFor(() => expect(name.getAttribute('aria-invalid')).toBeNull());
+	});
+});
