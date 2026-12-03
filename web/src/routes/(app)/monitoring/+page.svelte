@@ -107,6 +107,10 @@
 		}
 	} satisfies UrlSpec;
 	const initial = readUrlState(page.url, VIEW);
+	// Everyone's queries are for those allowed to see them, whatever a link says.
+	const scopeFor = (value: string) =>
+		value === 'all' && canGlobal(authStore.user, 'view_all_queries') ? 'all' : 'mine';
+	const initialScope = scopeFor(initial.scope);
 
 	let engines = $state<MonitoringEngine[]>([]);
 	let engineId = $state(initial.engine);
@@ -177,6 +181,20 @@
 	const catalogsReq = createLatest();
 	const healthReq = createLatest();
 
+	// The filters the lists on screen were read with. Text typed in a field and
+	// not applied yet is not in the URL: a change of tab or engine writes these.
+	const shown = {
+		scope: initialScope,
+		state: initial.state,
+		q: initial.q,
+		sort: initial.sort,
+		namespace: initial.namespace,
+		needs: initial.needs,
+		maxScore: initial.maxScore,
+		trigger: initial.trigger,
+		operation: initial.operation
+	};
+
 	// What the page has applied goes into the URL: the engine and the tab add a
 	// history entry (Back returns to the previous view); filters replace it.
 	function writeUrl(push = false) {
@@ -186,16 +204,8 @@
 				tab,
 				range: windowPreset,
 				window: windowPreset === 'custom' ? customWindow.trim() : '',
-				scope,
-				state: queryState,
-				q: queryText.trim(),
-				sort: querySort,
-				catalog: catalogId,
-				namespace: healthNamespace.trim(),
-				needs,
-				maxScore: maxScore.trim(),
-				trigger: runTrigger,
-				operation: runOperation
+				...shown,
+				catalog: catalogId
 			},
 			{ push }
 		);
@@ -206,35 +216,48 @@
 		tab = next.tab as typeof tab;
 		windowPreset = next.range;
 		customWindow = next.window || '90m';
-		scope = next.scope === 'all' && canGlobal(authStore.user, 'view_all_queries') ? 'all' : 'mine';
+		scope = scopeFor(next.scope);
+		Object.assign(shown, next, { scope });
 		queryState = next.state;
 		queryText = next.q;
 		querySort = next.sort as typeof querySort;
-		if (next.catalog && (catalogs.length === 0 || catalogs.some((c) => c.id === next.catalog))) {
-			catalogId = next.catalog;
-		}
+		// The catalog of the link, or the first one, as when the page opens.
+		if (catalogs.length === 0) catalogId = next.catalog;
+		else catalogId = catalogs.some((c) => c.id === next.catalog) ? next.catalog : catalogs[0].id;
 		healthNamespace = next.namespace;
 		needs = next.needs;
 		maxScore = next.maxScore;
 		runTrigger = next.trigger;
 		runOperation = next.operation;
 		applied = null;
-		if (next.engine && next.engine !== engineId && engines.some((e) => e.id === next.engine)) {
-			selectEngine(next.engine);
-		} else {
-			void loadActive();
-		}
+		// The engine of the link, or the first one, as when the page opens.
+		const wanted = engines.some((e) => e.id === next.engine) ? next.engine : (engines[0]?.id ?? '');
+		if (wanted && wanted !== engineId) selectEngine(wanted);
+		else void loadActive();
 	}
 
 	const urlState = useUrlState(VIEW, applyUrl);
 
 	// The filters the user applies: read again, and written to the URL.
 	function applyQueryFilters() {
+		Object.assign(shown, {
+			scope,
+			state: queryState,
+			q: queryText.trim(),
+			sort: querySort
+		});
 		void loadQueries({ reset: true });
 		writeUrl();
 	}
 
 	function applyHealthFilters() {
+		Object.assign(shown, {
+			namespace: healthNamespace.trim(),
+			needs,
+			maxScore: maxScore.trim(),
+			trigger: runTrigger,
+			operation: runOperation
+		});
 		void loadHealth();
 		writeUrl();
 	}
@@ -328,6 +351,10 @@
 		return used === null ? '—' : `${used}%`;
 	}
 
+	const workerUnit = (count: number) =>
+		// Only the word: the chart writes the number before it.
+		plural(count, m.monitoring_workers_unit_one, m.monitoring_workers_unit_other);
+
 	// Memory and workers have their own value axes and the same instants as the
 	// queries chart (#1266).
 	const timeline = $derived(cluster ? clusterTimeline(cluster.series) : []);
@@ -342,10 +369,7 @@
 	let queriesLoading = $state(false);
 	let queriesError = $state('');
 	let exportingQueries = $state(false);
-	// Everyone's queries are for those allowed to see them, whatever a link says.
-	let scope = $state(
-		initial.scope === 'all' && canGlobal(authStore.user, 'view_all_queries') ? 'all' : 'mine'
-	);
+	let scope = $state(initialScope);
 	let queryState = $state(initial.state);
 	let queryText = $state(initial.q);
 	let querySort = $state(initial.sort as 'created' | 'elapsed' | 'cpu' | 'memory');
@@ -1115,6 +1139,8 @@
 		healthError = '';
 		healthLoading = false;
 		healthNamespace = '';
+		shown.namespace = '';
+		writeUrl();
 		maintainOpen = false;
 		maintainTarget = null;
 		dueOpen = false;
@@ -1390,7 +1416,7 @@
 					{timeline}
 					title={m.monitoring_workers_chart_title()}
 					yLabel={m.monitoring_workers_axis()}
-					unit={m.monitoring_workers_chart_unit()}
+					unit={workerUnit}
 				/>
 			{/if}
 		{:else if tab === 'queries'}

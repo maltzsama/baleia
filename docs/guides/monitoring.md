@@ -17,7 +17,7 @@ The queries on the engine, filterable by state and text, with their detail: SQL,
 
 ## Links
 
-The view is in the address: engine, tab, time range and the filters you applied, so a reload or a shared link opens the same view and Back and Forward walk through it. The same holds for the connection, engine, metric, model, docs, content search, trash and audit lists. Typing in a search replaces the entry instead of adding one per character. A value a link carries that does not exist (or that you may not use, such as everyone's queries) is ignored. Only non-sensitive filters are written; the audit link carries the actor and request id you filtered by, and never an event's contents.
+The view is in the address: engine, tab, time range and the filters you applied, so a reload or a shared link opens the same view and Back and Forward walk through it. The same holds for the connection, engine, metric, model, docs, content search, trash and audit lists. Typing in a list's search replaces the entry instead of adding one per character; on Monitoring, a search is saved in the address when you apply it with Enter or Search, and applying it replaces the current entry. A value a link carries that does not exist (or that you may not use, such as everyone's queries) is ignored. Only non-sensitive filters are written; the audit link carries the actor and request id you filtered by, and never an event's contents.
 
 ## Table health
 
@@ -28,6 +28,7 @@ A **Glue** catalog bound with the Iceberg connector is listed too. Glue tells Ba
 A **Hive Metastore** catalog bound with the Iceberg connector is listed the same way. Baleia does not read a Hive Metastore directly, so it takes the catalog's tables from its metadata snapshot, which the metadata sync reads through the same engine: the engine lists the metastore's Hive and Delta Lake tables there too, but gives columns only to its Iceberg tables, and only those are read. A table created after the last sync gets health once the next sync has seen it. The binding, the read-only session and the table limit are the same as for Glue.
 
 A catalog is marked **read-only** when its connection kind promises no writes (Unity) or an administrator asserted its credentials are read-only. Baleia still analyzes its tables, but the maintenance buttons are disabled and no run, manual or automatic, starts on it. For each table it shows:
+
 - **Size and files:** snapshots, data and delete files, size and commits per hour.
 - **Freshness:** the oldest snapshot.
 - **Maintenance:** what is due, its mode and the last maintenance.
@@ -40,24 +41,25 @@ Iceberg tables need upkeep: small files pile up, snapshots accumulate, and faile
 
 ### Mode
 
-| Mode | What rounds do |
-|---|---|
-| Managed | Run the operations that are due on this table |
-| Off | Skip the table; **Run now** still works |
+| Mode                 | What rounds do                                                                             |
+| -------------------- | ------------------------------------------------------------------------------------------ |
+| Managed              | Run the operations that are due on this table                                              |
+| Off                  | Skip the table; **Run now** still works                                                    |
 | Maintained elsewhere | Never run anything: another system maintains the table, and Baleia only reports its health |
 
 The **writer commit interval** tells Baleia how often the table's writer commits. Operations that delete files keep a margin above it, so they never race a write in progress.
 
 ### Operations
 
-| Operation | What it does | Triggers |
-|---|---|---|
-| Optimize | Rewrites small files and folds in delete files | share of small files; number of delete files (Iceberg v2) |
-| Optimize manifests | Rewrites the manifest files | number of manifests |
-| Expire snapshots | Drops old snapshots; time travel to them stops working | number of snapshots; age of the oldest |
-| Remove orphan files | Deletes files no snapshot references | none: it runs when its maximum interval passes |
+| Operation           | What it does                                           | Triggers                                                  |
+| ------------------- | ------------------------------------------------------ | --------------------------------------------------------- |
+| Optimize            | Rewrites small files and folds in delete files         | share of small files; number of delete files (Iceberg v2) |
+| Optimize manifests  | Rewrites the manifest files                            | number of manifests                                       |
+| Expire snapshots    | Drops old snapshots; time travel to them stops working | number of snapshots; age of the oldest                    |
+| Remove orphan files | Deletes files no snapshot references                   | none: it runs when its maximum interval passes            |
 
 Each operation also has:
+
 - **Schedule:** a minimum interval (do not run more often), an optional maximum interval (run at least this often, even without a trigger), an optional time window and a timeout.
 - **Conflict behavior:** what to do on a commit conflict, either retry with backoff (30 s, 2 min, 5 min) or give up and report.
 - **Its own parameters:**
@@ -70,6 +72,7 @@ New parameters start from what the table already declares in its Iceberg propert
 ### Rounds
 
 After each health pass, a round runs **at most one operation per table**:
+
 1. Operations past their maximum interval go first.
 2. Then come the triggered ones, in priority order: optimize, optimize manifests, expire snapshots, remove orphan files.
 

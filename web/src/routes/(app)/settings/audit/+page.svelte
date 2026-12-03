@@ -48,8 +48,10 @@
 	// A window the page does not offer reads as the default.
 	const rangeFrom = (value: string | null) =>
 		ranges.some((option) => option.value === value) ? (value as string) : DEFAULT_RANGE;
-	// Bounded, so a link cannot carry a novel in an identifier.
-	const idFrom = (value: string | null) => (value ?? '').slice(0, 128);
+	// Bounded, so a link cannot carry a novel in an identifier: one longer than
+	// this is not written to the URL and reads as none from it.
+	const ID_MAX = 128;
+	const idFrom = (value: string | null) => (value && value.length <= ID_MAX ? value : '');
 
 	let range = $state(DEFAULT_RANGE);
 	let actorId = $state('');
@@ -98,16 +100,18 @@
 	}
 
 	// The filters in the URL; the other parameters (such as ws) stay (#1235).
+	// It writes what the table on screen was loaded with, never what is being
+	// typed since.
 	function syncUrl() {
 		const target = withParams(page.url, {
 			// The default window is not written, so a bare URL stays bare.
-			range: range === DEFAULT_RANGE ? '' : range,
-			actor_id: isAdmin ? actorId.trim() : '',
-			request_id: requestId.trim(),
-			resource_type: resourceType,
-			resource_id: resourceId,
-			action,
-			outcome
+			range: applied.range === DEFAULT_RANGE ? '' : applied.range,
+			actor_id: isAdmin ? applied.actorId : '',
+			request_id: applied.requestId,
+			resource_type: applied.resourceType,
+			resource_id: applied.resourceId,
+			action: applied.action,
+			outcome: applied.outcome
 		});
 		// The pathname is the current one, so resolve() cannot type it.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
@@ -160,8 +164,8 @@
 		moreLatest.cancel();
 		applied = {
 			range,
-			actorId: actorId.trim(),
-			requestId: requestId.trim(),
+			actorId: idFrom(actorId.trim()),
+			requestId: idFrom(requestId.trim()),
 			resourceType,
 			resourceId,
 			action,

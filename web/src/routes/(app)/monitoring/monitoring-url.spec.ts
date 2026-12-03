@@ -131,6 +131,28 @@ describe('monitoring view in the URL (#1265)', () => {
 		expect(testPage.url.search).toBe('');
 	});
 
+	it('writes what was applied, not text typed since', async () => {
+		setTestUrl('/monitoring?tab=queries&q=orders');
+		render(MonitoringPage);
+		await waitFor(() => expect(seen.length).toBeGreaterThan(0));
+		await fireEvent.input(await screen.findByLabelText('SQL contains'), {
+			target: { value: 'customers' }
+		});
+		await fireEvent.click(screen.getByRole('tab', { name: 'Iceberg health' }));
+		await waitFor(() => expect(testPage.url.searchParams.get('tab')).toBe('tables'));
+		expect(testPage.url.searchParams.get('q')).toBe('orders');
+	});
+
+	it('returns to the first engine when Back leaves the URL without one', async () => {
+		setTestUrl(`/monitoring?engine=${B}`);
+		render(MonitoringPage);
+		const select = (await screen.findByLabelText('Engine')) as HTMLSelectElement;
+		await waitFor(() => expect(select.value).toBe(B));
+
+		setTestUrl('/monitoring');
+		await waitFor(() => expect(select.value).toBe(A));
+	});
+
 	it('does not show everyone to someone who may not see it', async () => {
 		authStore.set(makeMe({ global_actions: [] }));
 		setTestUrl('/monitoring?tab=queries&scope=all');

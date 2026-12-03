@@ -207,6 +207,28 @@ describe('audit page', () => {
 		expect(String(nav.goto.mock.calls.at(-1)![0])).not.toContain('range=');
 	});
 
+	it('does not truncate a request id the URL cannot carry', async () => {
+		const long = 'r'.repeat(200);
+		const asked: (string | null)[] = [];
+		server.use(
+			http.get('/audit/events', ({ request, response }) => {
+				asked.push(new URL(request.url).searchParams.get('request_id'));
+				return response(200).json({ items: [event()], next_cursor: null });
+			})
+		);
+		render(AuditPage);
+		await screen.findByText('Ada Lovelace');
+		await fireEvent.input(screen.getByLabelText('Request id'), { target: { value: long } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+		await waitFor(() => expect(asked.at(-1)).toBe(long));
+		const loads = asked.length;
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		// The long id is kept and sent whole, and is not written to the URL.
+		expect(asked).toHaveLength(loads);
+		expect((screen.getByLabelText('Request id') as HTMLInputElement).value).toBe(long);
+		expect(String(nav.goto.mock.calls.at(-1)?.[0])).not.toContain('request_id');
+	});
+
 	it('falls back to the default window for one it does not offer', async () => {
 		setTestUrl('/settings/audit?range=forever');
 		render(AuditPage);
