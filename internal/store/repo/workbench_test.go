@@ -676,6 +676,8 @@ func TestExecutionHistoryByTable(t *testing.T) {
 
 	run := func(sql string, refs ...[2]string) db.QueryExecution {
 		t.Helper()
+		// The history orders by start time: keep each run's apart.
+		time.Sleep(5 * time.Millisecond)
 		exec, err := f.r.CreateQueryExecution(ctx, db.CreateQueryExecutionParams{
 			WorkspaceID: f.wsID(), UserID: f.ownerID(), Status: "finished", Sql: sql, EngineID: f.engineID(), TargetCatalogID: f.catalogID(),
 		})
