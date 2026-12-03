@@ -11,13 +11,17 @@ import { http, server } from '../../test/server';
 import { makeSavedQuery, makeSpace, makeTableDetail, makeWorkspace } from '../../test/factories';
 import { formatKeys } from '$lib/util/keys';
 import { toasts } from '$lib/ui/toast.svelte';
-import { formatSQL, SqlToolLoadError } from '$lib/workbench/sqlingo';
+import { formatSQL, SqlToolLoadError, statementSpans } from '$lib/workbench/sqlingo';
 import QueryEditor from './QueryEditor.svelte';
 import RightSidebar from './RightSidebar.svelte';
 
 vi.mock('$lib/workbench/sqlingo', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('$lib/workbench/sqlingo')>();
-	return { ...actual, formatSQL: vi.fn(actual.formatSQL) };
+	return {
+		...actual,
+		formatSQL: vi.fn(actual.formatSQL),
+		statementSpans: vi.fn(actual.statementSpans)
+	};
 });
 
 vi.mock('$lib/workbench/drafts', async (importOriginal) => ({
@@ -34,10 +38,17 @@ const CATALOG = '00000000-0000-0000-0000-0000000000c1';
 const EXECUTION = '00000000-0000-0000-0000-0000000000e1';
 
 class FakeWebSocket {
+	static instances: FakeWebSocket[] = [];
 	onmessage: ((event: MessageEvent) => void) | null = null;
 	onerror: (() => void) | null = null;
-	constructor(readonly url: string) {}
+	constructor(readonly url: string) {
+		FakeWebSocket.instances.push(this);
+	}
 	close() {}
+	// What the server would send.
+	push(event: unknown) {
+		this.onmessage?.({ data: JSON.stringify(event) } as MessageEvent);
+	}
 }
 
 function mockWorkbench() {
@@ -131,6 +142,7 @@ describe('QueryEditor', () => {
 		clearMetadataCache();
 		localStorage.clear();
 		editor.resetTabs();
+		FakeWebSocket.instances = [];
 		vi.stubGlobal('WebSocket', FakeWebSocket);
 	});
 
@@ -1202,5 +1214,335 @@ describe('QueryEditor', () => {
 			});
 			expect(toasts.items).toHaveLength(0);
 		});
+	});
+});
+
+// #1204: an engine error is underlined where the engine says it is, and the run
+// panel offers to jump there.
+describe('QueryEditor error position (#1204)', () => {
+	const SCRIPT = 'SELECT 1;\nSELECT regionn\nFROM t';
+
+	beforeEach(() => {
+		clearEnginesCache();
+		clearMetadataCache();
+		localStorage.clear();
+		editor.resetTabs();
+		FakeWebSocket.instances = [];
+		vi.stubGlobal('WebSocket', FakeWebSocket);
+	});
+
+	function statement(position: number, sql: string, extra: Record<string, unknown> = {}) {
+		return {
+			id: `s${position}`,
+			execution_id: EXECUTION,
+			position,
+			sql,
+			status: 'finished',
+			...extra
+		};
+	}
+
+	// The server's answer to a run that failed at the second statement.
+	function failedAt(sql: string, line: number | null, column: number | null) {
+		return {
+			type: 'snapshot',
+			execution_id: EXECUTION,
+			seq: 1,
+			ts: '2026-01-01T00:00:01Z',
+			execution: {
+				id: EXECUTION,
+				workspace_id: WS,
+				status: 'failed',
+				sql: SCRIPT,
+				read_only: false
+			},
+			statements: [
+				statement(1, 'SELECT 1;'),
+				statement(2, sql, {
+					status: 'failed',
+					error_code: 'not_found',
+					error_message: "not_found: line 1:8: Column 'regionn' cannot be resolved",
+					...(line === null ? {} : { error_line: line, error_column: column })
+				})
+			]
+		};
+	}
+
+	async function runAndFail(event: unknown) {
+		mockWorkbench();
+		server.use(
+			http.post('/workspaces/{id}/executions', ({ response }) =>
+				response(202).json({
+					id: EXECUTION,
+					workspace_id: WS,
+					status: 'running',
+					sql: SCRIPT,
+					started_at: '2026-01-01T00:00:00Z'
+				})
+			)
+		);
+		editor.updateSql(editor.activeId, SCRIPT);
+		render(QueryEditor);
+		await screen.findByText('trino · trino');
+		await runWholeScript();
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+		FakeWebSocket.instances[0].push(event);
+	}
+
+	const marked = () => document.querySelector('.cm-engine-error');
+	const view = () => EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement)!;
+
+	it('underlines the token the engine points at, in a later statement of a script', async () => {
+		await runAndFail(failedAt('SELECT regionn\nFROM t', 1, 8));
+
+		await waitFor(() => expect(marked()).not.toBeNull());
+		expect(marked()!.textContent).toBe('regionn');
+		expect(marked()!.getAttribute('title')).toContain("Column 'regionn' cannot be resolved");
+		expect(screen.getByRole('button', { name: 'Go to line 2, column 8' })).toBeTruthy();
+	});
+
+	it('moves the cursor to the error from the run panel', async () => {
+		await runAndFail(failedAt('SELECT regionn\nFROM t', 1, 8));
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Go to line 2, column 8' }));
+
+		const { from, to } = view().state.selection.main;
+		expect(view().state.doc.sliceString(from, to)).toBe('regionn');
+		expect(view().hasFocus).toBe(true);
+	});
+
+	it('marks the statement run alone when only the one at the cursor is sent', async () => {
+		mockWorkbench();
+		server.use(
+			http.post('/workspaces/{id}/executions', ({ response }) =>
+				response(202).json({
+					id: EXECUTION,
+					workspace_id: WS,
+					status: 'running',
+					sql: 'SELECT regionn\nFROM t',
+					started_at: '2026-01-01T00:00:00Z'
+				})
+			)
+		);
+		editor.updateSql(editor.activeId, SCRIPT);
+		render(QueryEditor);
+		await screen.findByText('trino · trino');
+		view().dispatch({ selection: { anchor: 14 } });
+		await fireEvent.click(screen.getByTestId('run-current'));
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1), { timeout: 5000 });
+
+		FakeWebSocket.instances[0].push({
+			...failedAt('SELECT regionn\nFROM t', 1, 8),
+			statements: [
+				statement(1, 'SELECT regionn\nFROM t', {
+					status: 'failed',
+					error_code: 'not_found',
+					error_message: 'not_found: m',
+					error_line: 1,
+					error_column: 8
+				})
+			]
+		});
+
+		await waitFor(() => expect(marked()).not.toBeNull());
+		expect(marked()!.textContent).toBe('regionn');
+		expect(screen.getByRole('button', { name: 'Go to line 2, column 8' })).toBeTruthy();
+	});
+
+	it('marks inside a selection that was run, after the text before it', async () => {
+		mockWorkbench();
+		server.use(
+			http.post('/workspaces/{id}/executions', ({ response }) =>
+				response(202).json({
+					id: EXECUTION,
+					workspace_id: WS,
+					status: 'running',
+					sql: 'SELECT regionn\nFROM t',
+					started_at: '2026-01-01T00:00:00Z'
+				})
+			)
+		);
+		editor.updateSql(editor.activeId, SCRIPT);
+		render(QueryEditor);
+		await screen.findByText('trino · trino');
+		// The selection starts on the second statement and begins with a blank.
+		view().dispatch({ selection: { anchor: 9, head: SCRIPT.length } });
+		await fireEvent.click(screen.getByTestId('run-current'));
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1), { timeout: 5000 });
+
+		FakeWebSocket.instances[0].push({
+			...failedAt('SELECT regionn\nFROM t', 1, 8),
+			statements: [
+				statement(1, 'SELECT regionn\nFROM t', {
+					status: 'failed',
+					error_code: 'not_found',
+					error_message: 'not_found: m',
+					error_line: 1,
+					error_column: 8
+				})
+			]
+		});
+
+		await waitFor(() => expect(marked()).not.toBeNull());
+		expect(marked()!.textContent).toBe('regionn');
+	});
+
+	it('clears the mark and the jump when the text is edited', async () => {
+		await runAndFail(failedAt('SELECT regionn\nFROM t', 1, 8));
+		await waitFor(() => expect(marked()).not.toBeNull());
+
+		view().dispatch({ changes: { from: 0, insert: '-- note\n' } });
+
+		await waitFor(() => expect(marked()).toBeNull());
+		expect(screen.queryByRole('button', { name: /Go to line/ })).toBeNull();
+	});
+
+	it('never shows the mark in another tab, and restores it when its own tab returns', async () => {
+		await runAndFail(failedAt('SELECT regionn\nFROM t', 1, 8));
+		await waitFor(() => expect(marked()).not.toBeNull());
+		const first = editor.activeId;
+
+		await fireEvent.click(screen.getByRole('button', { name: 'New tab' }));
+		await waitFor(() => expect(marked()).toBeNull());
+		expect(screen.queryByRole('button', { name: /Go to line/ })).toBeNull();
+
+		const idx = editor.tabs.findIndex((tab) => tab.id === first);
+		await fireEvent.click(screen.getAllByText(editor.tabs[idx].name)[0]);
+		await waitFor(() => expect(marked()).not.toBeNull());
+		expect(marked()!.textContent).toBe('regionn');
+	});
+
+	it('does not carry the mark to another tab holding the same text', async () => {
+		await runAndFail(failedAt('SELECT regionn\nFROM t', 1, 8));
+		await waitFor(() => expect(marked()).not.toBeNull());
+
+		await fireEvent.click(screen.getByRole('button', { name: 'New tab' }));
+		await waitFor(() => expect(marked()).toBeNull());
+		view().dispatch({ changes: { from: 0, insert: SCRIPT } });
+		await fireEvent.click(screen.getAllByText(editor.tabs[0].name)[0]);
+		await waitFor(() => expect(marked()).not.toBeNull());
+		// Both tabs are called "Untitled": the second one in the strip.
+		await fireEvent.click(screen.getAllByText(editor.tabs[1].name)[1]);
+		await waitFor(() => expect(editor.activeId).toBe(editor.tabs[1].id));
+
+		await waitFor(() => expect(marked()).toBeNull());
+	});
+
+	// A rerun sends the tab's text again: when it fails at the same place the error
+	// is placed again, not left without a mark.
+	it('places the error again when a rerun fails at the same place', async () => {
+		const RERUN = '00000000-0000-0000-0000-0000000000e2';
+		await runAndFail({
+			...failedAt('SELECT regionn\nFROM t', 1, 8),
+			statements: [
+				...failedAt('SELECT regionn\nFROM t', 1, 8).statements,
+				statement(3, 'SELECT 3;', { status: 'skipped' })
+			]
+		});
+		await waitFor(() => expect(marked()).not.toBeNull());
+		server.use(
+			http.post('/workspaces/{id}/executions', ({ response }) =>
+				response(202).json({
+					id: RERUN,
+					workspace_id: WS,
+					status: 'running',
+					sql: SCRIPT,
+					started_at: '2026-01-01T00:00:02Z'
+				})
+			)
+		);
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Re-run from statement 2' }));
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+		await waitFor(() => expect(marked()).toBeNull());
+
+		const failed = failedAt('SELECT regionn\nFROM t', 1, 8);
+		FakeWebSocket.instances[1].push({
+			...failed,
+			execution_id: RERUN,
+			execution: { ...failed.execution, id: RERUN },
+			statements: failed.statements.map((st) => ({ ...st, execution_id: RERUN }))
+		});
+
+		await waitFor(() => expect(marked()).not.toBeNull());
+		expect(marked()!.textContent).toBe('regionn');
+	});
+
+	// Run current reads the text, then splits it: an edit in between must not move
+	// the position the engine reports onto other text.
+	it('marks nothing when the text changed while the statement was being split', async () => {
+		mockWorkbench();
+		server.use(
+			http.post('/workspaces/{id}/executions', ({ response }) =>
+				response(202).json({
+					id: EXECUTION,
+					workspace_id: WS,
+					status: 'running',
+					sql: 'SELECT regionn FROM t',
+					started_at: '2026-01-01T00:00:00Z'
+				})
+			)
+		);
+		editor.updateSql(editor.activeId, 'SELECT regionn FROM t');
+		render(QueryEditor);
+		await screen.findByText('trino · trino');
+		// The edit lands in the split that Run current is waiting for, not in an
+		// earlier one the editor makes on its own.
+		const split = vi.mocked(statementSpans).getMockImplementation()!;
+		let armed = false;
+		vi.mocked(statementSpans).mockImplementation(async (...args) => {
+			const spans = await split(...args);
+			if (armed) {
+				armed = false;
+				view().dispatch({ changes: { from: 0, insert: '-- x\n' } });
+			}
+			return spans;
+		});
+		armed = true;
+
+		await fireEvent.click(screen.getByTestId('run-current'));
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1), { timeout: 5000 });
+		const splitsBefore = vi.mocked(statementSpans).mock.calls.length;
+		FakeWebSocket.instances[0].push({
+			...failedAt('SELECT regionn FROM t', 1, 8),
+			statements: [
+				statement(1, 'SELECT regionn FROM t', {
+					status: 'failed',
+					error_code: 'not_found',
+					error_message: 'not_found: m',
+					error_line: 1,
+					error_column: 8
+				})
+			]
+		});
+
+		// Placing the error splits the submitted text; wait for that to finish so
+		// "no mark" is the outcome and not a mark that has not arrived yet.
+		await waitFor(() =>
+			expect(vi.mocked(statementSpans).mock.calls.length).toBeGreaterThan(splitsBefore)
+		);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(marked()).toBeNull();
+		expect(screen.queryByRole('button', { name: /Go to line/ })).toBeNull();
+		vi.mocked(statementSpans).mockImplementation(split);
+	});
+
+	// Baleia can rewrite a statement before it runs: the position then counts in
+	// SQL the tab does not hold.
+	it('marks nothing when the statement that ran is not the one in the tab', async () => {
+		await runAndFail(failedAt('CREATE VIEW v SECURITY INVOKER AS SELECT regionn\nFROM t', 1, 38));
+
+		// The error is still said, and nothing is placed in the text.
+		expect(await screen.findByText(/Column 'regionn' cannot be resolved/)).toBeTruthy();
+		expect(marked()).toBeNull();
+		expect(screen.queryByRole('button', { name: /Go to line/ })).toBeNull();
+	});
+
+	it('leaves the error panel as it was when the engine reported no position', async () => {
+		await runAndFail(failedAt('SELECT regionn\nFROM t', null, null));
+
+		expect(await screen.findByText(/Column 'regionn' cannot be resolved/)).toBeTruthy();
+		expect(marked()).toBeNull();
+		expect(screen.queryByRole('button', { name: /Go to line/ })).toBeNull();
 	});
 });

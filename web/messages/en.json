@@ -3304,5 +3304,9 @@
 	"enum_import_error": "Error",
 	"workspace_catalogs_no_grant_response": "The server did not return the access that was granted.",
 	"retrievers_retrieverform_could_not_load_destinations": "Could not load the destinations",
-	"workspace_bi_refresh_failed": "Could not refresh the BI access; what you see may be out of date."
+	"workspace_bi_refresh_failed": "Could not refresh the BI access; what you see may be out of date.",
+	"run_runpanel_rows_affected_one": "{count} row affected",
+	"run_runpanel_rows_affected_other": "{count} rows affected",
+	"run_runpanel_go_to_error": "Go to line {line}, column {column}",
+	"editor_error_position_marker": "The engine reported an error here: {message}"
 }

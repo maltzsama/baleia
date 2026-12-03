@@ -66,7 +66,15 @@
 	import ExecutionDetails from '$lib/run/ExecutionDetails.svelte';
 	import ResultsPanel from './ResultsPanel.svelte';
 	import RunPanel from '$lib/run/RunPanel.svelte';
-	import { applyEvent, initialRunState, type RunState } from '$lib/run/reducer';
+	import {
+		applyEvent,
+		engineMessage,
+		initialRunState,
+		orderedStatements,
+		type RunState
+	} from '$lib/run/reducer';
+	import { errorMarkExtension, setErrorMark, type ErrorMark } from '$lib/workbench/errorMark';
+	import { locateError } from '$lib/workbench/errorPosition';
 	import {
 		terminalStatus,
 		subscribeExecution,
@@ -104,6 +112,35 @@
 	const runState = $derived.by(() => {
 		const run = runs[activeTab.id];
 		return run && run.executionId === activeTab.executionId ? run : null;
+	});
+	// Where an engine error is in the tab (#1204). `origins` is what each tab's
+	// current run was started from: the text that was sent and where it sits in the
+	// tab. `marks` is the place found for the failed statement, kept per tab and
+	// put back when the tab is shown again, as long as the text is the one that ran.
+	type RunOrigin = {
+		executionId: string;
+		doc: string;
+		submitted: string;
+		docFrom: number;
+		dialect: string | undefined;
+	};
+	type PlacedMark = ErrorMark & {
+		executionId: string;
+		position: number;
+		doc: string;
+		line: number;
+		column: number;
+	};
+	const origins: Record<string, RunOrigin> = {};
+	let marks = $state<Record<string, PlacedMark>>({});
+	// Set while the document is swapped for another tab's, which is not an edit.
+	let swapping = false;
+	// The statements of the active tab's run whose error could be placed in the text.
+	const located = $derived.by(() => {
+		const mark = marks[activeTab.id];
+		return mark && mark.executionId === activeTab.executionId
+			? { [mark.position]: { line: mark.line, column: mark.column } }
+			: {};
 	});
 	let baseTitle = '';
 	let dark = $state(browser && document.body.classList.contains('dark'));
@@ -404,6 +441,8 @@
 		delete streams[id];
 		delete runs[id];
 		delete executingTabs[id];
+		delete origins[id];
+		delete marks[id];
 		editor.closeTab(id);
 	}
 
@@ -658,10 +697,37 @@
 		syncedTabId = id;
 		syncedGeneration = generation;
 		const sql = editor.activeTab?.sql ?? '';
-		if (editorView.state.doc.toString() !== sql) {
-			editorView.dispatch({ changes: { from: 0, to: editorView.state.doc.length, insert: sql } });
+		// The mark belongs to the tab it was found for, and only while the text is the
+		// text that ran: the swap carries the new tab's mark, or clears the old one.
+		const mark = untrack(() => markFor(id, sql));
+		swapping = true;
+		try {
+			editorView.dispatch({
+				changes:
+					editorView.state.doc.toString() !== sql
+						? { from: 0, to: editorView.state.doc.length, insert: sql }
+						: undefined,
+				effects: setErrorMark.of(mark)
+			});
+		} finally {
+			swapping = false;
 		}
 	});
+
+	/** The editor mark of a tab, when the text it would show on is the one that ran. */
+	function markFor(tabId: string, doc: string): ErrorMark | null {
+		const mark = marks[tabId];
+		if (!mark || mark.doc !== doc) return null;
+		return { from: mark.from, to: mark.to, message: mark.message };
+	}
+
+	function clearMark(tabId: string) {
+		delete origins[tabId];
+		if (!marks[tabId]) return;
+		delete marks[tabId];
+		if (tabId === syncedTabId && editorView)
+			editorView.dispatch({ effects: setErrorMark.of(null) });
+	}
 
 	// Switching engine re-configures the grammar without remounting the editor.
 	$effect(() => {
@@ -819,9 +885,13 @@
 			signatureHelp(() => completionScope),
 			EditorView.contentAttributes.of({ 'aria-label': m.components_queryeditor_sql_editor() }),
 			themeCompartment.of(resolveTheme(themeId, dark)),
+			errorMarkExtension,
 			EditorView.updateListener.of((update) => {
 				if (update.docChanged) {
 					scheduleSqlSync();
+					// An edit moves the text the error was found in: the mark is gone with it
+					// (the editor clears its own), and so is the way to jump to it.
+					if (!swapping && marks[syncedTabId]) delete marks[syncedTabId];
 				}
 				if (update.focusChanged && !editorView.hasFocus) {
 					flushSql();
@@ -980,7 +1050,10 @@
 	// ── Running ──────────────────────────────────────────────────────────
 	/** `explain` marks the run as an EXPLAIN (#745): its flag is written only
 	 *  together with the execution id, so the two always describe the same run. */
-	async function submit(sqlText: string, opts?: { explain?: boolean }) {
+	async function submit(
+		sqlText: string,
+		opts?: { explain?: boolean; docFrom?: number; doc?: string }
+	) {
 		const text = sqlText.trim();
 		if (!text) return;
 		const runningTab = tabs[activeIdx];
@@ -998,6 +1071,18 @@
 		tab.errorMsg = '';
 		tab.results = [];
 		tab.statusText = m.components_queryeditor_running();
+		clearMark(tab.id);
+		// Where the text sits in the tab, for placing an engine error. An Explain
+		// runs SQL that is not in the tab, so it has no place to mark.
+		// The text the position is worked out against is the one the target was read
+		// from, and the dialect that splits it is the one the run started with: both
+		// can change while the request is on its way.
+		const docAtRun = opts?.doc ?? (editorView ? editorView.state.doc.toString() : tab.sql);
+		const dialectAtRun = selectedEngine?.dialect?.name;
+		const docFrom =
+			opts?.docFrom == null || opts.explain
+				? null
+				: opts.docFrom + (sqlText.length - sqlText.trimStart().length);
 		try {
 			const { data, error } = await client.POST('/workspaces/{id}/executions', {
 				params: { path: { id: workspaceId } },
@@ -1021,6 +1106,15 @@
 			editor.setExecution(tab.id, data.id);
 			tab.explain = opts?.explain ?? false;
 			runs[tab.id] = initialRunState(data.id);
+			if (docFrom !== null) {
+				origins[tab.id] = {
+					executionId: data.id,
+					doc: docAtRun,
+					submitted: text,
+					docFrom,
+					dialect: dialectAtRun
+				};
+			}
 			connectWS(data.id, tab);
 		} catch (e) {
 			if (!isOpen(tab.id)) return;
@@ -1032,7 +1126,7 @@
 
 	async function runAll() {
 		if (!editorView) return;
-		await submit(editorView.state.doc.toString());
+		await submit(editorView.state.doc.toString(), { docFrom: 0 });
 	}
 
 	/**
@@ -1042,12 +1136,23 @@
 	 * determined (unterminated input, a failed dialect load) it reports on the tab
 	 * and returns null, so nothing runs in its place.
 	 */
-	async function currentTarget(): Promise<{ text: string; selected: boolean } | null> {
+	async function currentTarget(): Promise<{
+		text: string;
+		selected: boolean;
+		from: number;
+		/** The tab's text the target was read from. */
+		doc: string;
+	} | null> {
 		if (!editorView) return null;
 		const selection = editorView.state.selection.main;
 		const doc = editorView.state.doc;
 		if (!selection.empty) {
-			return { text: doc.sliceString(selection.from, selection.to), selected: true };
+			return {
+				text: doc.sliceString(selection.from, selection.to),
+				selected: true,
+				from: selection.from,
+				doc: doc.toString()
+			};
 		}
 		const full = doc.toString();
 		const name = selectedEngine?.dialect?.name;
@@ -1059,12 +1164,14 @@
 			if (tab) tab.errorMsg = m.components_queryeditor_could_not_split_the_script();
 			return null;
 		}
-		return span ? { text: full.slice(span.start, span.end), selected: false } : null;
+		return span
+			? { text: full.slice(span.start, span.end), selected: false, from: span.start, doc: full }
+			: null;
 	}
 
 	async function runCurrent() {
 		const target = await currentTarget();
-		if (target) await submit(target.text);
+		if (target) await submit(target.text, { docFrom: target.from, doc: target.doc });
 	}
 
 	async function cancelExecution() {
@@ -1119,6 +1226,76 @@
 		}
 	}
 
+	/**
+	 * Finds where the engine's error is in the tab and marks it (#1204). Only for
+	 * the text that ran, and only when the statement the engine ran is found in it
+	 * unchanged: otherwise nothing is marked and no place is guessed.
+	 */
+	async function placeMark(tabId: string, execId: string) {
+		const origin = origins[tabId];
+		const run = runs[tabId];
+		if (!origin || origin.executionId !== execId || run?.executionId !== execId) return;
+		const failed = orderedStatements(run).find(
+			(s) => s.status === 'failed' && s.errorLine != null && s.errorColumn != null
+		);
+		const placed = marks[tabId];
+		if (!failed || (placed?.executionId === execId && placed.position === failed.position)) return;
+		let spans: { start: number; end: number }[];
+		try {
+			spans = await statementSpans(origin.dialect, origin.submitted);
+		} catch {
+			return;
+		}
+		// The run, the tab or its text may have moved on while the splitter loaded.
+		const tab = tabs.find((t) => t.id === tabId);
+		if (origins[tabId] !== origin || !tab || tab.executionId !== execId) return;
+		const doc = tabId === syncedTabId && editorView ? editorView.state.doc.toString() : tab.sql;
+		if (doc !== origin.doc) return;
+		const range = locateError(
+			{
+				submitted: origin.submitted,
+				docFrom: origin.docFrom,
+				spans,
+				position: failed.position,
+				sql: failed.sql,
+				line: failed.errorLine!,
+				column: failed.errorColumn!
+			},
+			doc
+		);
+		if (!range) return;
+		const before = doc.slice(0, range.from);
+		const lineStart = before.lastIndexOf('\n') + 1;
+		const message = m.editor_error_position_marker({
+			message: engineMessage(failed.errorCode ?? '', failed.errorMessage) ?? ''
+		});
+		marks[tabId] = {
+			...range,
+			message,
+			executionId: execId,
+			position: failed.position,
+			doc,
+			line: before.split('\n').length,
+			column: range.from - lineStart + 1
+		};
+		if (tabId === syncedTabId && editorView) {
+			editorView.dispatch({ effects: setErrorMark.of({ ...range, message }) });
+		}
+	}
+
+	/** Moves the cursor to the marked error and focuses the editor, so a keyboard or
+	 *  screen-reader user lands on it. */
+	function locateInEditor(position: number) {
+		const mark = marks[activeTab.id];
+		if (!editorView || !mark || mark.position !== position) return;
+		if (editorView.state.doc.toString() !== mark.doc) return;
+		editorView.focus();
+		editorView.dispatch({
+			selection: { anchor: mark.from, head: mark.to },
+			scrollIntoView: true
+		});
+	}
+
 	function connectWS(execId: string, tab: (typeof tabs)[number]) {
 		streams[tab.id]?.close();
 		const stream = subscribeExecution({
@@ -1130,6 +1307,9 @@
 					run?.executionId === execId ? run : initialRunState(execId),
 					event
 				);
+				if (event.type === 'statement_status' || event.type === 'snapshot') {
+					void placeMark(tab.id, execId);
+				}
 				if (event.type === 'statement_status' && event.status === 'running') {
 					tab.statusText = m.components_queryeditor_running_statement({ position: event.position });
 					return;
@@ -1159,12 +1339,15 @@
 		executingTabs[tab.id] = true;
 		rerunStartingTabs[tab.id] = true;
 		flushSql();
+		// A rerun sends the tab's whole text, so that is what an error is placed in.
+		const rerunSql = tab.sql;
+		const rerunDialect = selectedEngine?.dialect?.name;
 		try {
 			const { data, error } = await client.POST('/workspaces/{id}/executions', {
 				params: { path: { id: workspaceId } },
 				body: {
 					workspace_id: workspaceId,
-					sql: tab.sql,
+					sql: rerunSql,
 					rerun: { execution_id: tab.executionId, from_position: fromPosition }
 				}
 			});
@@ -1174,8 +1357,16 @@
 			tab.results = [];
 			tab.errorMsg = '';
 			tab.statusText = m.components_queryeditor_running();
+			clearMark(tab.id);
 			editor.setExecution(tab.id, data.id);
 			runs[tab.id] = initialRunState(data.id);
+			origins[tab.id] = {
+				executionId: data.id,
+				doc: rerunSql,
+				submitted: rerunSql.trim(),
+				docFrom: rerunSql.length - rerunSql.trimStart().length,
+				dialect: rerunDialect
+			};
 			connectWS(data.id, tab);
 		} catch (e) {
 			executingTabs[tab.id] = false;
@@ -1543,6 +1734,8 @@
 				onrerun={rerun}
 				onpick={() => editorView?.focus()}
 				ondetails={() => (detailsOpen = true)}
+				{located}
+				onlocate={locateInEditor}
 			/>
 			<!-- A run that ended without any result set (a failed statement, a DDL
 			     or DML) has nothing to show below the run panel (#387). A SELECT
