@@ -1050,7 +1050,10 @@
 	// ── Running ──────────────────────────────────────────────────────────
 	/** `explain` marks the run as an EXPLAIN (#745): its flag is written only
 	 *  together with the execution id, so the two always describe the same run. */
-	async function submit(sqlText: string, opts?: { explain?: boolean; docFrom?: number }) {
+	async function submit(
+		sqlText: string,
+		opts?: { explain?: boolean; docFrom?: number; doc?: string }
+	) {
 		const text = sqlText.trim();
 		if (!text) return;
 		const runningTab = tabs[activeIdx];
@@ -1071,7 +1074,11 @@
 		clearMark(tab.id);
 		// Where the text sits in the tab, for placing an engine error. An Explain
 		// runs SQL that is not in the tab, so it has no place to mark.
-		const docAtRun = editorView ? editorView.state.doc.toString() : tab.sql;
+		// The text the position is worked out against is the one the target was read
+		// from, and the dialect that splits it is the one the run started with: both
+		// can change while the request is on its way.
+		const docAtRun = opts?.doc ?? (editorView ? editorView.state.doc.toString() : tab.sql);
+		const dialectAtRun = selectedEngine?.dialect?.name;
 		const docFrom =
 			opts?.docFrom == null || opts.explain
 				? null
@@ -1105,7 +1112,7 @@
 					doc: docAtRun,
 					submitted: text,
 					docFrom,
-					dialect: selectedEngine?.dialect?.name
+					dialect: dialectAtRun
 				};
 			}
 			connectWS(data.id, tab);
@@ -1133,6 +1140,8 @@
 		text: string;
 		selected: boolean;
 		from: number;
+		/** The tab's text the target was read from. */
+		doc: string;
 	} | null> {
 		if (!editorView) return null;
 		const selection = editorView.state.selection.main;
@@ -1141,7 +1150,8 @@
 			return {
 				text: doc.sliceString(selection.from, selection.to),
 				selected: true,
-				from: selection.from
+				from: selection.from,
+				doc: doc.toString()
 			};
 		}
 		const full = doc.toString();
@@ -1155,13 +1165,13 @@
 			return null;
 		}
 		return span
-			? { text: full.slice(span.start, span.end), selected: false, from: span.start }
+			? { text: full.slice(span.start, span.end), selected: false, from: span.start, doc: full }
 			: null;
 	}
 
 	async function runCurrent() {
 		const target = await currentTarget();
-		if (target) await submit(target.text, { docFrom: target.from });
+		if (target) await submit(target.text, { docFrom: target.from, doc: target.doc });
 	}
 
 	async function cancelExecution() {
@@ -1329,12 +1339,15 @@
 		executingTabs[tab.id] = true;
 		rerunStartingTabs[tab.id] = true;
 		flushSql();
+		// A rerun sends the tab's whole text, so that is what an error is placed in.
+		const rerunSql = tab.sql;
+		const rerunDialect = selectedEngine?.dialect?.name;
 		try {
 			const { data, error } = await client.POST('/workspaces/{id}/executions', {
 				params: { path: { id: workspaceId } },
 				body: {
 					workspace_id: workspaceId,
-					sql: tab.sql,
+					sql: rerunSql,
 					rerun: { execution_id: tab.executionId, from_position: fromPosition }
 				}
 			});
@@ -1347,6 +1360,13 @@
 			clearMark(tab.id);
 			editor.setExecution(tab.id, data.id);
 			runs[tab.id] = initialRunState(data.id);
+			origins[tab.id] = {
+				executionId: data.id,
+				doc: rerunSql,
+				submitted: rerunSql.trim(),
+				docFrom: rerunSql.length - rerunSql.trimStart().length,
+				dialect: rerunDialect
+			};
 			connectWS(data.id, tab);
 		} catch (e) {
 			executingTabs[tab.id] = false;

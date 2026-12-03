@@ -83,9 +83,17 @@ export function locateError(input: LocateInput, doc: string): DocRange | null {
 	if (inSpan < 0) return null;
 	const within = offsetInStatement(input.sql, input.line, input.column);
 	if (within === null) return null;
-	const at = input.docFrom + span.start + inSpan + within;
+	const start = input.docFrom + span.start + inSpan;
+	const at = start + within;
 	if (at < 0 || at > doc.length) return null;
-	// A position at the very end marks the last character, so it is visible.
-	if (at >= doc.length) return doc.length > 0 ? { from: doc.length - 1, to: doc.length } : null;
+	// A position at the end of the statement (it stopped too early) marks the last
+	// character of that statement, so it is visible and stays inside what ran, even
+	// when the tab goes on after it.
+	if (within >= input.sql.length) {
+		const end = start + input.sql.trimEnd().length;
+		if (end <= start || end > doc.length) return null;
+		const lowSurrogate = doc.charCodeAt(end - 1) >= 0xdc00 && doc.charCodeAt(end - 1) <= 0xdfff;
+		return { from: lowSurrogate && end - 2 >= start ? end - 2 : end - 1, to: end };
+	}
 	return { from: at, to: tokenEnd(doc, at) };
 }

@@ -11,13 +11,17 @@ import { http, server } from '../../test/server';
 import { makeSavedQuery, makeSpace, makeTableDetail, makeWorkspace } from '../../test/factories';
 import { formatKeys } from '$lib/util/keys';
 import { toasts } from '$lib/ui/toast.svelte';
-import { formatSQL, SqlToolLoadError } from '$lib/workbench/sqlingo';
+import { formatSQL, SqlToolLoadError, statementSpans } from '$lib/workbench/sqlingo';
 import QueryEditor from './QueryEditor.svelte';
 import RightSidebar from './RightSidebar.svelte';
 
 vi.mock('$lib/workbench/sqlingo', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('$lib/workbench/sqlingo')>();
-	return { ...actual, formatSQL: vi.fn(actual.formatSQL) };
+	return {
+		...actual,
+		formatSQL: vi.fn(actual.formatSQL),
+		statementSpans: vi.fn(actual.statementSpans)
+	};
 });
 
 vi.mock('$lib/workbench/drafts', async (importOriginal) => ({
@@ -1422,6 +1426,105 @@ describe('QueryEditor error position (#1204)', () => {
 		await waitFor(() => expect(editor.activeId).toBe(editor.tabs[1].id));
 
 		await waitFor(() => expect(marked()).toBeNull());
+	});
+
+	// A rerun sends the tab's text again: when it fails at the same place the error
+	// is placed again, not left without a mark.
+	it('places the error again when a rerun fails at the same place', async () => {
+		const RERUN = '00000000-0000-0000-0000-0000000000e2';
+		await runAndFail({
+			...failedAt('SELECT regionn\nFROM t', 1, 8),
+			statements: [
+				...failedAt('SELECT regionn\nFROM t', 1, 8).statements,
+				statement(3, 'SELECT 3;', { status: 'skipped' })
+			]
+		});
+		await waitFor(() => expect(marked()).not.toBeNull());
+		server.use(
+			http.post('/workspaces/{id}/executions', ({ response }) =>
+				response(202).json({
+					id: RERUN,
+					workspace_id: WS,
+					status: 'running',
+					sql: SCRIPT,
+					started_at: '2026-01-01T00:00:02Z'
+				})
+			)
+		);
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Re-run from statement 2' }));
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+		await waitFor(() => expect(marked()).toBeNull());
+
+		const failed = failedAt('SELECT regionn\nFROM t', 1, 8);
+		FakeWebSocket.instances[1].push({
+			...failed,
+			execution_id: RERUN,
+			execution: { ...failed.execution, id: RERUN },
+			statements: failed.statements.map((st) => ({ ...st, execution_id: RERUN }))
+		});
+
+		await waitFor(() => expect(marked()).not.toBeNull());
+		expect(marked()!.textContent).toBe('regionn');
+	});
+
+	// Run current reads the text, then splits it: an edit in between must not move
+	// the position the engine reports onto other text.
+	it('marks nothing when the text changed while the statement was being split', async () => {
+		mockWorkbench();
+		server.use(
+			http.post('/workspaces/{id}/executions', ({ response }) =>
+				response(202).json({
+					id: EXECUTION,
+					workspace_id: WS,
+					status: 'running',
+					sql: 'SELECT regionn FROM t',
+					started_at: '2026-01-01T00:00:00Z'
+				})
+			)
+		);
+		editor.updateSql(editor.activeId, 'SELECT regionn FROM t');
+		render(QueryEditor);
+		await screen.findByText('trino · trino');
+		// The edit lands in the split that Run current is waiting for, not in an
+		// earlier one the editor makes on its own.
+		const split = vi.mocked(statementSpans).getMockImplementation()!;
+		let armed = false;
+		vi.mocked(statementSpans).mockImplementation(async (...args) => {
+			const spans = await split(...args);
+			if (armed) {
+				armed = false;
+				view().dispatch({ changes: { from: 0, insert: '-- x\n' } });
+			}
+			return spans;
+		});
+		armed = true;
+
+		await fireEvent.click(screen.getByTestId('run-current'));
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1), { timeout: 5000 });
+		const splitsBefore = vi.mocked(statementSpans).mock.calls.length;
+		FakeWebSocket.instances[0].push({
+			...failedAt('SELECT regionn FROM t', 1, 8),
+			statements: [
+				statement(1, 'SELECT regionn FROM t', {
+					status: 'failed',
+					error_code: 'not_found',
+					error_message: 'not_found: m',
+					error_line: 1,
+					error_column: 8
+				})
+			]
+		});
+
+		// Placing the error splits the submitted text; wait for that to finish so
+		// "no mark" is the outcome and not a mark that has not arrived yet.
+		await waitFor(() =>
+			expect(vi.mocked(statementSpans).mock.calls.length).toBeGreaterThan(splitsBefore)
+		);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(marked()).toBeNull();
+		expect(screen.queryByRole('button', { name: /Go to line/ })).toBeNull();
+		vi.mocked(statementSpans).mockImplementation(split);
 	});
 
 	// Baleia can rewrite a statement before it runs: the position then counts in

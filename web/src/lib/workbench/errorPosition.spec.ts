@@ -137,6 +137,43 @@ describe('locateError', () => {
 		expect(range).toEqual({ from: 5, to: 6 });
 	});
 
+	// A selection that ends where the engine stopped: the mark stays in the
+	// selection, not on the newline or the statement after it.
+	it('keeps an end-of-statement mark inside the statement that ran', () => {
+		const text = 'SELECT\nSELECT 1;';
+		const range = locateError(
+			{
+				submitted: 'SELECT',
+				docFrom: 0,
+				spans: [{ start: 0, end: 6 }],
+				position: 1,
+				sql: 'SELECT',
+				line: 1,
+				column: 7
+			},
+			text
+		);
+		expect(range).toEqual({ from: 5, to: 6 });
+	});
+
+	it('marks the last character of a statement that ends in an astral character', () => {
+		const text = "SELECT '😀\nSELECT 1";
+		const sql = "SELECT '😀";
+		const range = locateError(
+			{
+				submitted: sql,
+				docFrom: 0,
+				spans: [{ start: 0, end: sql.length }],
+				position: 1,
+				sql,
+				line: 1,
+				column: 10
+			},
+			text
+		);
+		expect(text.slice(range!.from, range!.to)).toBe('😀');
+	});
+
 	// SQL that Baleia rewrote before running is not what the tab holds.
 	it('gives no location when the statement that ran is not in the text', () => {
 		expect(
