@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"time"
 
 	"github.com/maltzsama/baleia/internal/audit"
@@ -336,6 +337,8 @@ func (a *Activities) recordOutcome(ctx context.Context, execID db.UUID, o Statem
 			ErrorMessage:  optional(o.Error),
 			ErrorCode:     optional(o.ErrorCode),
 			UpdateCount:   o.UpdateCount,
+			ErrorLine:     positive(o.ErrorLine, o.ErrorColumn),
+			ErrorColumn:   positive(o.ErrorColumn, o.ErrorLine),
 			FinishedAt:    db.Timestamptz{Time: time.Now(), Valid: true},
 			ResultKey:     optional(o.ResultKey),
 			ResultBytes:   &o.ResultBytes,
@@ -360,6 +363,17 @@ func (a *Activities) recordOutcome(ctx context.Context, execID db.UUID, o Statem
 		return nil
 	}
 	return nil
+}
+
+// positive is v as a stored position when both halves of an error position are
+// set and fit, else nil: a line without its column cannot be marked, so neither
+// is stored.
+func positive(v, other int) *int32 {
+	if v < 1 || other < 1 || v > math.MaxInt32 || other > math.MaxInt32 {
+		return nil
+	}
+	n := int32(v)
+	return &n
 }
 
 func optional(s string) *string {

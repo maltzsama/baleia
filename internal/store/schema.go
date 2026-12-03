@@ -312,6 +312,13 @@ func AllMigrations() (*Registry, error) {
 			Name:    "add statement update count",
 			Up:      addStatementUpdateCount,
 		},
+		Migration{
+			// The line and column of an engine error inside its statement
+			// (#1204). Statements that already ran keep NULL.
+			Version: 27,
+			Name:    "add statement error position",
+			Up:      addStatementErrorPosition,
+		},
 	)
 }
 
@@ -325,6 +332,21 @@ func addStatementUpdateCount(db *gorm.DB) error {
 	}
 	if err := db.Migrator().AddColumn(&model.QueryStatement{}, "UpdateCount"); err != nil {
 		return fmt.Errorf("add query_statements.update_count: %w", err)
+	}
+	return nil
+}
+
+// addStatementErrorPosition adds the nullable error_line and error_column
+// columns to query_statements. Like migration 26 it adds only the columns: the
+// table is partitioned (ADR 0024).
+func addStatementErrorPosition(db *gorm.DB) error {
+	for _, field := range []string{"ErrorLine", "ErrorColumn"} {
+		if db.Migrator().HasColumn(&model.QueryStatement{}, field) {
+			continue
+		}
+		if err := db.Migrator().AddColumn(&model.QueryStatement{}, field); err != nil {
+			return fmt.Errorf("add query_statements.%s: %w", field, err)
+		}
 	}
 	return nil
 }
