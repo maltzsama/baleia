@@ -3,14 +3,17 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
+	"github.com/maltzsama/baleia/internal/audit"
 	"github.com/maltzsama/baleia/internal/auth"
 	"github.com/maltzsama/baleia/internal/config"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/dialect"
 	"github.com/maltzsama/baleia/internal/queryengine"
+	"github.com/maltzsama/baleia/internal/storage"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 	"go.temporal.io/sdk/client"
 )
@@ -375,5 +378,47 @@ func TestCancelExecutionCancelsOnTheEngine(t *testing.T) {
 	}
 	if len(rec.handles) != 1 || rec.handles[0].QueryID != "20260101_000000_00001_abcde" {
 		t.Fatalf("engine cancels = %+v", rec.handles)
+	}
+}
+
+// TestResultReadFailed: a stored result that is gone answers 404, which no retry
+// can change; any other storage failure stays an error so a transient one can be
+// retried (#1298).
+func TestResultReadFailed(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		err      error
+		wantGone bool
+	}{
+		{name: "object gone", err: fmt.Errorf("s3 get stat: %w", storage.ErrNotFound), wantGone: true},
+		{name: "object gone, wrapped twice", err: fmt.Errorf("read: %w", fmt.Errorf("s3: %w", storage.ErrNotFound)), wantGone: true},
+		{name: "storage failure", err: errors.New("s3 get stat: connection reset")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := &QueryHandlers{core: &core{}}
+
+			got, err := h.resultReadFailed(context.Background(), audit.Event{}, tt.err)
+
+			if !tt.wantGone {
+				if !errors.Is(err, tt.err) || got != nil {
+					t.Fatalf("resultReadFailed() = (%v, %v), want the storage error returned", got, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("resultReadFailed() error = %v, want a 404 response", err)
+			}
+			notFound, ok := got.(GetStatementResults404JSONResponse)
+			if !ok {
+				t.Fatalf("resultReadFailed() = %T, want GetStatementResults404JSONResponse", got)
+			}
+			if notFound.Code != ErrorCodeNotFound {
+				t.Errorf("code = %q, want %q", notFound.Code, ErrorCodeNotFound)
+			}
+		})
 	}
 }
