@@ -16,16 +16,20 @@ export type TimeSeries = {
 export const MAX_CHART_POINTS = 200;
 
 /**
- * The sorted union of every series' timestamps, evenly downsampled to
- * MAX_CHART_POINTS while keeping the first and the last sample.
+ * The sorted union of every series' timestamps (and the `extra` instants),
+ * evenly downsampled to MAX_CHART_POINTS while keeping the first and the last
+ * sample.
  */
-export function seriesTimeline(series: TimeSeries[]): number[] {
+export function seriesTimeline(series: TimeSeries[], extra: string[] = []): number[] {
 	const times = [
-		...new Set(
-			series.flatMap((line) =>
+		...new Set([
+			...series.flatMap((line) =>
 				line.points.map((point) => Date.parse(point.t)).filter(Number.isFinite)
-			)
-		)
+			),
+			// Instants the chart spans although this series has no sample there, so
+			// charts of one window share a time axis and a missing sample is a gap.
+			...extra.map((t) => Date.parse(t)).filter(Number.isFinite)
+		])
 	].sort((a, b) => a - b);
 	if (times.length <= MAX_CHART_POINTS) return times;
 	const step = (times.length - 1) / (MAX_CHART_POINTS - 1);

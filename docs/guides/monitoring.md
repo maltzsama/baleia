@@ -9,7 +9,7 @@ description: "Monitor Trino from Baleia: cluster load, running queries and Icebe
 
 ## Cluster
 
-Workers, running, queued and blocked queries, and memory, sampled by a poller and drawn over time. With [workload management](workload.md) on, the same samples can hold back non-interactive runs while the cluster is saturated ([adaptive admission](workload.md#adaptive-admission-trino)).
+Workers, running, queued and blocked queries, and memory, sampled by a poller and drawn over time. Three charts share the selected time range and the same time axis: queries, memory used (as a percentage of the engine's total) and active workers, each on its own value axis. A snapshot where the engine did not report memory is a gap in the memory line, never a zero. With [workload management](workload.md) on, the same samples can hold back non-interactive runs while the cluster is saturated ([adaptive admission](workload.md#adaptive-admission-trino)).
 
 ## Queries
 

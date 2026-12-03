@@ -65,6 +65,7 @@
 		type TableHealth
 	} from '$lib/monitoring/client';
 	import { engineHealth, memoryUsedPercent, type EngineHealth } from '$lib/monitoring/health';
+	import { clusterTimeline, memorySeries, workerSeries } from '$lib/monitoring/clusterSeries';
 	import { getEngineQueues, type EngineQueue } from '$lib/workload/admin';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
@@ -319,6 +320,16 @@
 					}
 				]
 			: []
+	);
+
+	// Memory and workers have their own value axes and the same instants as the
+	// queries chart (#1266).
+	const timeline = $derived(cluster ? clusterTimeline(cluster.series) : []);
+	const memoryChart = $derived(
+		cluster ? [memorySeries(cluster.series, m.monitoring_memory_used())] : []
+	);
+	const workersChart = $derived(
+		cluster ? [workerSeries(cluster.series, m.monitoring_workers())] : []
 	);
 
 	let queryPage = $state<MonitoringQueryPage>({ items: [] });
@@ -1359,8 +1370,25 @@
 				</div>
 				<TimeSeriesChart
 					series={clusterSeries}
+					{timeline}
 					title={m.monitoring_queries()}
 					yLabel={m.monitoring_queries()}
+				/>
+				<TimeSeriesChart
+					series={memoryChart}
+					{timeline}
+					title={m.monitoring_memory_chart_title()}
+					yLabel={m.monitoring_memory_axis()}
+					unit={m.monitoring_memory_chart_unit()}
+					yMax={100}
+					emptyLabel={m.monitoring_memory_chart_empty()}
+				/>
+				<TimeSeriesChart
+					series={workersChart}
+					{timeline}
+					title={m.monitoring_workers_chart_title()}
+					yLabel={m.monitoring_workers_axis()}
+					unit={m.monitoring_workers_chart_unit()}
 				/>
 			{/if}
 		{:else if tab === 'queries'}
