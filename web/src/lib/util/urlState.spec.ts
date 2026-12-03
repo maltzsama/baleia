@@ -43,6 +43,12 @@ describe('urlStateHref', () => {
 		expect(urlStateHref(url, spec, { tab: 'queries' })).toBe('/m?q=a&range=7d&tab=queries');
 	});
 
+	it('does not write a value the URL could not carry back', () => {
+		const long = 'x'.repeat(11);
+		expect(urlStateHref(new URL('http://x/m'), spec, { q: long })).toBe('/m');
+		expect(urlStateHref(new URL('http://x/m'), spec, { tab: 'evil' })).toBe('/m');
+	});
+
 	it('removes an empty value', () => {
 		expect(urlStateHref(new URL('http://x/m?q=a'), spec, { q: '' })).toBe('/m');
 	});

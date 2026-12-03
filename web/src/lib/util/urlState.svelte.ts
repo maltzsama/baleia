@@ -25,17 +25,22 @@ export type UrlState<S extends UrlSpec> = { [K in keyof S]: string };
 
 const DEFAULT_MAX = 200;
 
+/** Whether the URL can carry this value: the same rule reads and writes it. */
+function carries(key: UrlKey, value: string | null): value is string {
+	return (
+		value !== null &&
+		value.length <= (key.max ?? DEFAULT_MAX) &&
+		(!key.allowed || key.allowed.includes(value))
+	);
+}
+
 /** The page's state as the URL says it, with defaults for what it does not. */
 export function readUrlState<S extends UrlSpec>(url: URL, spec: S): UrlState<S> {
 	const out: Record<string, string> = {};
 	for (const [name, key] of Object.entries(spec)) {
 		const fallback = key.fallback ?? '';
 		const raw = url.searchParams.get(key.param);
-		const valid =
-			raw !== null &&
-			raw.length <= (key.max ?? DEFAULT_MAX) &&
-			(!key.allowed || key.allowed.includes(raw));
-		out[name] = valid ? raw : fallback;
+		out[name] = carries(key, raw) ? raw : fallback;
 	}
 	return out as UrlState<S>;
 }
@@ -53,7 +58,9 @@ export function urlStateHref<S extends UrlSpec>(
 	for (const [name, value] of Object.entries(state)) {
 		const key = spec[name];
 		if (!key || value === undefined) continue;
-		patch[key.param] = value === (key.fallback ?? '') ? null : (value as string);
+		// A default, or a value the URL could not carry back, leaves the URL.
+		patch[key.param] =
+			value === (key.fallback ?? '') || !carries(key, value as string) ? null : (value as string);
 	}
 	return withParams(url, patch);
 }
@@ -94,8 +101,13 @@ export function useUrlState<S extends UrlSpec>(
 		timer = undefined;
 		pending = {};
 	};
-	// Leaving the page must not let a late write navigate away from where it went.
-	onDestroy(cancel);
+	// Leaving the page must not let a late write (a timer, or an answer that
+	// arrives after) put parameters on the URL of the page it went to.
+	let destroyed = false;
+	onDestroy(() => {
+		destroyed = true;
+		cancel();
+	});
 
 	$effect(() => {
 		const next = readUrlState(page.url, spec);
@@ -111,16 +123,20 @@ export function useUrlState<S extends UrlSpec>(
 	});
 
 	function write(patch: Partial<UrlState<S>>, push: boolean) {
-		const next = { ...applied, ...patch } as UrlState<S>;
+		if (destroyed) return;
+		// Nothing asked differs from what is applied: no URL is needed.
+		if (signature({ ...applied, ...patch } as UrlState<S>) === appliedSignature) return;
+		const current = untrack(() => page.url);
+		const href = urlStateHref(current, spec, { ...applied, ...patch });
+		// What the page has applied is what the URL will say, so a value it cannot
+		// carry never makes the echo look like a change somebody else made.
+		// A scratch URL read once, never state: it needs no reactivity.
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity
+		const next = readUrlState(new URL(href, 'http://baleia.invalid'), spec);
 		const nextSignature = signature(next);
 		if (nextSignature === appliedSignature) return;
 		applied = next;
 		appliedSignature = nextSignature;
-		const href = urlStateHref(
-			untrack(() => page.url),
-			spec,
-			next
-		);
 		// The path is the current one plus parameters, so resolve() cannot type it.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		void goto(href, { replaceState: !push, keepFocus: true, noScroll: true });
