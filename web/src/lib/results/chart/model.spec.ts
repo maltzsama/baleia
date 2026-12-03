@@ -11,6 +11,8 @@ import {
 	prepare,
 	sampleEvenly,
 	suggest,
+	normalize,
+	typeAvailable,
 	validConfig,
 	withType,
 	type ChartConfig
@@ -89,10 +91,15 @@ describe('config validity', () => {
 
 describe('numeric', () => {
 	it('reads numbers, bigints and decimals and flags the inexact ones', () => {
-		expect(numeric(3, col('n', 'number'))).toEqual({ value: 3, exact: true });
-		expect(numeric(10n, col('n', 'number'))).toEqual({ value: 10, exact: true });
+		expect(numeric(3, col('n', 'number'))).toEqual({ value: 3, exact: true, scaled: 3n });
+		expect(numeric(1.5, col('n', 'number'))).toEqual({ value: 1.5, exact: true, scaled: null });
+		expect(numeric(10n, col('n', 'number'))).toEqual({ value: 10, exact: true, scaled: 10n });
 		expect(numeric(9007199254740993n, col('n', 'number'))).toMatchObject({ exact: false });
-		expect(numeric(12345n, col('d', 'decimal', 2))).toEqual({ value: 123.45, exact: true });
+		expect(numeric(12345n, col('d', 'decimal', 2))).toEqual({
+			value: 123.45,
+			exact: true,
+			scaled: 12345n
+		});
 		expect(numeric(12345678901234567890n, col('d', 'decimal', 2))).toMatchObject({
 			exact: false
 		});
@@ -244,7 +251,129 @@ describe('prepare', () => {
 	});
 });
 
+describe('exact values', () => {
+	const bar = (aggregate: ChartConfig['aggregate']): ChartConfig => ({
+		type: 'bar',
+		x: 0,
+		y: 1,
+		series: -1,
+		aggregate
+	});
+
+	it('keeps two large X values apart even though they draw at the same position', () => {
+		const cols = [col('id', 'number'), col('n', 'number')];
+		const rows = [
+			[9007199254740992n, 1],
+			[9007199254740993n, 2]
+		];
+		const data = prepare(cols, cells(rows), 2, bar('sum'));
+		expect(data.categories).toEqual(['9007199254740992', '9007199254740993']);
+		expect(data.marks.map((mark) => mark.y)).toEqual([1, 2]);
+		expect(data.notes.inexact).toBe(2);
+	});
+
+	it('sums integers exactly and says when the sum cannot be placed exactly', () => {
+		const cols = [col('k', 'string'), col('n', 'number')];
+		const rows = [
+			['a', 9007199254740991n],
+			['a', 2n]
+		];
+		const data = prepare(cols, cells(rows), 2, bar('sum'));
+		expect(data.marks[0].yText).toBe('9007199254740993');
+		expect(data.notes.inexact).toBe(1);
+	});
+
+	it('sums decimals exactly', () => {
+		const cols = [col('k', 'string'), col('p', 'decimal', 1)];
+		const rows = [
+			['a', 1n],
+			['a', 2n]
+		];
+		const data = prepare(cols, cells(rows), 2, bar('sum'));
+		expect(data.marks[0].yText).toBe('0.3');
+		expect(data.marks[0].y).toBe(0.3);
+		expect(data.notes.inexact).toBe(0);
+	});
+
+	it('takes the exact minimum and maximum', () => {
+		const cols = [col('k', 'string'), col('n', 'number')];
+		const rows = [
+			['a', 9007199254740993n],
+			['a', 5n]
+		];
+		expect(prepare(cols, cells(rows), 2, bar('max')).marks[0].yText).toBe('9007199254740993');
+		expect(prepare(cols, cells(rows), 2, bar('min')).marks[0].yText).toBe('5');
+	});
+
+	it('counts every approximate axis of a row', () => {
+		const cols = [col('id', 'number'), col('n', 'number')];
+		const rows = [[9007199254740993n, 9007199254740993n]];
+		const data = prepare(cols, cells(rows), 1, {
+			type: 'scatter',
+			x: 0,
+			y: 1,
+			series: -1,
+			aggregate: 'none'
+		});
+		expect(data.notes.inexact).toBe(2);
+	});
+
+	it('samples a long line over a text axis too', () => {
+		const cols = [col('k', 'string'), col('n', 'number')];
+		const rows = Array.from({ length: MAX_MARKS + 500 }, (_, i) => ['same', i]);
+		const data = prepare(cols, cells(rows), rows.length, {
+			type: 'line',
+			x: 0,
+			y: 1,
+			series: -1,
+			aggregate: 'none'
+		});
+		expect(data.marks).toHaveLength(MAX_MARKS);
+		expect(data.notes.sampledFrom).toBe(MAX_MARKS + 500);
+	});
+
+	it('does not count unloaded cells as empty ones', async () => {
+		const { UNLOADED } = await import('$lib/results/format');
+		const cols = [col('k', 'string'), col('n', 'number')];
+		const data = prepare(cols, () => UNLOADED, 3, bar('sum'));
+		expect(data.notes.skipped).toBe(0);
+		expect(data.marks).toHaveLength(0);
+	});
+});
+
+describe('config helpers', () => {
+	const columns = [col('a', 'number'), col('b', 'number'), col('c', 'number')];
+
+	it('clears a series that an axis takes', () => {
+		const config: ChartConfig = { type: 'scatter', x: 0, y: 1, series: 2, aggregate: 'none' };
+		expect(normalize(config)).toBe(config);
+		expect(normalize({ ...config, x: 2 }).series).toBe(-1);
+		expect(normalize({ ...config, y: 2 }).series).toBe(-1);
+		expect(validConfig({ ...config, y: 2 }, columns)).toBe(false);
+		expect(withType({ ...config, type: 'line' }, 'scatter', columns).series).toBe(2);
+	});
+
+	it('knows which types the columns can make', () => {
+		const text = [col('k', 'string'), col('n', 'number')];
+		expect(typeAvailable('bar', text)).toBe(true);
+		expect(typeAvailable('line', text)).toBe(true);
+		expect(typeAvailable('scatter', text)).toBe(false);
+		expect(typeAvailable('bar', [col('k', 'string'), col('j', 'string')])).toBe(false);
+	});
+});
+
 describe('axes', () => {
+	it('terminates on a range too narrow for its magnitude', () => {
+		const ticks = niceTicks(1700000000000, 1700000000001);
+		expect(ticks.length).toBeGreaterThan(0);
+		expect(ticks.length).toBeLessThan(120);
+		const axis = axisFor(1700000000000, 1700000000001);
+		expect(axis.domain[0]).toBeLessThanOrEqual(1700000000000);
+		expect(axis.domain[1]).toBeGreaterThanOrEqual(1700000000001);
+		const big = axisFor(1e17, 1e17 + 4);
+		expect(big.ticks.length).toBeLessThan(120);
+	});
+
 	it('picks round ticks that cover the data', () => {
 		expect(niceTicks(0, 100, 5)).toEqual([0, 20, 40, 60, 80, 100]);
 		const axis = axisFor(3, 97);

@@ -105,9 +105,26 @@ export function validConfig(config: ChartConfig, columns: readonly ColumnMeta[])
 	if (at(config.y) !== 'number') return false;
 	if (config.series !== -1) {
 		const role = at(config.series);
-		if (!role || role === 'unsupported' || config.series === config.x) return false;
+		if (!role || role === 'unsupported') return false;
+		if (config.series === config.x || config.series === config.y) return false;
 	}
 	return config.type === 'bar' ? config.aggregate !== 'none' : true;
+}
+
+/** A column that takes an axis stops being the series, so one column is never both. */
+export function normalize(config: ChartConfig): ChartConfig {
+	return config.series >= 0 && (config.series === config.x || config.series === config.y)
+		? { ...config, series: -1 }
+		: config;
+}
+
+/** Whether the columns can make this type of chart at all. */
+export function typeAvailable(type: ChartType, columns: readonly ColumnMeta[]): boolean {
+	const roles = columns.map(roleOf);
+	return roles.some(
+		(role, y) =>
+			role === 'number' && roles.some((xRole, x) => x !== y && xRolesFor(type).includes(xRole))
+	);
 }
 
 /** Moves a config to the closest valid one when the type changes. */
@@ -125,12 +142,14 @@ export function withType(
 		});
 		if (x >= 0) next = { ...next, x };
 	}
-	return next;
+	return normalize(next);
 }
 
 export type Mark = {
 	/** Position on X: epoch ms, the number, or the category's slot. */
 	x: number;
+	/** The X value's identity (its text), which a position cannot always tell apart. */
+	xKey: string;
 	y: number;
 	xText: string;
 	yText: string;
@@ -169,34 +188,90 @@ export type ChartData = {
 
 export type Cells = (row: number, column: number) => unknown;
 
-/** A cell as a number, and whether that number is the cell's exact value. */
-export function numeric(
-	value: unknown,
-	column: ColumnMeta
-): { value: number; exact: boolean } | null {
-	if (value === null || value === undefined || value === UNLOADED) return null;
-	let n: number;
-	let exact = true;
-	if (column.kind === 'decimal') {
-		// Arrow decimals arrive as unscaled integers; the scale is applied to the text.
-		const text = formatDecimal(value, column.scale ?? 0);
-		n = Number(text);
-		exact = text.replace(/[^0-9]/g, '').replace(/^0+/, '').length <= 15;
-	} else if (typeof value === 'bigint') {
-		n = Number(value);
-		exact = value >= BigInt(Number.MIN_SAFE_INTEGER) && value <= BigInt(Number.MAX_SAFE_INTEGER);
-	} else {
-		n = Number(value);
-	}
-	return Number.isFinite(n) ? { value: n, exact } : null;
+/** Whether a number's text survives the trip through a double. */
+function exactText(text: string): boolean {
+	if (/^-?\d+$/.test(text)) return Number.isSafeInteger(Number(text));
+	return text.replace(/[^0-9]/g, '').replace(/^0+/, '').length <= 15;
 }
 
-type Group = { x: number; xText: string; series: number; values: number[]; sum: number };
+export type Numeric = {
+	/** The position to draw at; a double, so large values are approximate. */
+	value: number;
+	/** The double is the cell's exact value. */
+	exact: boolean;
+	/** The cell as an exact integer (unscaled for a decimal), when it is one. */
+	scaled: bigint | null;
+};
+
+/** A cell as a number, and whether that number is the cell's exact value. */
+export function numeric(value: unknown, column: ColumnMeta): Numeric | null {
+	if (value === null || value === undefined || value === UNLOADED) return null;
+	if (column.kind === 'decimal') {
+		// Arrow decimals arrive as unscaled integers; the scale is applied to the text.
+		const raw = String(value);
+		const text = formatDecimal(value, column.scale ?? 0);
+		const n = Number(text);
+		if (!Number.isFinite(n)) return null;
+		return { value: n, exact: exactText(text), scaled: /^-?\d+$/.test(raw) ? BigInt(raw) : null };
+	}
+	if (typeof value === 'bigint') {
+		const n = Number(value);
+		if (!Number.isFinite(n)) return null;
+		return {
+			value: n,
+			exact: Number.isSafeInteger(n) && exactText(value.toString()),
+			scaled: value
+		};
+	}
+	const n = Number(value);
+	if (!Number.isFinite(n)) return null;
+	return { value: n, exact: true, scaled: Number.isSafeInteger(n) ? BigInt(n) : null };
+}
+
+type Group = {
+	x: number;
+	xKey: string;
+	xText: string;
+	xExact: boolean;
+	series: number;
+	count: number;
+	sum: number;
+	min: number;
+	max: number;
+	/** Exact sum, min and max while every value so far was an exact integer. */
+	big: { sum: bigint; min: bigint; max: bigint } | null;
+	inputsExact: boolean;
+};
+
+/** The aggregate of a group: its plotted value, its exact text and whether it is approximate. */
+function aggregateOf(
+	aggregate: Aggregate,
+	group: Group,
+	scale: number
+): { y: number; text: string; exact: boolean } {
+	if (aggregate === 'count') return { y: group.count, text: String(group.count), exact: true };
+	const big = group.big;
+	const fromBig = (value: bigint) => {
+		const text = formatDecimal(value.toString(), scale);
+		return { y: Number(text), text, exact: exactText(text) };
+	};
+	if (aggregate === 'avg') {
+		const total = big ? Number(formatDecimal(big.sum.toString(), scale)) : group.sum;
+		const y = total / group.count;
+		return { y, text: formatNumber(y), exact: group.inputsExact };
+	}
+	if (big) {
+		return fromBig(aggregate === 'sum' ? big.sum : aggregate === 'min' ? big.min : big.max);
+	}
+	const y = aggregate === 'sum' ? group.sum : aggregate === 'min' ? group.min : group.max;
+	return { y, text: formatNumber(y), exact: group.inputsExact };
+}
 
 /**
  * The marks of a chart from the rows the grid holds. `rowCount` is the result's
  * row count under the current view; only its first `CHART_ROW_LIMIT` rows are
- * read, and the notes say so.
+ * read, and the notes say so. The rows must be loaded: the caller shows a
+ * loading state until the first page is in.
  */
 export function prepare(
 	columns: readonly ColumnMeta[],
@@ -209,6 +284,7 @@ export function prepare(
 	const yColumn = columns[config.y];
 	const seriesColumn = config.series >= 0 ? columns[config.series] : null;
 	const xRole = roleOf(xColumn);
+	const yScale = yColumn.kind === 'decimal' ? (yColumn.scale ?? 0) : 0;
 	const read = Math.min(rowCount, CHART_ROW_LIMIT);
 	const notes: ChartNotes = {
 		rowsRead: read,
@@ -224,8 +300,8 @@ export function prepare(
 
 	const seriesNames: string[] = [];
 	const seriesSlot = new Map<string, number>();
-	const categoryNames: string[] = [];
 	const categorySlot = new Map<string, number>();
+	let categoryCount = 0;
 	const cutSeries = new Set<string>();
 	const seriesOf = (row: number): number | null => {
 		if (!seriesColumn) return 0;
@@ -246,26 +322,34 @@ export function prepare(
 		return slot;
 	};
 
-	type Point = { x: number; xText: string; y: number; yText: string; series: number };
+	type Point = {
+		x: number;
+		xKey: string;
+		xText: string;
+		xExact: boolean;
+		y: number;
+		yText: string;
+		yNumber: Numeric;
+		series: number;
+	};
 	const points: Point[] = [];
 	for (let row = 0; row < read; row++) {
 		const xValue = cell(row, config.x);
 		const yValue = cell(row, config.y);
-		if (xValue === UNLOADED || yValue === UNLOADED) {
-			notes.skipped++;
-			continue;
-		}
+		// An unloaded cell is not an empty one; the caller waits for the page.
+		if (xValue === UNLOADED || yValue === UNLOADED) continue;
 		const y = numeric(yValue, yColumn);
 		let x: number | null = null;
 		let xText = '';
 		let xExact = true;
 		if (xValue !== null && xValue !== undefined) {
+			// The text is the X value's identity: two values that draw at the same
+			// position (a double cannot tell 2^53 from 2^53 + 1) stay two values.
 			xText = cellText(xValue, xColumn);
 			if (xRole === 'category') {
 				let slot = categorySlot.get(xText);
 				if (slot === undefined) {
-					slot = categoryNames.length;
-					categoryNames.push(xText);
+					slot = categoryCount++;
 					categorySlot.set(xText, slot);
 				}
 				x = slot;
@@ -282,31 +366,82 @@ export function prepare(
 			if (series !== -1) notes.skipped++;
 			continue;
 		}
-		if (!y.exact || !xExact) notes.inexact++;
-		points.push({ x, xText, y: y.value, yText: cellText(yValue, yColumn), series });
+		points.push({
+			x,
+			xKey: xText,
+			xText,
+			xExact,
+			y: y.value,
+			yText: cellText(yValue, yColumn),
+			yNumber: y,
+			series
+		});
 	}
 
 	let marks: Mark[];
 	let categories: string[] = [];
 	const wantsSlots = xRole === 'category';
 	if (config.aggregate === 'none') {
-		marks = points.map((p) => ({ ...p }));
+		marks = points.map((p) => {
+			if (!p.yNumber.exact) notes.inexact++;
+			if (!p.xExact) notes.inexact++;
+			return { x: p.x, xKey: p.xKey, xText: p.xText, y: p.y, yText: p.yText, series: p.series };
+		});
 		if (!wantsSlots) marks.sort((a, b) => a.x - b.x);
 	} else {
+		// Sums, minimums and maximums of integers and decimals are exact (bigint);
+		// only the position is a double. A float column falls back to doubles.
 		const groups = new Map<string, Group>();
 		for (const p of points) {
-			const key = `${p.series}\u0000${p.x}`;
+			const key = `${p.series}\u0000${p.xKey}`;
 			let group = groups.get(key);
 			if (!group) {
-				group = { x: p.x, xText: p.xText, series: p.series, values: [], sum: 0 };
+				group = {
+					x: p.x,
+					xKey: p.xKey,
+					xText: p.xText,
+					xExact: p.xExact,
+					series: p.series,
+					count: 0,
+					sum: 0,
+					min: Infinity,
+					max: -Infinity,
+					big: { sum: 0n, min: 0n, max: 0n },
+					inputsExact: true
+				};
 				groups.set(key, group);
 			}
-			group.values.push(p.y);
+			const scaled = p.yNumber.scaled;
+			if (group.big && scaled !== null) {
+				group.big =
+					group.count === 0
+						? { sum: scaled, min: scaled, max: scaled }
+						: {
+								sum: group.big.sum + scaled,
+								min: scaled < group.big.min ? scaled : group.big.min,
+								max: scaled > group.big.max ? scaled : group.big.max
+							};
+			} else {
+				group.big = null;
+			}
+			group.count++;
 			group.sum += p.y;
+			group.min = Math.min(group.min, p.y);
+			group.max = Math.max(group.max, p.y);
+			if (!p.yNumber.exact) group.inputsExact = false;
 		}
 		marks = [...groups.values()].map((g) => {
-			const y = aggregateOf(config.aggregate, g);
-			return { x: g.x, xText: g.xText, y, yText: formatNumber(y), series: g.series };
+			const result = aggregateOf(config.aggregate, g, yScale);
+			if (!result.exact) notes.inexact++;
+			if (!g.xExact) notes.inexact++;
+			return {
+				x: g.x,
+				xKey: g.xKey,
+				xText: g.xText,
+				y: result.y,
+				yText: result.text,
+				series: g.series
+			};
 		});
 		if (!wantsSlots) marks.sort((a, b) => a.x - b.x);
 	}
@@ -314,19 +449,23 @@ export function prepare(
 	// A category axis (and a bar chart's slots) are the distinct X values in the
 	// order the rows first showed them, or ascending for numbers and times.
 	if (wantsSlots || config.type === 'bar') {
-		const distinct = new Map<number, string>();
-		for (const mark of marks) if (!distinct.has(mark.x)) distinct.set(mark.x, mark.xText);
+		const distinct = new Map<string, { x: number; text: string }>();
+		for (const mark of marks) {
+			if (!distinct.has(mark.xKey)) distinct.set(mark.xKey, { x: mark.x, text: mark.xText });
+		}
 		const ordered = [...distinct.entries()];
-		if (!wantsSlots) ordered.sort((a, b) => a[0] - b[0]);
+		if (!wantsSlots) ordered.sort((a, b) => a[1].x - b[1].x);
 		const kept = ordered.slice(0, MAX_CATEGORIES);
 		notes.categoriesCut = ordered.length - kept.length;
-		const slot = new Map<number, number>(kept.map(([x], index) => [x, index]));
-		categories = kept.map(([, text]) => text);
+		const slot = new Map<string, number>(kept.map(([key], index) => [key, index]));
+		categories = kept.map(([, entry]) => entry.text);
 		marks = marks.flatMap((mark) => {
-			const at = slot.get(mark.x);
+			const at = slot.get(mark.xKey);
 			return at === undefined ? [] : [{ ...mark, x: at }];
 		});
-	} else if (marks.length > MAX_MARKS) {
+	}
+	// Lines, areas and scatters are bounded by their points whatever the X axis is.
+	if (config.type !== 'bar' && marks.length > MAX_MARKS) {
 		notes.sampledFrom = marks.length;
 		marks = sampleEvenly(marks, MAX_MARKS);
 	}
@@ -354,21 +493,6 @@ export function prepare(
 	};
 }
 
-function aggregateOf(aggregate: Aggregate, group: Group): number {
-	switch (aggregate) {
-		case 'sum':
-			return group.sum;
-		case 'avg':
-			return group.sum / group.values.length;
-		case 'count':
-			return group.values.length;
-		case 'min':
-			return Math.min(...group.values);
-		default:
-			return Math.max(...group.values);
-	}
-}
-
 /** Keeps `limit` marks spread over the whole range, first and last included. */
 export function sampleEvenly<T>(items: readonly T[], limit: number): T[] {
 	if (items.length <= limit) return [...items];
@@ -388,26 +512,61 @@ function formatNumber(value: number): string {
 	return Number.isInteger(value) ? String(value) : String(Number(value.toPrecision(12)));
 }
 
+/** Decimals that keep a tick at the precision of its step, and no more. */
+function snap(value: number, step: number): number {
+	const decimals = Math.min(15, Math.max(0, 2 - Math.floor(Math.log10(step))));
+	return Number(value.toFixed(decimals));
+}
+
+/** The tick step for a range: 1, 2 or 5 times a power of ten. */
+function niceStep(span: number, count: number): number {
+	const rough = span / Math.max(1, count);
+	const magnitude = 10 ** Math.floor(Math.log10(rough));
+	const residual = rough / magnitude;
+	return (residual >= 7.5 ? 10 : residual >= 3.5 ? 5 : residual >= 1.5 ? 2 : 1) * magnitude;
+}
+
 /** Round tick values covering [min, max], about `count` of them. */
 export function niceTicks(min: number, max: number, count = 5): number[] {
-	if (!Number.isFinite(min) || !Number.isFinite(max)) return [];
+	if (!Number.isFinite(min) || !Number.isFinite(max) || max < min) return [];
 	if (min === max) {
 		const pad = min === 0 ? 1 : Math.abs(min) * 0.1;
 		min -= pad;
 		max += pad;
 	}
-	const span = max - min;
-	const rough = span / Math.max(1, count);
-	const magnitude = 10 ** Math.floor(Math.log10(rough));
-	const residual = rough / magnitude;
-	const step = (residual >= 7.5 ? 10 : residual >= 3.5 ? 5 : residual >= 1.5 ? 2 : 1) * magnitude;
-	const first = Math.ceil(min / step) * step;
+	const step = niceStep(max - min, count);
+	// A range too narrow for doubles at this magnitude has no usable step.
+	if (!(step > 0) || !Number.isFinite(step) || min + step === min) return [min, max];
+	const first = Math.ceil(min / step);
+	const last = Math.floor(max / step + 1e-9);
 	const ticks: number[] = [];
-	for (let value = first; value <= max + step * 1e-9; value += step) {
-		ticks.push(Number(value.toPrecision(12)));
-		if (ticks.length > 100) break;
-	}
+	for (let i = first; i <= last && ticks.length <= 100; i++) ticks.push(snap(i * step, step));
 	return ticks;
+}
+
+/** The ticks of an axis and the domain they span, which always holds [min, max]. */
+export function axisFor(
+	min: number,
+	max: number,
+	options: { includeZero?: boolean; count?: number } = {}
+): { domain: [number, number]; ticks: number[] } {
+	if (options.includeZero) {
+		min = Math.min(min, 0);
+		max = Math.max(max, 0);
+	}
+	const ticks = niceTicks(min, max, options.count ?? 5);
+	if (ticks.length < 2) return { domain: [min, max === min ? min + 1 : max], ticks };
+	const step = ticks[1] - ticks[0];
+	if (!(step > 0)) return { domain: [min, max === min ? min + 1 : max], ticks };
+	const lo = ticks[0] > min ? snap(ticks[0] - step, step) : ticks[0];
+	const hi =
+		ticks[ticks.length - 1] < max
+			? snap(ticks[ticks.length - 1] + step, step)
+			: ticks[ticks.length - 1];
+	const all = ticks.slice();
+	if (lo < all[0]) all.unshift(lo);
+	if (hi > all[all.length - 1]) all.push(hi);
+	return { domain: [all[0], all[all.length - 1]], ticks: all };
 }
 
 /** A tick on a time axis: the date, with the time when the span is short. */
@@ -427,27 +586,4 @@ export function formatNumberTick(value: number): string {
 		);
 	}
 	return new Intl.NumberFormat('en', { maximumFractionDigits: 4 }).format(value);
-}
-
-/** The ticks of an axis and the domain they span, which always holds [min, max]. */
-export function axisFor(
-	min: number,
-	max: number,
-	options: { includeZero?: boolean; count?: number } = {}
-): { domain: [number, number]; ticks: number[] } {
-	if (options.includeZero) {
-		min = Math.min(min, 0);
-		max = Math.max(max, 0);
-	}
-	let ticks = niceTicks(min, max, options.count ?? 5);
-	if (ticks.length < 2) return { domain: [min, max === min ? min + 1 : max], ticks };
-	const step = ticks[1] - ticks[0];
-	const lo = ticks[0] > min ? ticks[0] - step : ticks[0];
-	const hi =
-		ticks[ticks.length - 1] < max ? ticks[ticks.length - 1] + step : ticks[ticks.length - 1];
-	ticks = [];
-	for (let value = lo; value <= hi + step * 1e-9; value += step) {
-		ticks.push(Number(value.toPrecision(12)));
-	}
-	return { domain: [ticks[0], ticks[ticks.length - 1]], ticks };
 }
