@@ -1,6 +1,7 @@
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { http, server } from '../../test/server';
+import { preferences } from '$lib/stores/preferences.svelte';
 import LoginPage from './+page.svelte';
 
 describe('login page', () => {
@@ -43,5 +44,20 @@ describe('login page', () => {
 		render(LoginPage);
 
 		expect(await screen.findByRole('button', { name: 'Show password' })).toBeTruthy();
+	});
+
+	// #1274: the switch changes the same choice as the header and the profile.
+	it('has a theme switch that shares the stored choice', async () => {
+		preferences.load();
+		render(LoginPage);
+		const toggle = await screen.findByRole('switch', { name: 'Dark theme' });
+		expect(toggle.getAttribute('aria-checked')).toBe('false');
+
+		await fireEvent.click(toggle);
+
+		expect(preferences.theme).toBe('dark');
+		expect(localStorage.getItem('theme')).toBe('dark');
+		expect(toggle.getAttribute('aria-checked')).toBe('true');
+		preferences.reset();
 	});
 });

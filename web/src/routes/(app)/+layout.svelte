@@ -5,16 +5,15 @@
 	import SessionExpired from '$lib/components/SessionExpired.svelte';
 	import GlobalSearch from '$lib/search/GlobalSearch.svelte';
 	import Toaster from '$lib/ui/Toaster.svelte';
-	import { browser } from '$app/environment';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { configureAuth } from '$lib/api/client';
 	import { authStore } from '$lib/stores/auth.svelte';
+	import { preferences } from '$lib/stores/preferences.svelte';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { catalogAccessStore } from '$lib/stores/catalogAccess.svelte';
 
 	let { children } = $props();
-	let dark = $state(browser && localStorage.getItem('theme') === 'dark');
 	let expired = $state(false);
 	let searchOpen = $state(false);
 
@@ -22,12 +21,6 @@
 		const next = `${window.location.pathname}${window.location.search}`;
 		window.location.href = `/login?next=${encodeURIComponent(next)}`;
 	}
-
-	$effect(() => {
-		if (!browser) return;
-		document.body.classList.toggle('dark', dark);
-		localStorage.setItem('theme', dark ? 'dark' : 'light');
-	});
 
 	onMount(async () => {
 		// A failed refresh opens the modal; drafts survive because they are
@@ -72,7 +65,11 @@
 <div class="h-screen flex overflow-hidden">
 	<GlobalNav />
 	<div class="flex-1 flex flex-col overflow-hidden">
-		<Header onToggleDark={() => (dark = !dark)} {dark} onsearch={() => (searchOpen = true)} />
+		<Header
+			onToggleDark={() => preferences.toggleDark()}
+			dark={preferences.dark}
+			onsearch={() => (searchOpen = true)}
+		/>
 		<!-- The one main landmark of every app page. -->
 		<main
 			id="main-content"
