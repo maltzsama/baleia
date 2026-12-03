@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { checkStatusLabel } from '$lib/i18n/enumLabel';
 	import { m } from '$lib/paraglide/messages';
 	import { onMount } from 'svelte';
 	import type { components } from '$lib/api/schema';
 	import { apiErrorMessage, client } from '$lib/api/client';
 	import IdentityProviderForm from '$lib/identity/IdentityProviderForm.svelte';
+	import IdentityTestResult from '$lib/identity/IdentityTestResult.svelte';
 	import Badge from '$lib/ui/Badge.svelte';
 	import Button from '$lib/ui/Button.svelte';
 	import EmptyState from '$lib/ui/EmptyState.svelte';
@@ -293,25 +293,9 @@
 						</div>
 
 						{#if testResults[provider.id]}
-							<ul class="mt-3 flex flex-col gap-1 border-t border-border pt-3">
-								{#each testResults[provider.id].checks as check (check.name)}
-									<li class="flex items-center gap-2 text-[12px]">
-										<Badge
-											tone={check.status === 'ok'
-												? 'success'
-												: check.status === 'failed'
-													? 'danger'
-													: 'neutral'}
-										>
-											{checkStatusLabel(check.status)}
-										</Badge>
-										<span class="font-medium">{check.name}</span>
-										{#if check.message}
-											<span class="text-text-muted">{check.message}</span>
-										{/if}
-									</li>
-								{/each}
-							</ul>
+							<div class="mt-3 border-t border-border pt-3">
+								<IdentityTestResult result={testResults[provider.id]} />
+							</div>
 						{/if}
 					</article>
 				{/each}

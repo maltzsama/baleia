@@ -4,6 +4,7 @@
 import { apiErrorMessage, client } from '$lib/api/client';
 import { fieldErrorMessage, type FieldError } from '$lib/api/errors';
 import type { components } from '$lib/api/schema';
+import { m } from '$lib/paraglide/messages';
 import { catalogAccessStore } from '$lib/stores/catalogAccess.svelte';
 import type { AccessMode } from './accessModes';
 
@@ -67,7 +68,9 @@ export class ConnectionRequestError extends Error {
 		readonly status?: number,
 		readonly code?: string,
 		readonly params?: Record<string, unknown>,
-		readonly fields?: Record<string, string>
+		readonly fields?: Record<string, string>,
+		/** The bounded code of each field error that carries one. */
+		readonly fieldCodes?: Record<string, string>
 	) {
 		super(message);
 		this.name = 'ConnectionRequestError';
@@ -83,13 +86,15 @@ function toError(
 		const body = error as ApiErrorBody;
 		const message = body.errors?.[0]?.message ?? body.message ?? fallback;
 		const fields: Record<string, string> = {};
+		const fieldCodes: Record<string, string> = {};
 		for (const item of body.fields ?? []) {
 			fields[item.field] = fieldErrorMessage(item) ?? item.code;
+			fieldCodes[item.field] = item.code;
 		}
 		for (const item of body.errors ?? []) {
 			if (item.field && item.message) fields[item.field] = item.message;
 		}
-		return new ConnectionRequestError(message, status, body.code, body.params, fields);
+		return new ConnectionRequestError(message, status, body.code, body.params, fields, fieldCodes);
 	}
 	if (error instanceof Error)
 		return new ConnectionRequestError(error.message, status, undefined, undefined);
@@ -193,7 +198,24 @@ export async function testStored(id: string): Promise<TestResult> {
 	const { data, error, response } = await client.POST('/catalog-connections/{id}/test', {
 		params: { path: { id } }
 	});
-	if (error || !data) throw toError(error, response?.status, 'The connection test failed');
+	if (error || !data) throw toError(error, response?.status, m.conntest_request_failed());
+	return data;
+}
+
+/**
+ * Tests a stored connection with an edit applied, before it is saved. Stored
+ * secrets are combined on the server; a changed destination needs the
+ * credentials again (a 422 naming each one as a required field).
+ */
+export async function testChanges(
+	id: string,
+	draft: Omit<ConnectionDraft, 'type' | 'intents'>
+): Promise<TestResult> {
+	const { data, error, response } = await client.POST('/catalog-connections/{id}/test-changes', {
+		params: { path: { id } },
+		body: draft as unknown as components['schemas']['UpdateCatalogConnectionRequest']
+	});
+	if (error || !data) throw toError(error, response?.status, m.conntest_request_failed());
 	return data;
 }
 

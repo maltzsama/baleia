@@ -22,12 +22,15 @@
 		type Engine,
 		type TestResult
 	} from '$lib/connections/api';
+	import ConnectionTestResult from '$lib/connections/ConnectionTestResult.svelte';
+	import EditConnectionDialog from '$lib/connections/EditConnectionDialog.svelte';
 	import Badge from '$lib/ui/Badge.svelte';
 	import Button from '$lib/ui/Button.svelte';
 	import ErrorState from '$lib/ui/ErrorState.svelte';
 	import Input from '$lib/ui/Input.svelte';
 	import Modal from '$lib/ui/Modal.svelte';
 	import Skeleton from '$lib/ui/Skeleton.svelte';
+	import { toasts } from '$lib/ui/toast.svelte';
 	import { connectionDeleteImpact } from '$lib/connections/deleteImpact';
 	import ProviderForm from '$lib/connections/ProviderForm.svelte';
 	import {
@@ -54,6 +57,10 @@
 	let testResult = $state<TestResult | null>(null);
 	let testError = $state('');
 	let testing = $state(false);
+	/** Advances on each save; a stored-test answer from the earlier configuration is dropped. */
+	let configVersion = 0;
+
+	let editOpen = $state(false);
 
 	let catalogOpen = $state(false);
 	let catalogName = $state('');
@@ -76,6 +83,11 @@
 
 	const engine = $derived(engines.find((item) => item.connection_id === connectionId));
 	const readOnly = $derived(conn?.credentials_read_only ?? false);
+	/** What the edit dialog reads to tell whether a federated engine can bind this type. */
+	const editSupport = $derived.by(() => {
+		const federated = engines.find((item) => item.class === 'federated');
+		return federated && conn && support ? { [federated.id]: { [conn.type]: support } } : {};
+	});
 
 	async function load() {
 		const id = connectionId;
@@ -106,18 +118,32 @@
 
 	async function runTest() {
 		if (!connectionId) return;
+		const version = configVersion;
 		testing = true;
 		testError = '';
 		testResult = null;
 		try {
-			testResult = await testStored(connectionId);
+			const result = await testStored(connectionId);
+			if (version !== configVersion) return;
+			testResult = result;
 			testOpen = true;
 		} catch (e) {
+			if (version !== configVersion) return;
 			testError = apiErrorMessage(e);
 			testOpen = true;
 		} finally {
-			testing = false;
+			if (version === configVersion) testing = false;
 		}
+	}
+
+	async function openEdit() {
+		catalogError = '';
+		await ensureProviders();
+		if (providers.length === 0) {
+			toasts.error(catalogError);
+			return;
+		}
+		editOpen = true;
 	}
 
 	/**
@@ -232,6 +258,9 @@
 						>{m.connections_detail_test()}</Button
 					>
 				{/if}
+				{#if can(conn, 'update')}
+					<Button onclick={openEdit}>{m.connections_edit()}</Button>
+				{/if}
 				{#if can(conn, 'delete')}
 					<Button variant="danger" onclick={() => (deleteOpen = true)}
 						>{m.connections_detail_delete()}</Button
@@ -316,34 +345,27 @@
 	{#if testError}
 		<p class="text-[12px] text-danger" role="alert">{testError}</p>
 	{:else if testResult}
-		<div class="flex flex-col gap-2 text-[12px]">
-			<p class="font-semibold">
-				{testResult.success ? m.connections_all_checks_passed() : m.connections_checks_failed()}
-				<span class="ml-1 font-normal text-slate-600 dark:text-slate-300"
-					>{m.common_milliseconds({ value: testResult.latency_ms })}</span
-				>
-			</p>
-			{#if testResult.error_message}<p class="text-danger">{testResult.error_message}</p>{/if}
-			<ul class="flex flex-col gap-1">
-				{#each testResult.checks ?? [] as check (check.name)}
-					<li class="flex items-start gap-2">
-						<Badge tone={check.skipped ? 'neutral' : check.ok ? 'success' : 'danger'}>
-							{check.skipped
-								? m.statusbadge_skipped()
-								: check.ok
-									? 'OK'
-									: m.connections_detail_failed()}
-						</Badge>
-						<span class="font-mono">{check.name}</span>
-						<span class="text-slate-600 dark:text-slate-300"
-							>{check.detail ?? check.error_code ?? ''}</span
-						>
-					</li>
-				{/each}
-			</ul>
-		</div>
+		<ConnectionTestResult result={testResult} />
 	{/if}
 </Modal>
+
+{#if conn}
+	<EditConnectionDialog
+		bind:open={editOpen}
+		connection={conn}
+		{providers}
+		{engines}
+		support={editSupport}
+		onsaved={(updated) => {
+			configVersion += 1;
+			testing = false;
+			testResult = null;
+			testOpen = false;
+			conn = updated;
+			toasts.success(m.connections_connection_saved());
+		}}
+	/>
+{/if}
 
 <Modal bind:open={catalogOpen} title={m.common_add_catalog()}>
 	<div class="flex flex-col gap-3 text-[12px]">

@@ -5477,6 +5477,9 @@ type TestIdentityProviderRequest struct {
 	// Oidc OIDC provider configuration written once. `client_secret` is never returned.
 	Oidc *OIDCConfig `json:"oidc,omitempty"`
 
+	// ProviderId A stored provider the draft edits (#1261). Leave `client_secret` (OIDC) or `bind_password` (LDAP) empty to test with the stored one; it is never returned. When the draft moves the destination (the issuer or directory URL, or the private CA), the stored secret is not sent: the request is refused with a `required` field error until the secret is entered again.
+	ProviderId *openapi_types.UUID `json:"provider_id,omitempty"`
+
 	// TestUsername Directory username to look up. The probe never binds as this user.
 	TestUsername *string              `json:"test_username,omitempty"`
 	Type         IdentityProviderType `json:"type"`
@@ -5548,7 +5551,9 @@ type UpdateBindingRequest struct {
 
 // UpdateCatalogConnectionRequest Partial update. `config` keys are merged into the stored values (an empty string clears an optional field). `credentials` keys replace the stored secrets they name; secrets that are absent are kept. The result is validated like a create.
 type UpdateCatalogConnectionRequest struct {
-	Config      *map[string]string      `json:"config,omitempty"`
+	Config *map[string]string `json:"config,omitempty"`
+
+	// Credentials Secret values by field name; an empty value keeps the stored one
 	Credentials *map[string]interface{} `json:"credentials,omitempty"`
 
 	// CredentialsReadOnly The administrator asserts these credentials cannot modify data (#11/#13/#59)
@@ -6786,6 +6791,9 @@ type TestConnectionDraftJSONRequestBody = TestConnectionRequest
 
 // UpdateCatalogConnectionJSONRequestBody defines body for UpdateCatalogConnection for application/json ContentType.
 type UpdateCatalogConnectionJSONRequestBody = UpdateCatalogConnectionRequest
+
+// TestCatalogConnectionChangesJSONRequestBody defines body for TestCatalogConnectionChanges for application/json ContentType.
+type TestCatalogConnectionChangesJSONRequestBody = UpdateCatalogConnectionRequest
 
 // CreateCatalogGrantJSONRequestBody defines body for CreateCatalogGrant for application/json ContentType.
 type CreateCatalogGrantJSONRequestBody = CatalogGrantRequest

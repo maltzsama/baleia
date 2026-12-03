@@ -11,7 +11,8 @@ import {
 	makeConnection,
 	makeEngine,
 	makeMe,
-	makeProvider
+	makeProvider,
+	makeTestResult
 } from '../../../../test/factories';
 import { renderPage } from '../../../../test/render';
 
@@ -83,6 +84,69 @@ describe('connection detail', () => {
 
 		await waitFor(() => expect(bodies).toHaveLength(1));
 		expect(bodies[0]).toMatchObject({ config: { topics: 'orders' } });
+	});
+
+	// #1259: the details page edits too, and tests the edit before it is saved.
+	it('edits the connection from its details page and tests the changes first', async () => {
+		let sent: unknown;
+		server.use(
+			http.get('/connection-providers', ({ response }) => response(200).json([makeProvider()])),
+			http.post('/catalog-connections/{id}/test-changes', async ({ request, response }) => {
+				sent = await request.json();
+				return response(200).json(makeTestResult());
+			}),
+			http.patch('/catalog-connections/{id}', async ({ request, response }) => {
+				const body = (await request.json()) as { name: string };
+				return response(200).json(makeConnection({ id: CONNECTION, name: body.name }));
+			})
+		);
+		renderPage(ConnectionDetailPage, { me: makeMe(), url: `/connections/${CONNECTION}` });
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+		await fireEvent.input(await screen.findByLabelText('Connection name'), {
+			target: { value: 'renamed' }
+		});
+		await fireEvent.click(screen.getByRole('button', { name: 'Test changes' }));
+		expect(await screen.findByText('All checks passed')).toBeTruthy();
+		expect(sent).toMatchObject({ name: 'renamed' });
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+		expect(await screen.findByRole('heading', { name: 'renamed' })).toBeTruthy();
+	});
+
+	it('drops a stored test that answers after the connection was saved', async () => {
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		server.use(
+			http.get('/connection-providers', ({ response }) => response(200).json([makeProvider()])),
+			http.post('/catalog-connections/{id}/test', async ({ response }) => {
+				await gate;
+				return response(200).json(makeTestResult());
+			}),
+			http.patch('/catalog-connections/{id}', async ({ response }) =>
+				response(200).json(makeConnection({ id: CONNECTION, name: 'stream' }))
+			)
+		);
+		renderPage(ConnectionDetailPage, { me: makeMe(), url: `/connections/${CONNECTION}` });
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Test' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+		await fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+		await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull());
+		release();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(screen.queryByText('All checks passed')).toBeNull();
+	});
+
+	it('hides Edit from someone who may not update the connection', async () => {
+		server.use(
+			http.get('/catalog-connections/{id}', ({ response }) =>
+				response(200).json(asViewer(makeConnection({ id: CONNECTION, name: 'stream' })))
+			)
+		);
+		renderPage(ConnectionDetailPage, { me: makeMe(), url: `/connections/${CONNECTION}` });
+		await screen.findByRole('heading', { name: 'stream' });
+		expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
 	});
 
 	it('keeps the page and shows the error when the providers cannot be loaded', async () => {
