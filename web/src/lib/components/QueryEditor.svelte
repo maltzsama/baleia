@@ -1342,15 +1342,20 @@
 	async function restoreRun(tabId: string, wid: string, generation: number) {
 		const tab = editor.tabs.find((item) => item.id === tabId);
 		const execId = tab?.executionId;
-		if (!tab || !execId || restoring[tabId]) return;
-		restoring[tabId] = true;
+		// Each restore pass owns its entry: a pass that is discarded after a workspace
+		// switch must not clear the marker of the one that replaced it.
+		const key = `${generation}:${tabId}`;
+		if (!tab || !execId || restoring[key]) return;
+		restoring[key] = true;
+		// The tab was closed, pointed at another run, the tabs were replaced (another
+		// workspace) or the editor was unmounted while the request was out.
+		const stale = () =>
+			unmounted || !isOpen(tabId) || tab.executionId !== execId || editor.generation !== generation;
 		try {
 			const { data, response } = await client.GET('/workspaces/{id}/executions/{execution_id}', {
 				params: { path: { id: wid, execution_id: execId } }
 			});
-			// The tab was closed, pointed at another run or the tabs were replaced
-			// (another workspace) while the request was out.
-			if (!isOpen(tabId) || tab.executionId !== execId || editor.generation !== generation) return;
+			if (stale()) return;
 			if (!data) {
 				tab.runLost =
 					response?.status === 404
@@ -1369,8 +1374,14 @@
 			} else if (tabId === editor.activeId) {
 				attachRun(tab);
 			}
+		} catch {
+			// A request that never got an answer is a run that could not be read: say so
+			// and offer the retry instead of leaving the results area empty.
+			if (stale()) return;
+			tab.runLost = 'unavailable';
+			tab.runStatus = '';
 		} finally {
-			delete restoring[tabId];
+			delete restoring[key];
 		}
 	}
 
@@ -1541,6 +1552,9 @@
 		// error is placed with the mapping that run was started with. Placement still
 		// requires the tab to hold the text that run had, and any edit drops the origin.
 		const rerunSql = tab.sql;
+		// The server runs the statements the source run recorded, so the results stay
+		// as old as that run's SQL: keep its hash, not the hash of the text now in the tab.
+		const ranFrom = tab.runSqlHash;
 		const source = origins[tab.id];
 		try {
 			const { data, error } = await client.POST('/workspaces/{id}/executions', {
@@ -1558,7 +1572,7 @@
 			tab.errorMsg = '';
 			tab.statusText = m.components_queryeditor_running();
 			clearMark(tab.id);
-			editor.setExecution(tab.id, data.id, hashText(rerunSql));
+			editor.setExecution(tab.id, data.id, ranFrom);
 			tab.runStatus = runStatusOf(data.status);
 			runs[tab.id] = initialRunState(data.id);
 			if (source) {

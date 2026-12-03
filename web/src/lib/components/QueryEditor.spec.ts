@@ -1782,6 +1782,82 @@ describe('QueryEditor restored runs and tab strip (#1205, #1206)', () => {
 		expect(editor.activeId).toBe('1');
 	});
 
+	it('reads a request that never got an answer as a run that could not be read', async () => {
+		serve({});
+		server.use(http.get('/workspaces/{id}/executions/{execution_id}', () => HttpResponse.error()));
+		vi.mocked(loadDrafts).mockResolvedValue([draft('1', { executionId: RUN_A })]);
+		render(QueryEditor);
+
+		expect(await screen.findByText('Could not load the last run of this tab')).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+		expect(editor.activeTab.runLost).toBe('unavailable');
+	});
+
+	it('opens no stream when the editor was closed while the run was being read', async () => {
+		const { submitted } = serve({});
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		let asked = false;
+		server.use(
+			http.get('/workspaces/{id}/executions/{execution_id}', async ({ params, response }) => {
+				asked = true;
+				await gate;
+				return response(200).json(execution(String(params.execution_id), 'running'));
+			})
+		);
+		vi.mocked(loadDrafts).mockResolvedValue([
+			draft('1', { executionId: RUN_A, runSqlHash: hashText('SELECT 1') })
+		]);
+		const view = render(QueryEditor);
+		await waitFor(() => expect(asked).toBe(true), { timeout: 5000 });
+
+		view.unmount();
+		release();
+		await new Promise((resolve) => setTimeout(resolve, 100));
+
+		expect(FakeWebSocket.instances).toHaveLength(0);
+		expect(submitted).toHaveLength(0);
+	});
+
+	it('keeps the hash of the SQL a rerun repeats, so results of older SQL stay marked as such', async () => {
+		serve({ [RUN_A]: 'failed' });
+		server.use(
+			http.post('/workspaces/{id}/executions', ({ response }) =>
+				response(202).json({ ...execution(RUN_B, 'running'), sql: 'SELECT 1' })
+			)
+		);
+		const ranFrom = hashText('SELECT 1');
+		vi.mocked(loadDrafts).mockResolvedValue([
+			draft('1', { sql: 'SELECT 1 -- edited', executionId: RUN_A, runSqlHash: ranFrom })
+		]);
+		render(QueryEditor);
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1), { timeout: 5000 });
+		FakeWebSocket.instances[0].push({
+			...snapshot(RUN_A, 'failed'),
+			statements: [
+				{
+					id: 's-a',
+					execution_id: RUN_A,
+					position: 1,
+					sql: 'SELECT 1',
+					status: 'failed',
+					error_code: 'not_found',
+					error_message: 'not_found: nope'
+				},
+				{ id: 's-b', execution_id: RUN_A, position: 2, sql: 'SELECT 2', status: 'skipped' }
+			]
+		});
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Re-run from statement 1' }));
+		await waitFor(() => expect(editor.activeTab.executionId).toBe(RUN_B));
+
+		// The server repeats the recorded statements, not the edited text.
+		expect(editor.activeTab.runSqlHash).toBe(ranFrom);
+		expect(
+			await screen.findByText('These results are from an earlier version of this SQL.')
+		).toBeTruthy();
+	});
+
 	it('says so when the run is gone, when access was lost, and offers a retry when it could not be read', async () => {
 		serve({ [RUN_A]: 404, [RUN_B]: 403 });
 		vi.mocked(loadDrafts).mockResolvedValue([
