@@ -1858,6 +1858,24 @@ describe('QueryEditor restored runs and tab strip (#1205, #1206)', () => {
 		).toBeTruthy();
 	});
 
+	it('offers the link of a restored run, with the workspace and the run in it', async () => {
+		const writeText = vi.fn(async () => {});
+		Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+		serve({ [RUN_A]: 'finished' });
+		vi.mocked(loadDrafts).mockResolvedValue([
+			draft('1', { executionId: RUN_A, runSqlHash: hashText('SELECT 1') })
+		]);
+		render(QueryEditor);
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1), { timeout: 5000 });
+		FakeWebSocket.instances[0].push(snapshot(RUN_A, 'finished'));
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Copy execution link' }));
+
+		expect(writeText).toHaveBeenCalledWith(
+			`${window.location.origin}/history?ws=${WS}&execution=${RUN_A}`
+		);
+	});
+
 	it('says so when the run is gone, when access was lost, and offers a retry when it could not be read', async () => {
 		serve({ [RUN_A]: 404, [RUN_B]: 403 });
 		vi.mocked(loadDrafts).mockResolvedValue([

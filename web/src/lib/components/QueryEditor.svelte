@@ -79,6 +79,7 @@
 	import ExecutionDetails from '$lib/run/ExecutionDetails.svelte';
 	import ResultsPanel from './ResultsPanel.svelte';
 	import RunPanel from '$lib/run/RunPanel.svelte';
+	import { executionLink } from '$lib/history/link';
 	import {
 		applyEvent,
 		engineMessage,
@@ -1401,6 +1402,14 @@
 		void untrack(() => restoreRun(tab.id, wid, editor.generation));
 	});
 
+	// The run's address in History: it names the workspace and the run, and the API
+	// still decides who may open it (#1208).
+	const runLink = $derived(
+		activeTab.executionId && workspaceId
+			? executionLink(window.location.origin, workspaceId, activeTab.executionId)
+			: ''
+	);
+
 	function dismissLostRun() {
 		editor.clearExecution(activeTab.id);
 	}
@@ -2027,6 +2036,7 @@
 				onrerun={rerun}
 				onpick={() => editorView?.focus()}
 				ondetails={() => (detailsOpen = true)}
+				link={runLink}
 				{located}
 				onlocate={locateInEditor}
 			/>

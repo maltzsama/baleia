@@ -9,7 +9,19 @@
 	import { apiErrorMessage, client } from '$lib/api/client';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { editor } from '$lib/stores/editor.svelte';
-	import { historyQuery, parseHistoryFilters } from '$lib/history/filters';
+	import {
+		activeFilterKeys,
+		historyQuery,
+		parseHistoryFilters,
+		withoutAnyFilter,
+		withoutFilters,
+		type HistoryFilters
+	} from '$lib/history/filters';
+	import { executionLink } from '$lib/history/link';
+	import { executionOriginLabel } from '$lib/i18n/enumLabel';
+	import { authStore } from '$lib/stores/auth.svelte';
+	import { can, canGlobal } from '$lib/authz/can';
+	import XIcon from '@lucide/svelte/icons/x';
 	import { toasts } from '$lib/ui/toast.svelte';
 	import type { components } from '$lib/api/schema';
 	import Badge from '$lib/ui/Badge.svelte';
@@ -34,6 +46,8 @@
 	type Execution = components['schemas']['Execution'];
 	type QueryStatement = components['schemas']['QueryStatement'];
 	type ExecutionDetails = components['schemas']['ExecutionDetails'];
+	type Member = components['schemas']['WorkspaceMember'];
+	type Target = components['schemas']['WorkspaceTarget'];
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 
@@ -44,16 +58,48 @@
 	const q = $derived(filters.q);
 	const from = $derived(filters.from);
 	const to = $derived(filters.to);
+	const user = $derived(filters.user);
+	const engine = $derived(filters.engine);
+	const catalog = $derived(filters.catalog);
+	// Custom bounds in the URL without a preset still show their fields.
+	const rangeValue = $derived(filters.range || (from || to ? 'custom' : ''));
 
 	let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
-	function setParam(key: string, value: string) {
-		const url = new URL(page.url);
-		if (value) url.searchParams.set(key, value);
-		else url.searchParams.delete(key);
+	function navigate(url: URL, push = false) {
 		// The URL is dynamic (query string), so resolve() cannot type it (#29).
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+		void goto(url, { replaceState: !push, keepFocus: true, noScroll: true });
+	}
+
+	// Filters replace the entry; opening an execution adds one, so Back closes it.
+	function setParams(patch: Record<string, string>, push = false) {
+		const url = new URL(page.url);
+		for (const [key, value] of Object.entries(patch)) {
+			if (value) url.searchParams.set(key, value);
+			else url.searchParams.delete(key);
+		}
+		navigate(url, push);
+	}
+
+	function setParam(key: string, value: string) {
+		setParams({ [key]: value });
+	}
+
+	function setRange(value: string) {
+		// A preset or no range replaces the custom bounds; custom keeps them.
+		if (value === 'custom') setParams({ range: 'custom' });
+		else setParams({ range: value, from: '', to: '' });
+	}
+
+	function clearFilter(key: keyof HistoryFilters) {
+		if (key === 'q' && searchTimer) clearTimeout(searchTimer);
+		navigate(withoutFilters(page.url, [key]));
+	}
+
+	function clearAllFilters() {
+		if (searchTimer) clearTimeout(searchTimer);
+		navigate(withoutAnyFilter(page.url));
 	}
 
 	function onSearchInput(value: string) {
@@ -69,22 +115,28 @@
 	let error = $state('');
 	let requestSeq = 0;
 
-	const filterKey = $derived(`${workspaceId}|${status}|${queueClass}|${q}|${from}|${to}`);
+	const filterKey = $derived(`${workspaceId}|${JSON.stringify(filters)}`);
+	// A preset is relative to now: every page of one listing uses the same instant.
+	let anchor = new Date();
 
 	$effect(() => {
 		const key = filterKey;
 		void key;
 		if (!workspaceId) return;
 		const seq = ++requestSeq;
+		anchor = new Date();
 		items = [];
 		nextCursor = null;
 		loading = true;
 		error = '';
-		void fetchPage(undefined, seq);
+		// The filters are read by the request, not followed: only the key above and the
+		// workspace restart the listing, so opening a row (a new URL, the same filters)
+		// keeps the pages already loaded.
+		void untrack(() => fetchPage(undefined, seq));
 	});
 
 	async function fetchPage(cursor: string | undefined, seq: number) {
-		const query = historyQuery({ status, queueClass, q, from, to }, cursor);
+		const query = historyQuery(filters, cursor, 50, anchor);
 		try {
 			const { data, error: readError } = await client.GET('/workspaces/{id}/executions', {
 				params: { path: { id: workspaceId }, query }
@@ -110,6 +162,152 @@
 		loadingMore = true;
 		await fetchPage(nextCursor, requestSeq);
 	}
+
+	// ── Filter options (#1207) ───────────────────────────────────────────
+	// Names, not ids. Engines and catalogs come from where this workspace can run
+	// queries. Members are listed only for who may see other people's runs: the
+	// server shows everyone else their own, so a member list would only mislead.
+	let members = $state<Member[]>([]);
+	let targets = $state<Target[]>([]);
+	let optionsError = $state(false);
+	let optionsReady = $state(false);
+	const optionsLatest = createLatest();
+	const canPickUser = $derived(
+		can(workspaceStore.current, 'manage_members') || canGlobal(authStore.user, 'view_all_queries')
+	);
+
+	$effect(() => {
+		const ws = workspaceId;
+		const pick = canPickUser;
+		if (!ws) return;
+		void loadOptions(ws, pick);
+	});
+
+	async function loadOptions(ws: string, pick: boolean) {
+		const current = optionsLatest.begin();
+		optionsError = false;
+		optionsReady = false;
+		members = [];
+		targets = [];
+		try {
+			const [targetsRead, membersRead] = await Promise.all([
+				client.GET('/workspaces/{id}/targets', { params: { path: { id: ws } } }),
+				pick ? client.GET('/workspaces/{id}/members', { params: { path: { id: ws } } }) : null
+			]);
+			if (!current()) return;
+			if (!targetsRead.data || (membersRead && !membersRead.data)) throw new Error('options');
+			targets = targetsRead.data;
+			members = membersRead?.data ?? [];
+			optionsReady = true;
+		} catch {
+			if (current()) optionsError = true;
+		}
+	}
+
+	type Option = { value: string; label: string };
+
+	// A filter in the URL that is not among the options (a member who left, an engine
+	// that was turned off) stays visible and can be cleared, instead of vanishing.
+	function withCurrent(options: Option[], value: string): Option[] {
+		if (!value || options.some((option) => option.value === value)) return options;
+		// Not "unavailable" until the options are known: a link opens with the names
+		// still on their way.
+		const label =
+			optionsReady || optionsError ? m.history_filter_unavailable() : m.common_loading_2();
+		return [...options, { value, label }];
+	}
+
+	function distinct(options: Option[]): Option[] {
+		return options.filter(
+			(option, index) => options.findIndex((other) => other.value === option.value) === index
+		);
+	}
+
+	const userOptions = $derived(
+		withCurrent(
+			[
+				{ value: 'me', label: m.history_me() },
+				...members
+					.filter((member) => member.user.id !== authStore.user?.id)
+					.map((member) => ({ value: member.user.id, label: member.user.name }))
+			],
+			user
+		)
+	);
+	const engineOptions = $derived(
+		withCurrent(
+			distinct(targets.map((target) => ({ value: target.engine_id, label: target.engine_name }))),
+			engine
+		)
+	);
+	const catalogOptions = $derived(
+		withCurrent(
+			distinct(targets.map((target) => ({ value: target.catalog_id, label: target.catalog_name }))),
+			catalog
+		)
+	);
+
+	function statusLabel(value: string): string {
+		switch (value) {
+			case 'running':
+				return m.history_running();
+			case 'finished':
+				return m.history_finished();
+			case 'failed':
+				return m.history_failed();
+			case 'cancelled':
+				return m.history_cancelled();
+			default:
+				return value;
+		}
+	}
+
+	function rangeLabel(value: string): string {
+		switch (value) {
+			case '1h':
+				return m.history_last_hour();
+			case '24h':
+				return m.history_last_24_hours();
+			case '7d':
+				return m.history_last_7_days();
+			case 'custom':
+				return m.history_custom_range();
+			default:
+				return m.history_any_time();
+		}
+	}
+
+	function optionLabel(options: Option[], value: string): string {
+		return (
+			options.find((option) => option.value === value)?.label ?? m.history_filter_unavailable()
+		);
+	}
+
+	// What an active filter says on its chip: the field and the name it was given.
+	function chipLabel(key: keyof HistoryFilters): string {
+		switch (key) {
+			case 'status':
+				return `${m.history_status()}: ${statusLabel(status)}`;
+			case 'queueClass':
+				return `${m.history_class()}: ${classLabel(queueClass)}`;
+			case 'user':
+				return `${m.history_user()}: ${optionLabel(userOptions, user)}`;
+			case 'engine':
+				return `${m.history_engine()}: ${optionLabel(engineOptions, engine)}`;
+			case 'catalog':
+				return `${m.history_catalog()}: ${optionLabel(catalogOptions, catalog)}`;
+			case 'range':
+				return `${m.history_time_range()}: ${rangeLabel(filters.range)}`;
+			case 'from':
+				return `${m.common_from()}: ${from}`;
+			case 'to':
+				return `${m.common_to()}: ${to}`;
+			default:
+				return `${m.history_sql_contains()}: ${q}`;
+		}
+	}
+
+	const activeKeys = $derived(activeFilterKeys(filters));
 
 	// ── Detail drawer ────────────────────────────────────────────────────
 	let selected = $state<Execution | null>(null);
@@ -206,7 +404,13 @@
 		linkState = 'idle';
 		linkError = '';
 		const current = drawerLatest.begin();
-		if (executionParam !== execution.id) setParam('execution', execution.id);
+		// The address names the workspace too, so it can be shared as it is. Opening
+		// adds an entry, so Back closes the details.
+		if (executionParam !== execution.id) {
+			setParams({ ws: workspaceId, execution: execution.id }, true);
+		} else if (page.url.searchParams.get('ws') !== workspaceId) {
+			setParam('ws', workspaceId);
+		}
 		selected = execution;
 		drawerOpen = true;
 		statements = [];
@@ -361,25 +565,84 @@
 				</select>
 			</label>
 			<label class="flex flex-col gap-1 text-[11px] font-medium text-text-muted">
-				<span>{m.common_from()}</span>
-				<input
-					type="datetime-local"
-					aria-label={m.common_from()}
-					value={from}
-					onchange={(e) => setParam('from', (e.currentTarget as HTMLInputElement).value)}
+				<span>{m.history_user()}</span>
+				<select
+					aria-label={m.history_user()}
+					value={user}
+					onchange={(e) => setParam('user', (e.currentTarget as HTMLSelectElement).value)}
 					class="rounded border border-border bg-bg-panel px-2 py-1 text-xs text-text-main"
-				/>
+				>
+					<option value="">{m.history_everyone()}</option>
+					{#each userOptions as option (option.value)}
+						<option value={option.value}>{option.label}</option>
+					{/each}
+				</select>
 			</label>
 			<label class="flex flex-col gap-1 text-[11px] font-medium text-text-muted">
-				<span>{m.common_to()}</span>
-				<input
-					type="datetime-local"
-					aria-label={m.common_to()}
-					value={to}
-					onchange={(e) => setParam('to', (e.currentTarget as HTMLInputElement).value)}
+				<span>{m.history_engine()}</span>
+				<select
+					aria-label={m.history_engine()}
+					value={engine}
+					onchange={(e) => setParam('engine', (e.currentTarget as HTMLSelectElement).value)}
 					class="rounded border border-border bg-bg-panel px-2 py-1 text-xs text-text-main"
-				/>
+				>
+					<option value="">{m.history_all()}</option>
+					{#each engineOptions as option (option.value)}
+						<option value={option.value}>{option.label}</option>
+					{/each}
+				</select>
 			</label>
+			<label class="flex flex-col gap-1 text-[11px] font-medium text-text-muted">
+				<span>{m.history_catalog()}</span>
+				<select
+					aria-label={m.history_catalog()}
+					value={catalog}
+					onchange={(e) => setParam('catalog', (e.currentTarget as HTMLSelectElement).value)}
+					class="rounded border border-border bg-bg-panel px-2 py-1 text-xs text-text-main"
+				>
+					<option value="">{m.history_all()}</option>
+					{#each catalogOptions as option (option.value)}
+						<option value={option.value}>{option.label}</option>
+					{/each}
+				</select>
+			</label>
+			<label class="flex flex-col gap-1 text-[11px] font-medium text-text-muted">
+				<span>{m.history_time_range()}</span>
+				<select
+					aria-label={m.history_time_range()}
+					value={rangeValue}
+					onchange={(e) => setRange((e.currentTarget as HTMLSelectElement).value)}
+					class="rounded border border-border bg-bg-panel px-2 py-1 text-xs text-text-main"
+				>
+					<option value="">{m.history_any_time()}</option>
+					<option value="1h">{m.history_last_hour()}</option>
+					<option value="24h">{m.history_last_24_hours()}</option>
+					<option value="7d">{m.history_last_7_days()}</option>
+					<option value="custom">{m.history_custom_range()}</option>
+				</select>
+			</label>
+			{#if rangeValue === 'custom'}
+				<label class="flex flex-col gap-1 text-[11px] font-medium text-text-muted">
+					<span>{m.common_from()}</span>
+					<input
+						type="datetime-local"
+						aria-label={m.common_from()}
+						value={from}
+						onchange={(e) => setParam('from', (e.currentTarget as HTMLInputElement).value)}
+						class="rounded border border-border bg-bg-panel px-2 py-1 text-xs text-text-main"
+					/>
+				</label>
+				<label class="flex flex-col gap-1 text-[11px] font-medium text-text-muted">
+					<span>{m.common_to()}</span>
+					<input
+						type="datetime-local"
+						aria-label={m.common_to()}
+						value={to}
+						onchange={(e) => setParam('to', (e.currentTarget as HTMLInputElement).value)}
+						class="rounded border border-border bg-bg-panel px-2 py-1 text-xs text-text-main"
+					/>
+				</label>
+			{/if}
 			<label
 				class="flex min-w-[220px] flex-1 flex-col gap-1 text-[11px] font-medium text-text-muted"
 			>
@@ -394,6 +657,44 @@
 				/>
 			</label>
 		</div>
+
+		{#if optionsError}
+			<p class="mb-3 flex items-center gap-2 text-[11px] text-text-muted" role="status">
+				{m.history_filter_options_failed()}
+				<button
+					type="button"
+					class="font-semibold text-primary underline"
+					onclick={() => void loadOptions(workspaceId, canPickUser)}>{m.common_retry()}</button
+				>
+			</p>
+		{/if}
+
+		{#if activeKeys.length > 0}
+			<div
+				class="mb-4 flex flex-wrap items-center gap-2"
+				role="group"
+				aria-label={m.history_active_filters()}
+			>
+				{#each activeKeys as key (key)}
+					<span
+						class="inline-flex items-center gap-1 rounded-full border border-border bg-bg-toolbar py-0.5 pl-2.5 pr-1 text-[11px] text-text-main"
+					>
+						{chipLabel(key)}
+						<button
+							type="button"
+							class="rounded-full p-0.5 text-text-muted hover:bg-bg-panel hover:text-text-main"
+							aria-label={m.history_remove_filter({ filter: chipLabel(key) })}
+							onclick={() => clearFilter(key)}
+						>
+							<XIcon class="h-3 w-3" aria-hidden="true" />
+						</button>
+					</span>
+				{/each}
+				<Button size="sm" variant="secondary" onclick={clearAllFilters}
+					>{m.history_clear_filters()}</Button
+				>
+			</div>
+		{/if}
 
 		{#if linkState === 'missing'}
 			<div class="mb-4 rounded-lg border border-border bg-bg-panel">
@@ -427,6 +728,7 @@
 					message={error}
 					onretry={() => {
 						const seq = ++requestSeq;
+						anchor = new Date();
 						loading = true;
 						void fetchPage(undefined, seq);
 					}}
@@ -450,6 +752,7 @@
 								<th class="px-3 py-2 font-semibold">{m.history_queue_wait()}</th>
 								<th class="px-3 py-2 text-right font-semibold">{m.history_rows()}</th>
 								<th class="px-3 py-2 font-semibold">{m.history_user()}</th>
+								<th class="px-3 py-2 font-semibold">{m.history_origin()}</th>
 								<th class="px-3 py-2 font-semibold">{m.history_engine()}</th>
 								<th class="px-3 py-2 font-semibold">SQL</th>
 								<th class="px-3 py-2 font-semibold"
@@ -505,6 +808,9 @@
 										{execution.rows_returned?.toLocaleString() ?? '—'}
 									</td>
 									<td class="px-3 py-2 text-text-muted">{execution.user_name ?? '—'}</td>
+									<td class="px-3 py-2 text-text-muted"
+										>{executionOriginLabel(execution.origin) || '—'}</td
+									>
 									<td class="px-3 py-2">
 										{#if execution.target?.engine_name && execution.target.engine_kind}
 											<span class="flex flex-col gap-0.5">
@@ -582,6 +888,9 @@
 			<div class="flex flex-wrap items-center gap-2 text-xs text-text-muted">
 				<StatusBadge kind="execution" status={selected.status} />
 				{#if selected.user_name}<span>{m.history_by()} {selected.user_name}</span>{/if}
+				{#if selected.origin}
+					<span>{m.history_origin()}: {executionOriginLabel(selected.origin)}</span>
+				{/if}
 				{#if selected.started_at}
 					<span>{m.history_started()} <RelativeTime at={selected.started_at} /></span>
 				{/if}
@@ -682,6 +991,10 @@
 					onclick={() => openInEditor(true)}>{m.history_re_run()}</Button
 				>
 				<CopyButton value={selected.sql} label={m.common_sql()} />
+				<CopyButton
+					value={executionLink(page.url.origin, workspaceId, selected.id)}
+					label={m.history_execution_link()}
+				/>
 				{#if selected.status === 'running'}
 					<Button variant="danger" size="sm" onclick={() => selected && askCancel(selected)}
 						>{m.history_cancel_execution()}</Button

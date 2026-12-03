@@ -42,6 +42,28 @@ function state(overrides: Partial<RunState> = {}): RunState {
 }
 
 describe('RunPanel', () => {
+	// #1208: the run's address is one click away, only when there is one to share.
+	it('offers a copy action for the run link when it has one', async () => {
+		const writeText = vi.fn(async () => {});
+		Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+		const props = {
+			state: state(),
+			executing: false,
+			canCancel: true,
+			oncancel: vi.fn(),
+			onrerun: vi.fn()
+		};
+		const { unmount } = render(RunPanel, { props });
+		expect(screen.queryByRole('button', { name: 'Copy execution link' })).toBeNull();
+		unmount();
+
+		render(RunPanel, {
+			props: { ...props, link: 'https://baleia.test/history?ws=w&execution=e1' }
+		});
+		await fireEvent.click(screen.getByRole('button', { name: 'Copy execution link' }));
+		expect(writeText).toHaveBeenCalledWith('https://baleia.test/history?ws=w&execution=e1');
+	});
+
 	it('explains a failed statement and the skipped tail, and re-runs from a position', async () => {
 		const onrerun = vi.fn();
 		render(RunPanel, {
