@@ -1,10 +1,16 @@
 <script lang="ts">
 	import { apiErrorMessage } from '$lib/api/errors';
+	import { can } from '$lib/authz/can';
+	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { m } from '$lib/paraglide/messages';
 	import { plural } from '$lib/i18n/plural';
 	import { onMount } from 'svelte';
+	import { eachLimited } from '$lib/util/limit';
+	import { providerDocs } from '$lib/links/docs';
+	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
+	import ExternalLink from '$lib/ui/patterns/ExternalLink.svelte';
 	import UnsavedChanges from '$lib/ui/patterns/UnsavedChanges.svelte';
 	import { trackChanges } from '$lib/util/changes.svelte';
 	import { goto } from '$app/navigation';
@@ -24,6 +30,7 @@
 		grantCatalogAccess,
 		listEngines,
 		listGrantableWorkspaces,
+		listWorkspaceCatalogIds,
 		loadCategories,
 		loadProviders,
 		testDraft,
@@ -53,6 +60,7 @@
 		normalizeEngineName,
 		readsMetadata,
 		isUsable,
+		matchesProvider,
 		roleLabel,
 		statusLabel,
 		type ConnectionProvider,
@@ -60,14 +68,26 @@
 	} from './providers';
 
 	let {
-		ondone
+		ondone,
+		nextActions = true
 	}: {
 		ondone?: (result: {
 			connection: CatalogConnection;
 			engine?: Engine;
 			catalogs: Catalog[];
 		}) => void;
+		/** Offer Explore data and Write a query once the connection exists. */
+		nextActions?: boolean;
 	} = $props();
+
+	// The steps, by name; the labels follow the language.
+	const stepNames = $derived([
+		m.connections_wizard_step_provider(),
+		m.connections_wizard_step_settings(),
+		m.connections_wizard_step_usage(),
+		m.connections_wizard_step_test(),
+		m.connections_wizard_step_done()
+	]);
 
 	let providers = $state<ConnectionProvider[]>([]);
 	let categories = $state<ConnectionCategory[]>([]);
@@ -115,6 +135,11 @@
 		catalogs: Catalog[];
 	} | null>(null);
 
+	// The workspaces that can see the new catalogs, read after the connection is
+	// created and after each grant: what to offer next depends on them (#1260).
+	let access = $state<Record<string, string[]>>({});
+	let engineCount = $state(0);
+	let accessRun = 0;
 	let grantable = $state<Workspace[]>([]);
 	let grantCatalog = $state('');
 	// Catalogs the engine has not applied yet: the connection is committed, but
@@ -131,7 +156,9 @@
 	let grantMessage = $state('');
 	let grants = $state<string[]>([]);
 
-	onMount(async () => {
+	async function load() {
+		loading = true;
+		loadError = '';
 		try {
 			const [providerResult, categoryResult, engineResult] = await Promise.allSettled([
 				loadProviders(),
@@ -157,10 +184,19 @@
 		} finally {
 			loading = false;
 		}
-	});
+	}
+
+	onMount(load);
 
 	// Categories come from the registry, ordered for display (ADR 0021 D.10 /
 	// CR-13). A provider with an unknown or empty category is grouped last.
+	let search = $state('');
+	const categoryLabel = (category: string | undefined) =>
+		categories.find((c) => c.category === category)?.label;
+	const visibleProviders = $derived(
+		providers.filter((p) => matchesProvider(p, search, categoryLabel(p.category)))
+	);
+
 	const groups = $derived.by(() => {
 		const out: {
 			category: string;
@@ -170,7 +206,7 @@
 			providers: ConnectionProvider[];
 		}[] = [];
 		for (const [index, category] of categories.entries()) {
-			const inCategory = providers.filter((p) => p.category === category.category);
+			const inCategory = visibleProviders.filter((p) => p.category === category.category);
 			if (inCategory.length === 0) continue;
 			out.push({
 				category: category.category,
@@ -180,7 +216,7 @@
 				providers: inCategory
 			});
 		}
-		const uncategorized = providers.filter(
+		const uncategorized = visibleProviders.filter(
 			(p) => !categories.some((c) => c.category === p.category)
 		);
 		if (uncategorized.length > 0) {
@@ -242,8 +278,71 @@
 		if (testedSnapshot && testedSnapshot !== snapshot) testResult = null;
 	});
 
+	/** What the form holds right after a provider is chosen. */
+	function blank(next: ConnectionProvider) {
+		const declared = next.access_modes ?? [];
+		return {
+			name: '',
+			values: initialValues(next),
+			secrets: {} as Record<string, string>,
+			credentialsReadOnly: false,
+			accessMode: declared.length === 1 ? declared[0] : null,
+			bindEngineIds: [] as string[],
+			catalogName: '',
+			catalogValues: catalogDefaults(next.catalog_schema ?? [])
+		};
+	}
+
+	// Something the person typed or chose, apart from what the provider fills in.
+	const edited = $derived.by(() => {
+		if (!provider) return false;
+		const filled = (record: Record<string, string>) =>
+			Object.fromEntries(Object.entries(record).filter(([, value]) => value !== ''));
+		return (
+			JSON.stringify({
+				name,
+				values: filled(values),
+				secrets: filled(secrets),
+				credentialsReadOnly,
+				accessMode,
+				bindEngineIds,
+				catalogName,
+				catalogValues: filled(catalogValues)
+			}) !==
+			JSON.stringify({
+				...blank(provider),
+				values: filled(blank(provider).values),
+				catalogValues: filled(blank(provider).catalogValues)
+			})
+		);
+	});
+
+	// The provider a person asked for while the form holds changes: it replaces
+	// the current one only after they confirm.
+	let switchTo = $state<ConnectionProvider | null>(null);
+	let switchOpen = $state(false);
+
 	function choose(next: ConnectionProvider) {
 		if (!isUsable(next)) return;
+		// The same provider again: nothing is cleared, the form is as it was left.
+		if (provider?.kind === next.kind) {
+			step = 2;
+			return;
+		}
+		if (provider && edited) {
+			switchTo = next;
+			switchOpen = true;
+			return;
+		}
+		apply(next);
+	}
+
+	async function confirmSwitch() {
+		if (switchTo) apply(switchTo);
+		switchTo = null;
+	}
+
+	function apply(next: ConnectionProvider) {
 		provider = next;
 		name = '';
 		values = initialValues(next);
@@ -373,6 +472,9 @@
 			}
 			grantCatalog = catalogs[0]?.id ?? '';
 			grantWorkspace = grantable[0]?.id ?? '';
+			engineCount = result.engine ? 1 : accessMode === FEDERATED ? bindEngineIds.length : 0;
+			access = {};
+			void refreshAccess();
 			step = 5;
 		} catch (e) {
 			createError = apiErrorMessage(e);
@@ -380,6 +482,44 @@
 			creating = false;
 		}
 	}
+
+	async function refreshAccess() {
+		if (!nextActions || !created) return;
+		const run = ++accessRun;
+		const ids = new Set(created.catalogs.map((catalog) => catalog.id));
+		const seen: Record<string, string[]> = {};
+		await eachLimited(grantable, 4, async (workspace) => {
+			const visible = await listWorkspaceCatalogIds(workspace.id);
+			seen[workspace.id] = visible.filter((id) => ids.has(id));
+		});
+		if (run === accessRun) access = seen;
+	}
+
+	// The workspace the next actions open: the current one when it can see the
+	// catalogs, else the first that can.
+	const target = $derived.by(() => {
+		const seeing = grantable.filter((workspace) => (access[workspace.id]?.length ?? 0) > 0);
+		return seeing.find((w) => w.id === workspaceStore.current?.id) ?? seeing[0] ?? null;
+	});
+
+	/** Why the next action is not offered yet, in words; empty when it is. */
+	function whyNot(action: 'view' | 'run'): string {
+		if (unapplied.length > 0) return m.connections_wizard_next_not_applied();
+		if (action === 'run' && engineCount === 0) return m.connections_wizard_next_no_engine();
+		if (!target) {
+			return grantable.length > 0
+				? m.connections_wizard_next_no_access()
+				: m.connections_wizard_next_ask_admin();
+		}
+		if (!can(target, action)) {
+			return action === 'run'
+				? m.connections_wizard_next_cannot_run({ workspace: target.name })
+				: m.connections_wizard_next_cannot_view({ workspace: target.name });
+		}
+		return '';
+	}
+	const exploreWhyNot = $derived(whyNot('view'));
+	const queryWhyNot = $derived(whyNot('run'));
 
 	async function grant() {
 		if (!grantCatalog || !grantWorkspace) return;
@@ -397,6 +537,7 @@
 				...grants,
 				`${workspace?.name ?? grantWorkspace} → ${catalog?.name ?? m.connections_connectionwizard_the_catalog()}`
 			];
+			void refreshAccess();
 		} catch (e) {
 			grantError = e instanceof ConnectionRequestError ? e : null;
 			if (!grantError) grantMessage = apiErrorMessage(e);
@@ -429,6 +570,43 @@
 	}
 </script>
 
+{#snippet stepper(current: number)}
+	<nav aria-label={m.connections_wizard_progress()}>
+		<ol class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
+			{#each stepNames as label, index (index)}
+				{@const number = index + 1}
+				{@const done = number < current}
+				<li class="flex items-center gap-2">
+					{#if done && !created}
+						<button
+							type="button"
+							class="inline-flex items-center gap-1 rounded text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+							onclick={() => (step = number)}
+						>
+							<CheckIcon class="h-3 w-3" aria-hidden="true" />
+							{label}
+							<span class="sr-only">({m.connections_wizard_step_completed()})</span>
+						</button>
+					{:else}
+						<span
+							class="inline-flex items-center gap-1 {number === current
+								? 'font-semibold text-text-main'
+								: 'text-slate-600 dark:text-slate-300'}"
+							aria-current={number === current ? 'step' : undefined}
+						>
+							{#if done}<CheckIcon class="h-3 w-3" aria-hidden="true" />{/if}
+							{number}. {label}
+							{#if done}<span class="sr-only">({m.connections_wizard_step_completed()})</span>{/if}
+						</span>
+					{/if}
+					{#if number < stepNames.length}<span aria-hidden="true" class="text-slate-400">›</span
+						>{/if}
+				</li>
+			{/each}
+		</ol>
+	</nav>
+{/snippet}
+
 <div class="mx-auto flex w-full max-w-[880px] flex-col gap-5">
 	{#if loading}
 		<div
@@ -440,8 +618,12 @@
 			<Skeleton class="h-24 w-full" />
 		</div>
 	{:else if loadError}
-		<ErrorPanel error={{ code: 'service_unavailable', message: loadError }} />
+		<div class="flex flex-col items-start gap-2">
+			<ErrorPanel error={{ code: 'service_unavailable', message: loadError }} />
+			<Button onclick={load}>{m.common_retry()}</Button>
+		</div>
 	{:else if step === 1}
+		{@render stepper(1)}
 		<header>
 			<h1 class="text-xl font-semibold tracking-[-0.3px]">
 				{m.connections_connectionwizard_new_connection()}
@@ -450,6 +632,33 @@
 				{m.connections_connectionwizard_choose_what_you_are_connecting_baleia()}
 			</p>
 		</header>
+
+		<div class="flex flex-wrap items-end gap-3">
+			<div class="w-full max-w-sm">
+				<Input
+					label={m.connections_wizard_search_providers()}
+					type="search"
+					bind:value={search}
+					placeholder={m.connections_wizard_search_placeholder()}
+				/>
+			</div>
+			<p class="pb-2 font-mono text-xs text-slate-600 dark:text-slate-300" role="status">
+				{plural(
+					visibleProviders.length,
+					m.connections_wizard_providers_count_one,
+					m.connections_wizard_providers_count_other
+				)}
+			</p>
+		</div>
+
+		{#if visibleProviders.length === 0}
+			<div class="rounded-lg border border-border bg-bg-panel p-4 text-[12px]" role="status">
+				<p>{m.connections_wizard_no_provider_matches({ query: search.trim() })}</p>
+				<Button size="sm" class="mt-2" onclick={() => (search = '')}>
+					{m.common_clear_search()}
+				</Button>
+			</div>
+		{/if}
 
 		{#each groups as group (group.category)}
 			<section class="flex flex-col gap-2">
@@ -464,36 +673,58 @@
 				<div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
 					{#each group.providers as p (p.kind)}
 						{@const disabled = !isUsable(p)}
-						<button
-							type="button"
-							data-testid="provider-card"
-							class="flex flex-col gap-2 rounded-lg border border-border bg-bg-panel p-3 text-left transition-colors duration-150 hover:border-primary disabled:cursor-not-allowed disabled:opacity-50"
-							{disabled}
-							onclick={() => choose(p)}
+						{@const docs = providerDocs(p)}
+						<div
+							class="flex flex-col gap-2 rounded-lg border bg-bg-panel p-3 transition-colors duration-150 {provider?.kind ===
+							p.kind
+								? 'border-primary'
+								: 'border-border'} {disabled ? '' : 'hover:border-primary'}"
 						>
-							<div class="flex items-center gap-2">
-								<KindIcon kind={p.kind} family={p.family} size={32} />
-								<span class="flex-1 text-[13px] font-semibold">{p.label}</span>
-								{#if providerBadge(p)}
-									<Badge tone={providerBadgeTone(p.status.state)}>
-										{providerBadge(p)}
-									</Badge>
+							<button
+								type="button"
+								data-testid="provider-card"
+								class="flex flex-col gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50"
+								{disabled}
+								aria-pressed={provider?.kind === p.kind}
+								onclick={() => choose(p)}
+							>
+								<span class="flex items-center gap-2">
+									<KindIcon kind={p.kind} family={p.family} size={32} />
+									<span class="flex-1 text-[13px] font-semibold">{p.label}</span>
+									{#if providerBadge(p)}
+										<Badge tone={providerBadgeTone(p.status.state)}>
+											{providerBadge(p)}
+										</Badge>
+									{/if}
+								</span>
+								<span class="flex flex-wrap gap-1">
+									{#each p.roles as role (role)}
+										<Badge tone="info">{roleLabel(role)}</Badge>
+									{/each}
+								</span>
+								{#if p.status.reason}
+									<span class="text-[10px] text-slate-600 dark:text-slate-300">
+										{p.status.reason}
+									</span>
 								{/if}
+							</button>
+							<div class="text-[11px]">
+								<ExternalLink
+									href={docs.href}
+									label={docs.fallback
+										? m.connections_wizard_docs_all()
+										: m.connections_wizard_docs_for({ provider: p.label })}
+								>
+									{docs.fallback ? m.connections_wizard_docs_all() : m.connections_wizard_docs()}
+								</ExternalLink>
 							</div>
-							<div class="flex flex-wrap gap-1">
-								{#each p.roles as role (role)}
-									<Badge tone="info">{roleLabel(role)}</Badge>
-								{/each}
-							</div>
-							{#if p.status.reason}
-								<p class="text-[10px] text-slate-600 dark:text-slate-300">{p.status.reason}</p>
-							{/if}
-						</button>
+						</div>
 					{/each}
 				</div>
 			</section>
 		{/each}
 	{:else if step === 2 && provider}
+		{@render stepper(2)}
 		<header class="flex items-center gap-3">
 			<KindIcon kind={provider.kind} family={provider.family} size={22} />
 			<div>
@@ -543,6 +774,7 @@
 			</Button>
 		</div>
 	{:else if step === 3 && provider}
+		{@render stepper(3)}
 		<header>
 			<h1 class="text-xl font-semibold tracking-[-0.3px]">
 				{m.connections_connectionwizard_how_will_you_use_it()}
@@ -697,6 +929,7 @@
 			>
 		</div>
 	{:else if step === 4 && provider}
+		{@render stepper(4)}
 		<header>
 			<h1 class="text-xl font-semibold tracking-[-0.3px]">
 				{m.connections_connectionwizard_test_and_create()}
@@ -813,6 +1046,7 @@
 			</div>
 		</div>
 	{:else if step === 5}
+		{@render stepper(5)}
 		<header>
 			<div class="flex items-center gap-2">
 				<Badge tone="success">{m.connections_connectionwizard_created()}</Badge>
@@ -905,10 +1139,70 @@
 			</section>
 		{/if}
 
+		{#if nextActions && created?.catalogs.length}
+			<section
+				class="rounded-lg border border-border bg-bg-panel p-4"
+				aria-labelledby="wizard-next-heading"
+			>
+				<h2 id="wizard-next-heading" class="text-[13px] font-semibold">
+					{m.connections_wizard_next_title()}
+				</h2>
+				{#if target}
+					<p class="mb-3 text-[11px] text-slate-600 dark:text-slate-300">
+						{m.connections_wizard_next_in_workspace({ workspace: target.name })}
+					</p>
+				{/if}
+				<ul class="flex flex-col gap-3 text-[12px]">
+					<li>
+						{#if target && !exploreWhyNot}
+							<a
+								class="font-semibold text-primary hover:underline"
+								href={resolve(
+									`/data?ws=${encodeURIComponent(target.id)}&catalog=${encodeURIComponent(access[target.id][0])}`
+								)}
+							>
+								{m.connections_wizard_explore()}
+							</a>
+						{:else}
+							<span class="font-semibold text-slate-600 dark:text-slate-300">
+								{m.connections_wizard_explore()}
+							</span>
+							<p class="text-[11px] text-slate-600 dark:text-slate-300">{exploreWhyNot}</p>
+						{/if}
+					</li>
+					<li>
+						{#if target && !queryWhyNot}
+							<a
+								class="font-semibold text-primary hover:underline"
+								href={resolve(`/sql?ws=${encodeURIComponent(target.id)}`)}
+							>
+								{m.connections_wizard_query()}
+							</a>
+						{:else}
+							<span class="font-semibold text-slate-600 dark:text-slate-300">
+								{m.connections_wizard_query()}
+							</span>
+							<p class="text-[11px] text-slate-600 dark:text-slate-300">{queryWhyNot}</p>
+						{/if}
+					</li>
+				</ul>
+			</section>
+		{/if}
+
 		<div class="flex justify-end">
 			<Button variant="primary" onclick={finish}>{m.connections_connectionwizard_done()}</Button>
 		</div>
 	{/if}
 </div>
+
+<ConfirmDialog
+	bind:open={switchOpen}
+	title={m.connections_wizard_switch_title()}
+	resourceName={provider?.label ?? ''}
+	consequences={[m.connections_wizard_switch_consequence()]}
+	confirmLabel={m.connections_wizard_switch_confirm()}
+	danger={false}
+	onconfirm={confirmSwitch}
+/>
 
 <UnsavedChanges dirty={!created && changes.dirty} />

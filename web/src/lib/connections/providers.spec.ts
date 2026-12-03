@@ -3,6 +3,7 @@ import {
 	catalogIdentity,
 	catalogOutputs,
 	catalogOutputsValid,
+	matchesProvider,
 	type ConnectionProvider
 } from './providers';
 
@@ -68,5 +69,36 @@ describe('catalogOutputs', () => {
 		expect(catalogOutputsValid(catalogOutputs('', ['glue']))).toBe(false);
 		expect(catalogOutputsValid(catalogOutputs('sales', ['glue', 'glue', 'glue']))).toBe(false);
 		expect(catalogOutputsValid(catalogOutputs('sales', []))).toBe(false);
+	});
+});
+
+describe('matchesProvider (#1260)', () => {
+	const pg = {
+		...provider('relational', ['host']),
+		kind: 'postgresql',
+		label: 'PostgreSQL',
+		description: 'Relational database',
+		roles: ['metadata', 'direct_engine']
+	} as ConnectionProvider;
+
+	it('matches an empty search', () => {
+		expect(matchesProvider(pg, '   ')).toBe(true);
+	});
+
+	it('matches the name, the kind, the description and the category, in any case', () => {
+		expect(matchesProvider(pg, 'postgre')).toBe(true);
+		expect(matchesProvider(pg, 'POSTGRESQL')).toBe(true);
+		expect(matchesProvider(pg, 'relational')).toBe(true);
+		expect(matchesProvider(pg, 'warehouse', 'Data warehouses')).toBe(true);
+	});
+
+	it('matches a role the way a person reads it', () => {
+		expect(matchesProvider(pg, 'reads metadata')).toBe(true);
+		expect(matchesProvider(pg, 'query directly')).toBe(true);
+		expect(matchesProvider(pg, 'runs queries')).toBe(false);
+	});
+
+	it('needs every word to match', () => {
+		expect(matchesProvider(pg, 'postgresql nosql')).toBe(false);
 	});
 });
