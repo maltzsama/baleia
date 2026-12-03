@@ -11,6 +11,7 @@ import (
 	"github.com/maltzsama/baleia/internal/catalogs/conns"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/engines/manage"
+	"github.com/maltzsama/baleia/internal/queryengine"
 	"github.com/maltzsama/baleia/internal/store/repo"
 )
 
@@ -38,6 +39,9 @@ type CatalogHandlers struct {
 	stores catalogStores
 	// lineage reads the graph of what depends on what (#558).
 	lineage lineageReads
+	// rowReader runs a metadata read as the caller; nil runs it through the
+	// engine. Tests replace it.
+	rowReader func(ctx context.Context, eng queryengine.Engine, spec queryengine.SessionSpec, sql string, maxRows int64) ([][]string, error)
 	// popular lists the workspace's most used tables (#562).
 	popular popularTablesReads
 	// dataPolicies keeps catalogs with data policies off engines that do not

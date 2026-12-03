@@ -63,6 +63,7 @@
 	"error_reserved_name": "This name is reserved.",
 	"error_service_unavailable": "The service is unavailable.",
 	"error_slug_conflict": "A resource with this slug already exists.",
+	"error_snapshot_expired": "The snapshot no longer exists: it was expired.",
 	"error_space_missing": "The space was not found.",
 	"error_space_not_found": "The space was not found.",
 	"error_sync_in_progress": "A sync is already in progress.",

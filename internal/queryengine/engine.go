@@ -246,6 +246,49 @@ type IcebergMaintainer interface {
 	IcebergHealthStatements(table []string, now time.Time) (IcebergHealthSQL, error)
 }
 
+// IcebergSnapshotReader is implemented by engines with
+// Capabilities.SupportsTimeTravel that serve an Iceberg table's snapshot log
+// as a metadata table. It renders the reads and the earlier-version query;
+// the caller runs them as the user, so the engine's own access control
+// decides what the user may see (#1215).
+type IcebergSnapshotReader interface {
+	// IcebergSnapshotStatements render the reads of one page of the table's
+	// snapshots, newest first, and of its branches and tags. Every value is
+	// cast to varchar: the caller reads each column as a string, and a
+	// 64-bit snapshot id never goes through a float.
+	IcebergSnapshotStatements(table []string, page IcebergSnapshotPage) (IcebergSnapshotSQL, error)
+	// TimeTravelSQL renders a read of the qualified table as it was at the
+	// snapshot, in the engine's dialect.
+	TimeTravelSQL(qualified string, snapshotID int64) string
+}
+
+// IcebergSnapshotPage selects the snapshots to read. After is the last one of
+// the previous page (a keyset, so a commit made meanwhile moves nothing); ID
+// reads that one snapshot only, to tell whether it still exists.
+type IcebergSnapshotPage struct {
+	Limit int
+	After *IcebergSnapshotKey
+	ID    *int64
+}
+
+// IcebergSnapshotKey places a snapshot in the newest-first order.
+type IcebergSnapshotKey struct {
+	// CommittedMs is the commit time in epoch milliseconds.
+	CommittedMs int64
+	SnapshotID  int64
+}
+
+// IcebergSnapshotSQL reads a table's snapshot log through the engine.
+type IcebergSnapshotSQL struct {
+	// Snapshots returns, per snapshot: id, commit time in epoch
+	// milliseconds, operation, parent id ("" for the first one) and the
+	// summary as a JSON object.
+	Snapshots string
+	// Refs returns, per branch or tag: name, type (BRANCH or TAG) and the
+	// snapshot id it points at.
+	Refs string
+}
+
 // IcebergHealthSQL reads one Iceberg table's health through the engine.
 // Every statement reads the table's metadata only, never its manifests.
 type IcebergHealthSQL struct {

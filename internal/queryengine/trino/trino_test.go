@@ -563,6 +563,63 @@ func TestIcebergHealthStatements(t *testing.T) {
 	}
 }
 
+// TestIcebergSnapshotStatements: the snapshot reads go to the table's
+// metadata tables, quoted, newest first, paged by a keyset on commit time and
+// id (#1215).
+func TestIcebergSnapshotStatements(t *testing.T) {
+	t.Parallel()
+	e := testEngine(t, &fakeCoordinator{})
+	table := []string{"glue_iceberg", "sales", "orders"}
+	const head = `SELECT CAST(snapshot_id AS varchar), CAST(CAST(round(to_unixtime(committed_at) * 1000) AS bigint) AS varchar), operation, ` +
+		`CAST(parent_id AS varchar), json_format(CAST(summary AS json)) FROM "glue_iceberg"."sales"."orders$snapshots"`
+	const tail = ` ORDER BY committed_at DESC, snapshot_id DESC LIMIT `
+	const at = `CAST(round(to_unixtime(committed_at) * 1000) AS bigint)`
+	big := int64(9223372036854775807) // beyond a float's 2^53: it must stay an integer
+	tests := []struct {
+		name string
+		page queryengine.IcebergSnapshotPage
+		want string
+	}{
+		{"first page", queryengine.IcebergSnapshotPage{Limit: 26}, head + tail + "26"},
+		{"next page", queryengine.IcebergSnapshotPage{Limit: 26, After: &queryengine.IcebergSnapshotKey{CommittedMs: 1800000000123, SnapshotID: big}},
+			head + " WHERE " + at + " < 1800000000123 OR (" + at + " = 1800000000123 AND snapshot_id < 9223372036854775807)" + tail + "26"},
+		{"one snapshot", queryengine.IcebergSnapshotPage{Limit: 1, ID: &big}, head + " WHERE snapshot_id = 9223372036854775807" + tail + "1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := e.IcebergSnapshotStatements(table, tt.page)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Snapshots != tt.want {
+				t.Errorf("snapshots = %q\nwant        %q", got.Snapshots, tt.want)
+			}
+			if want := `SELECT name, type, CAST(snapshot_id AS varchar) FROM "glue_iceberg"."sales"."orders$refs" ORDER BY name`; got.Refs != want {
+				t.Errorf("refs = %q", got.Refs)
+			}
+		})
+	}
+	if _, err := e.IcebergSnapshotStatements(nil, queryengine.IcebergSnapshotPage{Limit: 1}); err == nil {
+		t.Error("an empty table name was accepted")
+	}
+	if _, err := e.IcebergSnapshotStatements([]string{"lake", "x\x00y", "t"}, queryengine.IcebergSnapshotPage{Limit: 1}); err == nil {
+		t.Error("an unquotable name was accepted")
+	}
+	if _, err := e.IcebergSnapshotStatements(table, queryengine.IcebergSnapshotPage{}); err == nil {
+		t.Error("a page without a limit was accepted")
+	}
+}
+
+func TestTimeTravelSQL(t *testing.T) {
+	t.Parallel()
+	e := testEngine(t, &fakeCoordinator{})
+	got := e.TimeTravelSQL(`"lake"."sales"."orders"`, 9223372036854775807)
+	if want := "SELECT *\nFROM \"lake\".\"sales\".\"orders\" FOR VERSION AS OF 9223372036854775807"; got != want {
+		t.Errorf("time travel = %q, want %q", got, want)
+	}
+}
+
 func TestSessionCarriesWorkloadClass(t *testing.T) {
 	t.Parallel()
 	f := &fakeCoordinator{respond: func(string) (http.Header, map[string]any) {

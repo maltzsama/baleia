@@ -1343,6 +1343,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/workspaces/{id}/metadata/tables/{table_id}/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+                table_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * An Iceberg table's snapshots, newest first, with its branches and tags
+         * @description Read through the binding's engine as the caller, so the engine's own access control decides whether the table may be read; a user it denies gets an error, never a partial list. Only Iceberg tables whose binding engine can time travel are supported (422 `not_supported` otherwise). The summary carries file counts and sizes only: record counts are left out, because a row filter would make them reveal rows the caller cannot see. Keyset-paginated: pass `next_cursor` back as `cursor`.
+         */
+        get: operations["listTableSnapshots"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{id}/metadata/tables/{table_id}/snapshots/{snapshot_id}/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+                table_id: string;
+                /** @description The snapshot id as a decimal string: a 64-bit id does not fit a JSON number */
+                snapshot_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * The query that reads the table as of a snapshot, not run
+         * @description Renders the statement in the binding's dialect for the editor to open; nothing is executed against the table. The snapshot is looked up first as the caller: 404 `snapshot_expired` when it no longer exists (for instance after `expire_snapshots`).
+         */
+        get: operations["getTableSnapshotQuery"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workspaces/{id}/metadata/search": {
         parameters: {
             query?: never;
@@ -4387,7 +4435,7 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @enum {string} */
-        ErrorCode: "account_suspended" | "agent_token_not_allowed" | "assistant_disabled" | "bad_request" | "binding_busy" | "binding_disabled" | "binding_exists" | "binding_is_primary" | "binding_not_managed" | "binding_unsupported" | "cancel_failed" | "cancelled" | "catalog_not_managed" | "catalog_read_only" | "concurrent_change" | "conflict" | "connection_error" | "connection_in_use" | "credentials_unreadable" | "custom_sql_forbidden" | "custom_sql_requires_read_only" | "data_policies_disabled" | "data_policies_unenforced" | "data_policies_unsupported" | "data_policy_invalid" | "destination_not_eligible" | "drop_failed" | "encryption_failed" | "encryption_unavailable" | "engine_error" | "engine_in_use" | "engine_required" | "engine_unavailable" | "engine_unreachable" | "engine_unsupported" | "executions_running" | "folder_cycle" | "forbidden" | "grain_not_allowed" | "idp_unavailable" | "internal" | "internal_error" | "invalid_bundle" | "invalid_credentials" | "invalid_definition" | "invalid_identifier" | "invalid_sql" | "invalid_time_range" | "maintenance_external" | "name_conflict" | "name_in_use" | "not_direct" | "not_found" | "not_running" | "not_supported" | "permission_denied" | "property_not_overridable" | "provider_in_use" | "provider_unsupported" | "queue_full" | "queue_timeout" | "rate_limited" | "read_only_unsupported" | "refused" | "reserved_name" | "resource_exhausted" | "service_unavailable" | "slug_conflict" | "space_missing" | "space_not_found" | "sync_in_progress" | "syntax" | "target_not_granted" | "target_required" | "target_unavailable" | "timeout" | "turn_running" | "unauthorized" | "unsupported_bundle_version" | "unsupported_syntax" | "user_in_use" | "user_owns_workspace" | "validation_error" | "version_conflict" | "workspace_member_not_in_team" | "workspace_not_found" | "workspace_owner_role_fixed" | "workspace_personal";
+        ErrorCode: "account_suspended" | "agent_token_not_allowed" | "assistant_disabled" | "bad_request" | "binding_busy" | "binding_disabled" | "binding_exists" | "binding_is_primary" | "binding_not_managed" | "binding_unsupported" | "cancel_failed" | "cancelled" | "catalog_not_managed" | "catalog_read_only" | "concurrent_change" | "conflict" | "connection_error" | "connection_in_use" | "credentials_unreadable" | "custom_sql_forbidden" | "custom_sql_requires_read_only" | "data_policies_disabled" | "data_policies_unenforced" | "data_policies_unsupported" | "data_policy_invalid" | "destination_not_eligible" | "drop_failed" | "encryption_failed" | "encryption_unavailable" | "engine_error" | "engine_in_use" | "engine_required" | "engine_unavailable" | "engine_unreachable" | "engine_unsupported" | "executions_running" | "folder_cycle" | "forbidden" | "grain_not_allowed" | "idp_unavailable" | "internal" | "internal_error" | "invalid_bundle" | "invalid_credentials" | "invalid_definition" | "invalid_identifier" | "invalid_sql" | "invalid_time_range" | "maintenance_external" | "name_conflict" | "name_in_use" | "not_direct" | "not_found" | "not_running" | "not_supported" | "permission_denied" | "property_not_overridable" | "provider_in_use" | "provider_unsupported" | "queue_full" | "queue_timeout" | "rate_limited" | "read_only_unsupported" | "refused" | "reserved_name" | "resource_exhausted" | "service_unavailable" | "slug_conflict" | "snapshot_expired" | "space_missing" | "space_not_found" | "sync_in_progress" | "syntax" | "target_not_granted" | "target_required" | "target_unavailable" | "timeout" | "turn_running" | "unauthorized" | "unsupported_bundle_version" | "unsupported_syntax" | "user_in_use" | "user_owns_workspace" | "validation_error" | "version_conflict" | "workspace_member_not_in_team" | "workspace_not_found" | "workspace_owner_role_fixed" | "workspace_personal";
         /** @enum {string} */
         Locale: "en" | "pt-BR";
         /** @enum {string} */
@@ -7424,6 +7472,45 @@ export interface components {
                 execution_id: string;
                 from_position: number;
             };
+        };
+        TableSnapshotRef: {
+            name: string;
+            /** @enum {string} */
+            type: "branch" | "tag";
+        };
+        TableSnapshot: {
+            /** @description Decimal string: keeps all 64 bits */
+            snapshot_id: string;
+            /** Format: date-time */
+            committed_at: string;
+            /** @description append, overwrite, replace or delete */
+            operation?: string | null;
+            parent_snapshot_id?: string | null;
+            /** @description The snapshot the main branch points at */
+            current: boolean;
+            /** @description Branches and tags that point at this snapshot */
+            refs: components["schemas"]["TableSnapshotRef"][];
+            /** @description Allow-listed summary entries: file counts and sizes, never record counts */
+            summary: {
+                [key: string]: string;
+            };
+        };
+        TableSnapshotPage: {
+            data: components["schemas"]["TableSnapshot"][];
+            /** @description Pass as cursor for the next page; null on the last one */
+            next_cursor?: string | null;
+            /**
+             * Format: uuid
+             * @description The binding the snapshots were read through
+             */
+            binding_id?: string;
+        };
+        TableSnapshotQuery: {
+            snapshot_id: string;
+            /** @description A read of the table as of the snapshot, in the binding's dialect */
+            sql: string;
+            /** Format: uuid */
+            binding_id: string;
         };
         Execution: {
             /** Format: uuid */
@@ -10770,6 +10857,68 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listTableSnapshots: {
+        parameters: {
+            query?: {
+                /** @description The binding to read through. Default: the catalog's first enabled binding */
+                binding_id?: string;
+                /** @description next_cursor of the previous page */
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+                table_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of snapshots, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TableSnapshotPage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    getTableSnapshotQuery: {
+        parameters: {
+            query?: {
+                binding_id?: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+                table_id: string;
+                /** @description The snapshot id as a decimal string: a 64-bit id does not fit a JSON number */
+                snapshot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The editable query */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TableSnapshotQuery"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
         };
     };
     searchMetadata: {

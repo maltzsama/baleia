@@ -63,6 +63,7 @@
 	"error_reserved_name": "Este nome é reservado.",
 	"error_service_unavailable": "O serviço está indisponível.",
 	"error_slug_conflict": "Já existe um recurso com este slug.",
+	"error_snapshot_expired": "O snapshot não existe mais: ele expirou.",
 	"error_space_missing": "O espaço não foi encontrado.",
 	"error_space_not_found": "O espaço não foi encontrado.",
 	"error_sync_in_progress": "Já existe uma sincronização em andamento.",
