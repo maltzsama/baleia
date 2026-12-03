@@ -27,7 +27,8 @@ test('@issue-601 the Trino resource-groups switch persists across a save', async
 	const trino = engines.find((candidate) => candidate.kind === 'trino');
 	expect(trino, 'the seed has a Trino engine').toBeTruthy();
 
-	const engine = page.getByRole('combobox', { name: /engine/i });
+	// The rule test panel has an Engine picker (a text combobox) too: the capacity engine is the <select>.
+	const engine = page.locator('select[aria-label="Engine"]');
 	await expect(engine).toBeVisible();
 	await engine.selectOption(trino!.id);
 

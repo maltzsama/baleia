@@ -51,46 +51,39 @@ func TestLookupRows(t *testing.T) {
 		{"saved query by slug, with its workspace", lookup.KindSavedQuery, "monthly_rev", "Monthly revenue", "Workbench"},
 		{"saved query by name", lookup.KindSavedQuery, "REVENUE", "Monthly revenue", "Workbench"},
 	}
+	// No subtests: this test holds a database slot until it ends, and parallel
+	// subtests would wait for a parallel slot that tests waiting for a database
+	// slot never give back.
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			rows, err := f.r.LookupRows(ctx, lookup.Query{Kind: tt.kind, Text: tt.text, Limit: 10})
-			if err != nil {
-				t.Fatalf("LookupRows: %v", err)
-			}
-			if len(rows) != 1 || rows[0].Name != tt.wantName || rows[0].Detail != tt.wantDetail {
-				t.Fatalf("LookupRows(%s, %q) = %+v, want %q with detail %q", tt.kind, tt.text, rows, tt.wantName, tt.wantDetail)
-			}
-		})
+		rows, err := f.r.LookupRows(ctx, lookup.Query{Kind: tt.kind, Text: tt.text, Limit: 10})
+		if err != nil {
+			t.Fatalf("%s: LookupRows: %v", tt.name, err)
+		}
+		if len(rows) != 1 || rows[0].Name != tt.wantName || rows[0].Detail != tt.wantDetail {
+			t.Errorf("%s: LookupRows(%s, %q) = %+v, want %q with detail %q", tt.name, tt.kind, tt.text, rows, tt.wantName, tt.wantDetail)
+		}
 	}
 
-	t.Run("text that nothing has finds nothing", func(t *testing.T) {
-		t.Parallel()
-		rows, err := f.r.LookupRows(ctx, lookup.Query{Kind: lookup.KindTeam, Text: "no such team", Limit: 10})
-		if err != nil || len(rows) != 0 {
-			t.Fatalf("LookupRows = %v, %v; want none", rows, err)
-		}
-	})
+	// Text that nothing has finds nothing.
+	if rows, err := f.r.LookupRows(ctx, lookup.Query{Kind: lookup.KindTeam, Text: "no such team", Limit: 10}); err != nil || len(rows) != 0 {
+		t.Errorf("LookupRows(no such team) = %v, %v; want none", rows, err)
+	}
 
-	t.Run("ids return the rows that exist and leave out the rest", func(t *testing.T) {
-		t.Parallel()
-		rows, err := f.r.LookupRows(ctx, lookup.Query{
-			Kind: lookup.KindSavedQuery, IDs: []string{UUIDString(saved.ID), NewUUID()}, Limit: 2,
-		})
-		if err != nil {
-			t.Fatalf("LookupRows: %v", err)
-		}
-		if len(rows) != 1 || rows[0].ID != UUIDString(saved.ID) || rows[0].Name != "Monthly revenue" {
-			t.Fatalf("LookupRows by ids = %+v, want only the saved query", rows)
-		}
+	// Ids return the rows that exist and leave out the rest.
+	rows, err := f.r.LookupRows(ctx, lookup.Query{
+		Kind: lookup.KindSavedQuery, IDs: []string{UUIDString(saved.ID), NewUUID()}, Limit: 2,
 	})
+	if err != nil {
+		t.Fatalf("LookupRows by ids: %v", err)
+	}
+	if len(rows) != 1 || rows[0].ID != UUIDString(saved.ID) || rows[0].Name != "Monthly revenue" {
+		t.Errorf("LookupRows by ids = %+v, want only the saved query", rows)
+	}
 
-	t.Run("a kind it does not know is refused", func(t *testing.T) {
-		t.Parallel()
-		if _, err := f.r.LookupRows(ctx, lookup.Query{Kind: "catalog", Limit: 1}); err == nil {
-			t.Fatal("LookupRows(catalog) returned no error")
-		}
-	})
+	// A kind it does not know is refused.
+	if _, err := f.r.LookupRows(ctx, lookup.Query{Kind: "catalog", Limit: 1}); err == nil {
+		t.Error("LookupRows(catalog) returned no error")
+	}
 }
 
 // TestLookupRowsPages walks teams in name order through the keyset, a name that
