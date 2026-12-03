@@ -132,6 +132,46 @@ describe('ResultsPanel', () => {
 		expect(await screen.findByText('The resource was not found.')).toBeTruthy();
 	});
 
+	// #1205: results that are no longer stored cannot come back by trying again.
+	it.each([404, 410])('says the results are no longer stored on HTTP %i', async (status) => {
+		server.use(
+			http.get('/workspaces/{id}/executions/{execution_id}/statements', ({ response }) =>
+				response(200).json([
+					statement([{ result_index: 0, rows: 2, bytes: 100, truncated: false }])
+				])
+			),
+			mswHttp.get(
+				'/api/v1/workspaces/:id/executions/:executionId/statements/:position/results',
+				() => HttpResponse.json({ code: 'not_found', message: 'gone' }, { status })
+			)
+		);
+
+		render(ResultsPanel, { props: { executionId: EXEC, enabled: true } });
+
+		expect(await screen.findByText('These results are no longer stored')).toBeTruthy();
+		expect(screen.getByText('Run the query again to get them.')).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+	});
+
+	it('still offers a retry when the results failed for another reason', async () => {
+		server.use(
+			http.get('/workspaces/{id}/executions/{execution_id}/statements', ({ response }) =>
+				response(200).json([
+					statement([{ result_index: 0, rows: 2, bytes: 100, truncated: false }])
+				])
+			),
+			mswHttp.get(
+				'/api/v1/workspaces/:id/executions/:executionId/statements/:position/results',
+				() => HttpResponse.json({ code: 'internal', message: 'boom' }, { status: 500 })
+			)
+		);
+
+		render(ResultsPanel, { props: { executionId: EXEC, enabled: true } });
+
+		expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
+		expect(screen.queryByText('These results are no longer stored')).toBeNull();
+	});
+
 	it('retries the statements read from the error state', async () => {
 		let fail = true;
 		// The successful read selects a statement, so the panel may request its

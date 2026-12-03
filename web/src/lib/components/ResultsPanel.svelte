@@ -245,6 +245,11 @@
 				title={m.components_resultspanel_no_rows()}
 				description={m.components_resultspanel_this_statement_returned_no_result_set()}
 			/>
+		{:else if store.gone}
+			<EmptyState
+				title={m.components_resultspanel_results_no_longer_stored()}
+				description={m.components_resultspanel_run_the_query_again_to_get_them()}
+			/>
 		{:else if store.error}
 			<ErrorState
 				title={m.components_resultspanel_could_not_load_the_result()}

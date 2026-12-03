@@ -276,12 +276,19 @@
 			class="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-3 py-1 text-[11px] text-amber-700 dark:border-[#4d3600] dark:bg-[#241a06] dark:text-amber-300"
 			role="status"
 		>
-			<span class="flex-1"
-				>{m.components_resultgrid_could_not_load_some_rows()} {store.pageError}</span
-			>
-			<button type="button" class="font-semibold underline" onclick={() => retryTick++}
-				>{m.common_retry()}</button
-			>
+			{#if store.pageGone}
+				<span class="flex-1"
+					>{m.components_resultspanel_results_no_longer_stored()}
+					{m.components_resultspanel_run_the_query_again_to_get_them()}</span
+				>
+			{:else}
+				<span class="flex-1"
+					>{m.components_resultgrid_could_not_load_some_rows()} {store.pageError}</span
+				>
+				<button type="button" class="font-semibold underline" onclick={() => retryTick++}
+					>{m.common_retry()}</button
+				>
+			{/if}
 		</div>
 	{/if}
 
