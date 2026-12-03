@@ -112,6 +112,29 @@ describe('maskExpression', () => {
 		expect(maskExpression('null_value', 'c', { type: 'decimal(10, 2)' })).toBe(
 			'CAST(NULL AS DECIMAL(10, 2))'
 		);
+		for (const bad of [
+			'varchar) OR (1=1',
+			'varchar(',
+			'varchar()',
+			"varchar'; DROP",
+			'array(varchar) -- x',
+			'a) , (SELECT 1'
+		]) {
+			expect(maskExpression('null_value', 'c', { type: bad })).toBe('CAST(NULL AS VARCHAR)');
+		}
+	});
+
+	// #1262: a structured column keeps its own type.
+	it('keeps the type of a structured column', () => {
+		expect(maskExpression('null_value', 'c', { type: 'array(varchar)' })).toBe(
+			'CAST(NULL AS ARRAY(VARCHAR))'
+		);
+		expect(maskExpression('null_value', 'c', { type: 'row(a bigint, b varchar(5))' })).toBe(
+			'CAST(NULL AS ROW(A BIGINT, B VARCHAR(5)))'
+		);
+		expect(maskExpression('null_value', 'c', { type: 'timestamp(3) with time zone' })).toBe(
+			'CAST(NULL AS TIMESTAMP(3) WITH TIME ZONE)'
+		);
 	});
 });
 

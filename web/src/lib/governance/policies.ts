@@ -147,12 +147,22 @@ function quoteString(value: string): string {
 	return `'${value.replaceAll("'", "''")}'`;
 }
 
-/** Only a plain SQL type name is put into CAST; anything else falls back. */
+/**
+ * Only a type written as words, numbers, commas and balanced parentheses is put
+ * into CAST (`decimal(10, 2)`, `array(varchar)`, `row(a bigint, b varchar)`);
+ * anything else falls back. No quote, operator or statement separator can get
+ * through, and the parentheses never close before they open, so the type
+ * stays inside the CAST call.
+ */
 function safeType(type: string | undefined): string {
 	const trimmed = (type ?? '').trim();
-	return /^[a-zA-Z][a-zA-Z0-9_ ]*(\(\s*\d+(\s*,\s*\d+)?\s*\))?$/.test(trimmed)
-		? trimmed.toUpperCase()
-		: 'VARCHAR';
+	if (!/^[a-zA-Z][a-zA-Z0-9_ ,()]*$/.test(trimmed) || /\(\s*\)/.test(trimmed)) return 'VARCHAR';
+	let depth = 0;
+	for (const char of trimmed) {
+		if (char === '(') depth++;
+		if (char === ')' && --depth < 0) return 'VARCHAR';
+	}
+	return depth === 0 ? trimmed.toUpperCase() : 'VARCHAR';
 }
 
 /**
