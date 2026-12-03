@@ -180,6 +180,13 @@
 					</tr>
 				</thead>
 				<tbody>
+					{#if rows.length === 0}
+						<tr>
+							<td class="px-3 py-3 text-text-muted" colspan={columns.length}
+								>{m.components_tabledetail_the_preview_returned_no_rows()}</td
+							>
+						</tr>
+					{/if}
 					{#each rows as row, index (index)}
 						<tr class="hover:[&>td]:bg-bg-toolbar">
 							{#each row as cell, cellIndex (cellIndex)}

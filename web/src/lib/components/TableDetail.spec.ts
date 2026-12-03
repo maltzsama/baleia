@@ -351,6 +351,14 @@ describe('TableDetail preview formatting (#1199)', () => {
 		// A NULL is marked in every column of the second row.
 		expect(screen.getAllByText('NULL')).toHaveLength(7);
 	});
+
+	it('keeps the headers and says so when the preview returns no rows (#1210)', async () => {
+		servePreview(new Table({ note: vectorFromArray([], new Utf8()) }));
+		await openPreview();
+
+		expect(await screen.findByText('note', {}, { timeout: 4000 })).toBeTruthy();
+		expect(screen.getByText('The preview returned no rows.')).toBeTruthy();
+	});
 });
 
 // #1201: the table's source comment is shown, labeled, and kept next to a Baleia
@@ -448,6 +456,10 @@ describe('TableDetail tabs (#1210)', () => {
 			http.post('/workspaces/{id}/executions', ({ response }) => {
 				calls.runs++;
 				return response(202).json(makeExecution({ status: 'running' }));
+			}),
+			http.get('/catalogs/{catalog_id}/table-health', ({ request, response }) => {
+				calls.health.push(new URL(request.url));
+				return response(200).json([makeTableHealth()]);
 			})
 		);
 		return calls;
@@ -466,6 +478,12 @@ describe('TableDetail tabs (#1210)', () => {
 			})
 		);
 	}
+
+	// The SQL of each listed run is a read-only code block.
+	const sqlTexts = () =>
+		[...document.querySelectorAll('.cm-content')].map((node) => node.textContent ?? '');
+	const findSql = (text: string) =>
+		waitFor(() => expect(sqlTexts().some((value) => value.includes(text))).toBe(true));
 
 	const selected = () =>
 		screen
@@ -540,7 +558,7 @@ describe('TableDetail tabs (#1210)', () => {
 		expect(calls.runs).toBe(0);
 
 		await openTab('Queries');
-		await screen.findByText('SELECT * FROM sales.orders');
+		await findSql('SELECT * FROM sales.orders');
 		expect(calls.queries).toHaveLength(1);
 		expect(calls.queries[0].searchParams.get('table_id')).toBe(TABLE_ID);
 		expect(calls.runs).toBe(0);
@@ -559,7 +577,7 @@ describe('TableDetail tabs (#1210)', () => {
 		serveQueries(calls, [[first], [second]]);
 		render(TableDetail, { props: { table: tableRef(), tab: 'queries' } });
 
-		expect(await screen.findByText('SELECT * FROM sales.orders')).toBeTruthy();
+		await findSql('SELECT * FROM sales.orders');
 		expect(screen.getByText('by Ada')).toBeTruthy();
 		expect(screen.getByText('3 rows')).toBeTruthy();
 		const link = screen.getByRole('link', { name: 'Open in history' });
@@ -570,10 +588,10 @@ describe('TableDetail tabs (#1210)', () => {
 
 		await fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
 		// Only the first line of the SQL, the whole of it on hover.
-		expect(await screen.findByText('SELECT count(*)')).toBeTruthy();
+		await findSql('SELECT count(*)');
 		expect(screen.getByText('by Grace')).toBeTruthy();
 		expect(screen.getByText('1 row')).toBeTruthy();
-		expect(screen.getByText('SELECT * FROM sales.orders')).toBeTruthy();
+		expect(sqlTexts().some((text) => text.includes('SELECT * FROM sales.orders'))).toBe(true);
 		expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
 		expect(calls.queries.at(-1)?.searchParams.get('cursor')).toBe('cursor-1');
 	});
@@ -599,7 +617,7 @@ describe('TableDetail tabs (#1210)', () => {
 
 		fail = false;
 		await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-		expect(await screen.findByText('SELECT * FROM sales.orders')).toBeTruthy();
+		await findSql('SELECT * FROM sales.orders');
 	});
 
 	it('keeps the runs it has when loading more fails', async () => {
@@ -614,11 +632,11 @@ describe('TableDetail tabs (#1210)', () => {
 			})
 		);
 		render(TableDetail, { props: { table: tableRef(), tab: 'queries' } });
-		await screen.findByText('SELECT * FROM sales.orders');
+		await findSql('SELECT * FROM sales.orders');
 
 		await fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
 		expect((await screen.findByRole('alert')).textContent).toContain('Could not load more queries');
-		expect(screen.getByText('SELECT * FROM sales.orders')).toBeTruthy();
+		expect(sqlTexts().some((text) => text.includes('SELECT * FROM sales.orders'))).toBe(true);
 		expect(screen.getByRole('button', { name: 'Load more' })).toBeTruthy();
 	});
 
@@ -645,15 +663,15 @@ describe('TableDetail tabs (#1210)', () => {
 			})
 		);
 		const view = render(TableDetail, { props: { table: tableRef(), tab: 'queries' } });
-		await screen.findByText('SELECT 1 FROM orders');
+		await findSql('SELECT 1 FROM orders');
 
 		await view.rerender({ table: invoices, tab: 'queries' });
 		await waitFor(() => expect(calls.queries.at(-1)?.searchParams.get('table_id')).toBe(OTHER));
-		expect(screen.queryByText('SELECT 1 FROM orders')).toBeNull();
+		expect(sqlTexts().some((text) => text.includes('SELECT 1 FROM orders'))).toBe(false);
 
 		release();
-		expect(await screen.findByText('SELECT 2 FROM invoices')).toBeTruthy();
-		expect(screen.queryByText('SELECT 1 FROM orders')).toBeNull();
+		await findSql('SELECT 2 FROM invoices');
+		expect(sqlTexts().some((text) => text.includes('SELECT 1 FROM orders'))).toBe(false);
 	});
 
 	describe('health', () => {

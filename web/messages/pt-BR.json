@@ -3668,6 +3668,7 @@
 	"tabledetail_queries_failed": "Não foi possível carregar as queries",
 	"tabledetail_queries_more_failed": "Não foi possível carregar mais queries",
 	"tabledetail_queries_load_more": "Carregar mais",
+	"tabledetail_queries_sql_label": "SQL da execução",
 	"tabledetail_queries_open": "Abrir no histórico",
 	"tabledetail_queries_by": "por {name}",
 	"tabledetail_queries_rows_one": "{count} linha",

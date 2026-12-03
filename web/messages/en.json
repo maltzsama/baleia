@@ -3668,6 +3668,7 @@
 	"tabledetail_queries_failed": "Could not load the queries",
 	"tabledetail_queries_more_failed": "Could not load more queries",
 	"tabledetail_queries_load_more": "Load more",
+	"tabledetail_queries_sql_label": "SQL of the run",
 	"tabledetail_queries_open": "Open in history",
 	"tabledetail_queries_by": "by {name}",
 	"tabledetail_queries_rows_one": "{count} row",

@@ -8,6 +8,7 @@
 	import EmptyState from '$lib/ui/EmptyState.svelte';
 	import ErrorState from '$lib/ui/ErrorState.svelte';
 	import Skeleton from '$lib/ui/Skeleton.svelte';
+	import CodeBlock from '$lib/ui/patterns/CodeBlock.svelte';
 	import Duration from '$lib/ui/patterns/Duration.svelte';
 	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
 	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
@@ -40,6 +41,7 @@
 		error = '';
 		moreError = '';
 		page = null;
+		loadingMore = false;
 		listTableQueries(ws, id)
 			.then((result) => {
 				if (current()) page = { tableId: id, ...result };
@@ -69,10 +71,6 @@
 		} finally {
 			if (current()) loadingMore = false;
 		}
-	}
-
-	function firstLine(sql: string): string {
-		return sql.trim().split('\n')[0];
 	}
 </script>
 
@@ -117,9 +115,12 @@
 							)}>{m.tabledetail_queries_open()}</a
 						>
 					</div>
-					<code class="block truncate font-mono text-[12px]" title={run.sql}
-						>{firstLine(run.sql)}</code
-					>
+					<CodeBlock
+						code={run.sql}
+						language="sql"
+						label={m.tabledetail_queries_sql_label()}
+						maxHeight="96px"
+					/>
 				</li>
 			{/each}
 		</ul>
