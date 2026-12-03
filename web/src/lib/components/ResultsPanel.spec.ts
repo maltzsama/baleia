@@ -338,4 +338,94 @@ describe('ResultsPanel', () => {
 		expect(await screen.findByText('42')).toBeTruthy();
 		expect(document.querySelector('.cm-content')).toBeNull();
 	});
+
+	describe('chart view (#1211)', () => {
+		function oneStatement(rows: number, truncated = false) {
+			server.use(
+				http.get('/workspaces/{id}/executions/{execution_id}/statements', ({ response }) =>
+					response(200).json([statement([{ result_index: 0, rows, bytes: 100, truncated }])])
+				)
+			);
+		}
+
+		it('switches to a chart suggested from the columns without reading the result again', async () => {
+			oneStatement(3);
+			let reads = 0;
+			const ipc = tableToIPC(
+				tableFromArrays({ city: ['rio', 'sp', 'rio'], n: [2, 5, 3] }),
+				'stream'
+			);
+			const body = new Uint8Array(ipc.byteLength);
+			body.set(ipc);
+			server.use(
+				mswHttp.get(
+					'/api/v1/workspaces/:id/executions/:executionId/statements/:position/results',
+					() => {
+						reads++;
+						return new HttpResponse(body.buffer as ArrayBuffer, {
+							status: 200,
+							headers: { 'Content-Type': 'application/vnd.apache.arrow.stream' }
+						});
+					}
+				)
+			);
+
+			render(ResultsPanel, { props: { executionId: EXEC, enabled: true } });
+			await screen.findByRole('grid');
+			expect(reads).toBe(1);
+
+			await fireEvent.click(screen.getByRole('button', { name: 'Chart' }));
+			const chart = await screen.findByRole('img', { name: /^n by city/ });
+			expect(chart).toBeTruthy();
+			// Bar of the summed values: rio = 5, sp = 5.
+			expect(chart.querySelectorAll('rect[stroke]').length).toBeGreaterThanOrEqual(2);
+			expect(screen.getByText(/Sum of n by city/)).toBeTruthy();
+			// A text alternative for the same data.
+			expect(screen.getByRole('table', { name: 'Data behind the chart' })).toBeTruthy();
+
+			await fireEvent.change(screen.getByLabelText('Chart type'), { target: { value: 'line' } });
+			await fireEvent.change(screen.getByLabelText('Aggregate'), { target: { value: 'none' } });
+			await fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+			expect(await screen.findByRole('grid')).toBeTruthy();
+			expect(reads).toBe(1);
+		});
+
+		it('explains why a result cannot be charted', async () => {
+			oneStatement(2);
+			mockResult({ a: ['x', 'y'], b: ['p', 'q'] });
+
+			render(ResultsPanel, { props: { executionId: EXEC, enabled: true } });
+			await screen.findByRole('grid');
+			await fireEvent.click(screen.getByRole('button', { name: 'Chart' }));
+
+			expect(await screen.findByText('This result cannot be charted')).toBeTruthy();
+			expect(screen.getByText(/no numeric column/)).toBeTruthy();
+			await fireEvent.click(screen.getAllByRole('button', { name: 'Table' }).at(-1)!);
+			expect(await screen.findByRole('grid')).toBeTruthy();
+		});
+
+		it('says when the result was cut at the server limit', async () => {
+			oneStatement(3, true);
+			mockResult({ city: ['a', 'b', 'c'], n: [1, 2, 3] });
+
+			render(ResultsPanel, { props: { executionId: EXEC, enabled: true } });
+			await screen.findByRole('grid');
+			await fireEvent.click(screen.getByRole('button', { name: 'Chart' }));
+
+			expect(await screen.findByText(/cut at the server's limit/)).toBeTruthy();
+		});
+
+		it('lets the user change the axes and series', async () => {
+			oneStatement(3);
+			mockResult({ a: [1, 2, 3], b: [3, 1, 2], c: [9, 8, 7] });
+
+			render(ResultsPanel, { props: { executionId: EXEC, enabled: true } });
+			await screen.findByRole('grid');
+			await fireEvent.click(screen.getByRole('button', { name: 'Chart' }));
+			expect(await screen.findByRole('img', { name: /^b by a/ })).toBeTruthy();
+
+			await fireEvent.change(screen.getByLabelText('Values'), { target: { value: '2' } });
+			expect(await screen.findByRole('img', { name: /^c by a/ })).toBeTruthy();
+		});
+	});
 });
