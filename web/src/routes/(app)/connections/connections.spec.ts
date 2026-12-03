@@ -7,7 +7,8 @@ import {
 	makeCatalogBinding,
 	makeConnection,
 	makeEngine,
-	makeProvider
+	makeProvider,
+	makeTestResult
 } from '../../../test/factories';
 import { http, server } from '../../../test/server';
 import { authStore } from '$lib/stores/auth.svelte';
@@ -60,7 +61,8 @@ describe('connections page', () => {
 		render(ConnectionsPage);
 
 		expect(await screen.findByText('Warehouse')).toBeTruthy();
-		expect(screen.getByText(/Test Database/)).toBeTruthy();
+		// Once on the card, once as an option of the type filter.
+		expect(screen.getAllByText(/Test Database/)).toHaveLength(2);
 		// Catalogs and bindings fill each card after the list (#477).
 		expect(await screen.findByText('lake')).toBeTruthy();
 		expect(screen.getByText(/1 binding/)).toBeTruthy();
@@ -103,6 +105,70 @@ describe('connections page', () => {
 		await waitFor(() => expect(screen.queryByLabelText('Topics *')).toBeNull());
 		expect(await screen.findByText('lake')).toBeTruthy();
 		expect(await screen.findByText(/1 binding/)).toBeTruthy();
+	});
+
+	// #1259: a test from the list shows every check, as the details page does.
+	it('shows each check of a test from the list, with what to fix', async () => {
+		server.use(
+			http.post('/catalog-connections/{id}/test', ({ response }) =>
+				response(200).json(
+					makeTestResult({
+						success: false,
+						error_code: 'auth_failed',
+						checks: [
+							{ name: 'metadata', ok: true },
+							{ name: 'direct_engine', ok: false, error_code: 'auth_failed' },
+							{ name: 'bind:trino', ok: true, skipped: true }
+						]
+					})
+				)
+			)
+		);
+		render(ConnectionsPage);
+		await screen.findByText('Warehouse');
+		await fireEvent.click(screen.getByRole('button', { name: 'Test' }));
+
+		expect(await screen.findByText('direct_engine')).toBeTruthy();
+		expect(screen.getByText('bind:trino')).toBeTruthy();
+		expect(screen.getByText(/credentials were rejected/)).toBeTruthy();
+		expect(screen.getByText('Skipped')).toBeTruthy();
+	});
+
+	it('searches by name, type and host, and filters by type', async () => {
+		server.use(
+			http.get('/catalog-connections', ({ response }) =>
+				response(200).json([
+					makeConnection({
+						id: CONNECTION,
+						name: 'Warehouse',
+						config: { host: 'db.warehouse.internal' }
+					}),
+					makeConnection({
+						id: OTHER_CONNECTION,
+						name: 'Lake',
+						type: 'iceberg',
+						url: 'https://lake.example/catalog',
+						config: {}
+					})
+				])
+			)
+		);
+		render(ConnectionsPage);
+		await screen.findByText('Warehouse');
+		const search = screen.getByPlaceholderText('Search by name, type or host…');
+
+		await fireEvent.input(search, { target: { value: 'warehouse.internal' } });
+		expect(screen.queryByText('Lake')).toBeNull();
+		expect(screen.getByText('Warehouse')).toBeTruthy();
+
+		await fireEvent.input(search, { target: { value: 'lake.example' } });
+		expect(screen.queryByText('Warehouse')).toBeNull();
+		expect(screen.getByText('Lake')).toBeTruthy();
+
+		await fireEvent.input(search, { target: { value: '' } });
+		await fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'iceberg' } });
+		expect(screen.queryByText('Warehouse')).toBeNull();
+		expect(screen.getByText('Lake')).toBeTruthy();
 	});
 
 	it('confirms deletion with the resource name and removes the card', async () => {
@@ -201,7 +267,7 @@ describe('connections page', () => {
 	it('says the search matched nothing and lets it be cleared', async () => {
 		render(ConnectionsPage);
 		await screen.findByText('Warehouse');
-		await fireEvent.input(screen.getByPlaceholderText('Search connections…'), {
+		await fireEvent.input(screen.getByPlaceholderText('Search by name, type or host…'), {
 			target: { value: 'nothing' }
 		});
 

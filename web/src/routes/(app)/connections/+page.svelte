@@ -15,6 +15,7 @@
 	import Input from '$lib/ui/Input.svelte';
 	import Drawer from '$lib/ui/Drawer.svelte';
 	import Modal from '$lib/ui/Modal.svelte';
+	import Select from '$lib/ui/Select.svelte';
 	import Skeleton from '$lib/ui/Skeleton.svelte';
 	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
 	import KindIcon from '$lib/ui/patterns/KindIcon.svelte';
@@ -37,10 +38,14 @@
 		type CatalogBinding,
 		type CatalogConnection,
 		type ConnectionProvider,
-		type Engine
+		type Engine,
+		type TestResult
 	} from '$lib/connections/api';
+	import { createLatest } from '$lib/util/latest';
 	import { connectionDeleteImpact } from '$lib/connections/deleteImpact';
+	import ConnectionTestResult from '$lib/connections/ConnectionTestResult.svelte';
 	import EditConnectionDialog from '$lib/connections/EditConnectionDialog.svelte';
+	import { filterConnections } from '$lib/connections/filter';
 	import ActivityPanel from '$lib/audit/ActivityPanel.svelte';
 	import ProviderForm from '$lib/connections/ProviderForm.svelte';
 	import {
@@ -68,6 +73,7 @@
 	let loading = $state(true);
 	let error = $state('');
 	let search = $state('');
+	let typeFilter = $state('');
 
 	let editing = $state<CatalogConnection | null>(null);
 	let editOpen = $state(false);
@@ -83,12 +89,22 @@
 	let addConfig = $state<Record<string, string>>({});
 	let addingBusy = $state(false);
 	let testingId = $state('');
+	let testTarget = $state<CatalogConnection | null>(null);
+	let testResult = $state<TestResult | null>(null);
+	let testError = $state('');
+	let testOpen = $state(false);
 	let activity = $state<CatalogConnection | null>(null);
 	let activityOpen = $state(false);
 
 	const filtered = $derived(
-		connections.filter((c) => !search || c.name.toLowerCase().includes(search.toLowerCase()))
+		filterConnections(connections, search, typeFilter, (kind) => providerOf(kind)?.label)
 	);
+	const typeOptions = $derived([
+		{ value: '', label: m.connections_filter_all_types() },
+		...[...new Set(connections.map((c) => c.type))]
+			.map((kind) => ({ value: kind, label: providerOf(kind)?.label ?? kind }))
+			.sort((a, b) => a.label.localeCompare(b.label))
+	]);
 
 	function providerOf(type: string): ConnectionProvider | undefined {
 		return providers.find((p) => p.kind === type);
@@ -192,24 +208,26 @@
 		}
 	}
 
+	/** The latest test; a slower answer for another connection is dropped. */
+	const testRun = createLatest();
+
 	async function test(connection: CatalogConnection) {
+		const current = testRun.begin();
 		testingId = connection.id;
 		try {
 			const result = await testStored(connection.id);
-			if (result.success) {
-				toasts.success(
-					m.connections_reachable({ name: connection.name, latency: result.latency_ms })
-				);
-			} else {
-				toasts.error(
-					`${connection.name}: ${result.error_message ?? m.connections_the_test_failed()}`
-				);
-			}
+			if (!current()) return;
+			testResult = result;
+			testError = '';
 		} catch (e) {
-			toasts.error(apiErrorMessage(e));
+			if (!current()) return;
+			testResult = null;
+			testError = apiErrorMessage(e);
 		} finally {
-			testingId = '';
+			if (current()) testingId = '';
 		}
+		testTarget = connection;
+		testOpen = true;
 	}
 
 	function openAdd(connection: CatalogConnection) {
@@ -324,7 +342,18 @@
 
 	<div class="mb-5 flex items-center gap-2.5">
 		<div class="w-64">
-			<Input bind:value={search} placeholder={m.connections_search_connections()} />
+			<Input
+				bind:value={search}
+				placeholder={m.connections_search_connections()}
+				ariaLabel={m.connections_search_connections()}
+			/>
+		</div>
+		<div class="w-44">
+			<Select
+				bind:value={typeFilter}
+				options={typeOptions}
+				ariaLabel={m.connections_filter_type()}
+			/>
 		</div>
 		<span class="ml-auto font-mono text-xs text-slate-600 dark:text-slate-300"
 			>{plural(filtered.length, m.connections_count_one, m.connections_count_other)}</span
@@ -513,6 +542,19 @@
 		</div>
 	{/if}
 </div>
+
+<Modal
+	bind:open={testOpen}
+	title={testTarget
+		? `${m.connections_connection_test()}: ${testTarget.name}`
+		: m.connections_connection_test()}
+>
+	{#if testError}
+		<p class="text-[12px] text-danger" role="alert">{testError}</p>
+	{:else if testResult}
+		<ConnectionTestResult result={testResult} />
+	{/if}
+</Modal>
 
 {#if editing}
 	<EditConnectionDialog

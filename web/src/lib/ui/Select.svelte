@@ -2,6 +2,7 @@
 	let {
 		value = $bindable(''),
 		label,
+		ariaLabel,
 		id,
 		name,
 		options,
@@ -13,6 +14,8 @@
 	}: {
 		value?: string;
 		label?: string;
+		/** Names the select when there is no visible label. */
+		ariaLabel?: string;
 		id?: string;
 		name?: string;
 		options: { value: string; label: string }[];
@@ -42,6 +45,7 @@
 		bind:value
 		{onchange}
 		class="{base} {error ? 'border-danger' : 'border-border'} h-9 {className}"
+		aria-label={label ? undefined : ariaLabel}
 		aria-invalid={error ? 'true' : undefined}
 		aria-describedby={error ? errorId : undefined}
 	>
