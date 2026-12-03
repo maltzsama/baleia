@@ -3602,5 +3602,21 @@
 	"data_docs_recently_updated": "Recently updated documentation",
 	"data_docs_could_not_load_the_filter_options": "Could not load every filter option. The results below are still shown.",
 	"data_docs_could_not_load_more_documentation": "Could not load more documentation",
-	"data_docs_show_docs_tagged": "Show documentation tagged \"{tag}\""
+	"data_docs_show_docs_tagged": "Show documentation tagged \"{tag}\"",
+	"search_glossary_update_failed": "Could not save the entry.",
+	"search_glossary_edit": "Edit",
+	"search_glossary_edit_title": "Edit synonyms",
+	"search_glossary_save": "Save",
+	"search_glossary_updated": "Entry saved",
+	"search_glossary_filter": "Search the glossary",
+	"search_glossary_filter_none": "No entry matches",
+	"search_glossary_filter_none_hint": "Try another word, or clear the search.",
+	"search_glossary_clear_filter": "Clear search",
+	"search_glossary_conflict": "Someone else changed this entry. It now reads “{term}”: {synonyms}. Review your changes and save again to replace it.",
+	"search_glossary_gone": "This entry was removed by someone else.",
+	"search_glossary_refresh_failed": "The glossary could not be reloaded. Close this window and try again.",
+	"search_glossary_repeated_word": "Each word can appear only once, and a synonym cannot be the term itself.",
+	"search_glossary_add_suggestion": "Add “{word}” to “{term}”",
+	"search_glossary_suggestion_review": "“{word}” is added to the synonyms below. Nothing is saved until you press Save.",
+	"search_glossary_suggestions_for": "Suggested for {term}"
 }

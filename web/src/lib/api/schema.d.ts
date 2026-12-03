@@ -1446,7 +1446,11 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        /**
+         * Change the term and synonyms of an entry
+         * @description Editors only, with the same validation as adding an entry. Send the `updated_at` you read as `expected_updated_at`: when the entry changed since, nothing is written and the answer is 409 `version_conflict` with the entry's current `updated_at` in `params`. Moving an entry to a term another entry has answers 409 `conflict`.
+         */
+        put: operations["updateSearchGlossaryEntry"];
         post?: never;
         /** Remove a set of synonyms */
         delete: operations["deleteSearchGlossaryEntry"];
@@ -6178,12 +6182,27 @@ export interface components {
             synonyms: string[];
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: date-time
+             * @description When the entry last changed; an edit sends the value it read as `expected_updated_at`
+             */
+            updated_at: string;
         };
         SearchGlossaryEntryCreate: {
             /** @description At most 64 characters as typed, and at least one letter or digit: the search ignores punctuation, so a word of punctuation could never match */
             term: string;
             /** @description 1 to 20 words or short phrases, up to 64 characters each as typed, each with at least one letter or digit. Compared without case or accents, a synonym cannot equal the term or repeat another one; any of these answers 422. */
             synonyms: string[];
+        };
+        /** @description The whole entry as it should be: the same words and limits as a new one */
+        SearchGlossaryEntryUpdate: {
+            term: string;
+            synonyms: string[];
+            /**
+             * Format: date-time
+             * @description The `updated_at` of the entry the editor read; another value answers 409 `version_conflict` and nothing is written
+             */
+            expected_updated_at: string;
         };
         SearchGlossary: {
             entries: components["schemas"]["SearchGlossaryEntry"][];
@@ -10895,6 +10914,38 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    updateSearchGlossaryEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchGlossaryEntryUpdate"];
+            };
+        };
+        responses: {
+            /** @description The entry as saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchGlossaryEntry"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
         };
     };
     deleteSearchGlossaryEntry: {
