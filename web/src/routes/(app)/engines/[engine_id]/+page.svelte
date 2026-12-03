@@ -42,20 +42,32 @@
 	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
 	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
 	import { describeGuarantees } from '$lib/engines/guarantees';
+	import EngineSettings from '$lib/engines/EngineSettings.svelte';
+	import { hasEngineSettings } from '$lib/ui/patterns/kindIcon';
 
-	type Tab = 'overview' | 'catalogs' | 'observed' | 'reconcile' | 'activity';
+	type Tab = 'overview' | 'catalogs' | 'observed' | 'reconcile' | 'settings' | 'activity';
 
 	const engineId = $derived(page.params.engine_id ?? '');
 
 	// The tab follows the URL, so a reload, Back and Forward show what it names;
 	// a click sets it at once and the navigation then confirms it.
-	const TABS: readonly string[] = ['overview', 'catalogs', 'observed', 'reconcile', 'activity'];
+	const TABS: readonly string[] = [
+		'overview',
+		'catalogs',
+		'observed',
+		'reconcile',
+		'settings',
+		'activity'
+	];
+	let engine = $state<Engine | null>(null);
+	// The Settings tab exists only for an engine kind that has settings to change (#1258).
+	const hasSettings = $derived(hasEngineSettings(engine?.kind));
 	let tab = $derived<Tab>(
-		TABS.includes(page.url.searchParams.get('tab') ?? '')
+		TABS.includes(page.url.searchParams.get('tab') ?? '') &&
+			(page.url.searchParams.get('tab') !== 'settings' || hasSettings)
 			? (page.url.searchParams.get('tab') as Tab)
 			: 'overview'
 	);
-	let engine = $state<Engine | null>(null);
 	// What the caller may do with this engine, from the API (#1230).
 	const mayTest = $derived(can(engine, 'test'));
 	const mayUpdate = $derived(can(engine, 'update'));
@@ -417,7 +429,7 @@
 			role="tablist"
 			aria-label={m.engines_detail_engine_tabs()}
 		>
-			{#each [['overview', m.engines_detail_overview()], ['catalogs', m.engines_detail_catalogs()], ...(federated ? [['observed', m.engines_observed()], ['reconcile', m.settings_system_reconcile()]] : []), ['activity', m.engines_detail_activity()]] as [value, label] (value)}
+			{#each [['overview', m.engines_detail_overview()], ['catalogs', m.engines_detail_catalogs()], ...(federated ? [['observed', m.engines_observed()], ['reconcile', m.settings_system_reconcile()]] : []), ...(hasSettings ? [['settings', m.engine_settings_tab()]] : []), ['activity', m.engines_detail_activity()]] as [value, label] (value)}
 				<button
 					type="button"
 					role="tab"
@@ -728,6 +740,14 @@
 					</table>
 				</div>
 			{/if}
+		{:else if tab === 'settings' && engine}
+			<EngineSettings
+				{engine}
+				onupdated={(updated) => {
+					// An answer for another engine than the one on screen is dropped.
+					if (updated.id === engineId) engine = { ...engine!, ...updated };
+				}}
+			/>
 		{:else if tab === 'activity'}
 			<ActivityPanel
 				resourceType="engine"

@@ -80,12 +80,14 @@ Every field set must match; an empty field matches anything. **Test a run** show
 
 On a Trino engine, Baleia can ask the engine for an `EXPLAIN` estimate before classifying a run. A run whose estimated input is above the threshold becomes `heavy`. It is off by default, and only applies when no rule matched, so a matching rule never pays for the estimate.
 
-Turn it on per engine through the API:
+Turn it on per engine in the **Settings** tab of the engine (**Engines**, the engine, **Settings**, **Cost routing**), or through the API:
 
 ```http
 PATCH /api/v1/engines/{id}
 { "cost_routing_enabled": true, "cost_threshold_bytes": 10737418240 }
 ```
+
+The tab takes the threshold in bytes, KiB, MiB, GiB or TiB (1 GiB is 1073741824 bytes). A decimal such as `1.5` GiB is fine when it makes a whole number of bytes; one that does not is refused, never rounded. Leaving the field empty clears the threshold (`{ "clear_cost_threshold": true }` in the API), and cost routing does nothing without one. Someone who can see the engine but not update it sees the values and no controls.
 
 ## Adaptive admission (Trino)
 
