@@ -67,4 +67,19 @@ describe('workload rule names', () => {
 	it('asks nothing for rules that name nothing', async () => {
 		expect(await resolveRuleNames([rule({ origin: 'editor' })])).toEqual({});
 	});
+
+	it('does not call a new id gone while its own lookup is pending', async () => {
+		server.use(
+			http.get('/lookup/resources', ({ response }) =>
+				response(200).json({ data: [{ id: T1, name: 'Data' }] })
+			)
+		);
+		const before = [rule({ team_id: T1 })];
+		const names = await resolveRuleNames(before);
+		// Rule B names another team; the names are still those of the old list.
+		const added = rule({ team_id: T2 });
+		expect(namedMatch(added.match, names)).toEqual([
+			{ field: 'team_id', id: T2, name: null, known: false }
+		]);
+	});
 });

@@ -341,7 +341,7 @@
 		</div>
 		{#if isAdmin}
 			<div class="min-w-64 flex-1">
-				<ResourcePicker kind="user" label={m.settings_audit_actor()} bind:value={actorId} />
+				<ResourcePicker kind="user" label={m.settings_audit_actor()} bind:value={actorId} allowId />
 			</div>
 		{/if}
 		<div class="min-w-64 flex-1">

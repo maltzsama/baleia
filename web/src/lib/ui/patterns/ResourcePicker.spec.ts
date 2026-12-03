@@ -58,9 +58,10 @@ describe('ResourcePicker', () => {
 		const before = log.length;
 		await fireEvent.input(box(), { target: { value: 'b' } });
 		await fireEvent.input(box(), { target: { value: 'bo' } });
-		// Bob was on the first page too: the search has landed when Ada is gone.
-		await waitFor(() => expect(screen.queryByRole('option', { name: /Ada/ })).toBeNull());
-		expect(screen.getByRole('option', { name: /Bob/ })).toBeTruthy();
+		// The rows of the text before are cleared at once; the search lands later.
+		expect(screen.queryByRole('option', { name: /Ada/ })).toBeNull();
+		await screen.findByRole('option', { name: /Bob/ });
+		expect(screen.queryByRole('option', { name: /Ada/ })).toBeNull();
 		expect(log.length - before).toBe(1);
 		expect(log.at(-1)?.searchParams.get('q')).toBe('bo');
 	});
@@ -176,5 +177,125 @@ describe('ResourcePicker', () => {
 		render(ResourcePicker, { props: { kind: 'user', label: 'User', disabled: true } });
 		await fireEvent.focus(box());
 		expect(screen.queryByRole('listbox')).toBeNull();
+	});
+
+	it('shows a row once when a later page returns it again', async () => {
+		server.use(
+			http.get('/lookup/resources', ({ request, response }) => {
+				const cursor = new URL(request.url).searchParams.get('cursor');
+				// Ada was renamed between the pages and comes back on the second.
+				return cursor
+					? response(200).json({ data: [rows[0], rows[2]], next_cursor: null })
+					: response(200).json({ data: [rows[0], rows[1]], next_cursor: 'c2' });
+			})
+		);
+		render(ResourcePicker, { props: { kind: 'user', label: 'User' } });
+		await fireEvent.focus(box());
+		await screen.findByRole('option', { name: /Bob/ });
+		await fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+		await screen.findByRole('option', { name: /Cal/ });
+		expect(screen.getAllByRole('option').map((o) => o.querySelector('span')?.textContent)).toEqual([
+			'Ada',
+			'Bob',
+			'Cal'
+		]);
+	});
+
+	it('does not pick a row of the text before while the new search is pending', async () => {
+		serve();
+		const onchange = vi.fn();
+		render(ResourcePicker, { props: { kind: 'user', label: 'User', onchange } });
+		await fireEvent.focus(box());
+		await screen.findByRole('option', { name: /Ada/ });
+		await fireEvent.input(box(), { target: { value: 'bob' } });
+		await fireEvent.keyDown(box(), { key: 'Enter' });
+		expect(onchange).not.toHaveBeenCalled();
+		expect(screen.queryByRole('option', { name: /Ada/ })).toBeNull();
+	});
+
+	it('keeps what was picked when a slower resolution of the old value lands', async () => {
+		server.use(
+			http.get('/lookup/resources', async ({ request }) => {
+				const url = new URL(request.url);
+				if (url.searchParams.getAll('ids').length) {
+					await delay(120);
+					return HttpResponse.json({ data: [rows[0]] });
+				}
+				return HttpResponse.json({ data: [rows[1]], next_cursor: null });
+			})
+		);
+		render(ResourcePicker, { props: { kind: 'user', label: 'User', value: ADA } });
+		await fireEvent.focus(box());
+		await fireEvent.click(await screen.findByRole('option', { name: /Bob/ }));
+		await new Promise((r) => setTimeout(r, 200));
+		expect((box() as HTMLInputElement).value).toBe('Bob');
+	});
+
+	it('says when a stored id could not be looked up, and tries again on request', async () => {
+		let fail = true;
+		server.use(
+			http.get('/lookup/resources', ({ request, response }) => {
+				if (fail) return response(403).json({ code: 'forbidden', message: 'no' });
+				const ids = new URL(request.url).searchParams.getAll('ids');
+				return response(200).json({ data: rows.filter((r) => ids.includes(r.id)) });
+			})
+		);
+		render(ResourcePicker, { props: { kind: 'user', label: 'User', value: BOB } });
+		expect(await screen.findByRole('alert')).toBeTruthy();
+		expect(screen.getByText('Could not look it up')).toBeTruthy();
+		// The id is still the value: nothing was dropped.
+		expect(box().getAttribute('placeholder')).toBe(BOB);
+		fail = false;
+		await fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+		await waitFor(() => expect((box() as HTMLInputElement).value).toBe('Bob'));
+		expect(screen.queryByRole('alert')).toBeNull();
+	});
+
+	it('scrolls the active option into view as the arrow keys move', async () => {
+		const scroll = vi.fn();
+		Element.prototype.scrollIntoView = scroll;
+		serve();
+		render(ResourcePicker, { props: { kind: 'user', label: 'User' } });
+		await fireEvent.focus(box());
+		await screen.findByRole('option', { name: /Ada/ });
+		scroll.mockClear();
+		await fireEvent.keyDown(box(), { key: 'ArrowDown' });
+		await waitFor(() => expect(scroll).toHaveBeenCalledWith({ block: 'nearest' }));
+		expect(scroll.mock.contexts.at(-1)).toBe(screen.getAllByRole('option')[1]);
+	});
+
+	it('stays open while focus is inside it and closes when focus leaves', async () => {
+		serve();
+		render(ResourcePicker, { props: { kind: 'user', label: 'User' } });
+		await fireEvent.focus(box());
+		await screen.findByRole('option', { name: /Ada/ });
+		const more = screen.getByRole('button', { name: 'Load more' });
+		// Tab moves focus from the input to the button inside the popup.
+		await fireEvent.focusOut(box(), { relatedTarget: more });
+		expect(screen.queryByRole('listbox')).not.toBeNull();
+		await fireEvent.focusOut(more, { relatedTarget: document.body });
+		expect(screen.queryByRole('listbox')).toBeNull();
+	});
+
+	it('offers a typed id as it is when the kind allows it', async () => {
+		serve();
+		const gone = '00000000-0000-4000-8000-0000000000ff';
+		const onchange = vi.fn();
+		render(ResourcePicker, { props: { kind: 'user', label: 'Actor', allowId: true, onchange } });
+		await fireEvent.focus(box());
+		await fireEvent.input(box(), { target: { value: gone.toUpperCase() } });
+		await fireEvent.click(await screen.findByRole('button', { name: `Use id ${gone}` }));
+		expect(onchange).toHaveBeenCalledWith(gone, { id: gone, name: gone });
+	});
+
+	it('does not offer a typed id unless asked to', async () => {
+		serve();
+		render(ResourcePicker, { props: { kind: 'user', label: 'User' } });
+		await fireEvent.focus(box());
+		await fireEvent.input(box(), {
+			target: { value: '00000000-0000-4000-8000-0000000000ff' }
+		});
+		await screen.findByText('Nothing found');
+		expect(screen.queryByRole('button', { name: /Use id/ })).toBeNull();
 	});
 });

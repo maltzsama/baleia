@@ -3369,5 +3369,6 @@
 	"picker_kind_agent": "agente",
 	"picker_kind_engine": "motor",
 	"picker_kind_saved_query": "query salva",
-	"workload_rule_test_statements": "Statements da execução"
+	"workload_rule_test_statements": "Statements da execução",
+	"picker_use_id": "Usar o id {id}"
 }

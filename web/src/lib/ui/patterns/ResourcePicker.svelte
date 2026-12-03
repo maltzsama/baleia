@@ -22,6 +22,7 @@
 		id,
 		disabled = false,
 		error,
+		allowId = false,
 		onchange
 	}: {
 		kind: LookupKind;
@@ -32,6 +33,11 @@
 		id?: string;
 		disabled?: boolean;
 		error?: string;
+		/**
+		 * Lets a pasted id be used as it is, for one that has no row any more (a user
+		 * who left still has audit events). The search finds live rows only.
+		 */
+		allowId?: boolean;
 		onchange?: (id: string, item: LookupItem | null) => void;
 	} = $props();
 
@@ -61,6 +67,9 @@
 	let loading = $state(false);
 	let failed = $state(false);
 	let active = $state(-1);
+	let resolveFailed = $state(false);
+	let root: HTMLDivElement | undefined = $state();
+	let list: HTMLUListElement | undefined = $state();
 
 	const searches = createLatest();
 	const resolves = createLatest();
@@ -68,6 +77,14 @@
 	// What `value` was when it was last resolved or picked here, so a value set by
 	// the parent is looked up and one picked here is not looked up again.
 	let known: string | null = null;
+
+	const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+	// The id typed, offered as it is when the kind allows it and no row has it.
+	const typedId = $derived(
+		allowId && UUID.test(text.trim()) && !items.some((i) => i.id === text.trim().toLowerCase())
+			? text.trim().toLowerCase()
+			: ''
+	);
 
 	const shown = $derived(open ? text : (selected?.name ?? ''));
 
@@ -78,7 +95,10 @@
 		try {
 			const page = await searchResources(kind, query, cursor);
 			if (!current()) return;
-			items = cursor ? [...items, ...page.items] : page.items;
+			// A row renamed while paging can come back on a later page: show it once.
+			items = cursor
+				? [...items, ...page.items.filter((row) => !items.some((item) => item.id === row.id))]
+				: page.items;
 			nextCursor = page.nextCursor;
 			if (!cursor) active = items.length > 0 ? 0 : -1;
 		} catch {
@@ -95,6 +115,11 @@
 		clearTimeout(timer);
 		// An answer for the text before this one must not land after it.
 		searches.cancel();
+		// The rows of the text before this one must not be selectable meanwhile.
+		items = [];
+		active = -1;
+		nextCursor = null;
+		failed = false;
 		loading = true;
 		timer = setTimeout(() => void run(query, null), DEBOUNCE_MS);
 	}
@@ -115,6 +140,9 @@
 	}
 
 	function pick(item: LookupItem | null) {
+		// An id still being resolved must not overwrite what was just picked.
+		resolves.cancel();
+		resolveFailed = false;
 		selected = item;
 		gone = false;
 		known = item?.id ?? '';
@@ -141,30 +169,44 @@
 		}
 	}
 
+	async function resolveValue(id: string) {
+		const current = resolves.begin();
+		resolveFailed = false;
+		try {
+			const found = await resolveResources(kind, [id]);
+			if (!current()) return;
+			selected = found[id] ?? null;
+			gone = !found[id];
+		} catch {
+			if (!current()) return;
+			selected = null;
+			gone = false;
+			resolveFailed = true;
+		}
+	}
+
 	// A value set from outside (a stored rule, an edit) is shown by name.
 	$effect(() => {
 		const id = value;
 		untrack(() => {
 			if (id === known) return;
 			known = id;
-			const current = resolves.begin();
+			resolves.cancel();
+			resolveFailed = false;
 			if (!id) {
 				selected = null;
 				gone = false;
 				return;
 			}
-			void resolveResources(kind, [id])
-				.then((found) => {
-					if (!current()) return;
-					selected = found[id] ?? null;
-					gone = !found[id];
-				})
-				.catch(() => {
-					if (!current()) return;
-					selected = null;
-					gone = false;
-				});
+			void resolveValue(id);
 		});
+	});
+
+	// The active option stays in view while the arrow keys move through a long list.
+	$effect(() => {
+		if (!open || active < 0) return;
+		const option = list?.querySelector(`#${CSS.escape(`${inputId}-opt-${active}`)}`);
+		(option as HTMLElement | null)?.scrollIntoView?.({ block: 'nearest' });
 	});
 
 	onDestroy(() => {
@@ -174,7 +216,15 @@
 	});
 </script>
 
-<div class="relative flex flex-col gap-1">
+<!-- Focus can move from the input to "Load more" inside the popup; only leaving the whole picker closes it. -->
+<div
+	bind:this={root}
+	role="presentation"
+	class="relative flex flex-col gap-1"
+	onfocusout={(event) => {
+		if (!root?.contains(event.relatedTarget as Node | null)) close();
+	}}
+>
 	{#if label}
 		<label for={inputId} class="text-[11px] font-semibold text-text-muted">{label}</label>
 	{/if}
@@ -199,7 +249,6 @@
 				: 'border-border'}"
 			onfocus={openList}
 			onclick={openList}
-			onblur={close}
 			oninput={(event) => {
 				text = event.currentTarget.value;
 				open = true;
@@ -221,6 +270,19 @@
 		{/if}
 	</div>
 
+	{#if resolveFailed}
+		<p class="flex items-center gap-2 text-[11px] text-danger" role="alert">
+			{m.picker_failed()}
+			<button
+				type="button"
+				class="text-primary hover:underline"
+				onclick={() => void resolveValue(value)}
+			>
+				{m.common_retry()}
+			</button>
+		</p>
+	{/if}
+
 	{#if gone}
 		<p class="text-[11px] text-warning">
 			{m.picker_gone()} <span class="font-mono">{value}</span>
@@ -229,11 +291,24 @@
 
 	{#if open}
 		<ul
+			bind:this={list}
 			id={listId}
 			role="listbox"
 			aria-label={kindLabel}
 			class="absolute top-full right-0 left-0 z-20 mt-1 max-h-64 overflow-auto rounded-md border border-border bg-bg-panel py-1 text-xs shadow-lg"
 		>
+			{#if typedId}
+				<li role="presentation" class="px-1.5 pb-1">
+					<button
+						type="button"
+						class="w-full rounded px-2 py-1 text-left text-primary hover:bg-primary/10"
+						onmousedown={(event) => event.preventDefault()}
+						onclick={() => pick({ id: typedId, name: typedId })}
+					>
+						{m.picker_use_id({ id: typedId })}
+					</button>
+				</li>
+			{/if}
 			{#each items as item, index (item.id)}
 				<!-- The options are driven by the input's keys (aria-activedescendant); the click is the pointer's way. -->
 				<!-- svelte-ignore a11y_click_events_have_key_events -->

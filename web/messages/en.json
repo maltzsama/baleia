@@ -3369,5 +3369,6 @@
 	"picker_kind_agent": "agent",
 	"picker_kind_engine": "engine",
 	"picker_kind_saved_query": "saved query",
-	"workload_rule_test_statements": "Statements in the run"
+	"workload_rule_test_statements": "Statements in the run",
+	"picker_use_id": "Use id {id}"
 }

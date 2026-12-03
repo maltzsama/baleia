@@ -16,11 +16,12 @@ export const MATCH_KINDS = {
 export type MatchIdField = keyof typeof MATCH_KINDS;
 
 /**
- * What was found, by kind. A kind that is missing here could not be asked (the
- * request failed), which is not the same as an id that is gone: only a kind that
- * was asked can say an id no longer exists.
+ * What was found, by kind and id. An id that is not here was not asked (or its
+ * request failed), which is not the same as an id that is gone: that one is here
+ * as null, because the server answered and left it out. A new rule's id stays
+ * unasked, and shows as its id, until its own answer arrives.
  */
-export type RuleNames = Partial<Record<LookupKind, Record<string, LookupItem>>>;
+export type RuleNames = Partial<Record<LookupKind, Record<string, LookupItem | null>>>;
 
 export function referencedIds(rules: WorkloadRule[]): Partial<Record<LookupKind, string[]>> {
 	const out: Partial<Record<LookupKind, string[]>> = {};
@@ -41,7 +42,10 @@ export async function resolveRuleNames(rules: WorkloadRule[]): Promise<RuleNames
 	const names: RuleNames = {};
 	asked.forEach(([kind], i) => {
 		const answer = answers[i];
-		if (answer.status === 'fulfilled') names[kind] = answer.value;
+		if (answer.status !== 'fulfilled') return;
+		const found: Record<string, LookupItem | null> = {};
+		for (const id of asked[i][1]) found[id] = answer.value[id] ?? null;
+		names[kind] = found;
 	});
 	return names;
 }
@@ -57,8 +61,8 @@ export function namedMatch(match: WorkloadRuleMatch, names: RuleNames): NamedMat
 	for (const field of Object.keys(MATCH_KINDS) as MatchIdField[]) {
 		const id = match[field];
 		if (!id) continue;
-		const resolved = names[MATCH_KINDS[field]];
-		out.push({ field, id, name: resolved?.[id]?.name ?? null, known: resolved !== undefined });
+		const entry = names[MATCH_KINDS[field]]?.[id];
+		out.push({ field, id, name: entry?.name ?? null, known: entry !== undefined });
 	}
 	return out;
 }
