@@ -1,6 +1,8 @@
 package arrowipc
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -22,9 +24,9 @@ const RecordBatchSize = recordBatchSize
 // not an IPC file (the legacy stream format) has no footer to seek by and is
 // refused with ErrNotFile.
 func TakeRows(w io.Writer, ra ipc.ReadAtSeeker, rows []int64, chunk int) error {
-	fr, err := ipc.NewFileReader(ra)
+	fr, err := OpenFile(ra)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrNotFile, err)
+		return err
 	}
 	defer func() { _ = fr.Close() }()
 
@@ -52,7 +54,28 @@ func TakeRows(w io.Writer, ra ipc.ReadAtSeeker, rows []int64, chunk int) error {
 }
 
 // ErrNotFile reports a stored result that is not an Arrow IPC file.
-var ErrNotFile = fmt.Errorf("stored result is not an arrow file")
+var ErrNotFile = errors.New("stored result is not an arrow file")
+
+// OpenFile opens a stored result as an Arrow IPC file. One in the legacy stream
+// format, which has no footer to seek by, is ErrNotFile; a failure to read the
+// object is not, so a transient one is not taken for an old result.
+func OpenFile(ra ipc.ReadAtSeeker) (*ipc.FileReader, error) {
+	magic := make([]byte, len(arrowFileMagic))
+	n, err := ra.ReadAt(magic, 0)
+	if err != nil && !(errors.Is(err, io.EOF) && n < len(magic)) {
+		return nil, fmt.Errorf("read arrow file header: %w", err)
+	}
+	if n < len(magic) || !bytes.Equal(magic, arrowFileMagic) {
+		return nil, ErrNotFile
+	}
+	fr, err := ipc.NewFileReader(ra)
+	if err != nil {
+		return nil, fmt.Errorf("open arrow file: %w", err)
+	}
+	return fr, nil
+}
+
+var arrowFileMagic = []byte("ARROW1")
 
 // takeChunk reads rows in two passes: ascending by position, one record batch
 // at a time, so each batch is read once and released; then the rows are put

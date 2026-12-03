@@ -271,6 +271,11 @@ func compileNumber(field arrow.Field, f Filter, kind class) (binder, error) {
 		}, nil
 	case classFloat:
 		want, _ := target.Float64()
+		if field.Type.ID() == arrow.FLOAT32 {
+			// A stored float32 is widened to float64, so the literal is
+			// rounded to float32 first: 0.1 must equal the stored 0.1.
+			want = float64(float32(want))
+		}
 		return func(arr arrow.Array) rowTest {
 			read := float64Reader(arr)
 			return func(row int) bool {

@@ -1100,7 +1100,10 @@ func (h *QueryHandlers) GetStatementResults(ctx context.Context, request GetStat
 }
 
 // resultViewChunk is how many rows of a view are read and written at a time.
-const resultViewChunk = 20000
+// Each chunk reads again every record batch it touches, so it is large: an
+// export of a sorted view of a million rows reads the result a few times, not
+// dozens.
+const resultViewChunk = 250000
 
 // viewedResults answers a read of a stored result sorted, filtered and searched
 // by view (#1203). The whole stored object is read once to find the rows, kept

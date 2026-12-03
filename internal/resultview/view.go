@@ -3,6 +3,7 @@ package resultview
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -131,9 +132,9 @@ func (p *plan) matcher(rec arrow.RecordBatch) rowTest {
 // the view shows of it. A problem with the view itself is a *SpecError; a
 // result that is not an IPC file is arrowipc.ErrNotFile.
 func Compute(ctx context.Context, ra ipc.ReadAtSeeker, spec Spec) (*View, error) {
-	fr, err := ipc.NewFileReader(ra)
+	fr, err := arrowipc.OpenFile(ra)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", arrowipc.ErrNotFile, err)
+		return nil, err
 	}
 	defer func() { _ = fr.Close() }()
 	p, err := compile(fr.Schema(), spec)
@@ -154,6 +155,10 @@ func Compute(ctx context.Context, ra ipc.ReadAtSeeker, spec Spec) (*View, error)
 		if batch < fr.NumRecords()-1 && rec.NumRows() != arrowipc.RecordBatchSize {
 			rec.Release()
 			return nil, fmt.Errorf("batch %d holds %d rows, want %d", batch, rec.NumRows(), arrowipc.RecordBatchSize)
+		}
+		if base+rec.NumRows() > math.MaxUint32 {
+			rec.Release()
+			return nil, specErrorf("the result has too many rows to sort or filter")
 		}
 		match := p.matcher(rec)
 		for row := 0; row < int(rec.NumRows()); row++ {
@@ -195,11 +200,12 @@ func Compute(ctx context.Context, ra ipc.ReadAtSeeker, spec Spec) (*View, error)
 // Positions is a page of the view as the int64 positions arrowipc.TakeRows
 // reads: rows [offset, offset+limit), all of them when limit is not positive.
 func (v *View) Positions(offset, limit int) []int64 {
-	if offset >= len(v.Rows) {
+	if offset < 0 || offset >= len(v.Rows) {
 		return nil
 	}
 	end := len(v.Rows)
-	if limit > 0 && offset+limit < end {
+	// Compared by what is left, so a huge limit cannot overflow the sum.
+	if limit > 0 && limit < end-offset {
 		end = offset + limit
 	}
 	out := make([]int64, end-offset)

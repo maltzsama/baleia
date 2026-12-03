@@ -3,6 +3,7 @@ package resultview
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -398,4 +399,61 @@ func TestACacheLetsACallerLeave(t *testing.T) {
 	cancel()
 	require.ErrorIs(t, <-done, context.Canceled)
 	close(release)
+}
+
+func TestAFloat32ColumnIsComparedAsFloat32(t *testing.T) {
+	t.Parallel()
+	mem := memory.NewGoAllocator()
+	schema := arrow.NewSchema([]arrow.Field{{Name: "ratio", Type: arrow.PrimitiveTypes.Float32, Nullable: true}}, nil)
+	var file bytes.Buffer
+	fw, err := ipc.NewFileWriter(&file, ipc.WithSchema(schema), ipc.WithAllocator(mem))
+	require.NoError(t, err)
+	builder := array.NewRecordBuilder(mem, schema)
+	defer builder.Release()
+	builder.Field(0).(*array.Float32Builder).AppendValues([]float32{0.1, 0.2, 0.3}, nil)
+	rec := builder.NewRecordBatch()
+	defer rec.Release()
+	require.NoError(t, fw.Write(rec))
+	require.NoError(t, fw.Close())
+
+	for raw, want := range map[string][]int{
+		`{"filters":[{"column":"ratio","op":"eq","value":"0.1"}]}`:  {0},
+		`{"filters":[{"column":"ratio","op":"lte","value":"0.2"}]}`: {0, 1},
+		`{"filters":[{"column":"ratio","op":"ne","value":"0.3"}]}`:  {0, 1},
+	} {
+		require.Equal(t, want, ids(compute(t, file.Bytes(), raw)), raw)
+	}
+}
+
+func TestAnObjectThatCannotBeReadIsNotAnOldResult(t *testing.T) {
+	t.Parallel()
+	spec := Spec{Sort: []SortKey{{Column: "id"}}}
+
+	// A stream, which has no footer, is an old result.
+	file := testFile(t)
+	stream, err := arrowipc.SliceRows(bytes.NewReader(file), 0, 0)
+	require.NoError(t, err)
+	_, err = Compute(context.Background(), bytes.NewReader(stream), spec)
+	require.ErrorIs(t, err, arrowipc.ErrNotFile)
+	_, err = Compute(context.Background(), bytes.NewReader(nil), spec)
+	require.ErrorIs(t, err, arrowipc.ErrNotFile)
+
+	// A read that fails is a failure, to be retried, not a reason to run again.
+	_, err = Compute(context.Background(), failingReader{}, spec)
+	require.Error(t, err)
+	require.NotErrorIs(t, err, arrowipc.ErrNotFile)
+}
+
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error)          { return 0, errors.New("storage unavailable") }
+func (failingReader) ReadAt([]byte, int64) (int, error) { return 0, errors.New("storage unavailable") }
+func (failingReader) Seek(int64, int) (int64, error)    { return 0, errors.New("storage unavailable") }
+
+func TestPositionsOfAHugeLimitDoNotOverflow(t *testing.T) {
+	t.Parallel()
+	view := &View{Rows: []uint32{5, 6, 7}}
+	require.Equal(t, []int64{6, 7}, view.Positions(1, math.MaxInt))
+	require.Equal(t, []int64{6}, view.Positions(1, 1))
+	require.Nil(t, view.Positions(-1, 1))
 }
