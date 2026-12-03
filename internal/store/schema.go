@@ -305,7 +305,28 @@ func AllMigrations() (*Registry, error) {
 				return createForeignKeys(db, added)
 			},
 		},
+		Migration{
+			// The rows a write affected, which the worker never stored (#1293).
+			// Statements that already ran keep NULL: nothing was recorded.
+			Version: 26,
+			Name:    "add statement update count",
+			Up:      addStatementUpdateCount,
+		},
 	)
+}
+
+// addStatementUpdateCount adds the nullable update_count column to
+// query_statements. That table is partitioned (ADR 0024), so only the column is
+// added: reconciling its indexes and constraints as AutoMigrate does is not
+// needed and is not done on a partitioned table.
+func addStatementUpdateCount(db *gorm.DB) error {
+	if db.Migrator().HasColumn(&model.QueryStatement{}, "UpdateCount") {
+		return nil
+	}
+	if err := db.Migrator().AddColumn(&model.QueryStatement{}, "UpdateCount"); err != nil {
+		return fmt.Errorf("add query_statements.update_count: %w", err)
+	}
+	return nil
 }
 
 // backfillAccessMode sets access_mode on single-path connections (ADR 0021

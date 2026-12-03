@@ -335,6 +335,7 @@ func (a *Activities) recordOutcome(ctx context.Context, execID db.UUID, o Statem
 			DurationMs:    &o.DurationMs,
 			ErrorMessage:  optional(o.Error),
 			ErrorCode:     optional(o.ErrorCode),
+			UpdateCount:   o.UpdateCount,
 			FinishedAt:    db.Timestamptz{Time: time.Now(), Valid: true},
 			ResultKey:     optional(o.ResultKey),
 			ResultBytes:   &o.ResultBytes,

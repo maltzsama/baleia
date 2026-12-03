@@ -7251,6 +7251,8 @@ export interface components {
             rows_returned?: number | null;
             result_bytes?: number | null;
             duration_ms?: number | null;
+            /** @description Affected rows for DML/DDL when the engine reports it; null when it does not, which is not zero */
+            update_count?: number | null;
             profile?: components["schemas"]["ExecutionProfile"];
         };
         /** @description What the engine reported about one statement; null for a direct engine. */
@@ -7430,7 +7432,7 @@ export interface components {
             error_code?: string | null;
             /** @description The engine's own error identifier (SQLSTATE, Trino errorName, gRPC status) */
             error_native?: string | null;
-            /** @description Affected rows for DML/DDL when the engine reports it */
+            /** @description Affected rows for DML/DDL when the engine reports it; null when it does not, which is not zero */
             update_count?: number | null;
             /** @description Number of result sets produced */
             result_count?: number;
@@ -7492,6 +7494,7 @@ export interface components {
             result_count?: number;
             truncated?: boolean;
             duration_ms?: number | null;
+            update_count?: number | null;
         };
         StatementProgressEvent: {
             /** @enum {string} */
