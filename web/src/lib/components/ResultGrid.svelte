@@ -2,18 +2,30 @@
 	import { m } from '$lib/paraglide/messages';
 	import { toasts } from '$lib/ui/toast.svelte';
 	import Modal from '$lib/ui/Modal.svelte';
+	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
+	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
 	import { cellText, formatCell, fullJson, type ColumnMeta } from '$lib/results/format';
 	import { RESULT_PAGE_SIZE, type ResultsStore } from '$lib/results/store.svelte';
+	import { cycleSort, isSortable, serializeView, shownColumns } from '$lib/results/view';
+	import ResultViewBar from './ResultViewBar.svelte';
 	import type { Snippet } from 'svelte';
 
 	// `actions` sits at the end of the toolbar (export), so the results area
-	// has one bar (#393).
-	let { store, actions }: { store: ResultsStore; actions?: Snippet } = $props();
+	// has one bar (#393). `truncated` says the stored result was cut at its row
+	// limit, which a sort, filter or search then covers only up to.
+	let {
+		store,
+		actions,
+		truncated = false
+	}: { store: ResultsStore; actions?: Snippet; truncated?: boolean } = $props();
 
 	const ROW_HEIGHT = 28;
 	const HEADER_HEIGHT = 32;
 	const DEFAULT_WIDTH = 160;
 	const OVERSCAN = 6;
+	// A selection past this many cells is refused: copying it would build text
+	// the browser cannot hold on a clipboard.
+	const MAX_COPY_CELLS = 200_000;
 
 	let scrollEl: HTMLDivElement | undefined = $state();
 	let scrollTop = $state(0);
@@ -22,25 +34,60 @@
 	let viewportHeight = $state(0);
 
 	let widths = $state<Record<string, number>>({});
+	// Columns are addressed by their position among the columns shown; the
+	// other end of a range is `anchor`, and `selected` is the active cell.
 	let selected = $state<{ row: number; col: number } | null>(null);
+	let anchor = $state<{ row: number; col: number } | null>(null);
 	let observedColumns: ColumnMeta[] | undefined;
+	let observedRows = '';
 	let expanded = $state<{ value: unknown; column: ColumnMeta } | null>(null);
 	let retryTick = $state(0);
 
+	// The rows of the view: a new sort, filter or search puts other rows under
+	// the selection, so it ends.
+	const rowsKey = $derived(serializeView(store.view, store.columns));
+
 	$effect(() => {
 		const columns = store.columns;
-		if (columns === observedColumns) return;
+		const rows = rowsKey;
+		if (columns === observedColumns && rows === observedRows) return;
 		observedColumns = columns;
+		observedRows = rows;
 		selected = null;
+		anchor = null;
 	});
 
-	type Layout = { column: ColumnMeta; index: number; start: number; width: number };
+	const shown = $derived(shownColumns(store.columns, store.view));
+
+	type Layout = {
+		column: ColumnMeta;
+		/** Position among the columns shown. */
+		position: number;
+		/** Index in the stored result. */
+		index: number;
+		start: number;
+		width: number;
+		pinned: boolean;
+	};
 
 	const columnLayouts = $derived.by<Layout[]>(() => {
 		let x = 0;
-		return store.columns.map((column, index) => {
+		// A local lookup built and dropped inside this derivation, not state.
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity
+		const indexByName = new Map<string, number>();
+		store.columns.forEach((column, index) => {
+			if (!indexByName.has(column.name)) indexByName.set(column.name, index);
+		});
+		return shown.map((column, position) => {
 			const width = widths[column.name] ?? DEFAULT_WIDTH;
-			const layout = { column, index, start: x, width };
+			const layout = {
+				column,
+				position,
+				index: indexByName.get(column.name) ?? position,
+				start: x,
+				width,
+				pinned: store.view.pinned.includes(column.name)
+			};
 			x += width;
 			return layout;
 		});
@@ -48,14 +95,21 @@
 
 	const totalWidth = $derived(columnLayouts.reduce((sum, layout) => sum + layout.width, 0));
 	const totalHeight = $derived(HEADER_HEIGHT + store.rowCount * ROW_HEIGHT);
+	const pinnedWidth = $derived(
+		columnLayouts.reduce((sum, layout) => sum + (layout.pinned ? layout.width : 0), 0)
+	);
 
+	// Pinned columns stay put; the others are the ones in the viewport.
 	const visibleColumns = $derived.by(() => {
-		const left = scrollLeft - DEFAULT_WIDTH;
+		const left = scrollLeft - DEFAULT_WIDTH + pinnedWidth;
 		const right = scrollLeft + viewportWidth + DEFAULT_WIDTH;
 		return columnLayouts.filter(
-			(layout) => layout.start + layout.width >= left && layout.start <= right
+			(layout) => layout.pinned || (layout.start + layout.width >= left && layout.start <= right)
 		);
 	});
+
+	/** Where a column is drawn: pinned ones follow the horizontal scroll. */
+	const leftOf = (layout: Layout) => (layout.pinned ? scrollLeft + layout.start : layout.start);
 
 	const visibleRows = $derived.by(() => {
 		const first = Math.max(0, Math.floor((scrollTop - HEADER_HEIGHT) / ROW_HEIGHT) - OVERSCAN);
@@ -89,13 +143,36 @@
 	const gridId = $props.id();
 	const cellId = (row: number, col: number) => `${gridId}-r${row}-c${col}`;
 
-	function select(row: number, col: number) {
+	function select(row: number, col: number, extend = false) {
+		if (extend) anchor = anchor ?? selected ?? { row, col };
+		else anchor = null;
 		selected = { row, col };
 	}
 
 	function onGridFocus() {
-		if (!selected && store.rowCount > 0 && store.columns.length > 0) select(0, 0);
+		if (!selected && store.rowCount > 0 && shown.length > 0) select(0, 0);
 	}
+
+	/** The cells selected: the active one, or the rectangle from the anchor to it. */
+	const range = $derived.by(() => {
+		if (!selected) return null;
+		const from = anchor ?? selected;
+		return {
+			row0: Math.min(from.row, selected.row),
+			row1: Math.max(from.row, selected.row),
+			col0: Math.min(from.col, selected.col),
+			col1: Math.max(from.col, selected.col)
+		};
+	});
+	const isRange = $derived(
+		range !== null && (range.row0 !== range.row1 || range.col0 !== range.col1)
+	);
+	const inRange = (row: number, col: number) =>
+		range !== null &&
+		row >= range.row0 &&
+		row <= range.row1 &&
+		col >= range.col0 &&
+		col <= range.col1;
 
 	/** Scrolls the viewport just enough to show a cell. */
 	function reveal(row: number, col: number) {
@@ -106,15 +183,19 @@
 			scrollEl.scrollTop = top + ROW_HEIGHT - viewportHeight;
 		}
 		const layout = columnLayouts[col];
-		if (!layout) return;
-		if (layout.start < scrollEl.scrollLeft) scrollEl.scrollLeft = layout.start;
-		else if (layout.start + layout.width > scrollEl.scrollLeft + viewportWidth) {
+		// A pinned column is always in view; the others scroll out from under it.
+		if (!layout || layout.pinned) return onScroll();
+		if (layout.start - pinnedWidth < scrollEl.scrollLeft) {
+			scrollEl.scrollLeft = layout.start - pinnedWidth;
+		} else if (layout.start + layout.width > scrollEl.scrollLeft + viewportWidth) {
 			scrollEl.scrollLeft = layout.start + layout.width - viewportWidth;
 		}
 		onScroll();
 	}
 
 	function onGridKey(event: KeyboardEvent) {
+		// A key pressed in a header button is that button's.
+		if (event.target !== event.currentTarget) return;
 		if (!selected) return;
 		const { row, col } = selected;
 		const page = Math.max(1, Math.floor((viewportHeight - HEADER_HEIGHT) / ROW_HEIGHT));
@@ -131,31 +212,31 @@
 			event.preventDefault();
 			const next = {
 				row: Math.min(Math.max(0, row + delta[0]), Math.max(0, store.rowCount - 1)),
-				col: Math.min(Math.max(0, col + delta[1]), store.columns.length - 1)
+				col: Math.min(Math.max(0, col + delta[1]), shown.length - 1)
 			};
-			selected = next;
+			select(next.row, next.col, event.shiftKey);
 			reveal(next.row, next.col);
 			return;
 		}
 		if (event.key === 'Home' || event.key === 'End') {
 			event.preventDefault();
-			selected = { row, col: event.key === 'Home' ? 0 : store.columns.length - 1 };
-			reveal(row, selected.col);
+			select(row, event.key === 'Home' ? 0 : shown.length - 1, event.shiftKey);
+			reveal(row, selected?.col ?? col);
 		} else if (event.key === 'Enter') {
 			event.preventDefault();
 			void expandAt(row, col);
 		} else if (event.key === 'c' && (event.ctrlKey || event.metaKey)) {
 			event.preventDefault();
-			void copyCell();
+			void copyRange(false);
 		}
 	}
 
 	async function expandAt(row: number, col: number) {
-		const column = store.columns[col];
-		if (!column?.nested) return;
+		const layout = columnLayouts[col];
+		if (!layout?.column.nested) return;
 		// The selected page may have been evicted; load it before reading.
 		await store.ensurePage(Math.floor(row / RESULT_PAGE_SIZE)).catch(() => {});
-		expanded = { value: store.cell(row, col), column };
+		expanded = { value: store.cell(row, layout.index), column: layout.column };
 	}
 
 	async function copy(text: string) {
@@ -167,28 +248,56 @@
 		}
 	}
 
-	async function copyCell() {
-		if (!selected) return;
-		const column = store.columns[selected.col];
-		if (!column) return;
-		await store.ensurePage(Math.floor(selected.row / RESULT_PAGE_SIZE)).catch(() => {});
-		void copy(cellText(store.cell(selected.row, selected.col), column));
+	/** The selection as tab-separated text, with the column names first if asked. */
+	async function copyRange(withHeaders: boolean) {
+		if (!range) return;
+		const { row0, row1, col0, col1 } = range;
+		const cells = (row1 - row0 + 1) * (col1 - col0 + 1);
+		if (cells > MAX_COPY_CELLS) {
+			toasts.error(
+				m.results_view_copy_too_large({
+					count: cells.toLocaleString(),
+					max: MAX_COPY_CELLS.toLocaleString()
+				})
+			);
+			return;
+		}
+		const layouts = columnLayouts.slice(col0, col1 + 1);
+		const lines: string[] = withHeaders
+			? [layouts.map((layout) => layout.column.name).join('\t')]
+			: [];
+		// Read a page as soon as it is in memory: the next one may evict it.
+		for (
+			let page = Math.floor(row0 / RESULT_PAGE_SIZE);
+			page <= Math.floor(row1 / RESULT_PAGE_SIZE);
+			page++
+		) {
+			await store.ensurePage(page).catch(() => {});
+			const first = Math.max(row0, page * RESULT_PAGE_SIZE);
+			const last = Math.min(row1, (page + 1) * RESULT_PAGE_SIZE - 1);
+			for (let row = first; row <= last; row++) {
+				lines.push(
+					layouts.map((layout) => cellText(store.cell(row, layout.index), layout.column)).join('\t')
+				);
+			}
+		}
+		void copy(lines.join('\n'));
 	}
 
 	async function copyRow() {
 		if (!selected) return;
 		const row = selected.row;
 		await store.ensurePage(Math.floor(row / RESULT_PAGE_SIZE)).catch(() => {});
-		const line = store.columns
-			.map((column, index) => cellText(store.cell(row, index), column))
+		const line = columnLayouts
+			.map((layout) => cellText(store.cell(row, layout.index), layout.column))
 			.join('\t');
 		void copy(line);
 	}
 
 	async function copyColumn() {
 		if (!selected) return;
-		const column = store.columns[selected.col];
-		if (!column) return;
+		const layout = columnLayouts[selected.col];
+		if (!layout) return;
 		// Walk the pages so evicted rows are refetched and read in order.
 		const lines: string[] = [];
 		const pages = Math.ceil(store.rowCount / RESULT_PAGE_SIZE);
@@ -197,11 +306,17 @@
 			const start = page * RESULT_PAGE_SIZE;
 			const end = Math.min(start + RESULT_PAGE_SIZE, store.rowCount);
 			for (let row = start; row < end; row++) {
-				lines.push(cellText(store.cell(row, selected.col), column));
+				lines.push(cellText(store.cell(row, layout.index), layout.column));
 			}
 		}
 		void copy(lines.join('\n'));
 	}
+
+	function toggleSort(name: string, add: boolean) {
+		store.setView({ ...store.view, sort: cycleSort(store.view, name, add) });
+	}
+
+	const sortOf = (name: string) => store.view.sort.find((key) => key.column === name);
 
 	function startResize(event: PointerEvent, name: string) {
 		event.preventDefault();
@@ -245,7 +360,14 @@
 			type="button"
 			class="rounded border border-border px-1.5 py-0.5 font-medium text-text-muted hover:border-border-hover hover:text-text-main disabled:opacity-40"
 			disabled={!selected}
-			onclick={copyCell}>{m.components_resultgrid_copy_cell()}</button
+			onclick={() => copyRange(false)}
+			>{isRange ? m.results_view_copy_selection() : m.components_resultgrid_copy_cell()}</button
+		>
+		<button
+			type="button"
+			class="rounded border border-border px-1.5 py-0.5 font-medium text-text-muted hover:border-border-hover hover:text-text-main disabled:opacity-40"
+			disabled={!selected}
+			onclick={() => copyRange(true)}>{m.results_view_copy_headers()}</button
 		>
 		<button
 			type="button"
@@ -259,7 +381,7 @@
 			disabled={!selected}
 			onclick={copyColumn}>{m.components_resultgrid_copy_column()}</button
 		>
-		{#if selected && store.columns[selected.col]?.nested}
+		{#if selected && columnLayouts[selected.col]?.column.nested}
 			<button
 				type="button"
 				class="rounded px-1.5 py-0.5 text-primary hover:bg-bg-toolbar"
@@ -270,6 +392,8 @@
 		{/if}
 		{@render actions?.()}
 	</div>
+
+	<ResultViewBar {store} {truncated} />
 
 	{#if store.pageError}
 		<div
@@ -301,7 +425,8 @@
 		tabindex="0"
 		aria-label={m.components_resultgrid_result_rows()}
 		aria-rowcount={store.rowCount + 1}
-		aria-colcount={store.columns.length}
+		aria-colcount={shown.length}
+		aria-multiselectable="true"
 		aria-activedescendant={selected ? cellId(selected.row, selected.col) : undefined}
 		onscroll={onScroll}
 		onfocus={onGridFocus}
@@ -314,16 +439,55 @@
 				aria-rowindex={1}
 			>
 				{#each visibleColumns as layout (layout.column.name)}
+					{@const sort = sortOf(layout.column.name)}
+					{@const sortable = isSortable(layout.column)}
 					<div
 						role="columnheader"
-						aria-colindex={layout.index + 1}
-						title={`${layout.column.nativeType || layout.column.type}`}
-						style="position: absolute; left: {layout.start}px; width: {layout.width}px; height: {HEADER_HEIGHT}px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-right: 1px solid var(--color-border); box-sizing: border-box;"
+						aria-colindex={layout.position + 1}
+						aria-sort={sortable
+							? sort
+								? sort.desc
+									? 'descending'
+									: 'ascending'
+								: 'none'
+							: undefined}
+						style="position: absolute; left: {leftOf(
+							layout
+						)}px; width: {layout.width}px; height: {HEADER_HEIGHT}px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-right: 1px solid var(--color-border); box-sizing: border-box;{layout.pinned
+							? ' z-index: 3; background: var(--color-bg-toolbar);'
+							: ''}"
 					>
-						<span
-							class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-[11px] font-semibold"
-							>{layout.column.name}</span
-						>
+						{#if sortable}
+							<button
+								type="button"
+								class="flex min-w-0 flex-1 items-center gap-1 text-left hover:text-primary"
+								title={`${layout.column.nativeType || layout.column.type}. ${m.results_view_sort_hint()}`}
+								onclick={(event) => toggleSort(layout.column.name, event.shiftKey)}
+							>
+								<span
+									class="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[11px] font-semibold"
+									>{layout.column.name}</span
+								>
+								{#if sort}
+									{#if sort.desc}
+										<ArrowDownIcon class="h-3 w-3 shrink-0 text-primary" aria-hidden="true" />
+									{:else}
+										<ArrowUpIcon class="h-3 w-3 shrink-0 text-primary" aria-hidden="true" />
+									{/if}
+									{#if store.view.sort.length > 1}
+										<span class="shrink-0 text-[9px] text-primary" aria-hidden="true"
+											>{store.view.sort.indexOf(sort) + 1}</span
+										>
+									{/if}
+								{/if}
+							</button>
+						{:else}
+							<span
+								class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-[11px] font-semibold"
+								title={`${layout.column.nativeType || layout.column.type}`}
+								>{layout.column.name}</span
+							>
+						{/if}
 						<span class="shrink-0 font-mono text-[9px] font-normal text-text-muted"
 							>{layout.column.nativeType || layout.column.type}</span
 						>
@@ -347,23 +511,27 @@
 				>
 					{#each visibleColumns as layout (layout.column.name)}
 						{@const display = formatCell(store.cell(row, layout.index), layout.column)}
+						{@const active = selected?.row === row && selected?.col === layout.position}
+						{@const picked = inRange(row, layout.position)}
 						<!-- The grid owns the keyboard (aria-activedescendant); a click picks the cell. -->
 						<!-- svelte-ignore a11y_click_events_have_key_events -->
 						<div
 							role="gridcell"
 							tabindex="-1"
-							id={cellId(row, layout.index)}
-							aria-colindex={layout.index + 1}
-							aria-selected={selected?.row === row && selected?.col === layout.index}
-							style="position: absolute; left: {layout.start}px; width: {layout.width}px; height: {ROW_HEIGHT}px; display: flex; align-items: center; padding: 0 10px; box-sizing: border-box; border-right: 1px solid var(--color-border); border-bottom: 1px solid var(--color-border); cursor: default;"
-							class="font-data text-xs {display.null
-								? 'italic text-text-muted'
-								: ''} {selected?.row === row && selected?.col === layout.index
+							id={cellId(row, layout.position)}
+							aria-colindex={layout.position + 1}
+							aria-selected={picked}
+							style="position: absolute; left: {leftOf(
+								layout
+							)}px; width: {layout.width}px; height: {ROW_HEIGHT}px; display: flex; align-items: center; padding: 0 10px; box-sizing: border-box; border-right: 1px solid var(--color-border); border-bottom: 1px solid var(--color-border); cursor: default;{layout.pinned
+								? ` z-index: 2; background: ${picked ? 'color-mix(in srgb, var(--color-primary) 10%, var(--color-bg-panel))' : 'var(--color-bg-panel)'};`
+								: ''}"
+							class="font-data text-xs {display.null ? 'italic text-text-muted' : ''} {picked
 								? 'bg-primary/10'
-								: 'hover:bg-bg-toolbar'}"
+								: 'hover:bg-bg-toolbar'} {active ? 'ring-1 ring-inset ring-primary' : ''}"
 							title={display.text}
-							onclick={() => {
-								select(row, layout.index);
+							onclick={(event) => {
+								select(row, layout.position, event.shiftKey);
 								scrollEl?.focus();
 							}}
 						>
@@ -378,6 +546,14 @@
 				</div>
 			{/each}
 		</div>
+		{#if store.viewActive && store.rowCount === 0 && !store.viewLoading && !store.viewError}
+			<p
+				class="pointer-events-none absolute left-0 right-0 top-12 px-4 text-center text-xs text-text-muted"
+				role="status"
+			>
+				{m.results_view_no_match()}
+			</p>
+		{/if}
 	</div>
 </div>
 

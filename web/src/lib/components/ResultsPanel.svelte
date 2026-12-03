@@ -42,6 +42,10 @@
 	let lastResultRetry = -1;
 	let exportFormat = $state<'csv' | 'tsv' | 'jsonl' | 'arrow'>('csv');
 	let exporting = $state(false);
+	// What an export covers once the rows are sorted, filtered or searched: the
+	// view on screen or the result as stored (#1203).
+	let exportScope = $state<'view' | 'original'>('view');
+	const exportsView = $derived(store.viewActive && exportScope === 'view');
 
 	$effect(() => {
 		const id = executionId;
@@ -137,7 +141,8 @@
 		if (activePosition == null || !workspaceId) return;
 		exporting = true;
 		try {
-			const url = `/workspaces/${workspaceId}/executions/${executionId}/statements/${activePosition}/results?result_index=${activeResultIndex}&format=${exportFormat}`;
+			const view = exportsView ? `&view=${encodeURIComponent(store.viewParam)}` : '';
+			const url = `/workspaces/${workspaceId}/executions/${executionId}/statements/${activePosition}/results?result_index=${activeResultIndex}&format=${exportFormat}${view}`;
 			const response = await apiFetch(url);
 			if (!response.ok) throw new Error(`HTTP ${response.status}`);
 			const blob = await response.blob();
@@ -287,9 +292,21 @@
 				/>
 			</div>
 		{:else}
-			<ResultGrid {store}>
+			<ResultGrid {store} truncated={Boolean(activeSet?.truncated)}>
 				{#snippet actions()}
 					<span class="mx-1 h-4 w-px bg-border" aria-hidden="true"></span>
+					{#if store.viewActive}
+						<select
+							bind:value={exportScope}
+							aria-label={m.results_view_export_scope()}
+							class="rounded border border-border bg-bg-panel px-1.5 py-0.5 text-[11px]"
+						>
+							<option value="view">{m.results_view_export_current()}</option>
+							<option value="original">{m.results_view_export_original()}</option>
+						</select>
+					{:else}
+						<span class="text-[11px] text-text-muted">{m.results_view_export_original()}</span>
+					{/if}
 					<select
 						bind:value={exportFormat}
 						aria-label={m.components_resultspanel_export_format()}
