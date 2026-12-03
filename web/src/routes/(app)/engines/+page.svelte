@@ -8,6 +8,9 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { readUrlState, useUrlState, type UrlSpec } from '$lib/util/urlState.svelte';
+	import { plural } from '$lib/i18n/plural';
+	import { sortFromParams, type SortState } from '$lib/util/sort';
+	import DataTable from '$lib/ui/patterns/DataTable.svelte';
 	import Badge from '$lib/ui/Badge.svelte';
 	import Button from '$lib/ui/Button.svelte';
 	import EmptyState from '$lib/ui/EmptyState.svelte';
@@ -35,30 +38,39 @@
 	let loading = $state(true);
 	let error = $state('');
 
-	// The filters are in the URL (#1265): a reload or a shared link restores them.
+	const SORT_KEYS = ['name', 'version', 'health', 'connection', 'catalogs', 'read_only', 'state'];
+	// The filters and the sort are in the URL (#1265, #1267): a reload or a shared link restores them.
 	const VIEW = {
 		class: { param: 'class', allowed: ['federated', 'direct'] },
 		kind: { param: 'kind', max: 64 },
 		health: { param: 'health', allowed: ['ok', 'unreachable', 'unknown'] },
-		state: { param: 'state', allowed: ['enabled', 'disabled'] }
+		state: { param: 'state', allowed: ['enabled', 'disabled'] },
+		sort: { param: 'sort', fallback: 'name', allowed: SORT_KEYS },
+		dir: { param: 'dir', fallback: 'asc', allowed: ['asc', 'desc'] }
 	} satisfies UrlSpec;
 	const initial = readUrlState(page.url, VIEW);
 	let classFilter = $state(initial.class);
 	let kindFilter = $state(initial.kind);
 	let healthFilter = $state(initial.health);
 	let enabledFilter = $state(initial.state);
+	const sortOf = (view: { sort: string; dir: string }): SortState =>
+		sortFromParams(view.sort, view.dir, SORT_KEYS) ?? { key: 'name', direction: 'asc' };
+	let sort = $state<SortState>(sortOf(initial));
 	const urlState = useUrlState(VIEW, (next) => {
 		classFilter = next.class;
 		kindFilter = next.kind;
 		healthFilter = next.health;
 		enabledFilter = next.state;
+		sort = sortOf(next);
 	});
 	$effect(() => {
 		urlState.commit({
 			class: classFilter,
 			kind: kindFilter,
 			health: healthFilter,
-			state: enabledFilter
+			state: enabledFilter,
+			sort: sort.key,
+			dir: sort.direction
 		});
 	});
 
@@ -96,6 +108,37 @@
 	const canRegister = $derived(
 		canGlobal(authStore.user, 'create_connection') && engineProviders.length > 0
 	);
+
+	const columns = [
+		{ key: 'name', label: m.engines_engine(), sortable: true, primary: true },
+		{ key: 'version', label: m.engines_version(), sortable: true },
+		{ key: 'health', label: m.engines_health(), sortable: true },
+		{ key: 'connection', label: m.engines_connection(), sortable: true },
+		{ key: 'catalogs', label: m.engines_catalogs(), sortable: true, align: 'right' as const },
+		{ key: 'read_only', label: m.engines_read_only(), sortable: true },
+		{ key: 'state', label: m.engines_state(), sortable: true }
+	];
+
+	// Each column sorts by what its cell shows.
+	function sortValue(row: Record<string, unknown>, key: string): unknown {
+		const engine = row as unknown as Engine;
+		switch (key) {
+			case 'name':
+				return engine.name;
+			case 'version':
+				return engine.version;
+			case 'health':
+				return engineHealth(engine);
+			case 'connection':
+				return engine.connection?.name ?? engine.connection_id;
+			case 'catalogs':
+				return engine.catalog_count ?? 0;
+			case 'read_only':
+				return readOnlyGuarantee(engine).label;
+			default:
+				return engine.enabled ? 1 : 0;
+		}
+	}
 
 	function clearFilters() {
 		classFilter = '';
@@ -273,78 +316,53 @@
 			/>
 		</div>
 
-		{#if filtered.length === 0}
-			<div role="status">
-				<EmptyState
-					title={m.engines_no_engine_matches()}
-					description={m.common_change_or_clear_the_filters()}
-				>
-					<Button onclick={clearFilters}>{m.common_clear_filters()}</Button>
-				</EmptyState>
-			</div>
-		{:else}
-			<div class="overflow-x-auto rounded-lg border border-border bg-bg-panel">
-				<table class="w-full text-left text-[11px]">
-					<thead
-						class="border-b border-border text-[10px] uppercase tracking-wide text-slate-600 dark:text-slate-300"
-					>
-						<tr>
-							<th class="px-3 py-2">{m.engines_engine()}</th>
-							<th class="px-3 py-2">{m.engines_version()}</th>
-							<th class="px-3 py-2">{m.engines_health()}</th>
-							<th class="px-3 py-2">{m.engines_connection()}</th>
-							<th class="px-3 py-2 text-right">{m.engines_catalogs()}</th>
-							<th class="px-3 py-2">{m.engines_read_only()}</th>
-							<th class="px-3 py-2">{m.engines_state()}</th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each filtered as engine (engine.id)}
-							{@const chip = readOnlyGuarantee(engine)}
-							<tr class="border-b border-border/60 last:border-b-0 hover:bg-bg-toolbar">
-								<td class="px-3 py-2">
-									<button
-										type="button"
-										class="text-left hover:underline"
-										onclick={() => goto(resolve(`/engines/${engine.id}`))}
-									>
-										<EngineBadge {engine} />
-									</button>
-								</td>
-								<td class="px-3 py-2 font-mono">{engine.version ?? '—'}</td>
-								<td class="px-3 py-2">
-									<div class="flex flex-col gap-0.5">
-										<StatusBadge kind="engine" status={engineHealth(engine)} />
-										{#if engine.health?.checked_at}
-											<span class="text-[10px] text-slate-600 dark:text-slate-300">
-												{m.engines_checked()}
-												<RelativeTime at={engine.health.checked_at} />
-											</span>
-										{/if}
-									</div>
-								</td>
-								<td class="px-3 py-2">
-									{#if engine.connection}
-										{engine.connection.name}
-									{:else}
-										<span class="font-mono">{engine.connection_id}</span>
-									{/if}
-								</td>
-								<td class="px-3 py-2 text-right">{engine.catalog_count ?? 0}</td>
-								<td class="px-3 py-2">
-									<span title={chip.detail}><Badge tone={chip.tone}>{chip.label}</Badge></span>
-								</td>
-								<td class="px-3 py-2">
-									<Badge tone={engine.enabled ? 'success' : 'neutral'}>
-										{engine.enabled ? m.engines_enabled() : m.engines_disabled()}
-									</Badge>
-								</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
-		{/if}
+		<DataTable
+			{columns}
+			rows={filtered.map((engine) => ({ ...engine }) as Record<string, unknown>)}
+			rowKey={(row) => String(row.id)}
+			rowHref={(row) => resolve(`/engines/${row.id}`)}
+			caption={m.common_engines()}
+			bind:sort
+			{sortValue}
+			count={plural(filtered.length, m.engines_count_one, m.engines_count_other)}
+			filtering={filtered.length === 0}
+			onclear={clearFilters}
+			filteredTitle={m.engines_no_engine_matches()}
+		>
+			{#snippet cell(row, column)}
+				{@const engine = row as unknown as Engine}
+				{#if column.key === 'name'}
+					<EngineBadge {engine} />
+				{:else if column.key === 'version'}
+					<span class="font-mono">{engine.version ?? '—'}</span>
+				{:else if column.key === 'health'}
+					<div class="flex flex-col gap-0.5">
+						<StatusBadge kind="engine" status={engineHealth(engine)} />
+						{#if engine.health?.checked_at}
+							<span class="text-[10px] text-slate-600 dark:text-slate-300">
+								{m.engines_checked()}
+								<RelativeTime at={engine.health.checked_at} />
+							</span>
+						{/if}
+					</div>
+				{:else if column.key === 'connection'}
+					{#if engine.connection}
+						{engine.connection.name}
+					{:else}
+						<span class="font-mono">{engine.connection_id}</span>
+					{/if}
+				{:else if column.key === 'catalogs'}
+					{engine.catalog_count ?? 0}
+				{:else if column.key === 'read_only'}
+					{@const chip = readOnlyGuarantee(engine)}
+					<span title={chip.detail}><Badge tone={chip.tone}>{chip.label}</Badge></span>
+				{:else if column.key === 'state'}
+					<Badge tone={engine.enabled ? 'success' : 'neutral'}>
+						{engine.enabled ? m.engines_enabled() : m.engines_disabled()}
+					</Badge>
+				{/if}
+			{/snippet}
+		</DataTable>
 	{/if}
 </div>
 
