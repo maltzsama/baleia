@@ -2,8 +2,18 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { delay, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, server } from '../../../test/server';
-import { makeCatalog, makeDataPolicy, makeDataPolicyStatus, makeMe } from '../../../test/factories';
+import {
+	makeCatalog,
+	makeDataPolicy,
+	makeDataPolicyStatus,
+	makeMe,
+	makeMetadataCatalog,
+	makeTableDetail,
+	makeWorkspace
+} from '../../../test/factories';
 import { renderPage } from '../../../test/render';
+import { EditorView } from '@codemirror/view';
+import { clearMetadataCache } from '$lib/metadata/client';
 import GovernancePage from './+page.svelte';
 
 vi.mock('$lib/ui/patterns/CodeBlock.svelte', async () => ({
@@ -56,8 +66,20 @@ function catalogsAnswer(list: ReturnType<typeof summary>[]) {
 	});
 }
 
+// The text of an SQL editor, and an edit of it as a person makes one.
+const editorOf = (el: HTMLElement) => EditorView.findFromDOM(el) as EditorView;
+const textOf = (el: HTMLElement) => editorOf(el).state.doc.toString();
+function typeInto(el: HTMLElement, text: string) {
+	const view = editorOf(el);
+	view.dispatch({
+		changes: { from: 0, to: view.state.doc.length, insert: text },
+		userEvent: 'input.type'
+	});
+}
+
 function directory() {
 	return [
+		http.get('/workspaces', ({ response }) => response(200).json([])),
 		http.get('/engines', ({ response }) => response(200).json([])),
 		http.get('/users', ({ response }) =>
 			response(200).json({
@@ -116,6 +138,7 @@ const admin = () => makeMe({ global_actions: ['create_connection', 'manage_data_
 describe('governance by object', () => {
 	beforeEach(() => {
 		document.body.innerHTML = '';
+		clearMetadataCache();
 	});
 
 	it('lists a table policies with the guarantee, writes, DEFINER views and engines', async () => {
@@ -374,10 +397,8 @@ describe('governance by object', () => {
 			target: { value: 'sha256' }
 		});
 		expect(form.getByText(/unsalted hash of low-cardinality values/)).toBeTruthy();
-		await fireEvent.click(form.getByRole('button', { name: 'Fill in the expression' }));
-		expect((form.getByLabelText('Expression') as HTMLTextAreaElement).value).toBe(
-			'to_hex(sha256(to_utf8("email")))'
-		);
+		// The template writes the expression, and keeps it up to date.
+		expect(textOf(form.getByLabelText('Expression'))).toBe('to_hex(sha256(to_utf8("email")))');
 		await fireEvent.click(form.getByRole('button', { name: 'Save' }));
 
 		await waitFor(() => expect(created).toHaveBeenCalled());
@@ -424,10 +445,187 @@ describe('governance by object', () => {
 		expect(form.getAllByRole('alert').some((alert) => alert.textContent === format)).toBe(true);
 		expect(form.getByText('A policy needs at least one subject.')).toBeTruthy();
 		expect(form.getByLabelText('Expression').getAttribute('aria-invalid')).toBe('true');
+		// The editor's error is read with it.
+		const described = form.getByLabelText('Expression').getAttribute('aria-describedby');
+		expect(described && document.getElementById(described)?.textContent).toBeTruthy();
 		expect(created).not.toHaveBeenCalled();
 
 		await fireEvent.input(name, { target: { value: 'eu-only' } });
 		await waitFor(() => expect(name.getAttribute('aria-invalid')).toBeNull());
+	});
+
+	// #1262: names come from the stored metadata, and stay free text.
+	describe('policy editor suggestions', () => {
+		const wsId = '00000000-0000-0000-0000-0000000000f1';
+		const tableId = '00000000-0000-0000-0000-0000000000f2';
+		const names = (el: HTMLElement) =>
+			Array.from(document.querySelectorAll(`datalist#${el.getAttribute('list')} option`), (o) =>
+				o.getAttribute('value')
+			);
+
+		function mockMetadata(options: { granted?: boolean; schemas?: string[]; fail?: boolean } = {}) {
+			clearMetadataCache();
+			server.use(
+				http.get('/workspaces', ({ response }) =>
+					response(200).json(options.granted === false ? [] : [makeWorkspace({ id: wsId })])
+				),
+				http.get('/workspaces/{id}/metadata/catalogs', ({ response }) =>
+					response(200).json([makeMetadataCatalog({ id: catalogId })])
+				),
+				http.get('/workspaces/{id}/metadata/catalogs/{catalog_id}/namespaces', ({ response }) =>
+					options.fail
+						? HttpResponse.json({ code: 'internal', message: 'boom' }, { status: 500 })
+						: response(200).json({
+								freshness: { metadata_synced_at: '2026-01-01T00:00:00Z' },
+								items: (options.schemas ?? ['sales', 'hr']).map((n) => ({ path: [n] }))
+							})
+				),
+				http.get('/workspaces/{id}/metadata/catalogs/{catalog_id}/tables', ({ response }) =>
+					response(200).json({
+						freshness: { metadata_synced_at: '2026-01-01T00:00:00Z' },
+						items: [{ id: tableId, name: 'customers', kind: 'table' }],
+						next_cursor: null
+					})
+				),
+				http.get('/workspaces/{id}/metadata/tables/{table_id}', ({ response }) =>
+					response(200).json(
+						makeTableDetail({
+							id: tableId,
+							namespace: ['sales'],
+							name: 'customers',
+							columns: [
+								{
+									ordinal: 1,
+									name: 'email',
+									native_type: 'string',
+									type_system: 'iceberg',
+									display_type: 'varchar',
+									nullable: true
+								},
+								{
+									ordinal: 2,
+									name: 'order',
+									native_type: 'string',
+									type_system: 'iceberg',
+									display_type: 'varchar(20)',
+									nullable: true
+								}
+							]
+						})
+					)
+				)
+			);
+		}
+
+		async function openEditor(options: Parameters<typeof mockMetadata>[0] = {}) {
+			mockCatalog();
+			mockMetadata(options);
+			renderPage(GovernancePage, { me: admin() });
+			await fireEvent.click(
+				await screen.findByRole('button', { name: 'Add policy to sales.customers' })
+			);
+			return within(await screen.findByRole('dialog', { name: 'New data policy' }));
+		}
+
+		it('suggests schemas, tables and columns, and warns on a name it does not know', async () => {
+			const form = await openEditor();
+			const schema = form.getByLabelText('Schema') as HTMLInputElement;
+			await waitFor(() => expect(names(schema)).toEqual(['hr', 'sales']));
+			const table = form.getByLabelText('Table') as HTMLInputElement;
+			await waitFor(() => expect(names(table)).toEqual(['customers']));
+			await fireEvent.change(form.getByLabelText('Kind'), { target: { value: 'column_mask' } });
+			const column = form.getByLabelText('Column') as HTMLInputElement;
+			await waitFor(() => expect(names(column)).toEqual(['email', 'order']));
+			expect(form.queryByText(/Not in the stored metadata/)).toBeNull();
+
+			await fireEvent.input(column, { target: { value: 'emial' } });
+			expect(form.getByText(/Not in the stored metadata/)).toBeTruthy();
+			// A warning never blocks: the name stays as typed.
+			expect(column.value).toBe('emial');
+		});
+
+		it('takes the column type for the null template and quotes a reserved name', async () => {
+			const form = await openEditor();
+			await fireEvent.change(form.getByLabelText('Kind'), { target: { value: 'column_mask' } });
+			const column = form.getByLabelText('Column') as HTMLInputElement;
+			await waitFor(() => expect(names(column)).toContain('order'));
+			await fireEvent.input(column, { target: { value: 'order' } });
+			await fireEvent.change(form.getByRole('combobox', { name: 'Template' }), {
+				target: { value: 'null_value' }
+			});
+			await waitFor(() =>
+				expect(textOf(form.getByLabelText('Expression'))).toBe('CAST(NULL AS VARCHAR(20))')
+			);
+			await fireEvent.change(form.getByRole('combobox', { name: 'Template' }), {
+				target: { value: 'sha256' }
+			});
+			expect(textOf(form.getByLabelText('Expression'))).toBe('to_hex(sha256(to_utf8("order")))');
+		});
+
+		it('follows the column until the SQL is edited, then becomes custom', async () => {
+			const form = await openEditor();
+			await fireEvent.change(form.getByLabelText('Kind'), { target: { value: 'column_mask' } });
+			await fireEvent.input(form.getByLabelText('Column'), { target: { value: 'email' } });
+			const template = form.getByRole('combobox', { name: 'Template' }) as HTMLSelectElement;
+			await fireEvent.change(template, { target: { value: 'sha256' } });
+			const expression = form.getByLabelText('Expression');
+			expect(textOf(expression)).toBe('to_hex(sha256(to_utf8("email")))');
+			expect(form.getByText(/Generated from the template/)).toBeTruthy();
+
+			// The mask follows a changed column…
+			await fireEvent.input(form.getByLabelText('Column'), { target: { value: 'phone' } });
+			await waitFor(() => expect(textOf(expression)).toBe('to_hex(sha256(to_utf8("phone")))'));
+
+			// …until a person edits the SQL: the template is then custom.
+			typeInto(expression, 'upper("phone")');
+			await waitFor(() => expect(template.value).toBe('custom'));
+			await fireEvent.input(form.getByLabelText('Column'), { target: { value: 'email' } });
+			expect(textOf(expression)).toBe('upper("phone")');
+		});
+
+		it('says when a table or column read fails after the schemas loaded', async () => {
+			const form = await openEditor();
+			server.use(
+				http.get('/workspaces/{id}/metadata/catalogs/{catalog_id}/tables', () =>
+					HttpResponse.json({ code: 'internal', message: 'boom' }, { status: 500 })
+				)
+			);
+			const schema = form.getByLabelText('Schema') as HTMLInputElement;
+			await waitFor(() => expect(names(schema)).toEqual(['hr', 'sales']));
+			await fireEvent.input(schema, { target: { value: 'hr' } });
+			expect(await form.findByText(/Could not load suggestions/)).toBeTruthy();
+			await fireEvent.input(form.getByLabelText('Table'), { target: { value: 'anything' } });
+			expect((form.getByLabelText('Table') as HTMLInputElement).value).toBe('anything');
+		});
+
+		it('types the names by hand, and says so, when no workspace shows the catalog', async () => {
+			const form = await openEditor({ granted: false });
+			expect(await form.findByText(/No stored metadata is available to you/)).toBeTruthy();
+			const schema = form.getByLabelText('Schema') as HTMLInputElement;
+			expect(schema.getAttribute('list')).toBeNull();
+			await fireEvent.input(schema, { target: { value: 'anything' } });
+			expect(form.queryByText(/Not in the stored metadata/)).toBeNull();
+		});
+
+		it('says when the suggestions could not be loaded and still allows typing', async () => {
+			const form = await openEditor({ fail: true });
+			expect(await form.findByText(/Could not load suggestions/)).toBeTruthy();
+			await fireEvent.input(form.getByLabelText('Schema'), { target: { value: 'sales' } });
+			expect((form.getByLabelText('Schema') as HTMLInputElement).value).toBe('sales');
+		});
+
+		it('opens a saved policy whose table the metadata lacks, and keeps its expression', async () => {
+			mockCatalog();
+			mockMetadata({ schemas: ['hr'] });
+			renderPage(GovernancePage, { me: admin() });
+			await fireEvent.click(await screen.findByRole('button', { name: /Edit email-mask/ }));
+			const form = within(await screen.findByRole('dialog', { name: 'Edit email-mask' }));
+			expect((form.getByLabelText('Schema') as HTMLInputElement).value).toBe('sales');
+			expect((form.getByLabelText('Column') as HTMLInputElement).value).toBe('email');
+			expect(await form.findByText(/Not in the stored metadata/)).toBeTruthy();
+			// Saved by hand as `'***'` under the constant template: it still is what that makes.
+			expect(textOf(form.getByLabelText('Expression'))).toBe("'***'");
+		});
 	});
 
 	// #1236: closing the policy editor by any method asks while it has changes.

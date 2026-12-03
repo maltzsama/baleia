@@ -2,26 +2,63 @@
 	import { onMount } from 'svelte';
 	import { basicSetup } from 'codemirror';
 	import { EditorView } from '@codemirror/view';
-	import { Compartment, EditorState } from '@codemirror/state';
+	import { Compartment, EditorState, Transaction } from '@codemirror/state';
+	import type { CompletionContext } from '@codemirror/autocomplete';
 	import { sql } from '@maltzsama/lang-sql';
 	import { codemirrorDialect } from '$lib/engines/client';
+	import type { EditorCompletion } from './editorCompletion';
 	import { accessibleHighlight } from '$lib/ui/patterns/codeHighlight';
 
 	// The SQL source of a model (#121), highlighted in the dialect of the
 	// model's engine. It edits text only; the API validates the model.
+	// A policy expression (#1262) also gets the table's columns offered, and
+	// tells the caller which edits a person made (`oninput`), apart from the
+	// ones it made itself by setting `value`.
 	let {
 		value = $bindable(''),
 		label,
-		dialect
-	}: { value?: string; label: string; dialect?: string | null } = $props();
+		dialect,
+		completions = [],
+		error,
+		oninput
+	}: {
+		value?: string;
+		label: string;
+		dialect?: string | null;
+		completions?: EditorCompletion[];
+		error?: string;
+		oninput?: (value: string) => void;
+	} = $props();
 
 	const uid = $props.id();
 	const grammar = new Compartment();
+	const names = new Compartment();
+	const marks = new Compartment();
 	let host: HTMLDivElement;
 	let view: EditorView | undefined;
 
 	const language = (base: string | null | undefined) =>
 		sql({ dialect: codemirrorDialect(base), upperCaseKeywords: true });
+
+	const nameSource = (items: EditorCompletion[]) => (context: CompletionContext) => {
+		const word = context.matchBefore(/"?[\w]*/);
+		if (!word || (word.from === word.to && !context.explicit) || items.length === 0) return null;
+		return {
+			from: word.from,
+			options: items.map((item) => ({
+				label: item.label,
+				detail: item.detail,
+				apply: item.apply,
+				type: 'property'
+			}))
+		};
+	};
+	const namesOf = (items: EditorCompletion[]) =>
+		EditorState.languageData.of(() => [{ autocomplete: nameSource(items) }]);
+	const marksOf = (message: string | undefined) =>
+		EditorView.contentAttributes.of(
+			message ? { 'aria-invalid': 'true', 'aria-describedby': `${uid}-error` } : {}
+		);
 
 	onMount(() => {
 		view = new EditorView({
@@ -30,10 +67,17 @@
 				extensions: [
 					basicSetup,
 					grammar.of(language(dialect)),
+					names.of(namesOf(completions)),
+					marks.of(marksOf(error)),
 					accessibleHighlight,
 					EditorView.contentAttributes.of({ 'aria-labelledby': `${uid}-label` }),
 					EditorView.updateListener.of((update) => {
-						if (update.docChanged) value = update.state.doc.toString();
+						if (!update.docChanged) return;
+						value = update.state.doc.toString();
+						// Only a person's edits carry a user event; setting `value` does not.
+						if (update.transactions.some((tr) => tr.annotation(Transaction.userEvent))) {
+							oninput?.(value);
+						}
 					})
 				]
 			}),
@@ -48,6 +92,16 @@
 	});
 
 	$effect(() => {
+		const items = completions;
+		view?.dispatch({ effects: names.reconfigure(namesOf(items)) });
+	});
+
+	$effect(() => {
+		const message = error;
+		view?.dispatch({ effects: marks.reconfigure(marksOf(message)) });
+	});
+
+	$effect(() => {
 		if (view && view.state.doc.toString() !== value) {
 			view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value } });
 		}
@@ -58,6 +112,9 @@
 	<span id={`${uid}-label`} class="text-[11px] font-semibold text-text-muted">{label}</span>
 	<div
 		bind:this={host}
-		class="min-h-32 overflow-auto rounded-md border border-border bg-bg-panel font-mono text-[12px]"
+		class="min-h-32 overflow-auto rounded-md border bg-bg-panel font-mono text-[12px] {error
+			? 'border-danger'
+			: 'border-border'}"
 	></div>
+	{#if error}<p id={`${uid}-error`} class="text-[11px] text-danger" role="alert">{error}</p>{/if}
 </div>

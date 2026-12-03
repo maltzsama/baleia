@@ -147,12 +147,22 @@ function quoteString(value: string): string {
 	return `'${value.replaceAll("'", "''")}'`;
 }
 
-/** Only a plain SQL type name is put into CAST; anything else falls back. */
+/**
+ * Only a type written as words, numbers, commas and balanced parentheses is put
+ * into CAST (`decimal(10, 2)`, `array(varchar)`, `row(a bigint, b varchar)`);
+ * anything else falls back. No quote, operator or statement separator can get
+ * through, and the parentheses never close before they open, so the type
+ * stays inside the CAST call.
+ */
 function safeType(type: string | undefined): string {
 	const trimmed = (type ?? '').trim();
-	return /^[a-zA-Z][a-zA-Z0-9_ ]*(\(\s*\d+(\s*,\s*\d+)?\s*\))?$/.test(trimmed)
-		? trimmed.toUpperCase()
-		: 'VARCHAR';
+	if (!/^[a-zA-Z][a-zA-Z0-9_ ,()]*$/.test(trimmed) || /\(\s*\)/.test(trimmed)) return 'VARCHAR';
+	let depth = 0;
+	for (const char of trimmed) {
+		if (char === '(') depth++;
+		if (char === ')' && --depth < 0) return 'VARCHAR';
+	}
+	return depth === 0 ? trimmed.toUpperCase() : 'VARCHAR';
 }
 
 /**
@@ -256,4 +266,42 @@ export function combinedFilter(effect: Pick<TableEffect, 'permissive' | 'restric
 	}
 	for (const p of effect.restrictive) parts.push(`(${p.expression})`);
 	return parts.join(' AND ');
+}
+
+/**
+ * The options a saved mask expression was generated with, when it is exactly
+ * what `template` generates for `column`; null when it was written by hand or
+ * edited since. Regenerating and comparing is the test, so a look-alike never
+ * passes.
+ */
+export function matchMaskTemplate(
+	template: Exclude<DataPolicyTemplate, 'custom'>,
+	column: string,
+	expression: string
+): MaskOptions | null {
+	const text = expression.trim();
+	let options: MaskOptions | null = null;
+	switch (template) {
+		case 'sha256':
+			options = {};
+			break;
+		case 'null_value': {
+			const found = /^CAST\(NULL AS (.+)\)$/.exec(text);
+			if (found) options = { type: found[1] };
+			break;
+		}
+		case 'constant': {
+			const found = /^'((?:[^']|'')*)'$/.exec(text);
+			if (found) options = { value: found[1].replaceAll("''", "'") };
+			break;
+		}
+		case 'partial': {
+			const end = /^concat\('\*\*\*', substr\(.+, -(\d+)\)\)$/.exec(text);
+			const start = /^concat\(substr\(.+, 1, (\d+)\), '\*\*\*'\)$/.exec(text);
+			if (end) options = { keep: Number(end[1]), from: 'end' };
+			else if (start) options = { keep: Number(start[1]), from: 'start' };
+			break;
+		}
+	}
+	return options && maskExpression(template, column, options) === text ? options : null;
 }
