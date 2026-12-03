@@ -343,6 +343,43 @@ func TestErrorCauses(t *testing.T) {
 	}
 }
 
+// TestUpdateCountIsReported: the count of a DML statement reaches the caller
+// from whichever page carries it, and a statement without one reports nothing.
+func TestUpdateCountIsReported(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		pages []string
+		want  []int64
+	}{
+		{"first page", []string{`{"id":"q","updateCount":7}`}, []int64{7}},
+		{"final page", []string{`{"id":"q","nextURI":"@NEXT@"}`, `{"id":"q","updateCount":3}`}, []int64{3}},
+		{"zero", []string{`{"id":"q","updateCount":0}`}, []int64{0}},
+		{"none", []string{`{"id":"q"}`}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			var srv *httptest.Server
+			served := 0
+			srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				page := strings.ReplaceAll(c.pages[served], "@NEXT@", srv.URL+"/v1/statement/next")
+				served++
+				_, _ = io.WriteString(w, page)
+			}))
+			defer srv.Close()
+			var got []int64
+			_, err := New(srv.URL, "baleia").ExecuteStream(context.Background(), "DELETE FROM t",
+				ExecuteOptions{OnUpdateCount: func(n int64) { got = append(got, n) }}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("update counts = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
 // TestErrorsAreTyped: statement failures carry Trino's classification and
 // HTTP failures are transport errors.
 func TestErrorsAreTyped(t *testing.T) {
