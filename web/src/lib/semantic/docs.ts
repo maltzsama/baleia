@@ -96,9 +96,13 @@ export async function searchDocs(
 	return data;
 }
 
-export async function listTags(workspaceId: string, q = ''): Promise<SemanticTag[]> {
+export async function listTags(
+	workspaceId: string,
+	q = '',
+	limit?: number
+): Promise<SemanticTag[]> {
 	const { data, error, response } = await client.GET('/workspaces/{id}/semantic/tags', {
-		params: { path: { id: workspaceId }, query: { q: q || undefined } }
+		params: { path: { id: workspaceId }, query: { q: q || undefined, limit } }
 	});
 	if (error || !data) fail(error, response?.status, 'Could not load tags');
 	return data;

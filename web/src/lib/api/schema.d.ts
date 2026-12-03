@@ -1605,7 +1605,7 @@ export interface paths {
         };
         /**
          * Search or browse docs — workspace members
-         * @description With `q` (2 to 200 characters) the best match comes first. Without it the docs are browsed, most recently updated first. Every filter works either way, and only docs of catalogs the workspace may use are returned. Both orders are total, so `offset` and `limit` page through one ordering.
+         * @description With `q` (2 to 200 characters) the best match comes first. Without it the docs are browsed, most recently updated first. Every filter works either way, and only docs of catalogs the workspace may use are returned. Both orders are total, so `offset` and `limit` page through one ordering. A text search ranks the candidates the search index proposes, at most 5000 per indexed term, so a word that matches more documents than that is ranked among those candidates only; browsing has no such limit.
          */
         get: operations["searchSemanticDocs"];
         put?: never;

@@ -271,8 +271,10 @@ describe('list filters in the URL (#1265)', () => {
 			await waitFor(() => expect(asked.length).toBeGreaterThan(0));
 			expect(asked[0].get('q')).toBe('revenue');
 			expect(asked[0].get('certified')).toBe('true');
-			// A tag the workspace does not have is dropped before the search.
-			expect(asked[0].get('tag')).toBeNull();
+			// The tag list is one page of the workspace's tags, so a tag missing
+			// from it is searched for, not dropped.
+			expect(asked[0].get('tag')).toBe('ghost');
+			expect((screen.getByLabelText('Tag') as HTMLSelectElement).value).toBe('ghost');
 		});
 	});
 

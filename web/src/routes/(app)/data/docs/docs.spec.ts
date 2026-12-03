@@ -335,4 +335,32 @@ describe('data docs browsing', () => {
 		await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
 		expect(screen.getByRole('button', { name: /sales\.orders/ })).toBeTruthy();
 	});
+
+	it('pages the search that is shown, not what is being typed meanwhile', async () => {
+		pages = [numbered(50), numbered(2, 50)];
+		renderPage(DocsPage);
+		await screen.findByRole('button', { name: /sales\.table_0/ });
+
+		await fireEvent.input(screen.getByLabelText('Search'), { target: { value: 'revenue' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+
+		await screen.findByRole('button', { name: /sales\.table_51/ });
+		expect(asked[1].get('q')).toBeNull();
+		expect(asked[1].get('offset')).toBe('50');
+		expect(screen.getByRole('button', { name: /sales\.table_0/ })).toBeTruthy();
+	});
+
+	it('goes back to browsing when a too-short search is cleared', async () => {
+		renderPage(DocsPage);
+		await screen.findByRole('button', { name: /sales\.orders/ });
+		const field = screen.getByLabelText('Search');
+
+		await fireEvent.input(field, { target: { value: 'r' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+		await screen.findByText('Search the documentation');
+
+		await fireEvent.input(field, { target: { value: '' } });
+		expect(await screen.findByRole('button', { name: /sales\.orders/ })).toBeTruthy();
+		expect(screen.queryByText('Search the documentation')).toBeNull();
+	});
 });

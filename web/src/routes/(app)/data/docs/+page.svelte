@@ -72,6 +72,15 @@
 	let optionsLoading = $state(false);
 	// Where the next page starts in the ordering the server keeps.
 	let nextOffset = 0;
+	// What the shown results were found with: Load more and its retry page that
+	// search, whatever is being typed or chosen meanwhile.
+	let committed = {
+		text: '',
+		tag: '',
+		certified: false,
+		owner: '',
+		catalog: ''
+	};
 
 	const searches = createLatest();
 	const filters = createLatest();
@@ -128,6 +137,9 @@
 		}
 		shortQuery = false;
 		const current = searches.begin();
+		if (!more) {
+			committed = { text, tag, certified, owner: ownerId, catalog: catalogId };
+		}
 		if (more) {
 			loadingMore = true;
 			moreError = '';
@@ -147,11 +159,11 @@
 		}
 		try {
 			const found = await searchDocs(workspaceId, {
-				q: text || undefined,
-				tag: tag || undefined,
-				certified: certified || undefined,
-				owner_id: ownerId || undefined,
-				catalog_id: catalogId || undefined,
+				q: committed.text || undefined,
+				tag: committed.tag || undefined,
+				certified: committed.certified || undefined,
+				owner_id: committed.owner || undefined,
+				catalog_id: committed.catalog || undefined,
 				limit: PAGE,
 				offset: nextOffset
 			});
@@ -183,7 +195,7 @@
 
 	// Emptying the box goes back to browsing instead of leaving a stale search.
 	function onTextInput() {
-		if (q.trim() === '' && appliedQ !== '') void search();
+		if (q.trim() === '' && (appliedQ !== '' || shortQuery)) void search();
 	}
 
 	function clearFilters() {
@@ -249,7 +261,7 @@
 	async function loadOptions(id: string, current: () => boolean): Promise<boolean> {
 		optionsLoading = true;
 		const [tagList, users, catalogs] = await Promise.allSettled([
-			listTags(id),
+			listTags(id, '', 100),
 			listPrincipals(id, '', 'user'),
 			loadCatalogs(id)
 		]);
@@ -257,20 +269,12 @@
 		optionsLoading = false;
 		optionsFailed = [tagList, users, catalogs].some((outcome) => outcome.status === 'rejected');
 		let dropped = false;
-		if (tagList.status === 'fulfilled') {
-			tags = tagList.value;
-			// A tag, owner or catalog this workspace does not have is no filter.
-			if (tag && !tags.some((item) => item.tag === tag)) {
-				tag = '';
-				dropped = true;
-			}
-		}
+		// The tag and owner lists are one page of what the workspace has, so a
+		// value missing from them stays applied: absence proves nothing, and the
+		// search says whether anything matches. The catalog list is complete.
+		if (tagList.status === 'fulfilled') tags = tagList.value;
 		if (users.status === 'fulfilled') {
 			owners = users.value.map((user) => ({ id: user.id, name: user.name }));
-			if (ownerId && !owners.some((owner) => owner.id === ownerId)) {
-				ownerId = '';
-				dropped = true;
-			}
 		}
 		if (catalogs.status === 'fulfilled') {
 			catalogNames = Object.fromEntries(
