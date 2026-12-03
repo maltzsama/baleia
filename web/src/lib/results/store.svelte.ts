@@ -39,6 +39,16 @@ async function responseError(response: Response): Promise<string> {
 	}
 }
 
+/** A failed read of the results, with the HTTP status it came back with. */
+class ResultsHttpError extends Error {
+	constructor(
+		message: string,
+		readonly status: number
+	) {
+		super(message);
+	}
+}
+
 function isAbort(error: unknown): boolean {
 	return error instanceof DOMException && error.name === 'AbortError';
 }
@@ -57,6 +67,8 @@ export class ResultsStore {
 	done = $state(false);
 	loading = $state(false);
 	error = $state('');
+	/** The results are no longer stored (HTTP 404 or 410): a retry cannot bring them back. */
+	gone = $state(false);
 	/** A page fetched while scrolling failed; the grid offers a retry. */
 	pageError = $state('');
 
@@ -81,6 +93,7 @@ export class ResultsStore {
 		this.done = false;
 		this.loading = false;
 		this.error = '';
+		this.gone = false;
 		this.pageError = '';
 		this.pages.clear();
 		this.inflight.clear();
@@ -106,7 +119,11 @@ export class ResultsStore {
 			await this.ensurePage(0, true);
 			this.done = true;
 		} catch (error) {
-			if (!isAbort(error)) this.error = apiErrorMessage(error);
+			if (!isAbort(error)) {
+				this.gone =
+					error instanceof ResultsHttpError && (error.status === 404 || error.status === 410);
+				this.error = apiErrorMessage(error);
+			}
 		} finally {
 			this.loading = false;
 		}
@@ -156,7 +173,7 @@ export class ResultsStore {
 		const sep = this.baseUrl.includes('?') ? '&' : '?';
 		const url = `${this.baseUrl}${sep}offset=${offset}&limit=${RESULT_PAGE_SIZE}`;
 		const response = await apiFetch(url, { signal: this.controller?.signal });
-		if (!response.ok) throw new Error(await responseError(response));
+		if (!response.ok) throw new ResultsHttpError(await responseError(response), response.status);
 		if (!response.body) throw new Error('The result stream is empty');
 
 		const total = response.headers.get('X-Total-Rows');
