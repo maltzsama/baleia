@@ -185,16 +185,18 @@ func (s *Service) Catalog(ctx context.Context, id db.UUID) (db.Catalog, error) {
 // HealthFilter narrows table health. A nil Limit is DefaultTableHealth.
 type HealthFilter struct {
 	Namespace *string
-	Needs     *string
-	MaxScore  *int
-	Limit     *int
-	Offset    *int
+	// Table narrows to one table by its exact name.
+	Table    *string
+	Needs    *string
+	MaxScore *int
+	Limit    *int
+	Offset   *int
 }
 
 // TableHealth lists a catalog's table health snapshots.
 func (s *Service) TableHealth(ctx context.Context, catalogID db.UUID, f HealthFilter) ([]db.TableHealthSnapshot, error) {
 	limit, offset := page(f.Limit, f.Offset, DefaultTableHealth)
-	params := db.ListTableHealthByCatalogParams{CatalogID: catalogID, Ns: f.Namespace, Needs: f.Needs, Lim: limit, Off: offset}
+	params := db.ListTableHealthByCatalogParams{CatalogID: catalogID, Ns: f.Namespace, Tbl: f.Table, Needs: f.Needs, Lim: limit, Off: offset}
 	if f.MaxScore != nil {
 		score := toInt32(*f.MaxScore)
 		params.MaxScore = &score

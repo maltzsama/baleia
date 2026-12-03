@@ -1,0 +1,26 @@
+meta {
+  name: Maintenance - Health of one table
+  type: http
+  seq: 17
+}
+
+get {
+  url: {{base_url}}/catalogs/{{lifecycle_catalog_id}}/table-health?ns=default&table=t
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("only the named table is listed", function () {
+    expect(res.body).to.be.an("array");
+    res.body.forEach((row) => expect(row.table_name).to.equal("t"));
+  });
+}

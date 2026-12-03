@@ -9953,6 +9953,16 @@ paths:
         - name: engine_id
           in: query
           schema: { type: string, format: uuid }
+        - name: table_id
+          in: query
+          description: >
+            Only executions with a statement that read or wrote this table,
+            from the table references parsed out of each statement (not a text
+            match on the SQL). The table must be one of the workspace's
+            granted catalogs (404 otherwise). A reference names the catalog,
+            the last namespace level and the table, so same-named tables under
+            namespaces that differ only above the last level are not told apart.
+          schema: { type: string, format: uuid }
         - name: cursor
           in: query
           description: "next_cursor of the previous page"
@@ -9977,6 +9987,7 @@ paths:
                     nullable: true
                     description: "Pass as cursor for the next page; null on the last one"
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/UnprocessableEntity" }
     post:
       tags: [Executions]
@@ -10383,6 +10394,10 @@ paths:
       parameters:
         - name: ns
           in: query
+          schema: { type: string }
+        - name: table
+          in: query
+          description: "Only this table (its exact name); combine with `ns` to read one table's health"
           schema: { type: string }
         - name: needs
           in: query

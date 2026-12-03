@@ -664,3 +664,94 @@ func TestWorkbenchStatementsAndReferences(t *testing.T) {
 }
 
 func stringPtr(s string) *string { return &s }
+
+// TestExecutionHistoryByTable covers the table filter of the history (#1210):
+// it follows the parsed references of each statement, lists an execution once
+// however many references or statements name the table, ignores other tables,
+// and pages with the same cursor as the unfiltered history.
+func TestExecutionHistoryByTable(t *testing.T) {
+	t.Parallel()
+	f := newWorkbenchFixture(t)
+	ctx := context.Background()
+
+	run := func(sql string, refs ...[2]string) db.QueryExecution {
+		t.Helper()
+		exec, err := f.r.CreateQueryExecution(ctx, db.CreateQueryExecutionParams{
+			WorkspaceID: f.wsID(), UserID: f.ownerID(), Status: "finished", Sql: sql, EngineID: f.engineID(), TargetCatalogID: f.catalogID(),
+		})
+		if err != nil {
+			t.Fatalf("CreateQueryExecution: %v", err)
+		}
+		stmt, err := f.r.CreateQueryStatement(ctx, db.CreateQueryStatementParams{ExecutionID: exec.ID, Position: 1, Sql: sql, Status: "finished"})
+		if err != nil {
+			t.Fatalf("CreateQueryStatement: %v", err)
+		}
+		for i, ref := range refs {
+			if err := f.r.InsertStatementReference(ctx, db.InsertStatementReferenceParams{
+				StatementID: stmt.ID, WorkspaceID: f.wsID(), CatalogID: f.catalogID(),
+				Namespace: ref[0], TableName: ref[1], Alias: string(rune('a' + i)), Kind: "read",
+			}); err != nil {
+				t.Fatalf("InsertStatementReference: %v", err)
+			}
+		}
+		return exec
+	}
+	orders := db.HistoryTable{CatalogID: f.catalogID(), Namespace: "sales", Name: "orders"}
+	ids := func(arg db.ListExecutionHistoryParams) []db.UUID {
+		t.Helper()
+		arg.WorkspaceID, arg.Lim = f.wsID(), 50
+		rows, err := f.r.ListExecutionHistory(ctx, arg)
+		if err != nil {
+			t.Fatalf("ListExecutionHistory: %v", err)
+		}
+		out := make([]db.UUID, len(rows))
+		for i, row := range rows {
+			out[i] = row.ID
+		}
+		return out
+	}
+
+	older := run("select * from sales.orders", [2]string{"sales", "orders"})
+	self := run("select * from sales.orders a join sales.orders b", [2]string{"sales", "orders"}, [2]string{"sales", "orders"})
+	run("select * from sales.other", [2]string{"sales", "other"})
+	// A text match is not a use: the name is in the SQL only as a string.
+	run("select 'sales.orders'")
+	elsewhere := run("select * from hr.orders", [2]string{"hr", "orders"})
+
+	got := ids(db.ListExecutionHistoryParams{Table: &orders})
+	if len(got) != 2 || got[0] != self.ID || got[1] != older.ID {
+		t.Fatalf("history of sales.orders = %v, want [%v %v]", got, self.ID, older.ID)
+	}
+	if all := ids(db.ListExecutionHistoryParams{}); len(all) != 5 {
+		t.Fatalf("unfiltered history = %d, want 5", len(all))
+	}
+	hr := db.HistoryTable{CatalogID: f.catalogID(), Namespace: "hr", Name: "orders"}
+	if got := ids(db.ListExecutionHistoryParams{Table: &hr}); len(got) != 1 || got[0] != elsewhere.ID {
+		t.Fatalf("history of hr.orders = %v", got)
+	}
+	none := db.HistoryTable{CatalogID: f.catalogID(), Namespace: "sales", Name: "missing"}
+	if got := ids(db.ListExecutionHistoryParams{Table: &none}); len(got) != 0 {
+		t.Fatalf("history of an unused table = %v", got)
+	}
+
+	// The filter combines with the others and pages with the same cursor.
+	page, err := f.r.ListExecutionHistory(ctx, db.ListExecutionHistoryParams{WorkspaceID: f.wsID(), Table: &orders, Lim: 1})
+	if err != nil || len(page) != 1 || page[0].ID != self.ID {
+		t.Fatalf("first page = %+v, %v", page, err)
+	}
+	next, err := f.r.ListExecutionHistory(ctx, db.ListExecutionHistoryParams{
+		WorkspaceID: f.wsID(), Table: &orders, Lim: 1, CursorAt: page[0].StartedAt, CursorID: page[0].ID,
+	})
+	if err != nil || len(next) != 1 || next[0].ID != older.ID {
+		t.Fatalf("second page = %+v, %v", next, err)
+	}
+	if got := ids(db.ListExecutionHistoryParams{Table: &orders, UserID: f.memberID()}); len(got) != 0 {
+		t.Fatalf("another user's history of the table = %v", got)
+	}
+	// Another workspace's references never count.
+	otherWS := db.HistoryTable{CatalogID: f.catalogID(), Namespace: "sales", Name: "orders"}
+	rows, err := f.r.ListExecutionHistory(ctx, db.ListExecutionHistoryParams{WorkspaceID: PGUUID(NewUUID()), Table: &otherWS, Lim: 10})
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("history of another workspace = %v, %v", rows, err)
+	}
+}

@@ -472,6 +472,23 @@ func (h *QueryHandlers) ListExecutions(ctx context.Context, request ListExecutio
 	if p.EngineId != nil {
 		params.EngineID = db.UUID{Bytes: *p.EngineId, Valid: true}
 	}
+	if p.TableId != nil {
+		table, err := h.queries.GetGrantedMetadataTable(ctx, db.GetGrantedMetadataTableParams{
+			WorkspaceID: params.WorkspaceID, TableID: db.UUID{Bytes: *p.TableId, Valid: true},
+		})
+		if errors.Is(err, db.ErrNoRows) {
+			return ListExecutions404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "table not found"}}, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		// A statement reference keeps the last level of the namespace.
+		last := ""
+		if n := len(table.Namespace); n > 0 {
+			last = table.Namespace[n-1]
+		}
+		params.Table = &db.HistoryTable{CatalogID: table.CatalogID, Namespace: last, Name: table.Name}
+	}
 	if p.Cursor != nil && *p.Cursor != "" {
 		at, id, ok := decodeHistoryCursor(*p.Cursor)
 		if !ok {

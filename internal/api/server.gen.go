@@ -5512,6 +5512,14 @@ func (siw *ServerInterfaceWrapper) ListTableHealth(w http.ResponseWriter, r *htt
 		return
 	}
 
+	// ------------- Optional query parameter "table" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "table", r.URL.Query(), &params.Table)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "table", Err: err})
+		return
+	}
+
 	// ------------- Optional query parameter "needs" -------------
 
 	err = runtime.BindQueryParameter("form", true, false, "needs", r.URL.Query(), &params.Needs)
@@ -9565,6 +9573,14 @@ func (siw *ServerInterfaceWrapper) ListExecutions(w http.ResponseWriter, r *http
 	err = runtime.BindQueryParameter("form", true, false, "engine_id", r.URL.Query(), &params.EngineId)
 	if err != nil {
 		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "engine_id", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "table_id" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "table_id", r.URL.Query(), &params.TableId)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "table_id", Err: err})
 		return
 	}
 
@@ -23715,6 +23731,15 @@ type ListExecutions401JSONResponse struct{ UnauthorizedJSONResponse }
 func (response ListExecutions401JSONResponse) VisitListExecutionsResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListExecutions404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ListExecutions404JSONResponse) VisitListExecutionsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
 
 	return json.NewEncoder(w).Encode(response)
 }
