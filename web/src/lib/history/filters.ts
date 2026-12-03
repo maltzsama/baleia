@@ -23,15 +23,24 @@ export function parseHistoryFilters(url: URL): HistoryFilters {
 	};
 }
 
+/** A datetime-local value that parses, or null: a link with a broken date still opens. */
+function validInstant(value: string): string | null {
+	if (!value) return null;
+	const date = new Date(value);
+	return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
 /** Builds the API query; `from`/`to` are datetime-local values in the URL. */
 export function historyQuery(filters: HistoryFilters, cursor?: string, limit = 50): HistoryQuery {
+	const from = validInstant(filters.from);
+	const to = validInstant(filters.to);
 	return {
 		limit,
 		...(filters.status ? { status: filters.status as HistoryQuery['status'] } : {}),
 		...(filters.queueClass ? { class: filters.queueClass as HistoryQuery['class'] } : {}),
 		...(filters.q ? { q: filters.q } : {}),
-		...(filters.from ? { from: new Date(filters.from).toISOString() } : {}),
-		...(filters.to ? { to: new Date(filters.to).toISOString() } : {}),
+		...(from ? { from } : {}),
+		...(to ? { to } : {}),
 		...(cursor ? { cursor } : {})
 	};
 }
