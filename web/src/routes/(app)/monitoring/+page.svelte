@@ -322,6 +322,12 @@
 			: []
 	);
 
+	// Used memory as the card shows it; a full engine (nothing free) is 100%.
+	function usedMemoryText(point: ClusterPoint): string {
+		const used = memoryUsedPercent(point);
+		return used === null ? '—' : `${used}%`;
+	}
+
 	// Memory and workers have their own value axes and the same instants as the
 	// queries chart (#1266).
 	const timeline = $derived(cluster ? clusterTimeline(cluster.series) : []);
@@ -1360,11 +1366,7 @@
 							{m.monitoring_memory_used()}
 						</div>
 						<div class="mt-1 text-xl font-semibold">
-							{cluster.latest.total_memory_bytes && cluster.latest.free_memory_bytes
-								? `${Math.round(
-										(1 - cluster.latest.free_memory_bytes / cluster.latest.total_memory_bytes) * 100
-									)}%`
-								: '—'}
+							{usedMemoryText(cluster.latest)}
 						</div>
 					</div>
 				</div>

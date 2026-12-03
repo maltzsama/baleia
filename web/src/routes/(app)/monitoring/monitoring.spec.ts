@@ -948,6 +948,14 @@ describe('monitoring page', () => {
 			expect(new Set(spans)).toEqual(new Set(['2']));
 		});
 
+		it('reads a full engine as 100% used on the tile, not as missing', async () => {
+			cluster([point(0, { free_memory_bytes: 0 })]);
+			render(MonitoringPage);
+
+			await screen.findByRole('slider', { name: 'Memory used over time' });
+			expect(screen.getByText('100%')).toBeTruthy();
+		});
+
 		it('shows a missing memory sample as a gap and keeps the time axis', async () => {
 			cluster([
 				point(0),
