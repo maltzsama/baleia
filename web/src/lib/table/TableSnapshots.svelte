@@ -53,6 +53,9 @@
 	let openFailure = $state<{ id: string; title: string; message: string } | null>(null);
 	let tick = $state(0);
 	const latest = createLatest();
+	// Bumped whenever the list reloads (another table or binding, a refresh): an
+	// open still in flight for the old one must not add a tab or touch the state.
+	let openGeneration = 0;
 
 	// Rows of another table or binding are never shown, whatever is still loaded.
 	const shown = $derived(page && page.key === key ? page : null);
@@ -65,6 +68,7 @@
 		const ready = bindingReady;
 		void tick;
 		const check = latest.begin();
+		openGeneration++;
 		page = null;
 		error = '';
 		unsupported = false;
@@ -115,12 +119,12 @@
 
 	async function open(snapshot: TableSnapshot) {
 		if (opening) return;
-		const forKey = key;
+		const generation = openGeneration;
 		opening = snapshot.snapshot_id;
 		openFailure = null;
 		try {
 			const query = await loadSnapshotQuery(workspaceId, tableId, snapshot.snapshot_id, bindingId);
-			if (forKey !== key) return;
+			if (generation !== openGeneration) return;
 			editor.addTab({
 				name: m
 					.tabledetail_snapshots_tab_name({ table: tableName, id: snapshot.snapshot_id })
@@ -130,7 +134,7 @@
 			});
 			void goto(resolve('/sql'));
 		} catch (e) {
-			if (forKey !== key) return;
+			if (generation !== openGeneration) return;
 			const code = e instanceof TableReadError ? e.code : '';
 			const described = describeError({ code: code || 'internal' });
 			openFailure = {
@@ -145,7 +149,7 @@
 							: m.tabledetail_snapshots_open_failed()
 			};
 		} finally {
-			if (forKey === key) opening = '';
+			if (generation === openGeneration) opening = '';
 		}
 	}
 

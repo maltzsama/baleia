@@ -216,6 +216,35 @@ describe('TableSnapshots (#1215)', () => {
 		expect(goto).not.toHaveBeenCalled();
 	});
 
+	it('drops an open that was still in flight when the binding changed', async () => {
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		server.use(
+			http.get('/workspaces/{id}/metadata/tables/{table_id}/snapshots', ({ response }) =>
+				response(200).json({ data: snapshots, next_cursor: null })
+			),
+			http.get(
+				'/workspaces/{id}/metadata/tables/{table_id}/snapshots/{snapshot_id}/query',
+				async ({ response }) => {
+					await gate;
+					return response(200).json({ snapshot_id: MAX_ID, sql: 'SELECT 1', binding_id: BINDING });
+				}
+			)
+		);
+		const view = render(TableSnapshots, { props: props() });
+		await screen.findByText(MAX_ID);
+		const before = editor.tabs.length;
+
+		await fireEvent.click(screen.getAllByRole('button', { name: 'Open query' })[0]);
+		// The detail of another binding is still loading: the list waits for it.
+		await view.rerender(props({ current: false }));
+		release();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		expect(editor.tabs).toHaveLength(before);
+		expect(goto).not.toHaveBeenCalled();
+	});
+
 	it("never shows another table's snapshots while the next one loads", async () => {
 		let release: () => void = () => {};
 		const gate = new Promise<void>((resolve) => (release = resolve));
