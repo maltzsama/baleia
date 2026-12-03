@@ -174,6 +174,24 @@ describe('locateError', () => {
 		expect(text.slice(range!.from, range!.to)).toBe('😀');
 	});
 
+	// The tab goes on after a selection: the mark ends where the selection does.
+	it('keeps the token inside the SQL that ran', () => {
+		const text = 'SELECT regionname';
+		const range = locateError(
+			{
+				submitted: 'SELECT regionn',
+				docFrom: 0,
+				spans: [{ start: 0, end: 14 }],
+				position: 1,
+				sql: 'SELECT regionn',
+				line: 1,
+				column: 8
+			},
+			text
+		);
+		expect(text.slice(range!.from, range!.to)).toBe('regionn');
+	});
+
 	// SQL that Baleia rewrote before running is not what the tab holds.
 	it('gives no location when the statement that ran is not in the text', () => {
 		expect(

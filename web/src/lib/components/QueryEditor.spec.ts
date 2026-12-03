@@ -1468,6 +1468,67 @@ describe('QueryEditor error position (#1204)', () => {
 		expect(marked()!.textContent).toBe('regionn');
 	});
 
+	// A rerun repeats the statements the run recorded: after a selection that is
+	// the selection, and the error is placed against it, not against the whole tab.
+	it('places the error again when a rerun of a selection fails at the same place', async () => {
+		const RERUN = '00000000-0000-0000-0000-0000000000e3';
+		mockWorkbench();
+		server.use(
+			http.post('/workspaces/{id}/executions', ({ response }) =>
+				response(202).json({
+					id: EXECUTION,
+					workspace_id: WS,
+					status: 'running',
+					sql: 'SELECT regionn\nFROM t',
+					started_at: '2026-01-01T00:00:00Z'
+				})
+			)
+		);
+		editor.updateSql(editor.activeId, SCRIPT);
+		render(QueryEditor);
+		await screen.findByText('trino · trino');
+		view().dispatch({ selection: { anchor: 10, head: SCRIPT.length } });
+		await fireEvent.click(screen.getByTestId('run-current'));
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1), { timeout: 5000 });
+		const failedStatement = statement(1, 'SELECT regionn\nFROM t', {
+			status: 'failed',
+			error_code: 'not_found',
+			error_message: 'not_found: m',
+			error_line: 1,
+			error_column: 8
+		});
+		FakeWebSocket.instances[0].push({
+			...failedAt('SELECT regionn\nFROM t', 1, 8),
+			statements: [failedStatement, statement(2, 'SELECT 3;', { status: 'skipped' })]
+		});
+		await waitFor(() => expect(marked()).not.toBeNull());
+		server.use(
+			http.post('/workspaces/{id}/executions', ({ response }) =>
+				response(202).json({
+					id: RERUN,
+					workspace_id: WS,
+					status: 'running',
+					sql: SCRIPT,
+					started_at: '2026-01-01T00:00:02Z'
+				})
+			)
+		);
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Re-run from statement 1' }));
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+		await waitFor(() => expect(marked()).toBeNull());
+		const failed = failedAt('SELECT regionn\nFROM t', 1, 8);
+		FakeWebSocket.instances[1].push({
+			...failed,
+			execution_id: RERUN,
+			execution: { ...failed.execution, id: RERUN },
+			statements: [{ ...failedStatement, execution_id: RERUN }]
+		});
+
+		await waitFor(() => expect(marked()).not.toBeNull());
+		expect(marked()!.textContent).toBe('regionn');
+	});
+
 	// Run current reads the text, then splits it: an edit in between must not move
 	// the position the engine reports onto other text.
 	it('marks nothing when the text changed while the statement was being split', async () => {

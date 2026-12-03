@@ -95,5 +95,5 @@ export function locateError(input: LocateInput, doc: string): DocRange | null {
 		const lowSurrogate = doc.charCodeAt(end - 1) >= 0xdc00 && doc.charCodeAt(end - 1) <= 0xdfff;
 		return { from: lowSurrogate && end - 2 >= start ? end - 2 : end - 1, to: end };
 	}
-	return { from: at, to: tokenEnd(doc, at) };
+	return { from: at, to: start + tokenEnd(input.sql, within) };
 }

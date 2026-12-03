@@ -1339,9 +1339,11 @@
 		executingTabs[tab.id] = true;
 		rerunStartingTabs[tab.id] = true;
 		flushSql();
-		// A rerun sends the tab's whole text, so that is what an error is placed in.
+		// A rerun repeats the statements the run recorded, not the tab's text: an
+		// error is placed with the mapping that run was started with. Placement still
+		// requires the tab to hold the text that run had, and any edit drops the origin.
 		const rerunSql = tab.sql;
-		const rerunDialect = selectedEngine?.dialect?.name;
+		const source = origins[tab.id];
 		try {
 			const { data, error } = await client.POST('/workspaces/{id}/executions', {
 				params: { path: { id: workspaceId } },
@@ -1360,13 +1362,9 @@
 			clearMark(tab.id);
 			editor.setExecution(tab.id, data.id);
 			runs[tab.id] = initialRunState(data.id);
-			origins[tab.id] = {
-				executionId: data.id,
-				doc: rerunSql,
-				submitted: rerunSql.trim(),
-				docFrom: rerunSql.length - rerunSql.trimStart().length,
-				dialect: rerunDialect
-			};
+			if (source) {
+				origins[tab.id] = { ...source, executionId: data.id };
+			}
 			connectWS(data.id, tab);
 		} catch (e) {
 			executingTabs[tab.id] = false;
