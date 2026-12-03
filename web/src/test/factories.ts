@@ -3,6 +3,7 @@
 import type { components } from '$lib/api/schema';
 
 type Workspace = components['schemas']['Workspace'];
+type ApiKey = components['schemas']['ApiKey'];
 type SavedQuery = components['schemas']['SavedQuery'];
 type SemanticModel = components['schemas']['SemanticModel'];
 type SemanticMetric = components['schemas']['SemanticMetric'];
@@ -41,6 +42,20 @@ type DataPolicyChanges = components['schemas']['DataPolicyChanges'];
 type DataPolicyChange = components['schemas']['DataPolicyChange'];
 type DataPolicyRevisionDetail = components['schemas']['DataPolicyRevisionDetail'];
 type DataPolicyStatus = components['schemas']['DataPolicyStatus'];
+
+/** An API key or service account token that has never been used. */
+export function makeApiKey(overrides: Partial<ApiKey> = {}): ApiKey {
+	return {
+		id: '00000000-0000-0000-0000-0000000000e1',
+		name: 'ci-pipeline',
+		key_prefix: 'bal_abc',
+		expires_at: null,
+		last_used_at: null,
+		usage_tracked: true,
+		created_at: '2026-01-01T00:00:00Z',
+		...overrides
+	};
+}
 
 export function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
 	return {

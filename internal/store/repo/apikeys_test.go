@@ -3,9 +3,11 @@ package repo
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/store/model"
 	"github.com/maltzsama/baleia/internal/testdb"
@@ -188,5 +190,102 @@ func TestBIKeysStore(t *testing.T) {
 	}
 	if biKeys, _ := store.ListBIKeysByWorkspace(ctx, wsID); len(biKeys) != 0 {
 		t.Fatal("the BI key survived its delete")
+	}
+}
+
+// TestAPIKeyTouch covers how a key's last use is written (#1275): the first
+// use writes, uses inside the interval do not, a later one does, the time
+// never moves back, and replicas racing each other write once.
+func TestAPIKeyTouch(t *testing.T) {
+	t.Parallel()
+	gdb := testdb.New(t)
+	ctx := context.Background()
+	store := NewAPIKeys(gdb)
+	owner := createAPIKeyUser(t, gdb, "touch@example.test")
+	key, err := store.CreateAPIKey(ctx, db.CreateAPIKeyParams{
+		UserID: PGUUID(string(owner.ID)), Name: "touched", KeyHash: "hash-touch", Prefix: "bal_", Scopes: []string{"*"},
+	})
+	if err != nil {
+		t.Fatalf("CreateAPIKey: %v", err)
+	}
+	lastUsed := func() *time.Time {
+		t.Helper()
+		var row model.APIKey
+		if err := gdb.First(&row, "id = ?", UUIDString(key.ID)).Error; err != nil {
+			t.Fatalf("read key: %v", err)
+		}
+		if row.LastUsedAt == nil {
+			return nil
+		}
+		v := row.LastUsedAt.UTC().Truncate(time.Millisecond)
+		return &v
+	}
+	touch := func(at time.Time) bool {
+		t.Helper()
+		wrote, err := store.TouchAPIKeyAt(ctx, key.ID, at)
+		if err != nil {
+			t.Fatalf("TouchAPIKeyAt(%s): %v", at, err)
+		}
+		return wrote
+	}
+	equal := func(got *time.Time, want time.Time) bool {
+		return got != nil && got.Equal(want.UTC().Truncate(time.Millisecond))
+	}
+
+	if lastUsed() != nil {
+		t.Fatal("a new key has a last use")
+	}
+	start := time.Now().UTC().Truncate(time.Second)
+
+	if !touch(start) || !equal(lastUsed(), start) {
+		t.Fatalf("the first use was not written: %v", lastUsed())
+	}
+	inside := start.Add(APIKeyTouchInterval - time.Second)
+	if touch(inside) || !equal(lastUsed(), start) {
+		t.Fatalf("a use inside the interval wrote: %v", lastUsed())
+	}
+	later := start.Add(APIKeyTouchInterval + time.Second)
+	if !touch(later) || !equal(lastUsed(), later) {
+		t.Fatalf("a use after the interval was not written: %v", lastUsed())
+	}
+	// A replica whose clock is behind cannot take the time back.
+	if touch(start) || touch(start.Add(-time.Hour)) || !equal(lastUsed(), later) {
+		t.Fatalf("the last use moved back: %v", lastUsed())
+	}
+
+	// Replicas racing for the same use: one write.
+	next := later.Add(2 * APIKeyTouchInterval)
+	const replicas = 12
+	wrote := make(chan bool, replicas)
+	var ready, done sync.WaitGroup
+	ready.Add(1)
+	for range replicas {
+		done.Add(1)
+		go func() {
+			defer done.Done()
+			ready.Wait()
+			ok, err := store.TouchAPIKeyAt(ctx, key.ID, next)
+			if err != nil {
+				t.Errorf("concurrent touch: %v", err)
+			}
+			wrote <- ok
+		}()
+	}
+	ready.Done()
+	done.Wait()
+	close(wrote)
+	writes := 0
+	for ok := range wrote {
+		if ok {
+			writes++
+		}
+	}
+	if writes != 1 || !equal(lastUsed(), next) {
+		t.Fatalf("racing replicas wrote %d times, last use %v; want 1 at %s", writes, lastUsed(), next)
+	}
+
+	// An unknown key changes nothing and does not fail.
+	if wrote, err := store.TouchAPIKeyAt(ctx, PGUUID(uuid.NewString()), next); err != nil || wrote {
+		t.Fatalf("touching an unknown key = %v, %v", wrote, err)
 	}
 }

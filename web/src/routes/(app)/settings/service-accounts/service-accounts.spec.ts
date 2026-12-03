@@ -2,9 +2,12 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { delay } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { http, server } from '../../../../test/server';
-import { makeMe, makeWorkspace } from '../../../../test/factories';
+import type { components } from '$lib/api/schema';
+import { makeApiKey, makeMe, makeWorkspace } from '../../../../test/factories';
 import { renderPage } from '../../../../test/render';
 import ServiceAccountsPage from './+page.svelte';
+
+type ApiKey = components['schemas']['ApiKey'];
 
 const account = {
 	id: '00000000-0000-0000-0000-0000000005a1',
@@ -37,11 +40,11 @@ describe('Settings · Service accounts (#653)', () => {
 			http.get('/service-accounts/{id}/tokens', ({ response }) => response(200).json([])),
 			http.post('/service-accounts/{id}/tokens', ({ response }) =>
 				response(201).json({
-					id: '00000000-0000-0000-0000-0000000005b1',
-					name: 'ci',
-					key_prefix: 'bal_abcd',
-					expires_at: null,
-					created_at: '2026-01-01T00:00:00Z',
+					...makeApiKey({
+						id: '00000000-0000-0000-0000-0000000005b1',
+						name: 'ci',
+						key_prefix: 'bal_abcd'
+					}),
 					secret: 'bal_the-secret'
 				})
 			)
@@ -74,13 +77,8 @@ describe('Settings · Service accounts · switching accounts (#1256)', () => {
 		name: 'Billing bot',
 		email: 'billing-bot@service-accounts.baleia.invalid'
 	};
-	const token = (id: string, name: string) => ({
-		id,
-		name,
-		key_prefix: 'bal_abcd',
-		expires_at: null,
-		created_at: '2026-01-01T00:00:00Z'
-	});
+	const token = (id: string, name: string, overrides: Partial<ApiKey> = {}) =>
+		makeApiKey({ id, name, key_prefix: 'bal_abcd', ...overrides });
 
 	function serve(tokens: (accountId: string) => Promise<Response | unknown> | unknown) {
 		const revoked: string[] = [];
@@ -203,5 +201,33 @@ describe('Settings · Service accounts · switching accounts (#1256)', () => {
 
 		expect(await screen.findByText('bal_secret')).toBeTruthy();
 		await waitFor(() => expect(screen.getAllByText(/fresh-token/).length).toBeGreaterThan(0));
+	});
+
+	// #1275: the managers see how each token was used, and are warned before
+	// revoking one a client still relies on.
+	it("shows each token's creation, expiry and last use, and warns before revoking one in use", async () => {
+		const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+		serve(() => [
+			token('00000000-0000-0000-0000-0000000005d1', 'in-use', { last_used_at: ago(10 * 60_000) }),
+			token('00000000-0000-0000-0000-0000000005d2', 'spare'),
+			token('00000000-0000-0000-0000-0000000005d3', 'ancient', { usage_tracked: false }),
+			token('00000000-0000-0000-0000-0000000005d4', 'lapsed', { expires_at: ago(3_600_000) })
+		]);
+		renderPage(ServiceAccountsPage, { me: makeMe() });
+		await manage('Reporting bot');
+		await screen.findByText('in-use');
+
+		expect(screen.getByText(/Last used/)).toBeTruthy();
+		expect(screen.getAllByText('Never used')).toHaveLength(2);
+		expect(screen.getByText('Last use unknown')).toBeTruthy();
+		expect(screen.getByText('Expired')).toBeTruthy();
+		expect(screen.getAllByText(/Created/).length).toBeGreaterThanOrEqual(4);
+		expect(screen.getByRole('heading', { name: 'Replacing a credential safely' })).toBeTruthy();
+
+		const item = screen.getByText('in-use').closest('li') as HTMLElement;
+		await fireEvent.click(within(item).getByRole('button', { name: 'Revoke token' }));
+		expect(
+			await screen.findByText('It was used recently, so a client may still depend on it.')
+		).toBeTruthy();
 	});
 });

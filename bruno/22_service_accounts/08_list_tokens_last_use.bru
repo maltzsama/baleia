@@ -1,0 +1,28 @@
+meta {
+  name: List Service Account Tokens Shows Last Use
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{base_url}}/service-accounts/{{service_account_id}}/tokens
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("the token used a moment ago shows when", function () {
+    const token = res.body.find((t) => t.id === bru.getVar("service_account_token_id"));
+    expect(token).to.be.an("object");
+    expect(token.usage_tracked).to.equal(true);
+    expect(token.last_used_at).to.be.a("string");
+  });
+}

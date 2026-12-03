@@ -59,12 +59,13 @@ func (h *AuthHandlers) CreateApiKey(ctx context.Context, request CreateApiKeyReq
 		Changes: map[string]audit.Change{"name": {To: key.Name}}})
 	pub := dbApiKeyToPublic(key)
 	return CreateApiKey201JSONResponse{
-		Id:        pub.Id,
-		Name:      pub.Name,
-		KeyPrefix: pub.KeyPrefix,
-		ExpiresAt: pub.ExpiresAt,
-		CreatedAt: pub.CreatedAt,
-		Secret:    secret,
+		Id:           pub.Id,
+		Name:         pub.Name,
+		KeyPrefix:    pub.KeyPrefix,
+		ExpiresAt:    pub.ExpiresAt,
+		CreatedAt:    pub.CreatedAt,
+		UsageTracked: pub.UsageTracked,
+		Secret:       secret,
 	}, nil
 }
 
@@ -104,6 +105,13 @@ func dbApiKeyToPublic(k db.ApiKey) ApiKey {
 		Name:      k.Name,
 		KeyPrefix: prefix + "...",
 		CreatedAt: pgTimestampToTime(k.CreatedAt),
+		// A key from before uses were recorded and not seen since has an
+		// unknown past, not an empty one (#1275).
+		UsageTracked: !k.UsageUnknown || k.LastUsedAt.Valid,
+	}
+	if k.LastUsedAt.Valid {
+		t := k.LastUsedAt.Time
+		pub.LastUsedAt = &t
 	}
 	if k.ExpiresAt.Valid {
 		t := k.ExpiresAt.Time

@@ -128,5 +128,7 @@ func toDBApiKey(k model.APIKey) db.ApiKey {
 		Prefix:      string(k.Prefix),
 		Scopes:      []string(k.Scopes),
 		LastUsedAt:  PGTimePtr(k.LastUsedAt),
+
+		UsageUnknown: k.UsageUnknown,
 	}
 }
