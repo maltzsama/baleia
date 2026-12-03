@@ -7,6 +7,9 @@
 	import Checkbox from '$lib/ui/Checkbox.svelte';
 	import IconButton from '$lib/ui/IconButton.svelte';
 	import Input from '$lib/ui/Input.svelte';
+	import ResourcePicker from '$lib/ui/patterns/ResourcePicker.svelte';
+	import { resolveResources } from '$lib/lookup/client';
+	import { createLatest } from '$lib/util/latest';
 	import Modal from '$lib/ui/Modal.svelte';
 	import Select from '$lib/ui/Select.svelte';
 	import Textarea from '$lib/ui/Textarea.svelte';
@@ -307,10 +310,38 @@
 		}
 	}
 
+	// The preview names the teams and workspaces it matched; until the names
+	// arrive, or when they cannot be read, it shows their ids (#1257).
+	const previewRun = createLatest();
+	let previewNames = $state.raw<Record<string, string>>({});
+	async function nameThePreview(
+		result: { teams: { team_id: string }[]; workspaces: { workspace_id: string }[] },
+		current: () => boolean
+	) {
+		const [teams, workspaces] = await Promise.allSettled([
+			resolveResources(
+				'team',
+				result.teams.map((t) => t.team_id)
+			),
+			resolveResources(
+				'workspace',
+				result.workspaces.map((w) => w.workspace_id)
+			)
+		]);
+		const names: Record<string, string> = {};
+		for (const answer of [teams, workspaces]) {
+			if (answer.status !== 'fulfilled') continue;
+			for (const item of Object.values(answer.value)) names[item.id] = item.name;
+		}
+		if (current()) previewNames = names;
+	}
+
 	async function runPreview() {
+		const current = previewRun.begin();
 		previewing = true;
 		previewError = '';
 		preview = null;
+		previewNames = {};
 		try {
 			const { data, error: err } = await client.POST('/admin/identity-providers/mapping-preview', {
 				body: {
@@ -332,6 +363,7 @@
 				return;
 			}
 			preview = data;
+			void nameThePreview(data, current);
 		} catch {
 			previewError = m.identity_identityproviderform_could_not_preview_the_mapping();
 		} finally {
@@ -516,7 +548,11 @@
 						label={m.identity_identityproviderform_directory_group()}
 						bind:value={rule.group}
 					/>
-					<Input label={m.identity_identityproviderform_team_id()} bind:value={rule.team_id} />
+					<ResourcePicker
+						kind="team"
+						label={m.identity_identityproviderform_team_id()}
+						bind:value={rule.team_id}
+					/>
 					<Select
 						label={m.identity_identityproviderform_team_role()}
 						bind:value={rule.team_role}
@@ -548,7 +584,8 @@
 						label={m.identity_identityproviderform_directory_group()}
 						bind:value={rule.group}
 					/>
-					<Input
+					<ResourcePicker
+						kind="workspace"
 						label={m.identity_identityproviderform_workspace_id()}
 						bind:value={rule.workspace_id}
 					/>
@@ -586,14 +623,16 @@
 					{m.identity_identityproviderform_role()} <strong>{preview.role}</strong>
 					{#if preview.teams.length > 0}
 						{m.identity_identityproviderform_teams()}
-						{preview.teams.map((t) => `${t.team_id} (${t.team_role})`).join(', ')}
+						{preview.teams
+							.map((t) => `${previewNames[t.team_id] ?? t.team_id} (${t.team_role})`)
+							.join(', ')}
 					{/if}
 					{#if preview.workspaces.length > 0}
 						{m.identity_identityproviderform_workspaces()}
 						{preview.workspaces
 							.map(
 								(w) =>
-									`${w.workspace_id} (${workspaceRoleOptions.find((o) => o.value === w.role)?.label ?? w.role})`
+									`${previewNames[w.workspace_id] ?? w.workspace_id} (${workspaceRoleOptions.find((o) => o.value === w.role)?.label ?? w.role})`
 							)
 							.join(', ')}
 					{/if}

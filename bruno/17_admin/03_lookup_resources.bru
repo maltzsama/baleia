@@ -1,0 +1,34 @@
+meta {
+  name: Look Up Resources By Name
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{base_url}}/lookup/resources?kind=user&q=admin&limit=5
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("every row has an id and a name", function () {
+    expect(res.body.data.length).to.be.greaterThan(0);
+    for (const row of res.body.data) {
+      expect(row.id).to.be.a("string");
+      expect(row.name).to.be.a("string");
+    }
+  });
+}
+
+docs {
+  Admins only (#1257). The pickers of the administration forms search by name,
+  one page at a time with a cursor, and resolve stored ids with `ids=`.
+}

@@ -2415,6 +2415,31 @@ components:
         name: { type: string }
         email: { type: string }
 
+    LookupKind:
+      type: string
+      enum: [workspace, team, user, agent, engine, saved_query]
+
+    LookupItem:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        detail:
+          type: string
+          description: "Tells similar names apart; empty for a kind that has none"
+
+    LookupPage:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/LookupItem" }
+        next_cursor:
+          type: string
+          nullable: true
+
     AuditResolvedName:
       type: object
       required: [name]
@@ -6409,6 +6434,52 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/AuditResolveResult" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /lookup/resources:
+    get:
+      tags: [Admin]
+      operationId: lookupResources
+      summary: "Find workspaces, teams, users, agents, engines and saved queries by name"
+      description: >-
+        Admins only. For the pickers of the administration forms: the form keeps an
+        id and the person picks by name. Without `ids` it searches, in name order,
+        one page at a time (`q` matches the name, and a user's e-mail or a saved
+        query's slug); with `ids` it returns the ones that exist, so a stored id can
+        be shown by name and one that is gone can be told apart. `detail` tells
+        similar names apart: a user's e-mail, the workspace of a saved query, the
+        type of a workspace, the kind of an agent or engine.
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          schema: { $ref: "#/components/schemas/LookupKind" }
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 128 }
+        - name: ids
+          in: query
+          description: "Return exactly these (at most 50); no search, no paging"
+          schema:
+            type: array
+            maxItems: 50
+            items: { type: string, format: uuid }
+          style: form
+          explode: true
+        - name: cursor
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        "200":
+          description: "A page of results"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LookupPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
 
   /audit/events.csv:
     get:

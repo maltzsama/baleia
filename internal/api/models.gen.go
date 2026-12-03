@@ -853,6 +853,16 @@ const (
 	LocalePtBR Locale = "pt-BR"
 )
 
+// Defines values for LookupKind.
+const (
+	LookupKindAgent      LookupKind = "agent"
+	LookupKindEngine     LookupKind = "engine"
+	LookupKindSavedQuery LookupKind = "saved_query"
+	LookupKindTeam       LookupKind = "team"
+	LookupKindUser       LookupKind = "user"
+	LookupKindWorkspace  LookupKind = "workspace"
+)
+
 // Defines values for MaintenanceMode.
 const (
 	MaintenanceModeMaintainedElsewhere MaintenanceMode = "maintained_elsewhere"
@@ -3904,6 +3914,23 @@ type LogoutRequest struct {
 	RefreshToken *string `json:"refresh_token,omitempty"`
 }
 
+// LookupItem defines model for LookupItem.
+type LookupItem struct {
+	// Detail Tells similar names apart; empty for a kind that has none
+	Detail *string            `json:"detail,omitempty"`
+	Id     openapi_types.UUID `json:"id"`
+	Name   string             `json:"name"`
+}
+
+// LookupKind defines model for LookupKind.
+type LookupKind string
+
+// LookupPage defines model for LookupPage.
+type LookupPage struct {
+	Data       []LookupItem `json:"data"`
+	NextCursor *string      `json:"next_cursor"`
+}
+
 // MaintenanceLastRun The latest finished run of one maintenance operation.
 type MaintenanceLastRun struct {
 	FinishedAt time.Time `json:"finished_at"`
@@ -6335,6 +6362,17 @@ type ReconcileEngineParams struct {
 // ListReconcileRunsParams defines parameters for ListReconcileRuns.
 type ListReconcileRunsParams struct {
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// LookupResourcesParams defines parameters for LookupResources.
+type LookupResourcesParams struct {
+	Kind LookupKind `form:"kind" json:"kind"`
+	Q    *string    `form:"q,omitempty" json:"q,omitempty"`
+
+	// Ids Return exactly these (at most 50); no search, no paging
+	Ids    *[]openapi_types.UUID `form:"ids,omitempty" json:"ids,omitempty"`
+	Cursor *string               `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit  *int                  `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // ListMigrationItemsParams defines parameters for ListMigrationItems.

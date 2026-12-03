@@ -426,6 +426,9 @@ type ServerInterface interface {
 	// Reach, authenticate and version the registered engine
 	// (POST /engines/{id}/test)
 	TestEngine(w http.ResponseWriter, r *http.Request, id PathId)
+	// Find workspaces, teams, users, agents, engines and saved queries by name
+	// (GET /lookup/resources)
+	LookupResources(w http.ResponseWriter, r *http.Request, params LookupResourcesParams)
 	// Current user profile
 	// (GET /me)
 	GetProfile(w http.ResponseWriter, r *http.Request)
@@ -1689,6 +1692,12 @@ func (_ Unimplemented) GetReconcileRun(w http.ResponseWriter, r *http.Request, i
 // Reach, authenticate and version the registered engine
 // (POST /engines/{id}/test)
 func (_ Unimplemented) TestEngine(w http.ResponseWriter, r *http.Request, id PathId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Find workspaces, teams, users, agents, engines and saved queries by name
+// (GET /lookup/resources)
+func (_ Unimplemented) LookupResources(w http.ResponseWriter, r *http.Request, params LookupResourcesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -7347,6 +7356,80 @@ func (siw *ServerInterfaceWrapper) TestEngine(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.TestEngine(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// LookupResources operation middleware
+func (siw *ServerInterfaceWrapper) LookupResources(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params LookupResourcesParams
+
+	// ------------- Required query parameter "kind" -------------
+
+	if paramValue := r.URL.Query().Get("kind"); paramValue != "" {
+
+	} else {
+		siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "kind"})
+		return
+	}
+
+	err = runtime.BindQueryParameter("form", true, true, "kind", r.URL.Query(), &params.Kind)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "q", r.URL.Query(), &params.Q)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "ids" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "ids", r.URL.Query(), &params.Ids)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ids", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "cursor", r.URL.Query(), &params.Cursor)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "limit", r.URL.Query(), &params.Limit)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.LookupResources(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -14222,6 +14305,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/engines/{id}/test", wrapper.TestEngine)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/lookup/resources", wrapper.LookupResources)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/me", wrapper.GetProfile)
 	})
 	r.Group(func(r chi.Router) {
@@ -20648,6 +20734,52 @@ type TestEngine429JSONResponse Error
 func (response TestEngine429JSONResponse) VisitTestEngineResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(429)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type LookupResourcesRequestObject struct {
+	Params LookupResourcesParams
+}
+
+type LookupResourcesResponseObject interface {
+	VisitLookupResourcesResponse(w http.ResponseWriter) error
+}
+
+type LookupResources200JSONResponse LookupPage
+
+func (response LookupResources200JSONResponse) VisitLookupResourcesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type LookupResources401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response LookupResources401JSONResponse) VisitLookupResourcesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type LookupResources403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response LookupResources403JSONResponse) VisitLookupResourcesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type LookupResources422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response LookupResources422JSONResponse) VisitLookupResourcesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -27727,6 +27859,9 @@ type StrictServerInterface interface {
 	// Reach, authenticate and version the registered engine
 	// (POST /engines/{id}/test)
 	TestEngine(ctx context.Context, request TestEngineRequestObject) (TestEngineResponseObject, error)
+	// Find workspaces, teams, users, agents, engines and saved queries by name
+	// (GET /lookup/resources)
+	LookupResources(ctx context.Context, request LookupResourcesRequestObject) (LookupResourcesResponseObject, error)
 	// Current user profile
 	// (GET /me)
 	GetProfile(ctx context.Context, request GetProfileRequestObject) (GetProfileResponseObject, error)
@@ -31972,6 +32107,32 @@ func (sh *strictHandler) TestEngine(w http.ResponseWriter, r *http.Request, id P
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(TestEngineResponseObject); ok {
 		if err := validResponse.VisitTestEngineResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// LookupResources operation middleware
+func (sh *strictHandler) LookupResources(w http.ResponseWriter, r *http.Request, params LookupResourcesParams) {
+	var request LookupResourcesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.LookupResources(ctx, request.(LookupResourcesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "LookupResources")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(LookupResourcesResponseObject); ok {
+		if err := validResponse.VisitLookupResourcesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

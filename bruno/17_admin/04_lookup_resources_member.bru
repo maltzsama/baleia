@@ -1,0 +1,23 @@
+meta {
+  name: Look Up Resources (a member is refused)
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{base_url}}/lookup/resources?kind=team
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{other_token}}
+}
+
+assert {
+  res.status: eq 403
+}
+
+docs {
+  The lookup serves the administration forms: only an administrator calls it (#1257).
+}
