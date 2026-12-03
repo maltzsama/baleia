@@ -111,9 +111,20 @@ them after you change one.
 
 Policies can only target catalogs bound to engines that state they enforce
 them. After the upgrade, turn the flag on for the default engine:
-`PATCH /api/v1/engines/{id}` with `{"data_policies": true}`, or the engine's
-settings in the UI. The engine's data policy status then shows the revision
-its OPA reports.
+`PATCH /api/v1/engines/{id}` with `{"data_policies": true}`, or the
+**Settings** tab of the engine (**Engines**, the engine, **Settings**,
+**Data policies**), shown for a Trino engine to whoever may update it.
+
+The flag only **states** that the engine enforces policies. It does not
+configure the engine: its OPA access control must already run Baleia's Rego, or
+the policies are not applied and the data comes back unfiltered. The UI asks for
+confirmation and lists these consequences. Stopping is refused with
+`data_policies_unenforced` while a catalog bound to the engine has data
+policies; remove its policies, or its binding to the engine, first.
+
+For someone who can manage data policies, the tab also shows the engine's
+reported state: healthy or not, why, the active revision and when OPA last
+reported. The same state is on the Governance page.
 
 ## Writing and publishing policies
 
