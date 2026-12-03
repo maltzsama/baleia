@@ -135,9 +135,13 @@ to whoever can create connections:
   only for catalogs whose connection you own, unless you are a global admin.
   - Add a row filter (permissive or restrictive) or a column mask, and edit
     or delete one. Saving checks the expression and keeps it as a draft.
-  - **Publish** builds a signed revision. A refused publish lists every
-    reason, such as an invalid policy, two masks with one priority, or a
-    trusted-owned DEFINER view.
+  - **Publish** builds a signed revision. Before you confirm it lists what the
+    publish changes for this catalog: each policy added, removed or changed,
+    with the fields that differ, the subjects by name and both expressions.
+    The publish makes exactly the changes you read: if the draft changed
+    meanwhile, it is refused and the changes are read again. A refused publish
+    lists every reason, such as an invalid policy, two masks with one priority,
+    or a trusted-owned DEFINER view.
   - For each table, the page also shows what writes do (Trino 484's rules),
     the `SECURITY DEFINER` views over it and whose policies they apply, and
     the revision each engine runs.
@@ -149,9 +153,21 @@ to whoever can create connections:
   - It reads the saved, enabled policies of the catalogs you manage.
   - For a user, it includes their teams. Policies on the user's identity-provider
     groups are not included: choose the group to see them.
-- **Revisions** (global admins) lists published revisions with their lease,
-  and each engine's health and active revision. Use it to roll back to an
-  earlier revision.
+- **Revisions** (global admins) lists published revisions with who made them
+  (re-issues and subject updates are made by Baleia itself), their lease, and
+  each engine's health and active revision.
+  - **View** opens a revision's policies by catalog, and compares it with the
+    published revision or with another one.
+  - **Roll back** first lists every catalog and policy the rollback would change,
+    each catalog under the names it has today, and rolls back exactly that. If
+    what is published changed meanwhile, nothing is done and the changes are read
+    again.
+  - These views span every catalog, so they stay with global admins. A catalog
+    manager sees only their own catalog's changes, in the publish dialog.
+  - The API offers the same reads: `GET /catalogs/{id}/data-policies/changes`,
+    `GET /data-policies/revisions/{id}`, `/changes?against=` and `/rollback-preview`.
+    Send the `review` they return to publish or roll back. A request without one
+    publishes or rolls back whatever is current.
 
 Each page also states the guarantee's scope, the side-door requirement, and
 when each subject attribute reaches the engines.
