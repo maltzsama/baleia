@@ -3618,5 +3618,17 @@
 	"search_glossary_repeated_word": "Each word can appear only once, and a synonym cannot be the term itself.",
 	"search_glossary_add_suggestion": "Add “{word}” to “{term}”",
 	"search_glossary_suggestion_review": "“{word}” is added to the synonyms below. Nothing is saved until you press Save.",
-	"search_glossary_suggestions_for": "Suggested for {term}"
+	"search_glossary_suggestions_for": "Suggested for {term}",
+	"settings_profile_appearance": "Appearance and editor display",
+	"settings_profile_color_theme": "Color theme",
+	"settings_profile_theme_system": "System",
+	"settings_profile_theme_light": "Light",
+	"settings_profile_theme_dark": "Dark",
+	"settings_profile_font_size": "Editor font size",
+	"settings_profile_font_size_option": "{size} px",
+	"settings_profile_tab_size": "Tab size",
+	"settings_profile_tab_size_option": "{size} spaces",
+	"settings_profile_wrap_lines": "Wrap long lines in the SQL editor",
+	"settings_profile_display_hint": "System follows your operating system and changes with it. These choices are kept in this browser and apply as you make them.",
+	"settings_profile_reset_display": "Reset to defaults"
 }

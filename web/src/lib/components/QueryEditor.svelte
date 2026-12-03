@@ -45,6 +45,8 @@
 	import MenuButton from '$lib/ui/MenuButton.svelte';
 	import { SPLIT_DEFAULT, loadSplit } from '$lib/workbench/split';
 	import { DEFAULT_THEME, loadTheme, resolveTheme } from '$lib/workbench/theme';
+	import { editorSettings } from '$lib/workbench/editorPrefs';
+	import { preferences } from '$lib/stores/preferences.svelte';
 	import {
 		codemirrorDialect,
 		loadDialect,
@@ -102,6 +104,7 @@
 	let editorEl: HTMLDivElement;
 	let editorReady = $state(false);
 	const themeCompartment = new Compartment();
+	const settingsCompartment = new Compartment();
 	const dialectCompartment = new Compartment();
 	const readOnlyCompartment = new Compartment();
 
@@ -908,6 +911,13 @@
 			signatureHelp(() => completionScope),
 			EditorView.contentAttributes.of({ 'aria-label': m.components_queryeditor_sql_editor() }),
 			themeCompartment.of(resolveTheme(themeId, dark)),
+			settingsCompartment.of(
+				editorSettings({
+					fontSize: preferences.fontSize,
+					tabSize: preferences.tabSize,
+					wrap: preferences.wrap
+				})
+			),
 			errorMarkExtension,
 			EditorView.updateListener.of((update) => {
 				if (update.docChanged) {
@@ -959,6 +969,17 @@
 		if (editorView) {
 			editorView.dispatch({ effects: themeCompartment.reconfigure(theme) });
 		}
+	});
+
+	// The profile's font size, tab size and wrapping apply the same way: the
+	// compartment swaps them, the document and its history stay (#1274).
+	$effect(() => {
+		const settings = editorSettings({
+			fontSize: preferences.fontSize,
+			tabSize: preferences.tabSize,
+			wrap: preferences.wrap
+		});
+		if (editorView) editorView.dispatch({ effects: settingsCompartment.reconfigure(settings) });
 	});
 
 	// "Insert name in editor" (#23) writes through the typed store, never a

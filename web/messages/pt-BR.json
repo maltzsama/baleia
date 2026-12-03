@@ -3618,5 +3618,17 @@
 	"search_glossary_repeated_word": "Cada palavra só pode aparecer uma vez, e um sinônimo não pode ser o próprio termo.",
 	"search_glossary_add_suggestion": "Adicionar “{word}” a “{term}”",
 	"search_glossary_suggestion_review": "“{word}” foi adicionada aos sinônimos abaixo. Nada é salvo até você clicar em Salvar.",
-	"search_glossary_suggestions_for": "Sugestões para {term}"
+	"search_glossary_suggestions_for": "Sugestões para {term}",
+	"settings_profile_appearance": "Aparência e exibição do editor",
+	"settings_profile_color_theme": "Tema de cores",
+	"settings_profile_theme_system": "Sistema",
+	"settings_profile_theme_light": "Claro",
+	"settings_profile_theme_dark": "Escuro",
+	"settings_profile_font_size": "Tamanho da fonte do editor",
+	"settings_profile_font_size_option": "{size} px",
+	"settings_profile_tab_size": "Tamanho da tabulação",
+	"settings_profile_tab_size_option": "{size} espaços",
+	"settings_profile_wrap_lines": "Quebrar linhas longas no editor SQL",
+	"settings_profile_display_hint": "Sistema acompanha o seu sistema operacional e muda junto com ele. Estas escolhas ficam neste navegador e valem assim que você as faz.",
+	"settings_profile_reset_display": "Restaurar padrões"
 }

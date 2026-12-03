@@ -13,10 +13,11 @@
 	import { describeError } from '$lib/errors/catalog';
 	import { Input, PasswordInput, Select } from '$lib/ui';
 	import Logo from '$lib/components/Logo.svelte';
+	import { preferences } from '$lib/stores/preferences.svelte';
 
 	type Provider = { id: string; name: string; type: 'oidc' | 'ldap' };
 
-	let dark = $state(false);
+	const dark = $derived(preferences.dark);
 	let screen = $state<'login' | 'forgot' | 'sent'>('login');
 
 	let email = $state('');
@@ -48,8 +49,6 @@
 	}
 
 	onMount(() => {
-		dark = localStorage.getItem('theme') === 'dark';
-
 		// Shown once after /reset-password or an SSO failure, then dropped from
 		// the address bar (the `next` parameter is preserved).
 		const params = new SvelteURLSearchParams(window.location.search);
@@ -211,15 +210,10 @@
 		screen = s;
 	}
 
+	// The same store as the header and the profile: the root layout puts the
+	// mode on the page.
 	function toggleDark() {
-		dark = !dark;
-		// Same mechanism as the app layout: class on <body>, persisted under `theme`.
-		document.body.classList.toggle('dark', dark);
-		try {
-			localStorage.setItem('theme', dark ? 'dark' : 'light');
-		} catch {
-			/* storage unavailable */
-		}
+		preferences.toggleDark();
 	}
 </script>
 
