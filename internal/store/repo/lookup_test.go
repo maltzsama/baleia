@@ -64,6 +64,23 @@ func TestLookupRows(t *testing.T) {
 		}
 	}
 
+	// "_" and "%" are the text searched for, not wildcards: "paged_" must not
+	// find "pagedX", and an exclamation mark is the escape character itself.
+	for _, name := range []string{"wild_card", "wildXcard", "100% sure", "100 sure", "hey!"} {
+		if _, err := f.r.CreateTeam(ctx, db.CreateTeamParams{Name: name, CreatedBy: f.ownerID()}); err != nil {
+			t.Fatalf("CreateTeam(%s): %v", name, err)
+		}
+	}
+	for text, want := range map[string]string{"wild_": "wild_card", "100%": "100% sure", "!": "hey!", "ild_c": "wild_card"} {
+		rows, err := f.r.LookupRows(ctx, lookup.Query{Kind: lookup.KindTeam, Text: text, Limit: 10})
+		if err != nil {
+			t.Fatalf("LookupRows(%q): %v", text, err)
+		}
+		if lookupNames(rows) != want {
+			t.Errorf("LookupRows(%q) = %s, want %s", text, lookupNames(rows), want)
+		}
+	}
+
 	// Text that nothing has finds nothing.
 	if rows, err := f.r.LookupRows(ctx, lookup.Query{Kind: lookup.KindTeam, Text: "no such team", Limit: 10}); err != nil || len(rows) != 0 {
 		t.Errorf("LookupRows(no such team) = %v, %v; want none", rows, err)

@@ -102,6 +102,18 @@ func TestService_Search(t *testing.T) {
 		}
 	})
 
+	t.Run("counts the length of the text in characters, not bytes", func(t *testing.T) {
+		t.Parallel()
+		svc := New(&fakeStore{})
+		if _, err := svc.Search(context.Background(), KindTeam, strings.Repeat("é", MaxQuery), "", 1); err != nil {
+			t.Errorf("%d characters (%d bytes) were refused: %v", MaxQuery, 2*MaxQuery, err)
+		}
+		var invalid *InvalidError
+		if _, err := svc.Search(context.Background(), KindTeam, strings.Repeat("é", MaxQuery+1), "", 1); !errors.As(err, &invalid) {
+			t.Errorf("%d characters were not refused: %v", MaxQuery+1, err)
+		}
+	})
+
 	t.Run("refuses what it cannot serve", func(t *testing.T) {
 		t.Parallel()
 		cases := map[string]struct {

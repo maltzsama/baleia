@@ -26,6 +26,11 @@ var lookupSources = map[lookup.Kind]lookupSource{
 	lookup.KindSavedQuery: {table: "saved_queries", search: []string{"name", "slug"}},
 }
 
+// likeEscaper makes the text of a search literal in a LIKE: "!" is the escape
+// character because it means nothing special to a string literal on Postgres,
+// MySQL and MariaDB alike, which "\" does not.
+var likeEscaper = strings.NewReplacer("!", "!!", "%", "!%", "_", "!_")
+
 type lookupRow struct {
 	ID     model.UUID `gorm:"column:id"`
 	Name   string     `gorm:"column:name"`
@@ -48,11 +53,11 @@ func (r *Repo) LookupRows(ctx context.Context, q lookup.Query) ([]lookup.Row, er
 		tx = tx.Where("id IN ?", q.IDs)
 	}
 	if q.Text != "" {
-		pattern := "%" + strings.ToLower(q.Text) + "%"
+		pattern := "%" + likeEscaper.Replace(strings.ToLower(q.Text)) + "%"
 		conds := make([]string, len(src.search))
 		args := make([]any, len(src.search))
 		for i, column := range src.search {
-			conds[i] = "LOWER(" + column + ") LIKE ?"
+			conds[i] = "LOWER(" + column + ") LIKE ? ESCAPE '!'"
 			args[i] = pattern
 		}
 		tx = tx.Where(strings.Join(conds, " OR "), args...)

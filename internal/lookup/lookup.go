@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -43,7 +44,7 @@ const (
 	DefaultLimit = 20
 	MaxLimit     = 50
 	MaxIDs       = 50
-	// MaxQuery bounds the text searched for.
+	// MaxQuery bounds the text searched for, in characters as the API says.
 	MaxQuery = 128
 )
 
@@ -122,7 +123,7 @@ func (s *Service) Search(ctx context.Context, kind Kind, text, after string, lim
 		return Page{}, &InvalidError{Msg: "unknown kind"}
 	}
 	text = strings.TrimSpace(text)
-	if len(text) > MaxQuery {
+	if utf8.RuneCountInString(text) > MaxQuery {
 		return Page{}, &InvalidError{Msg: fmt.Sprintf("q must be at most %d characters", MaxQuery)}
 	}
 	if limit == 0 {
