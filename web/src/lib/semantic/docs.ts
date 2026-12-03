@@ -78,7 +78,16 @@ export async function deleteDoc(workspaceId: string, key: Key): Promise<void> {
 
 export async function searchDocs(
 	workspaceId: string,
-	params: { q: string; tag?: string; certified?: boolean; owner_id?: string; limit?: number }
+	params: {
+		/** Omitted, the docs are browsed newest first instead of searched. */
+		q?: string;
+		tag?: string;
+		certified?: boolean;
+		owner_id?: string;
+		catalog_id?: string;
+		limit?: number;
+		offset?: number;
+	}
 ): Promise<SemanticDocSearchResult[]> {
 	const { data, error, response } = await client.GET('/workspaces/{id}/semantic/docs/search', {
 		params: { path: { id: workspaceId }, query: params }

@@ -3596,5 +3596,11 @@
 	"results_view_export_current": "Visão atual",
 	"results_view_active": "Ordem, filtros e busca ativos",
 	"results_view_no_match": "Nenhuma linha corresponde aos filtros e à busca atuais.",
-	"results_view_copy_incomplete": "Não foi possível ler a seleção por completo, ou as linhas mudaram nesse meio-tempo; nada foi copiado. Selecione de novo."
+	"results_view_copy_incomplete": "Não foi possível ler a seleção por completo, ou as linhas mudaram nesse meio-tempo; nada foi copiado. Selecione de novo.",
+	"data_docs_no_documentation_yet": "Ainda não há documentação",
+	"data_docs_documented_tables_and_columns_appear_here": "As tabelas e colunas documentadas aparecem aqui.",
+	"data_docs_recently_updated": "Documentação atualizada recentemente",
+	"data_docs_could_not_load_the_filter_options": "Não foi possível carregar todas as opções de filtro. Os resultados abaixo continuam visíveis.",
+	"data_docs_could_not_load_more_documentation": "Não foi possível carregar mais documentação",
+	"data_docs_show_docs_tagged": "Mostrar documentação com a tag \"{tag}\""
 }

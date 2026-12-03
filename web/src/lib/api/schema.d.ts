@@ -1599,7 +1599,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Search docs by text and tag — workspace members */
+        /**
+         * Search or browse docs — workspace members
+         * @description With `q` (2 to 200 characters) the best match comes first. Without it the docs are browsed, most recently updated first. Every filter works either way, and only docs of catalogs the workspace may use are returned. Both orders are total, so `offset` and `limit` page through one ordering.
+         */
         get: operations["searchSemanticDocs"];
         put?: never;
         post?: never;
@@ -11152,12 +11155,15 @@ export interface operations {
     };
     searchSemanticDocs: {
         parameters: {
-            query: {
-                q: string;
+            query?: {
+                /** @description Text to match; omit it to browse */
+                q?: string;
                 tag?: string;
                 certified?: boolean;
                 owner_id?: string;
+                catalog_id?: string;
                 limit?: number;
+                offset?: number;
             };
             header?: never;
             path: {
@@ -11167,7 +11173,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Best match first */
+            /** @description Best match first, or newest first when browsing */
             200: {
                 headers: {
                     [name: string]: unknown;
