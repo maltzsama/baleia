@@ -3,8 +3,14 @@
 	import XIcon from '@lucide/svelte/icons/x';
 	import CircleQuestionMarkIcon from '@lucide/svelte/icons/circle-question-mark';
 	import PlayIcon from '@lucide/svelte/icons/play';
+	import BanIcon from '@lucide/svelte/icons/ban';
+	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
+	import CircleXIcon from '@lucide/svelte/icons/circle-x';
+	import ClockIcon from '@lucide/svelte/icons/clock';
+	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
 	import { m } from '$lib/paraglide/messages';
 	import { formatKeys } from '$lib/util/keys';
+	import { hashText } from '$lib/util/hash';
 	import { goto } from '$app/navigation';
 	import { onMount, untrack } from 'svelte';
 	import { browser } from '$app/environment';
@@ -16,7 +22,12 @@
 	import { autocompletion, closeCompletion, snippet } from '@codemirror/autocomplete';
 
 	import { apiErrorMessage, client } from '$lib/api/client';
-	import { editor, type EditorGenerate } from '$lib/stores/editor.svelte';
+	import {
+		editor,
+		type EditorGenerate,
+		type EditorTab,
+		type RunStatus
+	} from '$lib/stores/editor.svelte';
 	import { toasts } from '$lib/ui/toast.svelte';
 	import { authStore } from '$lib/stores/auth.svelte';
 	import { savedQueries, type SavedQuery } from '$lib/stores/savedQueries.svelte';
@@ -62,6 +73,8 @@
 	import Button from '$lib/ui/Button.svelte';
 	import ErrorState from '$lib/ui/ErrorState.svelte';
 	import Modal from '$lib/ui/Modal.svelte';
+	import Input from '$lib/ui/Input.svelte';
+	import EmptyState from '$lib/ui/EmptyState.svelte';
 	import Drawer from '$lib/ui/Drawer.svelte';
 	import ExecutionDetails from '$lib/run/ExecutionDetails.svelte';
 	import ResultsPanel from './ResultsPanel.svelte';
@@ -303,7 +316,7 @@
 		const key = `${uid}.${wid}`;
 		if (hydratedFor === key) return;
 		hydratedFor = key;
-		void editor.hydrate(uid, wid);
+		void editor.hydrate(uid, wid).then(() => restoreRuns(wid, editor.generation));
 	});
 
 	// Debounced persistence. Reading the fields makes edits reschedule it.
@@ -311,7 +324,10 @@
 		const uid = userId;
 		const wid = workspaceId;
 		const snapshot = editor.tabs
-			.map((tab) => `${tab.id}:${tab.sql}:${tab.bindingId}:${tab.schema}:${tab.dirty}`)
+			.map(
+				(tab) =>
+					`${tab.id}:${tab.name}:${tab.sql}:${tab.bindingId}:${tab.schema}:${tab.dirty}:${tab.executionId}:${tab.explain}:${tab.runSqlHash}`
+			)
 			.join('|');
 		void snapshot;
 		if (!uid || !wid) return;
@@ -441,6 +457,7 @@
 		delete streams[id];
 		delete runs[id];
 		delete executingTabs[id];
+		delete tabButtons[id];
 		delete origins[id];
 		delete marks[id];
 		editor.closeTab(id);
@@ -598,6 +615,11 @@
 						run: () => void explainQuery()
 					},
 					{ id: 'new-tab', label: m.components_queryeditor_new_tab(), run: newTab },
+					{
+						id: 'rename-tab',
+						label: m.components_queryeditor_rename_tab(),
+						run: () => openRename(activeTab)
+					},
 					{ id: 'save', label: m.components_queryeditor_save(), run: () => openSave('save') },
 					{
 						id: 'save-copy',
@@ -1103,8 +1125,9 @@
 			// Closed while the run was starting: keep no state, open no stream.
 			if (!isOpen(tab.id)) return;
 			tab.runTarget = data.target ?? null;
-			editor.setExecution(tab.id, data.id);
+			editor.setExecution(tab.id, data.id, hashText(docAtRun));
 			tab.explain = opts?.explain ?? false;
+			tab.runStatus = runStatusOf(data.status);
 			runs[tab.id] = initialRunState(data.id);
 			if (docFrom !== null) {
 				origins[tab.id] = {
@@ -1120,6 +1143,7 @@
 			if (!isOpen(tab.id)) return;
 			tab.errorMsg = apiErrorMessage(e);
 			executingTabs[tab.id] = false;
+			tab.runStatus = 'failed';
 			tab.statusText = m.components_queryeditor_error();
 		}
 	}
@@ -1296,6 +1320,175 @@
 		});
 	}
 
+	function runStatusOf(status: string): RunStatus {
+		return ['queued', 'running', 'finished', 'failed', 'cancelled'].includes(status)
+			? (status as RunStatus)
+			: '';
+	}
+
+	// ── Restoring the last run after a reload (#1205) ────────────────────
+	// A draft keeps only the run's id. The run is read again from the API: nothing
+	// is submitted, so a reload never runs a query again. A run still going is
+	// followed on its event stream; a finished one is attached when its tab is
+	// shown, so a reload does not open a socket for every tab.
+	const restoring: Record<string, true> = {};
+
+	async function restoreRuns(wid: string, generation: number) {
+		await Promise.all(
+			editor.tabs.filter((tab) => tab.executionId).map((tab) => restoreRun(tab.id, wid, generation))
+		);
+	}
+
+	async function restoreRun(tabId: string, wid: string, generation: number) {
+		const tab = editor.tabs.find((item) => item.id === tabId);
+		const execId = tab?.executionId;
+		if (!tab || !execId || restoring[tabId]) return;
+		restoring[tabId] = true;
+		try {
+			const { data, response } = await client.GET('/workspaces/{id}/executions/{execution_id}', {
+				params: { path: { id: wid, execution_id: execId } }
+			});
+			// The tab was closed, pointed at another run or the tabs were replaced
+			// (another workspace) while the request was out.
+			if (!isOpen(tabId) || tab.executionId !== execId || editor.generation !== generation) return;
+			if (!data) {
+				tab.runLost =
+					response?.status === 404
+						? 'missing'
+						: response?.status === 403
+							? 'forbidden'
+							: 'unavailable';
+				tab.runStatus = '';
+				return;
+			}
+			tab.runLost = '';
+			tab.runStatus = runStatusOf(data.status);
+			if (tab.runStatus === 'queued' || tab.runStatus === 'running') {
+				executingTabs[tabId] = true;
+				attachRun(tab);
+			} else if (tabId === editor.activeId) {
+				attachRun(tab);
+			}
+		} finally {
+			delete restoring[tabId];
+		}
+	}
+
+	/** Loads a restored tab's run through its event stream (one snapshot, then it closes). */
+	function attachRun(tab: EditorTab) {
+		if (!tab.executionId || runs[tab.id]?.executionId === tab.executionId) return;
+		runs[tab.id] = initialRunState(tab.executionId);
+		connectWS(tab.executionId, tab);
+	}
+
+	// A restored run that finished is attached when its tab is shown.
+	$effect(() => {
+		const tab = activeTab;
+		const wid = workspaceId;
+		if (!tab?.executionId || tab.runLost || !wid || runs[tab.id]?.executionId === tab.executionId)
+			return;
+		void untrack(() => restoreRun(tab.id, wid, editor.generation));
+	});
+
+	function dismissLostRun() {
+		editor.clearExecution(activeTab.id);
+	}
+
+	function retryLostRun() {
+		const tab = activeTab;
+		tab.runLost = '';
+		void restoreRun(tab.id, workspaceId, editor.generation);
+	}
+
+	/** The SQL of the tab is no longer the SQL its run started from (#1205). */
+	const staleRun = $derived(
+		!!activeTab.executionId &&
+			!!activeTab.runSqlHash &&
+			hashText(activeTab.sql) !== activeTab.runSqlHash
+	);
+
+	// ── Tab strip (#1206) ────────────────────────────────────────────────
+	function tabStateLabel(tab: EditorTab): string {
+		switch (tab.runStatus) {
+			case 'queued':
+				return m.components_queryeditor_tab_queued();
+			case 'running':
+				return m.components_queryeditor_tab_running();
+			case 'finished':
+				return m.components_queryeditor_tab_finished();
+			case 'failed':
+				return m.components_queryeditor_tab_failed();
+			case 'cancelled':
+				return m.components_queryeditor_tab_cancelled();
+			default:
+				return '';
+		}
+	}
+
+	/** What a screen reader hears for a tab: its name, then its run and its edits. */
+	function tabAccessibleName(tab: EditorTab): string {
+		return [tab.name, tabStateLabel(tab), tab.dirty ? m.components_queryeditor_tab_unsaved() : '']
+			.filter(Boolean)
+			.join(', ');
+	}
+
+	let renameOpen = $state(false);
+	let renameTarget = $state<string | null>(null);
+	let renameValue = $state('');
+	let renameError = $state('');
+	const renameTab = $derived(editor.tabs.find((tab) => tab.id === renameTarget) ?? null);
+
+	function openRename(tab: EditorTab) {
+		flushSql();
+		renameTarget = tab.id;
+		renameValue = tab.name;
+		renameError = '';
+		renameOpen = true;
+	}
+
+	function commitRename() {
+		if (!renameTarget) return;
+		if (!editor.renameTab(renameTarget, renameValue)) {
+			renameError = m.components_queryeditor_tab_name_required();
+			return;
+		}
+		renameOpen = false;
+	}
+
+	// A tab moves where the user puts it; its run, results and edits stay with it
+	// because they are keyed by the tab's id, not by its place in the strip.
+	function moveTab(id: string, toIndex: number) {
+		flushSql();
+		editor.moveTab(id, toIndex);
+	}
+
+	let draggedTab = $state<string | null>(null);
+	const tabButtons: Record<string, HTMLButtonElement | undefined> = {};
+
+	function onTabKeydown(event: KeyboardEvent, tab: EditorTab, index: number) {
+		const mod = event.ctrlKey || event.metaKey;
+		if (event.key === 'F2') {
+			event.preventDefault();
+			openRename(tab);
+			return;
+		}
+		if (mod && event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+			event.preventDefault();
+			moveTab(tab.id, index + (event.key === 'ArrowLeft' ? -1 : 1));
+			queueMicrotask(() => tabButtons[tab.id]?.focus());
+			return;
+		}
+		let target = -1;
+		if (event.key === 'ArrowLeft') target = (index - 1 + tabs.length) % tabs.length;
+		else if (event.key === 'ArrowRight') target = (index + 1) % tabs.length;
+		else if (event.key === 'Home') target = 0;
+		else if (event.key === 'End') target = tabs.length - 1;
+		if (target < 0 || event.altKey || mod) return;
+		event.preventDefault();
+		switchTab(target);
+		tabButtons[tabs[target].id]?.focus();
+	}
+
 	function connectWS(execId: string, tab: (typeof tabs)[number]) {
 		streams[tab.id]?.close();
 		const stream = subscribeExecution({
@@ -1307,6 +1500,11 @@
 					run?.executionId === execId ? run : initialRunState(execId),
 					event
 				);
+				// The strip shows where each tab's run stands, also in the background (#1206).
+				if (tab.executionId === execId) {
+					if (event.type === 'snapshot') tab.runStatus = runStatusOf(event.execution.status);
+					else if (event.type === 'execution_status') tab.runStatus = runStatusOf(event.status);
+				}
 				if (event.type === 'statement_status' || event.type === 'snapshot') {
 					void placeMark(tab.id, execId);
 				}
@@ -1360,7 +1558,8 @@
 			tab.errorMsg = '';
 			tab.statusText = m.components_queryeditor_running();
 			clearMark(tab.id);
-			editor.setExecution(tab.id, data.id);
+			editor.setExecution(tab.id, data.id, hashText(rerunSql));
+			tab.runStatus = runStatusOf(data.status);
 			runs[tab.id] = initialRunState(data.id);
 			if (source) {
 				origins[tab.id] = { ...source, executionId: data.id };
@@ -1492,32 +1691,84 @@
 	<div
 		class="flex items-stretch bg-bg-toolbar pt-1.5 px-2 gap-0.5 border-b border-border shrink-0 overflow-x-auto"
 	>
-		{#each tabs as tab, i (tab.id)}
-			<div
-				class="flex items-center gap-0.5 rounded-t-md -mb-px border border-transparent border-b-0 transition-colors duration-150
-				{i === activeIdx ? 'bg-bg-panel border-border' : 'hover:bg-border/50'}"
-			>
-				<button
-					type="button"
-					class="flex items-center py-1.5 pl-3.5 pr-1.5 text-xs cursor-pointer {i === activeIdx
-						? 'text-primary font-semibold'
-						: 'text-text-muted'}"
-					onclick={() => switchTab(i)}
+		<!-- Tab semantics (#1206): arrows move between tabs, F2 renames, Ctrl/⌘+Shift+←/→
+		     moves the tab. The close button sits beside the tab, not inside it. -->
+		<div
+			role="tablist"
+			aria-label={m.components_queryeditor_tabs()}
+			class="flex items-stretch gap-0.5"
+		>
+			{#each tabs as tab, i (tab.id)}
+				<div
+					role="presentation"
+					draggable="true"
+					ondragstart={(event) => {
+						draggedTab = tab.id;
+						event.dataTransfer?.setData('text/plain', tab.id);
+					}}
+					ondragover={(event) => {
+						if (draggedTab && draggedTab !== tab.id) event.preventDefault();
+					}}
+					ondrop={(event) => {
+						event.preventDefault();
+						if (draggedTab) moveTab(draggedTab, i);
+						draggedTab = null;
+					}}
+					ondragend={() => (draggedTab = null)}
+					class="flex items-center gap-0.5 rounded-t-md -mb-px border border-transparent border-b-0 transition-colors duration-150
+				{i === activeIdx ? 'bg-bg-panel border-border' : 'hover:bg-border/50'}
+				{draggedTab === tab.id ? 'opacity-50' : ''}"
 				>
-					<span class="block max-w-[120px] overflow-hidden text-ellipsis whitespace-nowrap"
-						>{tab.name}</span
-					>
-				</button>
-				{#if tabs.length > 1}
 					<button
 						type="button"
-						aria-label={m.components_queryeditor_close_tab()}
-						class="mr-1.5 rounded-[3px] px-1 py-px text-sm text-text-muted hover:bg-border hover:text-text-main"
-						onclick={() => closeTab(i)}><XIcon class="h-3 w-3" /></button
+						role="tab"
+						bind:this={tabButtons[tab.id]}
+						aria-selected={i === activeIdx}
+						aria-label={tabAccessibleName(tab)}
+						tabindex={i === activeIdx ? 0 : -1}
+						title={tab.name}
+						class="flex items-center gap-1.5 py-1.5 pl-3.5 pr-1.5 text-xs cursor-pointer {i ===
+						activeIdx
+							? 'text-primary font-semibold'
+							: 'text-text-muted'}"
+						onclick={() => switchTab(i)}
+						ondblclick={() => openRename(tab)}
+						onkeydown={(event) => onTabKeydown(event, tab, i)}
 					>
-				{/if}
-			</div>
-		{/each}
+						<!-- The run's state is a shape and a word, never color alone. -->
+						{#if tab.runStatus === 'running'}
+							<LoaderCircleIcon
+								class="h-3 w-3 shrink-0 motion-safe:animate-spin"
+								aria-hidden="true"
+							/>
+						{:else if tab.runStatus === 'queued'}
+							<ClockIcon class="h-3 w-3 shrink-0" aria-hidden="true" />
+						{:else if tab.runStatus === 'finished'}
+							<CircleCheckIcon class="h-3 w-3 shrink-0 text-success" aria-hidden="true" />
+						{:else if tab.runStatus === 'failed'}
+							<CircleXIcon class="h-3 w-3 shrink-0 text-danger" aria-hidden="true" />
+						{:else if tab.runStatus === 'cancelled'}
+							<BanIcon class="h-3 w-3 shrink-0" aria-hidden="true" />
+						{/if}
+						<span class="block max-w-[120px] overflow-hidden text-ellipsis whitespace-nowrap"
+							>{tab.name}</span
+						>
+						{#if tab.dirty}
+							<span aria-hidden="true" class="shrink-0 text-[10px] leading-none">●</span>
+						{/if}
+					</button>
+					{#if tabs.length > 1}
+						<button
+							type="button"
+							aria-label={m.components_queryeditor_close_tab()}
+							tabindex={i === activeIdx ? 0 : -1}
+							class="mr-1.5 rounded-[3px] px-1 py-px text-sm text-text-muted hover:bg-border hover:text-text-main"
+							onclick={() => closeTab(i)}><XIcon class="h-3 w-3" /></button
+						>
+					{/if}
+				</div>
+			{/each}
+		</div>
 		<button
 			class="flex items-center justify-center w-8 text-lg text-text-muted cursor-pointer shrink-0 bg-none border-none hover:text-primary"
 			aria-label={m.components_queryeditor_new_tab()}
@@ -1721,9 +1972,39 @@
 		{#if activeTab.errorMsg}<span class="text-red-600">{activeTab.errorMsg}</span>{/if}
 	</div>
 
-	{#if activeTab.executionId && runState}
+	{#if activeTab.executionId && activeTab.runLost}
 		<SplitHandle bind:value={resultsPct} container={() => rootEl} />
 		<div class="flex shrink-0 flex-col" style:height="{resultsPct}%" data-testid="results-area">
+			{#if activeTab.runLost === 'unavailable'}
+				<ErrorState
+					title={m.components_queryeditor_last_run_not_loaded()}
+					message={m.components_queryeditor_last_run_not_loaded_hint()}
+					onretry={retryLostRun}
+				/>
+			{:else}
+				<EmptyState
+					title={activeTab.runLost === 'forbidden'
+						? m.components_queryeditor_last_run_forbidden()
+						: m.components_queryeditor_last_run_missing()}
+					description={activeTab.runLost === 'forbidden'
+						? m.components_queryeditor_last_run_forbidden_hint()
+						: m.components_queryeditor_last_run_missing_hint()}
+				>
+					<Button size="sm" onclick={dismissLostRun}>{m.components_queryeditor_dismiss()}</Button>
+				</EmptyState>
+			{/if}
+		</div>
+	{:else if activeTab.executionId && runState}
+		<SplitHandle bind:value={resultsPct} container={() => rootEl} />
+		<div class="flex shrink-0 flex-col" style:height="{resultsPct}%" data-testid="results-area">
+			{#if staleRun}
+				<p
+					role="status"
+					class="border-b border-amber-200 bg-amber-50 px-3.5 py-1.5 text-[11px] text-amber-900 dark:border-[#4d3600] dark:bg-[#241a06] dark:text-amber-300"
+				>
+					{m.components_queryeditor_results_earlier_version()}
+				</p>
+			{/if}
 			<RunPanel
 				state={runState}
 				{executing}
@@ -1756,6 +2037,35 @@
 			<ExecutionDetails {workspaceId} executionId={activeTab.executionId} />
 		</Drawer>
 	{/if}
+
+	<Modal bind:open={renameOpen} title={m.components_queryeditor_rename_tab()}>
+		<form
+			class="flex flex-col gap-3"
+			onsubmit={(event) => {
+				event.preventDefault();
+				commitRename();
+			}}
+		>
+			<Input
+				label={m.components_queryeditor_tab_name()}
+				bind:value={renameValue}
+				error={renameError}
+				oninput={() => (renameError = '')}
+			/>
+			{#if renameTab?.savedRef}
+				<p class="text-[12px] text-text-muted">
+					{m.components_queryeditor_rename_saved_note()}
+				</p>
+			{/if}
+		</form>
+		{#snippet footer()}
+			<div class="flex justify-end gap-2">
+				<Button onclick={() => (renameOpen = false)}>{m.common_cancel()}</Button>
+				<Button variant="primary" onclick={commitRename}>{m.components_queryeditor_rename()}</Button
+				>
+			</div>
+		{/snippet}
+	</Modal>
 
 	<ConvertSqlDialog
 		bind:open={convertOpen}
