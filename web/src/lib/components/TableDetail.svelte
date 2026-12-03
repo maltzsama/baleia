@@ -1,11 +1,9 @@
 <script lang="ts">
 	import { m } from '$lib/paraglide/messages';
-	import { apiErrorMessage, apiFetch, client } from '$lib/api/client';
+	import { apiErrorMessage } from '$lib/api/client';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { editor } from '$lib/stores/editor.svelte';
 	import { toasts } from '$lib/ui/toast.svelte';
-	import { poll } from '$lib/util/poll';
-	import { columnMeta, formatCell, type ColumnMeta } from '$lib/results/format';
 	import { canOpenInBI } from '$lib/ui/patterns/kindIcon';
 	import { loadTable, type MetadataTableDetail, type TableRef } from '$lib/metadata/client';
 	import { unsupportedReason } from '$lib/metadata/unsupported';
@@ -14,17 +12,42 @@
 	import EmptyState from '$lib/ui/EmptyState.svelte';
 	import ErrorState from '$lib/ui/ErrorState.svelte';
 	import Loader from '$lib/ui/Skeleton.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
+	import Tabs from '$lib/ui/Tabs.svelte';
 	import MarkdownView from '$lib/ui/patterns/MarkdownView.svelte';
 	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
 	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
 	import DocEditor from '$lib/semantic/DocEditor.svelte';
 	import DocumentColumns from '$lib/semantic/DocumentColumns.svelte';
 	import LineageGraph from './LineageGraph.svelte';
+	import TablePreview from '$lib/table/TablePreview.svelte';
+	import TableQueries from '$lib/table/TableQueries.svelte';
+	import TableHealthPanel from '$lib/table/TableHealthPanel.svelte';
+	import { resolveTab, tableTabs, type TableTab } from '$lib/table/tabs';
 	import type { SemanticDoc } from '$lib/semantic/docs';
 	import BIConnectionDialog from '$lib/bi/BIConnectionDialog.svelte';
 
-	let { table, focusColumn = '' }: { table: TableRef | null; focusColumn?: string } = $props();
+	// `tab` is the section the URL names (the data explorer); without it the
+	// section is kept here (the workbench inspector). A link to a column opens
+	// Columns when it names no section (#1210).
+	let {
+		table,
+		focusColumn = '',
+		tab,
+		ontabchange
+	}: {
+		table: TableRef | null;
+		focusColumn?: string;
+		tab?: string;
+		ontabchange?: (tab: TableTab) => void;
+	} = $props();
+
+	let localTab = $state<string | null>(null);
+	const activeTab = $derived(resolveTab(tab !== undefined ? tab : localTab, focusColumn));
+
+	function selectTab(id: string) {
+		localTab = id;
+		ontabchange?.(id as TableTab);
+	}
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 
@@ -107,6 +130,8 @@
 	let focusedFor = '';
 	$effect(() => {
 		const name = focusColumn;
+		// The rows exist only while Columns is the open section.
+		if (activeTab !== 'columns') return;
 		const loadedName = detail?.columns.some((column) => column.name === name) ? name : '';
 		if (!loadedName || !detail) return;
 		const key = `${detail.id}:${loadedName}`;
@@ -144,104 +169,6 @@
 		if (!detailCurrent || !detail?.qualified_name) return;
 		editor.insert(detail.qualified_name);
 		toasts.success(m.components_tabledetail_inserted_into_the_editor());
-	}
-
-	// ── Preview ──────────────────────────────────────────────────────────
-	let previewOpen = $state(false);
-	let previewLoading = $state(false);
-	let previewError = $state('');
-	// The preview formats cells like the result grid: one set of rules from the
-	// Arrow schema (#1199).
-	let previewColumns = $state.raw<ColumnMeta[]>([]);
-	let previewRows = $state.raw<unknown[][]>([]);
-	let previewRun = 0;
-	let stopPreviewPoll: (() => void) | undefined;
-
-	async function runPreview() {
-		if (!detailCurrent || !detail?.preview_sql || !table) return;
-		const runId = ++previewRun;
-		previewOpen = true;
-		previewLoading = true;
-		previewError = '';
-		previewColumns = [];
-		previewRows = [];
-		try {
-			const { data, error: startError } = await client.POST('/workspaces/{id}/executions', {
-				params: { path: { id: workspaceId } },
-				body: {
-					workspace_id: workspaceId,
-					sql: detail.preview_sql,
-					target: detail.binding_id ? { binding_id: detail.binding_id } : undefined
-				}
-			});
-			if (startError || !data)
-				throw new Error(
-					apiErrorMessage(startError, m.components_tabledetail_could_not_start_the_preview())
-				);
-
-			const executionId = data.id;
-			if (runId !== previewRun) return;
-			const controller = poll(
-				async () => {
-					const { data: execution } = await client.GET(
-						'/workspaces/{id}/executions/{execution_id}',
-						{ params: { path: { id: workspaceId, execution_id: executionId } } }
-					);
-					return execution;
-				},
-				{
-					until: (execution) =>
-						!!execution && ['finished', 'failed', 'cancelled'].includes(execution.status),
-					intervals: [400, 800, 1500, 2500]
-				}
-			);
-			stopPreviewPoll = controller.stop;
-			const execution = await controller.done;
-			if (runId !== previewRun) return;
-			if (!execution || typeof execution === 'string') {
-				throw new Error(m.components_tabledetail_the_preview_did_not_finish_in_time());
-			}
-			if (execution.status !== 'finished') {
-				throw new Error(
-					execution.status === 'cancelled'
-						? m.components_tabledetail_preview_cancelled()
-						: m.components_tabledetail_preview_failed()
-				);
-			}
-
-			const response = await apiFetch(
-				`/workspaces/${workspaceId}/executions/${executionId}/results`
-			);
-			if (!response.ok) throw new Error(`Could not load the preview (${response.status})`);
-			const buffer = await response.arrayBuffer();
-			if (buffer.byteLength === 0) {
-				previewColumns = [];
-				previewRows = [];
-				return;
-			}
-			const { tableFromIPC } = await import('apache-arrow/ipc/serialization');
-			const decoded = tableFromIPC(new Uint8Array(buffer));
-			const columns = decoded.schema.fields.map(columnMeta);
-			const vectors = columns.map((_, index) => decoded.getChildAt(index));
-			previewColumns = columns;
-			previewRows = Array.from({ length: Math.min(decoded.numRows, 100) }, (_, row) =>
-				vectors.map((vector) => vector?.get(row) ?? null)
-			);
-		} catch (e) {
-			previewError = apiErrorMessage(e);
-		} finally {
-			if (runId === previewRun) {
-				stopPreviewPoll = undefined;
-				previewLoading = false;
-			}
-		}
-	}
-
-	function closePreview() {
-		previewRun += 1;
-		stopPreviewPoll?.();
-		stopPreviewPoll = undefined;
-		previewLoading = false;
 	}
 
 	function typeClass(type: string): string {
@@ -324,12 +251,6 @@
 				<Button
 					variant="secondary"
 					size="sm"
-					disabled={!detailCurrent || !detail.preview_sql}
-					onclick={runPreview}>{m.components_tabledetail_preview_2()}</Button
-				>
-				<Button
-					variant="secondary"
-					size="sm"
 					disabled={!detailCurrent || !detail.qualified_name}
 					onclick={insertName}>{m.components_tabledetail_insert_name()}</Button
 				>
@@ -364,156 +285,208 @@
 			{/if}
 		</div>
 
-		<div class="flex-1 overflow-y-auto">
-			<div class="border-b border-border px-4 py-3">
-				<div class="mb-2 flex items-center justify-between gap-2">
-					<div class="flex items-center gap-1.5">
-						<p class="text-[10px] font-bold uppercase tracking-wide text-text-muted">
-							{m.components_tabledetail_about()}
-						</p>
-						{#if detail.doc?.certified}<Badge tone="success"
-								>{m.components_tabledetail_certified()}</Badge
-							>{/if}
-					</div>
-					<Button
-						size="sm"
-						onclick={() => {
-							docColumn = null;
-							docForEdit = detail?.doc ?? null;
-							docEditorOpen = true;
-						}}
-					>
-						{m.components_tabledetail_edit()}
-					</Button>
-				</div>
-				{#if detail.doc?.description}
-					<MarkdownView source={detail.doc.description} />
-				{:else if !detail.comment?.trim()}
-					<p class="text-[11px] text-text-muted">{m.components_tabledetail_no_description_yet()}</p>
-				{/if}
-				<!-- The source's own comment is plain text, never HTML, and a Baleia
-				     description neither hides nor replaces it (#1201). -->
-				{#if detail.comment?.trim()}
-					<div class="mt-2" data-testid="source-comment">
-						<p class="text-[10px] font-semibold uppercase tracking-wide text-text-muted">
-							{m.components_tabledetail_source_comment()}
-						</p>
-						<p class="mt-0.5 whitespace-pre-line text-[12px]">{detail.comment}</p>
-					</div>
-				{/if}
-				{#if detail.doc?.tags?.length}
-					<div class="mt-2 flex flex-wrap gap-1">
-						{#each detail.doc.tags as tag (tag)}
-							<Badge tone="info">{tag}</Badge>
-						{/each}
-					</div>
-				{/if}
-			</div>
+		<div class="shrink-0 px-4">
+			<Tabs
+				tabs={tableTabs()}
+				active={activeTab}
+				onchange={selectTab}
+				idPrefix="table-"
+				label={m.tabledetail_tabs_label()}
+				compact
+			/>
+		</div>
 
-			<div class="px-3 py-2">
-				<div class="mb-2 flex items-center gap-2 px-1">
-					<p class="text-[10px] font-bold uppercase tracking-wide text-text-muted">
-						{m.components_tabledetail_columns()}
-						<span class="font-normal">({detail.columns.length})</span>
-					</p>
-					<input
-						type="text"
-						placeholder={m.components_tabledetail_filter_columns()}
-						aria-label={m.components_tabledetail_filter_columns_2()}
-						bind:value={colSearch}
-						class="ml-auto w-40 rounded border border-border bg-bg-panel px-2 py-1 text-[11px] outline-none focus:border-primary"
-					/>
-					<Button size="sm" onclick={() => (columnsOpen = true)}
-						>{m.components_tabledetail_document_columns()}</Button
-					>
-				</div>
-
-				{#if filteredColumns.length === 0}
-					<EmptyState
-						title={m.components_tabledetail_no_columns()}
-						description={m.components_tabledetail_this_table_has_no_columns_in()}
-					/>
-				{:else}
-					{#each filteredColumns as column (column.ordinal)}
-						<div
-							class="border-b border-border last:border-b-0 {focusColumn === column.name
-								? 'bg-primary/10'
-								: ''}"
-							data-column={column.name}
-						>
-							<button
-								class="flex w-full flex-col gap-1 px-1 py-2 text-left hover:bg-slate-50 dark:hover:bg-[#1c2128]"
-								onclick={() => (expandedCol = expandedCol === column.name ? null : column.name)}
-							>
-								<div class="flex items-center gap-1.5">
-									<span
-										class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap font-mono text-xs font-semibold"
-										>{column.name}</span
-									>
-									{#if column.nullable === false}
-										<Badge tone="neutral">{m.components_tabledetail_not_null()}</Badge>
-									{/if}
-									<span
-										class="type-chip inline-flex shrink-0 items-center rounded border border-transparent px-1.5 py-px font-mono text-[10px] font-semibold {typeClass(
-											column.display_type || column.native_type
-										)}"
-									>
-										{column.display_type || column.native_type}
-									</span>
-								</div>
-								{#if column.comment}
-									<span class="text-[11px] text-text-muted">{column.comment}</span>
-								{/if}
-							</button>
-							{#if expandedCol === column.name}
-								<div class="px-1 pb-2">
-									{#if column.doc?.description}
-										<MarkdownView source={column.doc.description} />
-									{:else}
-										<p class="text-[11px] text-text-muted">
-											{m.components_tabledetail_no_description_yet()}
-										</p>
-									{/if}
-									<div class="mt-1 flex items-center gap-2">
-										{#if column.doc?.certified}<Badge tone="success"
-												>{m.components_tabledetail_certified()}</Badge
-											>{/if}
-										<Button
-											size="sm"
-											onclick={() => {
-												docColumn = column.name;
-												docForEdit = column.doc ?? null;
-												docEditorOpen = true;
-											}}
-										>
-											{m.components_tabledetail_edit_doc()}
-										</Button>
-									</div>
-								</div>
-							{/if}
+		<div
+			class="flex-1 overflow-y-auto"
+			role="tabpanel"
+			id="table-panel-{activeTab}"
+			aria-labelledby="table-tab-{activeTab}"
+			tabindex="0"
+		>
+			{#if activeTab === 'overview'}
+				<div class="border-b border-border px-4 py-3">
+					<div class="mb-2 flex items-center justify-between gap-2">
+						<div class="flex items-center gap-1.5">
+							<p class="text-[10px] font-bold uppercase tracking-wide text-text-muted">
+								{m.components_tabledetail_about()}
+							</p>
+							{#if detail.doc?.certified}<Badge tone="success"
+									>{m.components_tabledetail_certified()}</Badge
+								>{/if}
 						</div>
-					{/each}
-				{/if}
-			</div>
+						<Button
+							size="sm"
+							onclick={() => {
+								docColumn = null;
+								docForEdit = detail?.doc ?? null;
+								docEditorOpen = true;
+							}}
+						>
+							{m.components_tabledetail_edit()}
+						</Button>
+					</div>
+					{#if detail.doc?.description}
+						<MarkdownView source={detail.doc.description} />
+					{:else if !detail.comment?.trim()}
+						<p class="text-[11px] text-text-muted">
+							{m.components_tabledetail_no_description_yet()}
+						</p>
+					{/if}
+					<!-- The source's own comment is plain text, never HTML, and a Baleia
+				     description neither hides nor replaces it (#1201). -->
+					{#if detail.comment?.trim()}
+						<div class="mt-2" data-testid="source-comment">
+							<p class="text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+								{m.components_tabledetail_source_comment()}
+							</p>
+							<p class="mt-0.5 whitespace-pre-line text-[12px]">{detail.comment}</p>
+						</div>
+					{/if}
+					{#if detail.doc?.tags?.length}
+						<div class="mt-2 flex flex-wrap gap-1">
+							{#each detail.doc.tags as tag (tag)}
+								<Badge tone="info">{tag}</Badge>
+							{/each}
+						</div>
+					{/if}
+				</div>
 
-			{#if Object.keys(detail.properties).length > 0}
-				<div class="border-t border-border px-4 py-3">
+				<div class="border-b border-border px-4 py-3">
 					<p class="mb-2 text-[10px] font-bold uppercase tracking-wide text-text-muted">
-						{m.components_tabledetail_properties()}
+						{m.tabledetail_freshness()}
 					</p>
-					<dl class="grid grid-cols-[minmax(90px,auto)_1fr] gap-x-3 gap-y-1 text-[12px]">
-						{#each Object.entries(detail.properties) as [key, value] (key)}
-							<dt class="text-text-muted">{key}</dt>
-							<dd class="break-all font-mono">{value}</dd>
-						{/each}
+					<dl class="grid grid-cols-[minmax(120px,auto)_1fr] gap-x-3 gap-y-1 text-[12px]">
+						<dt class="text-text-muted">{m.tabledetail_metadata_synced()}</dt>
+						<dd>
+							{#if detail.freshness.metadata_synced_at}
+								<RelativeTime at={detail.freshness.metadata_synced_at} />
+							{:else}
+								{m.components_tabledetail_never_synced()}
+							{/if}
+						</dd>
+						<dt class="text-text-muted">{m.tabledetail_last_changed()}</dt>
+						<dd>
+							{#if detail.last_changed_at}
+								<RelativeTime at={detail.last_changed_at} />
+							{:else}
+								{m.tabledetail_no_change_recorded()}
+							{/if}
+						</dd>
 					</dl>
 				</div>
-			{/if}
+				{#if Object.keys(detail.properties).length > 0}
+					<div class="px-4 py-3">
+						<p class="mb-2 text-[10px] font-bold uppercase tracking-wide text-text-muted">
+							{m.components_tabledetail_properties()}
+						</p>
+						<dl class="grid grid-cols-[minmax(90px,auto)_1fr] gap-x-3 gap-y-1 text-[12px]">
+							{#each Object.entries(detail.properties) as [key, value] (key)}
+								<dt class="text-text-muted">{key}</dt>
+								<dd class="break-all font-mono">{value}</dd>
+							{/each}
+						</dl>
+					</div>
+				{/if}
+			{:else if activeTab === 'columns'}
+				<div class="px-3 py-2">
+					<div class="mb-2 flex items-center gap-2 px-1">
+						<p class="text-[10px] font-bold uppercase tracking-wide text-text-muted">
+							{m.components_tabledetail_columns()}
+							<span class="font-normal">({detail.columns.length})</span>
+						</p>
+						<input
+							type="text"
+							placeholder={m.components_tabledetail_filter_columns()}
+							aria-label={m.components_tabledetail_filter_columns_2()}
+							bind:value={colSearch}
+							class="ml-auto w-40 rounded border border-border bg-bg-panel px-2 py-1 text-[11px] outline-none focus:border-primary"
+						/>
+						<Button size="sm" onclick={() => (columnsOpen = true)}
+							>{m.components_tabledetail_document_columns()}</Button
+						>
+					</div>
 
-			{#if table}
-				<div class="border-t border-border px-4 py-3">
-					<LineageGraph {workspaceId} node={`table:${table.tableId}`} direction="up" />
+					{#if filteredColumns.length === 0}
+						<EmptyState
+							title={m.components_tabledetail_no_columns()}
+							description={m.components_tabledetail_this_table_has_no_columns_in()}
+						/>
+					{:else}
+						{#each filteredColumns as column (column.ordinal)}
+							<div
+								class="border-b border-border last:border-b-0 {focusColumn === column.name
+									? 'bg-primary/10'
+									: ''}"
+								data-column={column.name}
+							>
+								<button
+									class="flex w-full flex-col gap-1 px-1 py-2 text-left hover:bg-slate-50 dark:hover:bg-[#1c2128]"
+									onclick={() => (expandedCol = expandedCol === column.name ? null : column.name)}
+								>
+									<div class="flex items-center gap-1.5">
+										<span
+											class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap font-mono text-xs font-semibold"
+											>{column.name}</span
+										>
+										{#if column.nullable === false}
+											<Badge tone="neutral">{m.components_tabledetail_not_null()}</Badge>
+										{/if}
+										<span
+											class="type-chip inline-flex shrink-0 items-center rounded border border-transparent px-1.5 py-px font-mono text-[10px] font-semibold {typeClass(
+												column.display_type || column.native_type
+											)}"
+										>
+											{column.display_type || column.native_type}
+										</span>
+									</div>
+									{#if column.comment}
+										<span class="text-[11px] text-text-muted">{column.comment}</span>
+									{/if}
+								</button>
+								{#if expandedCol === column.name}
+									<div class="px-1 pb-2">
+										{#if column.doc?.description}
+											<MarkdownView source={column.doc.description} />
+										{:else}
+											<p class="text-[11px] text-text-muted">
+												{m.components_tabledetail_no_description_yet()}
+											</p>
+										{/if}
+										<div class="mt-1 flex items-center gap-2">
+											{#if column.doc?.certified}<Badge tone="success"
+													>{m.components_tabledetail_certified()}</Badge
+												>{/if}
+											<Button
+												size="sm"
+												onclick={() => {
+													docColumn = column.name;
+													docForEdit = column.doc ?? null;
+													docEditorOpen = true;
+												}}
+											>
+												{m.components_tabledetail_edit_doc()}
+											</Button>
+										</div>
+									</div>
+								{/if}
+							</div>
+						{/each}
+					{/if}
 				</div>
+			{:else if activeTab === 'preview'}
+				<TablePreview {workspaceId} {detail} current={detailCurrent} />
+			{:else if activeTab === 'queries'}
+				<TableQueries {workspaceId} tableId={detail.id} />
+			{:else if activeTab === 'lineage'}
+				<div class="px-4 py-3">
+					<LineageGraph {workspaceId} node={`table:${detail.id}`} direction="up" />
+				</div>
+			{:else if activeTab === 'health'}
+				<TableHealthPanel
+					catalogId={detail.catalog_id}
+					namespace={detail.namespace}
+					name={detail.name}
+				/>
 			{/if}
 		</div>
 	{/if}
@@ -538,63 +511,6 @@
 		onSaved={() => (retryTick += 1)}
 	/>
 {/if}
-
-<Modal
-	bind:open={previewOpen}
-	title={`${m.components_tabledetail_preview()} ${detail?.name ?? ''}`}
-	size="lg"
-	onclose={closePreview}
->
-	{#if previewLoading}
-		<div class="space-y-2" aria-label={m.components_tabledetail_running_preview()}>
-			<Loader class="h-4 w-2/3" />
-			<Loader class="h-4 w-3/4" />
-			<Loader class="h-4 w-1/2" />
-		</div>
-	{:else if previewError}
-		<ErrorState
-			title={m.components_tabledetail_preview_failed()}
-			message={previewError}
-			onretry={runPreview}
-		/>
-	{:else if previewColumns.length === 0}
-		<EmptyState
-			title={m.components_tabledetail_no_rows()}
-			description={m.components_tabledetail_the_preview_returned_no_rows()}
-		/>
-	{:else}
-		<table class="w-full border-separate border-spacing-0 text-left text-xs">
-			<thead>
-				<tr>
-					{#each previewColumns as column, columnIndex (columnIndex)}
-						<th
-							class="sticky top-0 border-b border-border bg-bg-toolbar px-3 py-2 text-[11px] font-semibold uppercase text-text-muted"
-							>{column.name}</th
-						>
-					{/each}
-				</tr>
-			</thead>
-			<tbody>
-				{#each previewRows as row, index (index)}
-					<tr class="hover:[&>td]:bg-bg-toolbar">
-						{#each row as cell, cellIndex (cellIndex)}
-							{@const display = formatCell(cell, previewColumns[cellIndex])}
-							<td
-								class="whitespace-nowrap border-b border-border px-3 py-1.5 font-mono {display.align ===
-								'right'
-									? 'text-right'
-									: ''} {display.null ? 'italic text-text-muted' : ''}"
-								title={display.text}
-							>
-								{display.text}
-							</td>
-						{/each}
-					</tr>
-				{/each}
-			</tbody>
-		</table>
-	{/if}
-</Modal>
 
 {#if biOpen && table && selectedBinding && detail}
 	<BIConnectionDialog
