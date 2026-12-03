@@ -5551,7 +5551,9 @@ type UpdateBindingRequest struct {
 
 // UpdateCatalogConnectionRequest Partial update. `config` keys are merged into the stored values (an empty string clears an optional field). `credentials` keys replace the stored secrets they name; secrets that are absent are kept. The result is validated like a create.
 type UpdateCatalogConnectionRequest struct {
-	Config      *map[string]string      `json:"config,omitempty"`
+	Config *map[string]string `json:"config,omitempty"`
+
+	// Credentials Secret values by field name; an empty value keeps the stored one
 	Credentials *map[string]interface{} `json:"credentials,omitempty"`
 
 	// CredentialsReadOnly The administrator asserts these credentials cannot modify data (#11/#13/#59)

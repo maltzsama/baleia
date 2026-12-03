@@ -2155,7 +2155,10 @@ components:
         config:
           type: object
           additionalProperties: { type: string }
-        credentials: { type: object }
+        credentials:
+          type: object
+          additionalProperties: true
+          description: "Secret values by field name; an empty value keeps the stored one"
         credentials_read_only:
           { type: boolean, description: "The administrator asserts these credentials cannot modify data (#11/#13/#59)" }
 

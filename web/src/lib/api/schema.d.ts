@@ -5686,7 +5686,10 @@ export interface components {
             config?: {
                 [key: string]: string;
             };
-            credentials?: Record<string, never>;
+            /** @description Secret values by field name; an empty value keeps the stored one */
+            credentials?: {
+                [key: string]: unknown;
+            };
             /** @description The administrator asserts these credentials cannot modify data (#11/#13/#59) */
             credentials_read_only?: boolean;
         };
