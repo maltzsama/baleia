@@ -75,9 +75,30 @@ export function parseHistoryFilters(url: URL): HistoryFilters {
 	};
 }
 
-/** A datetime-local value that parses, or ''. */
+const LOCAL_DATETIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
+
+/**
+ * A bound that is a real moment, or null. A datetime-local value is checked field
+ * by field, since `new Date` would move an impossible day (February 30) to the
+ * next month instead of rejecting it. Anything else must at least parse.
+ */
 function validInstant(value: string): Date | null {
 	if (!value) return null;
+	const local = LOCAL_DATETIME.exec(value);
+	if (local) {
+		const [year, month, day, hour, minute, second] = local
+			.slice(1)
+			.map((part) => Number(part ?? 0));
+		const date = new Date(year, month - 1, day, hour, minute, second);
+		const same =
+			date.getFullYear() === year &&
+			date.getMonth() === month - 1 &&
+			date.getDate() === day &&
+			date.getHours() === hour &&
+			date.getMinutes() === minute &&
+			date.getSeconds() === second;
+		return same ? date : null;
+	}
 	const date = new Date(value);
 	return Number.isNaN(date.getTime()) ? null : date;
 }
@@ -119,8 +140,9 @@ export function activeFilterKeys(filters: HistoryFilters): (keyof HistoryFilters
 	if (filters.catalog) keys.push('catalog');
 	if (filters.range && filters.range !== 'custom') keys.push('range');
 	if (filters.range === 'custom' || !filters.range) {
-		if (filters.from) keys.push('from');
-		if (filters.to) keys.push('to');
+		// Only a bound that counts is shown as one: an ignored date filters nothing.
+		if (validInstant(filters.from)) keys.push('from');
+		if (validInstant(filters.to)) keys.push('to');
 	}
 	if (filters.q) keys.push('q');
 	return keys;

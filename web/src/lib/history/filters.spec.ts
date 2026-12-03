@@ -92,6 +92,32 @@ describe('history filters', () => {
 		expect(query.to).toBeUndefined();
 	});
 
+	it.each([
+		'2026-02-30T10:00',
+		'2026-04-31T10:00',
+		'2026-10-01T25:00',
+		'2026-13-01T10:00',
+		'garbage'
+	])('ignores %s as a bound, and does not list it as a filter', (value) => {
+		const set = filters({ range: 'custom', from: value, to: value });
+		const query = historyQuery(set);
+		expect(query.from).toBeUndefined();
+		expect(query.to).toBeUndefined();
+		expect(activeFilterKeys(set)).toEqual([]);
+	});
+
+	it('accepts real dates, a leap day and seconds included', () => {
+		expect(historyQuery(filters({ from: '2028-02-29T10:00' })).from).toBe(
+			new Date(2028, 1, 29, 10, 0).toISOString()
+		);
+		expect(historyQuery(filters({ from: '2026-10-01T10:00:30' })).from).toBe(
+			new Date(2026, 9, 1, 10, 0, 30).toISOString()
+		);
+		expect(activeFilterKeys(filters({ range: 'custom', from: '2028-02-29T10:00' }))).toEqual([
+			'from'
+		]);
+	});
+
 	it('keeps the custom bounds for the custom range', () => {
 		const query = historyQuery(
 			filters({ range: 'custom', from: '2026-10-01T10:00', to: '2026-10-02T10:00' })
