@@ -1204,6 +1204,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/lookup/resources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find workspaces, teams, users, agents, engines and saved queries by name
+         * @description Admins only. For the pickers of the administration forms: the form keeps an id and the person picks by name. Without `ids` it searches, in name order, one page at a time (`q` matches the name, and a user's e-mail or a saved query's slug); with `ids` it returns the ones that exist, so a stored id can be shown by name and one that is gone can be told apart. `detail` tells similar names apart: a user's e-mail, the workspace of a saved query, the type of a workspace, the kind of an agent or engine.
+         */
+        get: operations["lookupResources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/audit/events.csv": {
         parameters: {
             query?: never;
@@ -5844,6 +5864,19 @@ export interface components {
             name: string;
             email?: string;
         };
+        /** @enum {string} */
+        LookupKind: "workspace" | "team" | "user" | "agent" | "engine" | "saved_query";
+        LookupItem: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description Tells similar names apart; empty for a kind that has none */
+            detail?: string;
+        };
+        LookupPage: {
+            data: components["schemas"]["LookupItem"][];
+            next_cursor?: string | null;
+        };
         AuditResolvedName: {
             name: string;
         };
@@ -10321,6 +10354,36 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    lookupResources: {
+        parameters: {
+            query: {
+                kind: components["schemas"]["LookupKind"];
+                q?: string;
+                /** @description Return exactly these (at most 50); no search, no paging */
+                ids?: string[];
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of results */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LookupPage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["UnprocessableEntity"];
         };
     };
     exportAuditCSV: {

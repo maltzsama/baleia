@@ -606,6 +606,7 @@ var operationAccess = map[string]access{
 	"ListAuditEvents":  checked("PrincipalFromContext", "IsAdmin"),
 	"ListAuditActions": {kind: kindAuthenticated, why: "static action vocabulary, no tenant data"},
 	"ResolveAudit":     checked("PrincipalFromContext", "Workspace", "Connection"),
+	"LookupResources":  {kind: kindAdmin, calls: adminRole},
 	"ExportAuditCSV":   checked("PrincipalFromContext", "IsAdmin"),
 	// Engine pages (#110).
 	"TestEngine":             checked("PrincipalFromContext", "Engine"),

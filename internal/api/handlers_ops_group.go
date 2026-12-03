@@ -7,6 +7,7 @@ import (
 
 	"github.com/maltzsama/baleia/internal/audit/trail"
 	"github.com/maltzsama/baleia/internal/db"
+	"github.com/maltzsama/baleia/internal/lookup"
 	"github.com/maltzsama/baleia/internal/monitoring"
 	"github.com/maltzsama/baleia/internal/ops/signals"
 	"github.com/maltzsama/baleia/internal/store/repo"
@@ -34,6 +35,8 @@ type OpsHandlers struct {
 	trail *trail.Service
 	// signals reads what the status page and the attention list show.
 	signals *signals.Service
+	// lookup finds resources by name for the administration pickers (#1257).
+	lookup *lookup.Service
 	// lineage reads the rows behind the broken-lineage attention item.
 	lineage lineageReads
 }
@@ -89,14 +92,16 @@ func newOpsHandlers(c *core, schema schemaVersioner) *OpsHandlers {
 	var monitorStore monitoring.Store = c.queries
 	var signalStore signals.Store = c.queries
 	var trailStore trail.Store = c.queries
+	var lookupStore lookup.Store = noLookup{}
 	if c.store != nil {
 		r := repo.New(c.store)
 		lineageStore = r
 		monitorStore = r
 		signalStore = r
 		trailStore = r
+		lookupStore = r
 	}
-	o := &OpsHandlers{core: c, schema: schema, engineStatus: managedEngines{c: c}, monitor: monitoring.New(monitorStore), trail: trail.New(trailStore), signals: signals.New(signalStore), lineage: lineageStore}
+	o := &OpsHandlers{core: c, schema: schema, engineStatus: managedEngines{c: c}, monitor: monitoring.New(monitorStore), trail: trail.New(trailStore), lookup: lookup.New(lookupStore), signals: signals.New(signalStore), lineage: lineageStore}
 	if c.temporalClient != nil {
 		o.schedules = temporalSchedules{client: c.temporalClient}
 	}
