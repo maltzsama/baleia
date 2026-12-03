@@ -3760,5 +3760,6 @@
 	"chart_desc": "Gráfico de {type} de {y} por {x}: {marks} marcas de {rows} linhas. Use a visualização em Tabela para ver todos os valores.",
 	"chart_data_caption": "Dados do gráfico",
 	"chart_legend": "Legenda",
-	"chart_load_failed_hint": "O gráfico não carregou. Verifique sua conexão e tente de novo."
+	"chart_load_failed_hint": "O gráfico não carregou. Verifique sua conexão e tente de novo.",
+	"chart_types_hidden": "Alguns tipos de gráfico não são oferecidos: eles precisam de uma coluna numérica ou de data para o eixo X além dos valores."
 }

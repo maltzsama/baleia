@@ -7,7 +7,10 @@
 	import { m } from '$lib/paraglide/messages';
 	import { plural } from '$lib/i18n/plural';
 	import type { ResultsStore } from '$lib/results/store.svelte';
+	import { UNLOADED } from '$lib/results/format';
 	import EmptyState from '$lib/ui/EmptyState.svelte';
+	import ErrorState from '$lib/ui/ErrorState.svelte';
+	import Skeleton from '$lib/ui/Skeleton.svelte';
 	import Select from '$lib/ui/Select.svelte';
 	import Button from '$lib/ui/Button.svelte';
 	import {
@@ -21,6 +24,8 @@
 		roleOf,
 		suggest,
 		validConfig,
+		normalize,
+		typeAvailable,
 		withType,
 		xRolesFor,
 		type Aggregate,
@@ -57,7 +62,7 @@
 
 	function update(next: Partial<ChartConfig>) {
 		if (!config) return;
-		chosen = { signature, config: { ...config, ...next } };
+		chosen = { signature, config: normalize({ ...config, ...next }) };
 	}
 
 	function setType(type: ChartType) {
@@ -65,8 +70,20 @@
 		chosen = { signature, config: withType(config, type, columns) };
 	}
 
+	// The rows are read from the store's first page, which the grid may have
+	// evicted or a new sort may be reloading: until it is in, the chart waits
+	// rather than counting unloaded rows as empty ones.
+	const ready = $derived(
+		store.rowCount === 0 || (!store.viewLoading && store.cell(0, 0) !== UNLOADED)
+	);
+	$effect(() => {
+		if (!ready && !store.loading && !store.viewLoading && !store.pageError) {
+			void store.ensurePage(0).catch(() => {});
+		}
+	});
+
 	const data = $derived(
-		config
+		config && ready
 			? prepare(columns, (row, column) => store.cell(row, column), store.rowCount, config, {
 					truncated
 				})
@@ -89,9 +106,13 @@
 		max: () => m.chart_agg_max()
 	};
 
+	// A type the columns cannot make is not offered, and the line under the
+	// controls says so, instead of picking it and falling back to another one.
+	const availableTypes = $derived(CHART_TYPES.filter((type) => typeAvailable(type, columns)));
 	const typeOptions = $derived(
-		CHART_TYPES.map((type) => ({ value: type, label: typeLabels[type]() }))
+		availableTypes.map((type) => ({ value: type, label: typeLabels[type]() }))
 	);
+	const typesHidden = $derived(availableTypes.length < CHART_TYPES.length);
 	const xOptions = $derived(
 		config
 			? columns.flatMap((column, index) =>
@@ -244,7 +265,22 @@
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col overflow-auto" data-testid="result-chart">
-	{#if !config || !data}
+	{#if store.viewError}
+		<ErrorState title={m.chart_load_failed()} message={store.viewError} />
+	{:else if !ready}
+		{#if store.pageError}
+			<ErrorState
+				title={m.chart_load_failed()}
+				message={store.pageError}
+				onretry={() => void store.ensurePage(0).catch(() => {})}
+			/>
+		{:else}
+			<div class="space-y-2 p-4" aria-label={m.chart_loading()}>
+				<Skeleton class="h-4 w-1/3" />
+				<Skeleton class="h-4 w-2/3" />
+			</div>
+		{/if}
+	{:else if !config || !data}
 		{@const reason = 'unsuitable' in suggestion ? suggestion.unsuitable : 'no_axis'}
 		<div class="p-4">
 			<EmptyState
@@ -302,6 +338,9 @@
 		</div>
 
 		<ul class="shrink-0 space-y-0.5 px-3 pt-2 text-[11px] text-text-muted">
+			{#if typesHidden}
+				<li>{m.chart_types_hidden()}</li>
+			{/if}
 			{#if config.aggregate !== 'none'}
 				<li>
 					{m.chart_note_aggregated({

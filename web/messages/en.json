@@ -3760,5 +3760,6 @@
 	"chart_desc": "{type} chart of {y} by {x}: {marks} marks from {rows} rows. Use the Table view for every value.",
 	"chart_data_caption": "Data behind the chart",
 	"chart_legend": "Legend",
-	"chart_load_failed_hint": "The chart did not load. Check your connection and try again."
+	"chart_load_failed_hint": "The chart did not load. Check your connection and try again.",
+	"chart_types_hidden": "Some chart types are not offered: they need a numeric or date column for the X axis besides the values."
 }

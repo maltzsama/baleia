@@ -415,6 +415,38 @@ describe('ResultsPanel', () => {
 			expect(await screen.findByText(/cut at the server's limit/)).toBeTruthy();
 		});
 
+		it('does not offer a chart type the columns cannot make, and says so', async () => {
+			oneStatement(2);
+			mockResult({ city: ['a', 'b'], n: [1, 2] });
+
+			render(ResultsPanel, { props: { executionId: EXEC, enabled: true } });
+			await screen.findByRole('grid');
+			await fireEvent.click(screen.getByRole('button', { name: 'Chart' }));
+
+			await screen.findByRole('img', { name: /^n by city/ });
+			const types = Array.from(
+				(screen.getByLabelText('Chart type') as HTMLSelectElement).options
+			).map((option) => option.textContent);
+			expect(types).toEqual(['Bar', 'Line', 'Area']);
+			expect(screen.getByText(/Some chart types are not offered/)).toBeTruthy();
+		});
+
+		it('drops the series when an axis takes its column', async () => {
+			oneStatement(3);
+			mockResult({ a: [1, 2, 3], b: [3, 1, 2], c: [9, 8, 7] });
+
+			render(ResultsPanel, { props: { executionId: EXEC, enabled: true } });
+			await screen.findByRole('grid');
+			await fireEvent.click(screen.getByRole('button', { name: 'Chart' }));
+			await screen.findByRole('img', { name: /^b by a/ });
+
+			await fireEvent.change(screen.getByLabelText('Series'), { target: { value: '2' } });
+			expect((screen.getByLabelText('Series') as HTMLSelectElement).value).toBe('2');
+			await fireEvent.change(screen.getByLabelText('Values'), { target: { value: '2' } });
+			expect(await screen.findByRole('img', { name: /^c by a/ })).toBeTruthy();
+			expect((screen.getByLabelText('Series') as HTMLSelectElement).value).toBe('-1');
+		});
+
 		it('lets the user change the axes and series', async () => {
 			oneStatement(3);
 			mockResult({ a: [1, 2, 3], b: [3, 1, 2], c: [9, 8, 7] });
