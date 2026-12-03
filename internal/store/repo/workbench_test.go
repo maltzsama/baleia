@@ -561,18 +561,10 @@ func TestWorkbenchStatementsAndReferences(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Persist references: %v", err)
 	}
-	// The engine's position of a failure is stored and read back (#1204); a
-	// statement that reports no count has none, not zero.
-	line, column := int32(2), int32(8)
-	failed, err := f.r.UpdateQueryStatement(ctx, db.UpdateQueryStatementParams{
-		ID: second.ID, Status: "failed", ResultSets: []byte(`[]`), FinishedAt: PGTime(time.Now().UTC()),
-		ErrorLine: &line, ErrorColumn: &column,
-	})
-	if err != nil {
+	if _, err := f.r.UpdateQueryStatement(ctx, db.UpdateQueryStatementParams{
+		ID: second.ID, Status: "finished", ResultSets: []byte(`[]`), FinishedAt: PGTime(time.Now().UTC()),
+	}); err != nil {
 		t.Fatalf("finish joined statement: %v", err)
-	}
-	if failed.ErrorLine == nil || *failed.ErrorLine != 2 || failed.ErrorColumn == nil || *failed.ErrorColumn != 8 || failed.UpdateCount != nil {
-		t.Fatalf("recorded position/count = %v:%v %v, want 2:8 and no count", failed.ErrorLine, failed.ErrorColumn, failed.UpdateCount)
 	}
 	var refs, joins int64
 	if err := f.gdb.Model(&model.StatementReference{}).Where("statement_id = ?", UUIDString(second.ID)).Count(&refs).Error; err != nil || refs != 2 {
@@ -591,6 +583,29 @@ func TestWorkbenchStatementsAndReferences(t *testing.T) {
 	}
 	if suggestions[0].UseCount != 1 || !suggestions[0].LastUsedAt.Valid || suggestions[0].Score <= 0 {
 		t.Fatalf("join suggestion aggregates = %+v", suggestions[0])
+	}
+
+	// The engine's position of a failure is stored and read back (#1204); a
+	// statement that reports no count has none, not zero.
+	third, err := f.r.CreateQueryStatement(ctx, db.CreateQueryStatementParams{
+		ExecutionID: exec.ID, Position: 3, Sql: "select oops", Status: "pending",
+	})
+	if err != nil {
+		t.Fatalf("CreateQueryStatement(3): %v", err)
+	}
+	if n, err := f.r.StartQueryStatement(ctx, db.StartQueryStatementParams{ExecutionID: exec.ID, Position: 3}); err != nil || n != 1 {
+		t.Fatalf("StartQueryStatement(3) = %d, %v", n, err)
+	}
+	line, column := int32(2), int32(8)
+	failed, err := f.r.UpdateQueryStatement(ctx, db.UpdateQueryStatementParams{
+		ID: third.ID, Status: "failed", ResultSets: []byte(`[]`), FinishedAt: PGTime(time.Now().UTC()),
+		ErrorLine: &line, ErrorColumn: &column,
+	})
+	if err != nil {
+		t.Fatalf("fail statement with a position: %v", err)
+	}
+	if failed.ErrorLine == nil || *failed.ErrorLine != 2 || failed.ErrorColumn == nil || *failed.ErrorColumn != 8 || failed.UpdateCount != nil {
+		t.Fatalf("recorded position/count = %v:%v %v, want 2:8 and no count", failed.ErrorLine, failed.ErrorColumn, failed.UpdateCount)
 	}
 
 	// Foreign keys between the two tables, oriented left→right.
