@@ -19,7 +19,8 @@
 		series: TimeSeries[];
 		title: string;
 		yLabel?: string;
-		unit?: string;
+		/** The unit after a value, or a function of it when the unit has a plural. */
+		unit?: string | ((value: number) => string);
 		/** Every instant of the window, so charts of one window share the time axis. */
 		timeline?: string[];
 		/** A fixed top of the value axis (100 for a percentage) instead of the data's. */
@@ -112,7 +113,10 @@
 		});
 	}
 
-	const withUnit = (value: number) => (unit ? `${value} ${unit}` : `${value}`);
+	const withUnit = (value: number) => {
+		const text = typeof unit === 'function' ? unit(value) : unit;
+		return text ? `${value} ${text}` : `${value}`;
+	};
 
 	function readout(index: number): string {
 		return m.monitoring_chart_point({

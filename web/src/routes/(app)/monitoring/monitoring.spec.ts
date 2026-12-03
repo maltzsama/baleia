@@ -991,6 +991,14 @@ describe('monitoring page', () => {
 			expect(screen.getByRole('slider', { name: 'Active workers over time' })).toBeTruthy();
 		});
 
+		it('names one worker in the singular', async () => {
+			cluster([point(0, { active_workers: 1 })]);
+			render(MonitoringPage);
+
+			const workers = await screen.findByRole('slider', { name: 'Active workers over time' });
+			expect(workers.getAttribute('aria-valuetext')).toContain('Workers 1 worker.');
+		});
+
 		it('draws one sample as a dot', async () => {
 			cluster([point(0)]);
 			render(MonitoringPage);
