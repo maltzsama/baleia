@@ -74,4 +74,29 @@ describe('engine detail tabs', () => {
 			expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeTruthy()
 		);
 	});
+
+	// #1258: the Settings tab exists for an engine kind that has settings.
+	it('has a Settings tab for a Trino engine, and opens it from the URL', async () => {
+		setTestUrl(`/engines/${ENGINE}?ws=w1&tab=settings`);
+		renderPage(EngineDetailPage, { me: makeMe() });
+		await screen.findByText('engine-a');
+		expect(screen.getByRole('tab', { name: 'Settings', selected: true })).toBeTruthy();
+		expect(screen.getByRole('heading', { name: 'Data policies' })).toBeTruthy();
+		expect(screen.getByRole('heading', { name: 'Cost routing' })).toBeTruthy();
+	});
+
+	it('has no Settings tab for another kind, and falls back to Overview', async () => {
+		server.use(
+			http.get('/engines/{id}', ({ response }) =>
+				response(200).json(
+					makeEngine({ id: ENGINE, name: 'engine-a', kind: 'postgresql', class: 'direct' })
+				)
+			)
+		);
+		setTestUrl(`/engines/${ENGINE}?ws=w1&tab=settings`);
+		renderPage(EngineDetailPage, { me: makeMe() });
+		await screen.findByText('engine-a');
+		expect(screen.queryByRole('tab', { name: 'Settings' })).toBeNull();
+		expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeTruthy();
+	});
 });
