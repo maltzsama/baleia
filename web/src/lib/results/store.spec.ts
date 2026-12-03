@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tableFromArrays, tableToIPC } from 'apache-arrow';
 import { ResultsStore, RESULT_PAGE_SIZE } from './store.svelte';
 import { UNLOADED } from './format';
+import { emptyView, type ResultView } from './view';
 
 function ipc(values: Record<string, unknown[]>): ArrayBuffer {
 	const bytes = tableToIPC(tableFromArrays(values), 'stream');
@@ -177,6 +178,157 @@ describe('ResultsStore', () => {
 		expect(store.cell(RESULT_PAGE_SIZE + 1, 0)).toBe(2);
 		// A page that has not been fetched reads as UNLOADED, not a wrong value.
 		expect(store.cell(3 * RESULT_PAGE_SIZE, 0)).toBe(UNLOADED);
+	});
+
+	describe('view', () => {
+		const url = '/workspaces/ws/executions/e/statements/1/results';
+		const view = (patch: Partial<ResultView>): ResultView => ({ ...emptyView(), ...patch });
+
+		it('asks the server for the sorted, filtered rows of the whole result', async () => {
+			const calls: string[] = [];
+			vi.stubGlobal(
+				'fetch',
+				vi.fn(async (input: string) => {
+					calls.push(String(input));
+					return String(input).includes('view=')
+						? new Response(ipc({ id: [9, 8] }), { status: 200, headers: { 'X-Total-Rows': '2' } })
+						: new Response(ipc({ id: [1, 2, 3] }), {
+								status: 200,
+								headers: { 'X-Total-Rows': '120000' }
+							});
+				})
+			);
+			const store = new ResultsStore();
+			await store.load(url, 120000);
+			expect(store.rowCount).toBe(120000);
+
+			store.setView(
+				view({
+					sort: [{ column: 'id', desc: true }],
+					filters: [{ id: 1, column: 'id', op: 'gt', value: '7' }]
+				})
+			);
+			await vi.waitFor(() => expect(store.rowCount).toBe(2));
+
+			const asked = new URL(calls[1], 'http://x');
+			expect(JSON.parse(asked.searchParams.get('view') ?? '')).toEqual({
+				sort: [{ column: 'id', desc: true }],
+				filters: [{ column: 'id', op: 'gt', value: '7' }]
+			});
+			expect(asked.searchParams.get('offset')).toBe('0');
+			expect(store.cell(0, 0)).toBe(9);
+			expect(store.totalRows).toBe(120000);
+			expect(store.viewActive).toBe(true);
+			expect(store.viewLoading).toBe(false);
+
+			store.clearView();
+			await vi.waitFor(() => expect(store.cell(0, 0)).toBe(1));
+			expect(store.rowCount).toBe(120000);
+			expect(calls[2]).not.toContain('view=');
+			expect(store.viewActive).toBe(false);
+		});
+
+		it('learns the stored row count from an unfiltered answer, never a filtered one', async () => {
+			vi.stubGlobal(
+				'fetch',
+				vi.fn(async (input: string) =>
+					String(input).includes('view=')
+						? new Response(ipc({ id: [1, 2] }), { status: 200, headers: { 'X-Total-Rows': '2' } })
+						: new Response(ipc({ id: [1] }), { status: 200, headers: { 'X-Total-Rows': '120000' } })
+				)
+			);
+			const store = new ResultsStore();
+			await store.load(url, 0);
+			expect(store.totalRows).toBe(120000);
+			store.setView(view({ search: 'x' }));
+			await vi.waitFor(() => expect(store.rowCount).toBe(2));
+			expect(store.totalRows).toBe(120000);
+		});
+
+		it('only reads again when the rows change, not for the layout', async () => {
+			const fetchMock = vi.fn<(input: string) => Promise<Response>>(
+				async () => new Response(ipc({ id: [1], note: ['a'] }), { status: 200 })
+			);
+			vi.stubGlobal('fetch', fetchMock);
+			const store = new ResultsStore();
+			await store.load(url, 1);
+
+			store.setView(view({ hidden: ['note'], pinned: ['id'] }));
+			expect(fetchMock).toHaveBeenCalledTimes(1);
+
+			// A search covers the columns shown, so hiding one changes what it asks.
+			store.setView(view({ search: 'a', hidden: [], pinned: [] }));
+			await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+			store.setView(view({ search: 'a', hidden: ['note'] }));
+			await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+			expect(
+				JSON.parse(
+					new URL(String(fetchMock.mock.calls[2][0]), 'http://x').searchParams.get('view') ?? ''
+				)
+			).toEqual({ search: { query: 'a', columns: ['id'] } });
+		});
+
+		it('drops the answer of a view that was replaced', async () => {
+			const release: Array<() => void> = [];
+			vi.stubGlobal(
+				'fetch',
+				vi.fn(async (input: string) => {
+					const text = String(input);
+					if (!text.includes('view=')) {
+						return new Response(ipc({ id: [1] }), {
+							status: 200,
+							headers: { 'X-Total-Rows': '5' }
+						});
+					}
+					const first = text.includes('first');
+					await new Promise<void>((resolve) => release.push(resolve));
+					return new Response(ipc({ id: [first ? 111 : 222] }), {
+						status: 200,
+						headers: { 'X-Total-Rows': first ? '50' : '7' }
+					});
+				})
+			);
+			const store = new ResultsStore();
+			await store.load(url, 5);
+
+			store.setView(view({ search: 'first' }));
+			await vi.waitFor(() => expect(release).toHaveLength(1));
+			store.setView(view({ search: 'second' }));
+			await vi.waitFor(() => expect(release).toHaveLength(2));
+			// The slower, older answer lands last and must not win.
+			release[1]();
+			await vi.waitFor(() => expect(store.rowCount).toBe(7));
+			release[0]();
+			await new Promise((resolve) => setTimeout(resolve, 10));
+			expect(store.rowCount).toBe(7);
+			expect(store.cell(0, 0)).toBe(222);
+			expect(store.viewLoading).toBe(false);
+		});
+
+		it('reports a view the server refuses, and shows no rows for it', async () => {
+			vi.stubGlobal(
+				'fetch',
+				vi.fn(async (input: string) =>
+					String(input).includes('view=')
+						? new Response(
+								JSON.stringify({ code: 'validation_error', message: 'unknown column "nope"' }),
+								{ status: 422 }
+							)
+						: new Response(ipc({ id: [1] }), { status: 200, headers: { 'X-Total-Rows': '5' } })
+				)
+			);
+			const store = new ResultsStore();
+			await store.load(url, 5);
+			store.setView(view({ sort: [{ column: 'nope', desc: false }] }));
+			await vi.waitFor(() => expect(store.viewError).toBe('unknown column "nope"'));
+			expect(store.rowCount).toBe(0);
+			expect(store.pageError).toBe('');
+			expect(store.gone).toBe(false);
+
+			store.clearView();
+			await vi.waitFor(() => expect(store.rowCount).toBe(5));
+			expect(store.viewError).toBe('');
+		});
 	});
 
 	it('evicts pages far from the viewport', async () => {

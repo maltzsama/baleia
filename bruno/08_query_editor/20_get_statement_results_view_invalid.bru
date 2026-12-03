@@ -1,0 +1,25 @@
+meta {
+  name: Get Statement Results (invalid view)
+  type: http
+  seq: 20
+}
+
+get {
+  url: {{base_url}}/workspaces/{{workspace_id}}/executions/{{execution_id}}/statements/1/results?view={"filters":[{"column":"a","op":"like","value":"x"}]}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 422
+}
+
+tests {
+  test("an operator that does not exist is refused", function () {
+    expect(res.body.code).to.equal("validation_error");
+  });
+}

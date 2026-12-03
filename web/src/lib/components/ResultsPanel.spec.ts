@@ -231,6 +231,57 @@ describe('ResultsPanel', () => {
 		expect(exportUrl).toContain('result_index=0');
 	});
 
+	// #1203: an export says whether it is the stored result or the view on screen.
+	it('exports the current view or the original result, as chosen', async () => {
+		server.use(
+			http.get('/workspaces/{id}/executions/{execution_id}/statements', ({ response }) =>
+				response(200).json([
+					statement([{ result_index: 0, rows: 5, bytes: 100, truncated: false }])
+				])
+			)
+		);
+		const ipc = tableToIPC(tableFromArrays({ id: [1] }), 'stream');
+		const body = new Uint8Array(ipc.byteLength);
+		body.set(ipc);
+		const exports: string[] = [];
+		server.use(
+			mswHttp.get(
+				'/api/v1/workspaces/:id/executions/:executionId/statements/:position/results',
+				({ request }) => {
+					if (request.url.includes('format=')) exports.push(request.url);
+					return new HttpResponse(body.buffer as ArrayBuffer, {
+						status: 200,
+						headers: { 'Content-Type': 'application/vnd.apache.arrow.stream', 'X-Total-Rows': '1' }
+					});
+				}
+			)
+		);
+
+		render(ResultsPanel, { props: { executionId: EXEC, enabled: true } });
+		await screen.findByLabelText('Export format');
+		// Nothing sorted or filtered: the export is the stored result.
+		expect(screen.queryByLabelText('What to export')).toBeNull();
+		await fireEvent.click(await screen.findByRole('button', { name: 'Export' }));
+		await waitFor(() => expect(exports).toHaveLength(1));
+		expect(exports[0]).not.toContain('view=');
+
+		const box = screen.getByRole('searchbox', { name: 'Find in the results' });
+		await fireEvent.input(box, { target: { value: 'x' } });
+		await fireEvent.keyDown(box, { key: 'Enter' });
+		const scope = await screen.findByLabelText('What to export');
+		expect((scope as HTMLSelectElement).value).toBe('view');
+		await fireEvent.click(await screen.findByRole('button', { name: 'Export' }));
+		await waitFor(() => expect(exports).toHaveLength(2));
+		expect(JSON.parse(new URL(exports[1]).searchParams.get('view') ?? '')).toEqual({
+			search: { query: 'x' }
+		});
+
+		await fireEvent.change(scope, { target: { value: 'original' } });
+		await fireEvent.click(await screen.findByRole('button', { name: 'Export' }));
+		await waitFor(() => expect(exports).toHaveLength(3));
+		expect(exports[2]).not.toContain('view=');
+	});
+
 	// #745: only an EXPLAIN run whose result is one non-null cell is a document.
 	it('renders an explain 1x1 result as a document, without a grid or export bar', async () => {
 		server.use(

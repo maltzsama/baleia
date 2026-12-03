@@ -6567,6 +6567,9 @@ type GetStatementResultsParams struct {
 
 	// Limit Maximum rows to return when paging; 0 returns the whole result.
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// View A JSON object that sorts, filters and searches the stored result before it is paged or exported: `sort` (`[{"column", "desc"}]`), `filters` (`[{"column", "op", "value"}]`, every one must hold) and `search` (`{"query", "columns"}`, text anywhere in the named columns, ignoring case). Operators: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `contains`, `starts_with`, `ends_with`, `is_null`, `not_null`. Values are compared as the column's type (numbers exactly, dates and timestamps in UTC, text byte by byte); comparing with NULL is never true, and NULL sorts last in either direction. It covers the whole stored result, not the pages loaded so far; `offset` and `limit` then page the view, `X-Total-Rows` is the number of rows it keeps, and an export writes the view.
+	View *string `form:"view,omitempty" json:"view,omitempty"`
 }
 
 // ListFoldersParams defines parameters for ListFolders.

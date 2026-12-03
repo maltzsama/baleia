@@ -52,7 +52,9 @@ With [workload management](workload.md) on, a run may wait in its engine's queue
 ## Results
 
 - **Paging:** results are stored, not held in the browser, so large results scroll page by page.
-- **Export:** a result exports as CSV, TSV, JSON Lines or Arrow.
+- **Sort, filter and find:** click a column header to sort (Shift-click adds another key), use **Filter** to keep the rows whose column passes a condition, and the search box to find text in any column shown. All three are applied by the server to the **whole stored result**, not just the pages loaded in the browser, and nothing runs again on the engine. Numbers are compared as numbers (exactly, decimals included), dates and timestamps as UTC moments, text byte by byte; a comparison with `NULL` is never true (use *is NULL*), and `NULL` sorts last in either direction. The active sort, filters and search show as chips that can be removed, and **Clear all** brings back the stored result. If the result was cut at its row limit, the view covers only the rows that were kept, and the page says so. A result still stored in the legacy stream format (written before results became seekable Arrow files) cannot be sorted or filtered; run the query again.
+- **Columns and selection:** **Columns** hides, shows and pins columns (a search covers the columns shown). Shift with the arrow keys or a Shift-click selects a range of cells; **Copy selection** and **Copy with headers** copy it as tab-separated text.
+- **Export:** a result exports as CSV, TSV, JSON Lines or Arrow. Once rows are sorted, filtered or searched, the export bar asks whether to export the **current view** or the **original result**.
 - **Limits:** a statement's stored result is capped by `BALEIA_RESULT_MAX_ROWS` and `BALEIA_RESULT_MAX_BYTES` ([configuration](../configuration.md)).
 - **Execution details:** the run panel's **Execution details** shows where the time went: Baleia's queue, the engine's queue, planning and execution. On Trino it adds CPU, peak memory, spilled bytes, input and output, the tables read and the query profile. Direct engines report duration and rows only.
 
