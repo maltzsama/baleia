@@ -56,7 +56,9 @@
 	const namesOf = (items: EditorCompletion[]) =>
 		EditorState.languageData.of(() => [{ autocomplete: nameSource(items) }]);
 	const marksOf = (message: string | undefined) =>
-		EditorView.contentAttributes.of(message ? { 'aria-invalid': 'true' } : {});
+		EditorView.contentAttributes.of(
+			message ? { 'aria-invalid': 'true', 'aria-describedby': `${uid}-error` } : {}
+		);
 
 	onMount(() => {
 		view = new EditorView({
@@ -114,5 +116,5 @@
 			? 'border-danger'
 			: 'border-border'}"
 	></div>
-	{#if error}<p class="text-[11px] text-danger" role="alert">{error}</p>{/if}
+	{#if error}<p id={`${uid}-error`} class="text-[11px] text-danger" role="alert">{error}</p>{/if}
 </div>
