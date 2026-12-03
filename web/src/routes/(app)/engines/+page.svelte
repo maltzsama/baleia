@@ -110,13 +110,57 @@
 	);
 
 	const columns = [
-		{ key: 'name', label: m.engines_engine(), sortable: true, primary: true },
-		{ key: 'version', label: m.engines_version(), sortable: true },
-		{ key: 'health', label: m.engines_health(), sortable: true },
-		{ key: 'connection', label: m.engines_connection(), sortable: true },
-		{ key: 'catalogs', label: m.engines_catalogs(), sortable: true, align: 'right' as const },
-		{ key: 'read_only', label: m.engines_read_only(), sortable: true },
-		{ key: 'state', label: m.engines_state(), sortable: true }
+		{
+			key: 'name',
+			get label() {
+				return m.engines_engine();
+			},
+			sortable: true,
+			primary: true
+		},
+		{
+			key: 'version',
+			get label() {
+				return m.engines_version();
+			},
+			sortable: true
+		},
+		{
+			key: 'health',
+			get label() {
+				return m.engines_health();
+			},
+			sortable: true
+		},
+		{
+			key: 'connection',
+			get label() {
+				return m.engines_connection();
+			},
+			sortable: true
+		},
+		{
+			key: 'catalogs',
+			get label() {
+				return m.engines_catalogs();
+			},
+			sortable: true,
+			align: 'right' as const
+		},
+		{
+			key: 'read_only',
+			get label() {
+				return m.engines_read_only();
+			},
+			sortable: true
+		},
+		{
+			key: 'state',
+			get label() {
+				return m.engines_state();
+			},
+			sortable: true
+		}
 	];
 
 	// Each column sorts by what its cell shows.

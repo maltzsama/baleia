@@ -118,4 +118,30 @@ describe('catalogs list (#1267)', () => {
 		expect(screen.getByText('53 catalogs')).toBeTruthy();
 		expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
 	});
+
+	it('asks for the next page after the rows it read, even when they repeat', async () => {
+		const page = (from: number) =>
+			Array.from({ length: 50 }, (_, i) => summary(`c-${from + i}`, `catalog ${from + i}`));
+		server.use(
+			http.get('/catalogs', ({ request, response }) => {
+				const params = new URL(request.url).searchParams;
+				asked.push(params);
+				// Rows were inserted before the first page: the second one repeats it.
+				return response(200).json(page(0));
+			})
+		);
+		render(CatalogsPage);
+		await screen.findByRole('link', { name: 'catalog 0' });
+		await fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+		await waitFor(() => expect(asked).toHaveLength(2));
+		// The first extra page has landed once the button can be used again.
+		await waitFor(() =>
+			expect(
+				(screen.getByRole('button', { name: 'Load more' }) as HTMLButtonElement).disabled
+			).toBe(false)
+		);
+		await fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+		await waitFor(() => expect(asked).toHaveLength(3));
+		expect(asked.map((p) => p.get('offset'))).toEqual(['0', '50', '100']);
+	});
 });

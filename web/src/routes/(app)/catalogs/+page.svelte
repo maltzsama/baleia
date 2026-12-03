@@ -62,6 +62,9 @@
 	let error = $state('');
 	let hasMore = $state(false);
 	let loadingMore = $state(false);
+	// How many rows of the server's list were read, duplicates included: the
+	// next page starts there even when rows were inserted before the first page.
+	let consumed = 0;
 	let moreError = $state('');
 	let q = $state(fromUrl.q);
 	let origin = $state(fromUrl.origin);
@@ -123,6 +126,7 @@
 			]);
 			if (token !== loadToken) return;
 			catalogs = nextCatalogs;
+			consumed = nextCatalogs.length;
 			hasMore = nextCatalogs.length === PAGE;
 			engines = nextEngines;
 		} catch (e) {
@@ -139,8 +143,9 @@
 		loadingMore = true;
 		moreError = '';
 		try {
-			const next = await listCatalogs(query(catalogs.length));
+			const next = await listCatalogs(query(consumed));
 			if (token !== loadToken) return;
+			consumed += next.length;
 			const seen = new Set(catalogs.map((catalog) => catalog.id));
 			catalogs = [...catalogs, ...next.filter((catalog) => !seen.has(catalog.id))];
 			hasMore = next.length === PAGE;
@@ -189,13 +194,55 @@
 	}
 
 	const columns = [
-		{ key: 'name', label: m.catalogs_catalog(), sortable: true, primary: true },
-		{ key: 'origin', label: m.catalogs_origin(), sortable: true },
-		{ key: 'provider', label: m.catalogs_provider(), sortable: true },
-		{ key: 'connection', label: m.catalogs_connection(), sortable: true },
-		{ key: 'engines', label: m.catalogs_engines() },
-		{ key: 'metadata_synced_at', label: m.catalogs_metadata(), sortable: true },
-		{ key: 'attention', label: m.catalogs_attention(), sortable: true }
+		{
+			key: 'name',
+			get label() {
+				return m.catalogs_catalog();
+			},
+			sortable: true,
+			primary: true
+		},
+		{
+			key: 'origin',
+			get label() {
+				return m.catalogs_origin();
+			},
+			sortable: true
+		},
+		{
+			key: 'provider',
+			get label() {
+				return m.catalogs_provider();
+			},
+			sortable: true
+		},
+		{
+			key: 'connection',
+			get label() {
+				return m.catalogs_connection();
+			},
+			sortable: true
+		},
+		{
+			key: 'engines',
+			get label() {
+				return m.catalogs_engines();
+			}
+		},
+		{
+			key: 'metadata_synced_at',
+			get label() {
+				return m.catalogs_metadata();
+			},
+			sortable: true
+		},
+		{
+			key: 'attention',
+			get label() {
+				return m.catalogs_attention();
+			},
+			sortable: true
+		}
 	];
 	const rows = $derived(catalogs.map((catalog) => ({ ...catalog }) as Record<string, unknown>));
 	const count = $derived(

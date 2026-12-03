@@ -108,9 +108,28 @@
 
 	// Every column sorts, by what the cell shows (#1267).
 	const columns = [
-		{ key: 'name', label: m.common_name(), sortable: true, primary: true },
-		{ key: 'status', label: m.history_status(), sortable: true },
-		{ key: 'workspaces', label: m.settings_agents_workspaces(), sortable: true },
+		{
+			key: 'name',
+			get label() {
+				return m.common_name();
+			},
+			sortable: true,
+			primary: true
+		},
+		{
+			key: 'status',
+			get label() {
+				return m.history_status();
+			},
+			sortable: true
+		},
+		{
+			key: 'workspaces',
+			get label() {
+				return m.settings_agents_workspaces();
+			},
+			sortable: true
+		},
 		{
 			key: 'tokens',
 			get label() {
@@ -119,8 +138,20 @@
 			sortable: true,
 			align: 'right' as const
 		},
-		{ key: 'last_used', label: m.settings_agents_last_used(), sortable: true },
-		{ key: 'created', label: m.settings_agents_created(), sortable: true }
+		{
+			key: 'last_used',
+			get label() {
+				return m.settings_agents_last_used();
+			},
+			sortable: true
+		},
+		{
+			key: 'created',
+			get label() {
+				return m.settings_agents_created();
+			},
+			sortable: true
+		}
 	];
 
 	function sortValue(row: Row, key: string): unknown {

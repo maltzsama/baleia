@@ -32,6 +32,7 @@
 		serverSort = false,
 		sortValue,
 		pageSize,
+		resetKey = '',
 		count,
 		loading = false,
 		error = '',
@@ -63,6 +64,8 @@
 		sortValue?: (row: Row, key: string) => unknown;
 		/** Rows per page when all of them are loaded; none shows every row. */
 		pageSize?: number;
+		/** A different value starts again from the first page, even if the row count is the same. */
+		resetKey?: string;
 		/** What the list holds, said once: "12 engines". */
 		count?: string;
 		loading?: boolean;
@@ -97,6 +100,7 @@
 	// A different set of rows starts again from the first page.
 	$effect(() => {
 		void rows.length;
+		void resetKey;
 		page = 1;
 	});
 

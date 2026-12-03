@@ -66,11 +66,42 @@
 
 	// Every column but the actions sorts, by what the cell shows (#1267).
 	const columns = [
-		{ key: 'name', label: m.settings_users_user(), sortable: true },
-		{ key: 'role', label: m.settings_users_role(), sortable: true },
-		{ key: 'status', label: m.settings_users_status(), sortable: true },
-		{ key: 'provider', label: m.settings_users_provider(), sortable: true },
-		{ key: 'actions', label: m.settings_users_actions(), align: 'right' as const, hideLabel: true }
+		{
+			key: 'name',
+			get label() {
+				return m.settings_users_user();
+			},
+			sortable: true
+		},
+		{
+			key: 'role',
+			get label() {
+				return m.settings_users_role();
+			},
+			sortable: true
+		},
+		{
+			key: 'status',
+			get label() {
+				return m.settings_users_status();
+			},
+			sortable: true
+		},
+		{
+			key: 'provider',
+			get label() {
+				return m.settings_users_provider();
+			},
+			sortable: true
+		},
+		{
+			key: 'actions',
+			get label() {
+				return m.settings_users_actions();
+			},
+			align: 'right' as const,
+			hideLabel: true
+		}
 	];
 
 	function sortValue(row: Record<string, unknown>, key: string): unknown {
@@ -222,6 +253,7 @@
 				caption={m.settings_users_users()}
 				{sortValue}
 				pageSize={perPage}
+				resetKey={search.trim()}
 				count={plural(filtered.length, m.settings_users_count_one, m.settings_users_count_other)}
 				{loading}
 				{error}
