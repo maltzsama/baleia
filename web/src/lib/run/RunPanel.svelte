@@ -5,6 +5,7 @@
 	import Button from '$lib/ui/Button.svelte';
 	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
 	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
+	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
 	import { formatDuration } from '$lib/util/time';
 	import { engineMessage, orderedStatements, type RunState, type StatementState } from './reducer';
 
@@ -16,6 +17,7 @@
 		onrerun,
 		onpick,
 		ondetails,
+		link = '',
 		located,
 		onlocate
 	}: {
@@ -26,6 +28,8 @@
 		onrerun: (position: number) => void;
 		onpick?: (position: number) => void;
 		ondetails?: () => void;
+		// The address of this run in History (#1208); empty when there is none to share.
+		link?: string;
 		// Where in the tab an engine error is, for the statements whose position
 		// could be told reliably (#1204): only these get a way to jump there.
 		located?: Record<number, { line: number; column: number }>;
@@ -130,6 +134,9 @@
 		{/if}
 		{#if state.readOnly}
 			<Badge tone="warning">{m.common_read_only()}</Badge>
+		{/if}
+		{#if link}
+			<CopyButton value={link} label={m.history_execution_link()} />
 		{/if}
 		{#if ondetails}
 			<Button size="sm" onclick={ondetails}>{m.history_execution_details()}</Button>
