@@ -11,10 +11,18 @@ description: "Browse every catalog in the Baleia data explorer from stored metad
 
 The tree on the left goes catalog → schema → table. Pick a table to open its detail:
 
-- **Header:** the table's kind, its qualified name for the selected engine binding (with a copy button), and when its metadata was last synced.
-- **Preview:** runs a 100-row preview in the workbench. **Insert name** puts the qualified name in the editor.
-- **About:** the table's documentation.
-- **Columns and properties:** from the last metadata sync.
+- **Header:** the table's kind, its qualified name for the selected engine binding (with a copy button), when its metadata was last synced and, with several bindings, the engine picker. **Insert name** puts the qualified name in the editor.
+
+Below the header the detail has six tabs. The selected one is in the address (`?tab=`), so a link opens the same section; a link to a column (`?column=`) that names no tab opens **Columns** on that column. The arrow keys, **Home** and **End** move between the tabs, and the list scrolls sideways in a narrow panel such as the workbench's inspector.
+
+- **Overview:** the documentation (Markdown description, tags, certified flag, and the source's own comment, shown apart), freshness (when the metadata was synced and when the table last changed at the source) and the table's properties.
+- **Columns:** names, types and comments from the last metadata sync, with a filter and per-column documentation.
+- **Preview:** reads the first 100 rows of the table on the selected engine, only when you press **Run preview**. Opening the tab never runs a query. A table the source cannot read has no preview.
+- **Queries:** the recent runs of this workspace that read or wrote the table, newest first, each with its status, runner, duration, rows and the first line of its SQL, linked to the [history](workbench.md). They come from the tables each statement was parsed to reference, not from searching the SQL text, so a table named only inside a string does not count; a reference names the catalog, the last level of the schema and the table. You see the runs your access to the history allows: your own, or everyone's if you own the workspace or administer Baleia.
+- **Lineage:** where the table is used (models and saved queries).
+- **Health:** for Iceberg tables, the last measurement of snapshots, files, small files, size, last maintenance and what is due, from Monitoring. Without a measurement, or without access to the catalog in Monitoring, the tab says so.
+
+Each tab loads when you open it and has its own loading, empty and error states; switching tables never shows the previous table's data.
 
 A table the source lists but Baleia cannot read stays in the tree, greyed out and not selectable. Hover its info icon to see why, for example `type: TABLE_DB_STORAGE`: a Databricks managed table in the default storage, which Databricks does not open to external engines, or `registered as: table_type=DELTA`: a Delta table in AWS Glue registered the Athena way, without the `spark.sql.sources.provider=delta` parameter Trino's Delta connector looks for. It has no columns and cannot be queried; see the [connection's page](../connections.md) for what each provider can read.
 
