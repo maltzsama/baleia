@@ -2627,7 +2627,7 @@ components:
 
     SearchGlossaryEntry:
       type: object
-      required: [id, term, synonyms, created_at]
+      required: [id, term, synonyms, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         term: { type: string, description: "Folded: lower case, without accents" }
@@ -2635,6 +2635,10 @@ components:
           type: array
           items: { type: string }
         created_at: { type: string, format: date-time }
+        updated_at:
+          type: string
+          format: date-time
+          description: "When the entry last changed; an edit sends the value it read as `expected_updated_at`"
 
     SearchGlossaryEntryCreate:
       type: object
@@ -2655,6 +2659,25 @@ components:
           minItems: 1
           maxItems: 20
           items: { type: string, minLength: 1, maxLength: 64 }
+
+    SearchGlossaryEntryUpdate:
+      type: object
+      required: [term, synonyms, expected_updated_at]
+      description: "The whole entry as it should be: the same words and limits as a new one"
+      properties:
+        term:
+          type: string
+          minLength: 1
+          maxLength: 64
+        synonyms:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string, minLength: 1, maxLength: 64 }
+        expected_updated_at:
+          type: string
+          format: date-time
+          description: "The `updated_at` of the entry the editor read; another value answers 409 `version_conflict` and nothing is written"
 
     SearchGlossary:
       type: object
@@ -6904,6 +6927,32 @@ paths:
         in: path
         required: true
         schema: { type: string, format: uuid }
+    put:
+      tags: [Metadata]
+      operationId: updateSearchGlossaryEntry
+      summary: "Change the term and synonyms of an entry"
+      description: >
+        Editors only, with the same validation as adding an entry. Send the
+        `updated_at` you read as `expected_updated_at`: when the entry changed
+        since, nothing is written and the answer is 409 `version_conflict`
+        with the entry's current `updated_at` in `params`. Moving an entry to a term another entry has answers 409
+        `conflict`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SearchGlossaryEntryUpdate" }
+      responses:
+        "200":
+          description: "The entry as saved"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchGlossaryEntry" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
     delete:
       tags: [Metadata]
       operationId: deleteSearchGlossaryEntry
@@ -7139,12 +7188,21 @@ paths:
     get:
       tags: [Semantic]
       operationId: searchSemanticDocs
-      summary: "Search docs by text and tag — workspace members"
+      summary: "Search or browse docs — workspace members"
+      description: >
+        With `q` (2 to 200 characters) the best match comes first. Without it
+        the docs are browsed, most recently updated first. Every filter works
+        either way, and only docs of catalogs the workspace may use are
+        returned. Both orders are total, so `offset` and `limit` page through
+        one ordering. A text search ranks the candidates the search index
+        proposes, at most 5000 per indexed term, so a word that matches more
+        documents than that is ranked among those candidates only; browsing has
+        no such limit.
       parameters:
         - name: q
           in: query
-          required: true
-          schema: { type: string, minLength: 2, maxLength: 200 }
+          description: "Text to match; omit it to browse"
+          schema: { type: string, maxLength: 200 }
         - name: tag
           in: query
           schema: { type: string }
@@ -7154,12 +7212,18 @@ paths:
         - name: owner_id
           in: query
           schema: { type: string, format: uuid }
+        - name: catalog_id
+          in: query
+          schema: { type: string, format: uuid }
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
       responses:
         "200":
-          description: "Best match first"
+          description: "Best match first, or newest first when browsing"
           content:
             application/json:
               schema:

@@ -180,12 +180,17 @@ func (r *Repo) DeleteSemanticDoc(ctx context.Context, arg db.DeleteSemanticDocPa
 // description, tags, table or column match q (#941). The docs index proposes
 // candidates (ADR 0023); they are read live, filtered by the catalogs granted
 // to the workspace, scored and ordered in Go so search stays portable
-// (ADR 0020).
+// (ADR 0020). Without q it browses instead (#1273): the most recently updated
+// docs first, with the same filters. Both orders are total (the id breaks
+// ties), so a page boundary never moves between two requests.
 func (r *Repo) SearchSemanticDocs(ctx context.Context, arg db.SearchSemanticDocsParams) ([]db.SearchSemanticDocsRow, error) {
 	if !arg.WorkspaceID.Valid || arg.Lim <= 0 {
 		return nil, nil
 	}
 	workspace := UUIDString(arg.WorkspaceID)
+	if strings.TrimSpace(arg.Q) == "" {
+		return r.browseSemanticDocs(ctx, arg)
+	}
 	owner := model.UUID(workspace)
 	if err := r.refreshScope(ctx, scopeDocs+workspace, scopeOwner{workspace: &owner}, docsBuilder(workspace)); err != nil {
 		return nil, err
@@ -197,7 +202,7 @@ func (r *Repo) SearchSemanticDocs(ctx context.Context, arg db.SearchSemanticDocs
 		if err != nil || len(visible) == 0 {
 			return err
 		}
-		found, err := r.candidates(tx, []string{scopeDocs + workspace}, []string{kindDoc}, pattern, int(arg.Lim), true)
+		found, err := r.candidates(tx, []string{scopeDocs + workspace}, []string{kindDoc}, pattern, docSearchWant, true)
 		if err != nil || len(found[kindDoc]) == 0 {
 			return err
 		}
@@ -219,14 +224,7 @@ func (r *Repo) SearchSemanticDocs(ctx context.Context, arg db.SearchSemanticDocs
 			if arg.CatalogID.Valid && string(row.CatalogID) != UUIDString(arg.CatalogID) {
 				continue
 			}
-			if arg.Tag != nil && !containsString(row.Tags, *arg.Tag) {
-				continue
-			}
-			if arg.Certified != nil && row.Certified != *arg.Certified {
-				continue
-			}
-			owner := uuidPtr(row.OwnerUserID)
-			if arg.OwnerID.Valid && (!owner.Valid || owner != arg.OwnerID) {
+			if !docMatchesFilters(row, arg) {
 				continue
 			}
 			fields := []textsearch.Field{
@@ -244,15 +242,104 @@ func (r *Repo) SearchSemanticDocs(ctx context.Context, arg db.SearchSemanticDocs
 			hits = append(hits, toDBSearchSemanticDocsRow(row, score))
 		}
 		sort.SliceStable(hits, func(i, j int) bool {
-			if hits[i].Score == hits[j].Score {
+			if hits[i].Score != hits[j].Score {
+				return hits[i].Score > hits[j].Score
+			}
+			if !hits[i].UpdatedAt.Time.Equal(hits[j].UpdatedAt.Time) {
 				return hits[i].UpdatedAt.Time.After(hits[j].UpdatedAt.Time)
 			}
-			return hits[i].Score > hits[j].Score
+			return UUIDString(hits[i].ID) > UUIDString(hits[j].ID)
 		})
-		if len(hits) > int(arg.Lim) {
-			hits = hits[:arg.Lim]
+		out = pageOf(hits, arg.Offset, arg.Lim)
+		return nil
+	}, nil)
+	return out, err
+}
+
+// docMatchesFilters applies the tag, certification, owner and catalog filters
+// of a search; the tag is read from the row because tags are stored as a list.
+func docMatchesFilters(row model.SemanticDoc, arg db.SearchSemanticDocsParams) bool {
+	if arg.CatalogID.Valid && string(row.CatalogID) != UUIDString(arg.CatalogID) {
+		return false
+	}
+	if arg.Tag != nil && !containsString(row.Tags, *arg.Tag) {
+		return false
+	}
+	if arg.Certified != nil && row.Certified != *arg.Certified {
+		return false
+	}
+	if arg.OwnerID.Valid {
+		owner := uuidPtr(row.OwnerUserID)
+		if !owner.Valid || owner != arg.OwnerID {
+			return false
 		}
-		out = hits
+	}
+	return true
+}
+
+// pageOf is the slice of an ordered list that starts after offset hits.
+func pageOf[T any](list []T, offset, limit int32) []T {
+	start := min(int(max(offset, 0)), len(list))
+	end := min(start+int(limit), len(list))
+	return list[start:end]
+}
+
+// docSearchWant is how many exact and prefix matches a text search needs
+// before it stops looking for near spellings. It is a constant, not the page
+// being asked for, so every page of one query reads the same candidates.
+const docSearchWant = 50
+
+// docBrowseBatch is how many rows one read of a browse takes.
+const docBrowseBatch = 200
+
+// browseSemanticDocs lists the docs the workspace may see, newest first. Rows
+// are read in batches in that order and the tag filter (a list column) is
+// applied in Go, so the read stops once the page is full.
+func (r *Repo) browseSemanticDocs(ctx context.Context, arg db.SearchSemanticDocsParams) ([]db.SearchSemanticDocsRow, error) {
+	var out []db.SearchSemanticDocsRow
+	err := r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		visible, err := grantedCatalogIDs(tx, arg.WorkspaceID)
+		if err != nil || len(visible) == 0 {
+			return err
+		}
+		if arg.CatalogID.Valid {
+			// A catalog the workspace cannot use has no docs to show.
+			if !containsString(visible, UUIDString(arg.CatalogID)) {
+				return nil
+			}
+			visible = []string{UUIDString(arg.CatalogID)}
+		}
+		skip := int(arg.Offset)
+		for read := 0; len(out) < int(arg.Lim); read += docBrowseBatch {
+			query := tx.Model(&model.SemanticDoc{}).
+				Where("workspace_id = ? AND catalog_id IN ?", UUIDString(arg.WorkspaceID), visible)
+			if arg.Certified != nil {
+				query = query.Where("certified = ?", *arg.Certified)
+			}
+			if arg.OwnerID.Valid {
+				query = query.Where("owner_user_id = ?", UUIDString(arg.OwnerID))
+			}
+			var rows []model.SemanticDoc
+			if err := query.Order("updated_at DESC, id DESC").Limit(docBrowseBatch).Offset(read).Find(&rows).Error; err != nil {
+				return err
+			}
+			for _, row := range rows {
+				if !docMatchesFilters(row, arg) {
+					continue
+				}
+				if skip > 0 {
+					skip--
+					continue
+				}
+				out = append(out, toDBSearchSemanticDocsRow(row, 0))
+				if len(out) >= int(arg.Lim) {
+					return nil
+				}
+			}
+			if len(rows) < docBrowseBatch {
+				return nil
+			}
+		}
 		return nil
 	}, nil)
 	return out, err

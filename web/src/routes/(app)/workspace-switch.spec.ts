@@ -130,7 +130,9 @@ describe('workspace switch (#1226)', () => {
 			http.get('/workspaces/{id}/semantic/tags', ({ params, response }) =>
 				response(200).json([{ tag: params.id === A ? 'tag-of-a' : 'tag-of-b', count: 1 }])
 			),
-			http.get('/workspaces/{id}/principals', ({ response }) => response(200).json([]))
+			http.get('/workspaces/{id}/principals', ({ response }) => response(200).json([])),
+			http.get('/workspaces/{id}/metadata/catalogs', ({ response }) => response(200).json([])),
+			http.get('/workspaces/{id}/semantic/docs/search', ({ response }) => response(200).json([]))
 		);
 		render(DocsPage);
 		await waitFor(() => expect(document.body.textContent).toContain('tag-of-a'));

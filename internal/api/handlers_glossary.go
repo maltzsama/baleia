@@ -45,6 +45,7 @@ func glossaryEntry(row model.SearchSynonym) SearchGlossaryEntry {
 		Term:      string(row.Term),
 		Synonyms:  nonNilStrings([]string(row.Synonyms)),
 		CreatedAt: row.CreatedAt,
+		UpdatedAt: row.UpdatedAt,
 	}
 }
 
@@ -209,13 +210,16 @@ func (h *SemanticHandlers) CreateSearchGlossaryEntry(ctx context.Context, reques
 	if err != nil {
 		return nil, err
 	}
+	// The columns keep milliseconds: what is returned is what is stored.
+	now := time.Now().UTC().Truncate(time.Millisecond)
 	row, err := h.glossary.Create(ctx, model.SearchSynonym{
 		ID:          model.UUID(repo.NewUUID()),
 		WorkspaceID: model.UUID(repo.UUIDString(ws)),
 		Term:        model.Text(term),
 		Synonyms:    model.StringArray(synonyms),
 		CreatedBy:   model.UUID(repo.UUIDString(createdBy)),
-		CreatedAt:   time.Now().UTC(),
+		CreatedAt:   now,
+		UpdatedAt:   now,
 	})
 	if errors.Is(err, gorm.ErrDuplicatedKey) {
 		return CreateSearchGlossaryEntry409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeConflict, Message: "this term already has an entry"}}, nil
@@ -224,6 +228,53 @@ func (h *SemanticHandlers) CreateSearchGlossaryEntry(ctx context.Context, reques
 		return nil, err
 	}
 	return CreateSearchGlossaryEntry201JSONResponse(glossaryEntry(row)), nil
+}
+
+// UpdateSearchGlossaryEntry — PUT /workspaces/{id}/search/glossary/{entry_id}
+// (#1276). It checks what a new entry is checked for, needs the editor role,
+// and writes only when the entry is still the one the editor read.
+func (h *SemanticHandlers) UpdateSearchGlossaryEntry(ctx context.Context, request UpdateSearchGlossaryEntryRequestObject) (UpdateSearchGlossaryEntryResponseObject, error) {
+	ws, notFound, err := h.metadataWorkspace(ctx, request.Id)
+	if err != nil {
+		return nil, err
+	}
+	if notFound {
+		return UpdateSearchGlossaryEntry404JSONResponse{NotFoundJSONResponse: metadataNotFound("workspace not found")}, nil
+	}
+	if err := h.requireWorkspaceRole(ctx, request.Id, authz.WorkspaceEditor); err != nil {
+		if errors.Is(err, authz.ErrForbidden) {
+			return UpdateSearchGlossaryEntry403JSONResponse{ForbiddenJSONResponse: ForbiddenJSONResponse{Code: ErrorCodeForbidden, Message: "the glossary needs the editor role"}}, nil
+		}
+		return nil, err
+	}
+	if request.Body == nil {
+		return UpdateSearchGlossaryEntry422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "body is required")}, nil
+	}
+	term, synonyms, problem := validateGlossaryEntry(SearchGlossaryEntryCreate{Term: request.Body.Term, Synonyms: request.Body.Synonyms})
+	if problem != "" {
+		return UpdateSearchGlossaryEntry422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, problem)}, nil
+	}
+	if h.glossary == nil {
+		return nil, errors.New("search glossary is not configured")
+	}
+	row, outcome, err := h.glossary.Update(ctx, repo.UUIDString(ws), request.EntryId.String(),
+		model.Text(term), model.StringArray(synonyms), request.Body.ExpectedUpdatedAt, time.Now())
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return UpdateSearchGlossaryEntry409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeConflict, Message: "this term already has an entry"}}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	switch outcome {
+	case repo.GlossaryMissing:
+		return UpdateSearchGlossaryEntry404JSONResponse{NotFoundJSONResponse: metadataNotFound("entry not found")}, nil
+	case repo.GlossaryConflict:
+		fields := map[string]any{"updated_at": row.UpdatedAt.UTC().Format(time.RFC3339Nano)}
+		return UpdateSearchGlossaryEntry409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{
+			Code: ErrorCodeVersionConflict, Message: "the entry changed since you loaded it", Params: &fields,
+		}}, nil
+	}
+	return UpdateSearchGlossaryEntry200JSONResponse(glossaryEntry(row)), nil
 }
 
 // DeleteSearchGlossaryEntry — DELETE /workspaces/{id}/search/glossary/{entry_id}

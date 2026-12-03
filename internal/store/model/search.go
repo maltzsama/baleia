@@ -86,6 +86,10 @@ type SearchSynonym struct {
 	Synonyms    StringArray `gorm:"column:synonyms;not null"`
 	CreatedBy   UUID        `gorm:"column:created_by;not null"`
 	CreatedAt   time.Time   `gorm:"column:created_at;not null;default:CURRENT_TIMESTAMP(3)"`
+	// UpdatedAt is when the entry last changed (#1276). An edit names the value
+	// it read, so a change made meanwhile is a conflict, not an overwrite.
+	// GORM does not touch it: the store sets the millisecond the edit compares.
+	UpdatedAt time.Time `gorm:"column:updated_at;not null;default:CURRENT_TIMESTAMP(3);autoUpdateTime:false"`
 
 	Workspace    *Workspace `gorm:"foreignKey:WorkspaceID;references:ID;constraint:OnDelete:CASCADE"`
 	CreatedByRef *User      `gorm:"foreignKey:CreatedBy;references:ID;constraint:OnDelete:RESTRICT"`

@@ -73,7 +73,7 @@ The gateway must be enabled by the operator ([Install](../install.md#bi-gateway)
 
 Each table and column can carry documentation: a Markdown description, tags, an owner and a **certified** flag. Edit it from the table detail. The documentation is shown in Data, in the workbench's inspector, and to the assistant and agents.
 
-**Data → Docs** searches the documentation by text, tag, owner or certification.
+**Data → Docs** opens on the most recently updated documentation. Narrow it by tag, owner, catalog or certification, with or without text; choosing a tag on a result opens the view filtered by it. Text of at least two characters ranks the matches; clearing it goes back to browsing. Only the catalogs your workspace can use are listed, and **Load more** pages through the result.
 
 ## Maintain Iceberg tables
 

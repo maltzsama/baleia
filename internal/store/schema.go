@@ -319,7 +319,26 @@ func AllMigrations() (*Registry, error) {
 			Name:    "add statement error position",
 			Up:      addStatementErrorPosition,
 		},
+		Migration{
+			// When a glossary entry last changed, so an edit can tell that
+			// someone else changed it first (#1276). Existing entries start
+			// at the time of the migration.
+			Version: 28,
+			Name:    "add search glossary update time",
+			Up:      addGlossaryUpdatedAt,
+		},
 	)
+}
+
+// addGlossaryUpdatedAt adds the updated_at column to search_synonyms.
+func addGlossaryUpdatedAt(db *gorm.DB) error {
+	if db.Migrator().HasColumn(&model.SearchSynonym{}, "UpdatedAt") {
+		return nil
+	}
+	if err := db.Migrator().AddColumn(&model.SearchSynonym{}, "UpdatedAt"); err != nil {
+		return fmt.Errorf("add search_synonyms.updated_at: %w", err)
+	}
+	return nil
 }
 
 // addStatementUpdateCount adds the nullable update_count column to

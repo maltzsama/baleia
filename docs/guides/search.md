@@ -72,6 +72,14 @@ metrics visible to you whose label, name or description it matches, with a flag
 when it matches nothing. Words found next to those matches appear as suggested
 synonyms; they are advice only, and the screen never saves them on its own.
 
+Editors can **Edit** an entry to change its term and synonyms, with the same
+checks as a new one. Choosing a suggested word opens the same form with the word
+added so you can review it; nothing is saved until you press **Save**. If
+someone else saved the entry after you opened it, the save is refused and the
+form shows what the entry says now, so you can review your changes and save
+again instead of replacing theirs unseen. The search box above the table finds
+entries by term or synonym.
+
 ## Operating it
 
 Search keeps a term index in the Baleia database (tables `search_scopes` and

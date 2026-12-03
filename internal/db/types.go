@@ -2094,6 +2094,9 @@ type SearchSemanticDocsParams struct {
 	// CatalogID, when valid, narrows the docs to one catalog.
 	CatalogID UUID  `json:"catalog_id"`
 	Lim       int32 `json:"lim"`
+	// Offset skips that many hits of the ordered result, so a page is a slice
+	// of one ordering.
+	Offset int32 `json:"offset"`
 }
 
 type SearchSemanticDocsRow struct {

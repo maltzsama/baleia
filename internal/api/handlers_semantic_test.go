@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -232,22 +233,123 @@ func TestSemanticDocs_Search(t *testing.T) {
 		return out
 	}
 
-	all := search(SearchSemanticDocsParams{Q: "orders"})
+	all := search(SearchSemanticDocsParams{Q: strPtr("orders")})
 	if len(all) != 1 || all[0].Table != "orders" {
 		t.Fatalf("search leaked or missed: %+v", all)
 	}
-	if got := search(SearchSemanticDocsParams{Q: "orders", Tag: strPtr("certified")}); len(got) != 1 {
+	if got := search(SearchSemanticDocsParams{Q: strPtr("orders"), Tag: strPtr("certified")}); len(got) != 1 {
 		t.Fatalf("tag filter = %+v", got)
 	}
-	if got := search(SearchSemanticDocsParams{Q: "orders", Tag: strPtr("nope")}); len(got) != 0 {
+	if got := search(SearchSemanticDocsParams{Q: strPtr("orders"), Tag: strPtr("nope")}); len(got) != 0 {
 		t.Fatalf("tag filter should exclude: %+v", got)
 	}
 
 	// A short query is a 422.
-	if r, err := f.h.SearchSemanticDocs(ctx, SearchSemanticDocsRequestObject{Id: f.ws, Params: SearchSemanticDocsParams{Q: "o"}}); err != nil {
+	if r, err := f.h.SearchSemanticDocs(ctx, SearchSemanticDocsRequestObject{Id: f.ws, Params: SearchSemanticDocsParams{Q: strPtr("o")}}); err != nil {
 		t.Fatal(err)
 	} else if _, ok := r.(SearchSemanticDocs422JSONResponse); !ok {
 		t.Fatalf("short query: %T", r)
+	}
+}
+
+// TestSemanticDocs_Browse: without text the docs are browsed, newest first,
+// with the same filters, paging and catalog access as a text search (#1273).
+func TestSemanticDocs_Browse(t *testing.T) {
+	t.Parallel()
+	f := newMetaFixture(t)
+	ctx := f.as(f.owner)
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	add := func(catalog openapi_types.UUID, table string, age int, tagList []string, certified bool, owner *string) {
+		t.Helper()
+		doc := model.SemanticDoc{
+			ID: model.UUID(repo.NewUUID()), WorkspaceID: model.UUID(repo.UUIDString(pgUUIDOf(f.ws))),
+			CatalogID: model.UUID(repo.UUIDString(pgUUIDOf(catalog))), Namespace: model.StringArray{"sales"},
+			TableNameValue: model.Text(table), Description: table + " docs", Tags: model.StringArray(tagList),
+			UpdatedBy: model.UUID(f.owner), UpdatedAt: base.Add(time.Duration(age) * time.Hour), Certified: certified,
+		}
+		if owner != nil {
+			id := model.UUID(*owner)
+			doc.OwnerUserID = &id
+		}
+		if err := f.gdb.Create(&doc).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	owner := f.owner
+	ownerID, err := uuidFromString(f.owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	add(f.lake, "old", 1, []string{"raw"}, false, nil)
+	add(f.lake, "mid", 2, []string{"finance", "raw"}, true, &owner)
+	add(f.lake, "new", 3, []string{"finance"}, true, nil)
+	add(f.other, "secret", 9, []string{"finance"}, true, nil) // a catalog the workspace cannot use
+
+	browse := func(params SearchSemanticDocsParams) []string {
+		t.Helper()
+		r, err := f.h.SearchSemanticDocs(ctx, SearchSemanticDocsRequestObject{Id: f.ws, Params: params})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, ok := r.(SearchSemanticDocs200JSONResponse)
+		if !ok {
+			t.Fatalf("browse: %T", r)
+		}
+		tablesOf := make([]string, 0, len(out))
+		for _, hit := range out {
+			tablesOf = append(tablesOf, hit.Table)
+		}
+		return tablesOf
+	}
+	yes := true
+
+	tests := []struct {
+		name   string
+		params SearchSemanticDocsParams
+		want   []string
+	}{
+		{"newest first, no text, nothing from an ungranted catalog", SearchSemanticDocsParams{}, []string{"new", "mid", "old"}},
+		{"blank text browses too", SearchSemanticDocsParams{Q: strPtr("   ")}, []string{"new", "mid", "old"}},
+		{"tag", SearchSemanticDocsParams{Tag: strPtr("raw")}, []string{"mid", "old"}},
+		{"certified", SearchSemanticDocsParams{Certified: &yes}, []string{"new", "mid"}},
+		{"owner", SearchSemanticDocsParams{OwnerId: ptrTo(openapi_types.UUID(ownerID.Bytes))}, []string{"mid"}},
+		{"tag and certified together", SearchSemanticDocsParams{Tag: strPtr("raw"), Certified: &yes}, []string{"mid"}},
+		{"catalog", SearchSemanticDocsParams{CatalogId: &f.lake}, []string{"new", "mid", "old"}},
+		{"an ungranted catalog has nothing to show", SearchSemanticDocsParams{CatalogId: &f.other}, []string{}},
+		{"first page", SearchSemanticDocsParams{Limit: ptrTo(2)}, []string{"new", "mid"}},
+		{"second page", SearchSemanticDocsParams{Limit: ptrTo(2), Offset: ptrTo(2)}, []string{"old"}},
+		{"a page filtered by tag", SearchSemanticDocsParams{Tag: strPtr("raw"), Limit: ptrTo(1), Offset: ptrTo(1)}, []string{"old"}},
+		{"past the end", SearchSemanticDocsParams{Offset: ptrTo(10)}, []string{}},
+		{"text pages through one ordering: first", SearchSemanticDocsParams{Q: strPtr("docs"), Limit: ptrTo(2)}, []string{"new", "mid"}},
+		{"text pages through one ordering: second", SearchSemanticDocsParams{Q: strPtr("docs"), Limit: ptrTo(2), Offset: ptrTo(2)}, []string{"old"}},
+		{"text with a filter still matches", SearchSemanticDocsParams{Q: strPtr("docs"), Tag: strPtr("raw")}, nil},
+	}
+	for _, tt := range tests {
+		got := browse(tt.params)
+		if tt.want == nil {
+			if len(got) != 2 {
+				t.Errorf("%s = %v, want the two raw docs", tt.name, got)
+			}
+			continue
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%s = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+
+	for name, params := range map[string]SearchSemanticDocsParams{
+		"one character":   {Q: strPtr("o")},
+		"negative offset": {Offset: ptrTo(-1)},
+		"offset too deep": {Offset: ptrTo(maxSearchOffset + 1)},
+		"limit too big":   {Limit: ptrTo(maxSearch + 1)},
+	} {
+		r, err := f.h.SearchSemanticDocs(ctx, SearchSemanticDocsRequestObject{Id: f.ws, Params: params})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := r.(SearchSemanticDocs422JSONResponse); !ok {
+			t.Errorf("%s: %T, want 422", name, r)
+		}
 	}
 }
 

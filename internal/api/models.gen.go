@@ -4959,6 +4959,9 @@ type SearchGlossaryEntry struct {
 
 	// Term Folded: lower case, without accents
 	Term string `json:"term"`
+
+	// UpdatedAt When the entry last changed; an edit sends the value it read as `expected_updated_at`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // SearchGlossaryEntryCreate defines model for SearchGlossaryEntryCreate.
@@ -4968,6 +4971,14 @@ type SearchGlossaryEntryCreate struct {
 
 	// Term At most 64 characters as typed, and at least one letter or digit: the search ignores punctuation, so a word of punctuation could never match
 	Term string `json:"term"`
+}
+
+// SearchGlossaryEntryUpdate The whole entry as it should be: the same words and limits as a new one
+type SearchGlossaryEntryUpdate struct {
+	// ExpectedUpdatedAt The `updated_at` of the entry the editor read; another value answers 409 `version_conflict` and nothing is written
+	ExpectedUpdatedAt time.Time `json:"expected_updated_at"`
+	Synonyms          []string  `json:"synonyms"`
+	Term              string    `json:"term"`
 }
 
 // SearchGlossaryInsight defines model for SearchGlossaryInsight.
@@ -6773,11 +6784,14 @@ type UpsertSemanticDocParams struct {
 
 // SearchSemanticDocsParams defines parameters for SearchSemanticDocs.
 type SearchSemanticDocsParams struct {
-	Q         string              `form:"q" json:"q"`
+	// Q Text to match; omit it to browse
+	Q         *string             `form:"q,omitempty" json:"q,omitempty"`
 	Tag       *string             `form:"tag,omitempty" json:"tag,omitempty"`
 	Certified *bool               `form:"certified,omitempty" json:"certified,omitempty"`
 	OwnerId   *openapi_types.UUID `form:"owner_id,omitempty" json:"owner_id,omitempty"`
+	CatalogId *openapi_types.UUID `form:"catalog_id,omitempty" json:"catalog_id,omitempty"`
 	Limit     *int                `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset    *int                `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
 // ListSemanticMetricsParams defines parameters for ListSemanticMetrics.
@@ -7084,6 +7098,9 @@ type TriggerRetrieverRefreshJSONRequestBody TriggerRetrieverRefreshJSONBody
 
 // CreateSearchGlossaryEntryJSONRequestBody defines body for CreateSearchGlossaryEntry for application/json ContentType.
 type CreateSearchGlossaryEntryJSONRequestBody = SearchGlossaryEntryCreate
+
+// UpdateSearchGlossaryEntryJSONRequestBody defines body for UpdateSearchGlossaryEntry for application/json ContentType.
+type UpdateSearchGlossaryEntryJSONRequestBody = SearchGlossaryEntryUpdate
 
 // UpsertSemanticDocJSONRequestBody defines body for UpsertSemanticDoc for application/json ContentType.
 type UpsertSemanticDocJSONRequestBody = SemanticDocUpsert

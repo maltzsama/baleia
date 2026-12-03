@@ -1,0 +1,37 @@
+meta {
+  name: Browse Docs Without Text
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{base_url}}/workspaces/{{workspace_id}}/semantic/docs/search?tag=certified&limit=10&offset=0
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 200
+  res.body: isArray
+}
+
+tests {
+  test("browses newest first, with the filters, without text", function() {
+    const rows = res.getBody();
+    expect(rows.length).to.be.at.most(10);
+    for (const r of rows) expect(r.tags).to.include("certified");
+    for (let i = 1; i < rows.length; i++) {
+      expect(new Date(rows[i - 1].updated_at) >= new Date(rows[i].updated_at)).to.equal(true);
+    }
+  });
+}
+
+docs {
+  `q` is optional: without it the docs of the catalogs the workspace may use
+  come newest first, and `tag`, `certified`, `owner_id` and `catalog_id`
+  still narrow them. `offset` and `limit` page through the ordering.
+}
