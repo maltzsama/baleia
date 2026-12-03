@@ -19,6 +19,7 @@
 		danger = true,
 		titleNamesResource = false,
 		details,
+		size = 'md',
 		onconfirm
 	}: {
 		open?: boolean;
@@ -39,6 +40,8 @@
 		titleNamesResource?: boolean;
 		/** Extra content under the consequences, such as a link to what blocks the action. */
 		details?: Snippet;
+		/** Wider for content such as a list of changes. */
+		size?: 'md' | 'lg' | 'xl';
 		onconfirm: () => Promise<void>;
 	} = $props();
 
@@ -123,7 +126,7 @@
 	}
 </script>
 
-<Modal bind:open {title}>
+<Modal bind:open {title} {size}>
 	<div class="flex flex-col gap-3 text-[13px]">
 		{#if namesResource}
 			<p class="break-words">

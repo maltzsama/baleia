@@ -4169,9 +4169,31 @@ export interface paths {
         put?: never;
         /**
          * Publish the catalog's current policies in a new signed revision
-         * @description Builds a revision with this catalog's enabled policies and every other catalog as published, signs it, stores it and moves the published pointer. 422 data_policy_invalid lists every problem: invalid or unchecked policies, two masks with one priority on a column, an engine catalog name another catalog has, catalogs bound to enforcing engines whose views cannot be read, trusted-owned DEFINER views over a policied table. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off.
+         * @description Builds a revision with this catalog's enabled policies and every other catalog as published, signs it, stores it and moves the published pointer. 422 data_policy_invalid lists every problem: invalid or unchecked policies, two masks with one priority on a column, an engine catalog name another catalog has, catalogs bound to enforcing engines whose views cannot be read, trusted-owned DEFINER views over a policied table. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off. With a `review` (from GET .../changes) the publish makes exactly the change that was read: 409 concurrent_change when the draft or what is published for the catalog is no longer the one reviewed. Without one it publishes whatever is current.
          */
         post: operations["publishCatalogDataPolicies"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalogs/{id}/data-policies/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What publishing the catalog's draft would change (owner of its connection or an admin)
+         * @description The policies added, removed and changed between what the published revision holds for this catalog and what publishing now would make of it: enabled, valid policies, as compiled. Only this catalog is shown. `review` names the change; send it back when publishing. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off; 422 when the catalog cannot carry policies (as for a publish).
+         */
+        get: operations["getCatalogDataPolicyChanges"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4241,6 +4263,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/data-policies/revisions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What a revision published, by catalog (global admin)
+         * @description The compiled expression is what is enforced; subjects are the references the revision holds, not who they matched.
+         */
+        get: operations["getDataPolicyRevision"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/data-policies/revisions/{id}/changes": {
+        parameters: {
+            query?: {
+                /** @description The revision to compare with; the published one when omitted */
+                against?: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What a revision changes against another one, in every catalog (global admin)
+         * @description Read from `against` to this revision: a policy only in this revision is added.
+         */
+        get: operations["compareDataPolicyRevisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/data-policies/revisions/{id}/rollback-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Every catalog and policy a rollback to the revision would change (global admin)
+         * @description From what is published now to what the rollback would publish, with each catalog under the names it has today. `review` names the change; send it back to roll back. 422 when a catalog cannot carry policies today (the rollback would be refused).
+         */
+        get: operations["previewDataPolicyRollback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/data-policies/revisions/{id}/rollback": {
         parameters: {
             query?: never;
@@ -4254,7 +4345,7 @@ export interface paths {
         put?: never;
         /**
          * Publish an earlier revision's policies again with a fresh lease (global admin)
-         * @description The earlier revision stays as it is; the new revision copies its policies with today's subjects. Refused like a publish (422 data_policy_invalid).
+         * @description The earlier revision stays as it is; the new revision copies its policies with today's subjects. Refused like a publish (422 data_policy_invalid). With a `review` (from GET .../rollback-preview) it makes exactly the change that was read: 409 concurrent_change when the published revision, a catalog's names or the revision are no longer the ones reviewed. Without one it rolls back whatever is current.
          */
         post: operations["rollbackDataPolicyRevision"];
         delete?: never;
@@ -6715,6 +6806,69 @@ export interface components {
             created_at: string;
             /** @description The revision the published pointer names */
             published: boolean;
+        };
+        ReviewedDataPolicyChanges: {
+            /** @description The `review` of the changes that were read */
+            review: string;
+        };
+        /** @description A policy as a revision holds it: the compiled expression that is enforced */
+        DataPolicyPublished: {
+            kind: components["schemas"]["DataPolicyKind"];
+            schema: string;
+            table: string;
+            /** @description A mask's column */
+            column?: string | null;
+            name: string;
+            /** @description A row filter's mode */
+            mode?: components["schemas"]["DataPolicyMode"] | null;
+            /**
+             * Format: int32
+             * @description A mask's priority
+             */
+            priority?: number | null;
+            subjects: components["schemas"]["DataPolicySubject"][];
+            expression: string;
+        };
+        DataPolicyChange: {
+            change: components["schemas"]["DataPolicyChangeKind"];
+            /** @description Absent when added */
+            before?: components["schemas"]["DataPolicyPublished"] | null;
+            /** @description Absent when removed */
+            after?: components["schemas"]["DataPolicyPublished"] | null;
+            /** @description What a changed policy differs in */
+            fields: components["schemas"]["DataPolicyChangeField"][];
+        };
+        /** @enum {string} */
+        DataPolicyChangeKind: "added" | "removed" | "changed";
+        /** @enum {string} */
+        DataPolicyChangeField: "mode" | "priority" | "subjects" | "expression";
+        DataPolicyCatalogChanges: {
+            /** Format: uuid */
+            catalog_id: string;
+            /** @description Null when the catalog no longer exists */
+            catalog_name?: string | null;
+            /** @description The catalog's names on the enforcing engines before; empty unless they differ */
+            names_from: string[];
+            names_to: string[];
+            policies: components["schemas"]["DataPolicyChange"][];
+        };
+        DataPolicyChanges: {
+            /** @description Names this change; send it back to publish or roll back exactly it */
+            review: string;
+            /** @description Only the catalogs that change */
+            catalogs: components["schemas"]["DataPolicyCatalogChanges"][];
+        };
+        DataPolicyRevisionCatalog: {
+            /** Format: uuid */
+            catalog_id: string;
+            /** @description Null when the catalog no longer exists */
+            catalog_name?: string | null;
+            names: string[];
+            policies: components["schemas"]["DataPolicyPublished"][];
+        };
+        DataPolicyRevisionDetail: {
+            revision: components["schemas"]["DataPolicyRevision"];
+            catalogs: components["schemas"]["DataPolicyRevisionCatalog"][];
         };
         DataPolicyProblem: {
             /** @enum {string} */
@@ -15571,7 +15725,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReviewedDataPolicyChanges"];
+            };
+        };
         responses: {
             /** @description Published */
             201: {
@@ -15588,6 +15746,33 @@ export interface operations {
             409: components["responses"]["Conflict"];
             422: components["responses"]["DataPolicyRefused"];
             503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getCatalogDataPolicyChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataPolicyChanges"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
         };
     };
     listCatalogDefinerViews: {
@@ -15712,7 +15897,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
-    rollbackDataPolicyRevision: {
+    getDataPolicyRevision: {
         parameters: {
             query?: never;
             header?: never;
@@ -15722,6 +15907,90 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Revision */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataPolicyRevisionDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    compareDataPolicyRevisions: {
+        parameters: {
+            query?: {
+                /** @description The revision to compare with; the published one when omitted */
+                against?: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataPolicyChanges"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    previewDataPolicyRollback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataPolicyChanges"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    rollbackDataPolicyRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReviewedDataPolicyChanges"];
+            };
+        };
         responses: {
             /** @description Published */
             201: {

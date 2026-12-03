@@ -36,6 +36,10 @@ type MaintenancePlan = components['schemas']['MaintenancePlan'];
 type TableMaintenance = components['schemas']['TableMaintenance'];
 type DataPolicy = components['schemas']['DataPolicy'];
 type DataPolicyRevision = components['schemas']['DataPolicyRevision'];
+type DataPolicyPublished = components['schemas']['DataPolicyPublished'];
+type DataPolicyChanges = components['schemas']['DataPolicyChanges'];
+type DataPolicyChange = components['schemas']['DataPolicyChange'];
+type DataPolicyRevisionDetail = components['schemas']['DataPolicyRevisionDetail'];
 type DataPolicyStatus = components['schemas']['DataPolicyStatus'];
 
 export function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
@@ -777,6 +781,67 @@ export function makeDataPolicyRevision(
 		created_by: null,
 		created_at: '2026-01-01T00:00:00Z',
 		published: true,
+		...overrides
+	};
+}
+
+/** A policy as a revision holds it: a row filter unless `kind` says otherwise. */
+export function makeDataPolicyPublished(
+	overrides: Partial<DataPolicyPublished> = {}
+): DataPolicyPublished {
+	return {
+		kind: 'row_filter',
+		schema: 'sales',
+		table: 'customers',
+		column: null,
+		name: 'eu-only',
+		mode: 'permissive',
+		priority: null,
+		subjects: [{ everyone: true }],
+		expression: "region = 'EU'",
+		...overrides
+	};
+}
+
+export const catalogOfChanges = '00000000-0000-0000-0000-0000000000e2';
+
+/** The changes of one catalog: `policies` are what the review lists. */
+export function makeDataPolicyChanges(
+	policies: DataPolicyChange[] = [
+		{ change: 'added', after: makeDataPolicyPublished(), fields: [] }
+	],
+	overrides: Partial<DataPolicyChanges> = {}
+): DataPolicyChanges {
+	return {
+		review: 'review-1',
+		catalogs: policies.length
+			? [
+					{
+						catalog_id: catalogOfChanges,
+						catalog_name: 'governed',
+						names_from: [],
+						names_to: [],
+						policies
+					}
+				]
+			: [],
+		...overrides
+	};
+}
+
+export function makeDataPolicyRevisionDetail(
+	overrides: Partial<DataPolicyRevisionDetail> = {}
+): DataPolicyRevisionDetail {
+	return {
+		revision: makeDataPolicyRevision(),
+		catalogs: [
+			{
+				catalog_id: catalogOfChanges,
+				catalog_name: 'governed',
+				names: ['lake'],
+				policies: [makeDataPolicyPublished()]
+			}
+		],
 		...overrides
 	};
 }

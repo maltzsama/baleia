@@ -17,6 +17,11 @@ export type CreateDataPolicyRequest = components['schemas']['CreateDataPolicyReq
 export type DataPolicyDefinerView = components['schemas']['DataPolicyDefinerView'];
 export type DataPolicyRevision = components['schemas']['DataPolicyRevision'];
 export type DataPolicyProblem = components['schemas']['DataPolicyProblem'];
+export type DataPolicyChanges = components['schemas']['DataPolicyChanges'];
+export type DataPolicyCatalogChanges = components['schemas']['DataPolicyCatalogChanges'];
+export type DataPolicyChange = components['schemas']['DataPolicyChange'];
+export type DataPolicyPublished = components['schemas']['DataPolicyPublished'];
+export type DataPolicyRevisionDetail = components['schemas']['DataPolicyRevisionDetail'];
 export type DataPolicyStatus = components['schemas']['DataPolicyStatus'];
 export type DataPolicyEngineState = components['schemas']['DataPolicyEngineState'];
 
@@ -88,9 +93,27 @@ export async function deletePolicy(id: string): Promise<void> {
 	done(await client.DELETE('/data-policies/{id}', { params: { path: { id } } }));
 }
 
-export async function publishCatalog(catalogId: string): Promise<DataPolicyRevision> {
+/**
+ * Publishes the catalog's draft. `review` is the one of the changes the person
+ * read: the server refuses (concurrent_change) when the draft is no longer
+ * those changes.
+ */
+export async function publishCatalog(
+	catalogId: string,
+	review?: string
+): Promise<DataPolicyRevision> {
 	return ok(
 		await client.POST('/catalogs/{id}/data-policies/publish', {
+			params: { path: { id: catalogId } },
+			...(review === undefined ? {} : { body: { review } })
+		})
+	);
+}
+
+/** What publishing the catalog's draft would change. */
+export async function getCatalogChanges(catalogId: string): Promise<DataPolicyChanges> {
+	return ok(
+		await client.GET('/catalogs/{id}/data-policies/changes', {
 			params: { path: { id: catalogId } }
 		})
 	);
@@ -108,9 +131,35 @@ export async function listRevisions(limit = 50): Promise<DataPolicyRevision[]> {
 	return ok(await client.GET('/data-policies/revisions', { params: { query: { limit } } }));
 }
 
-export async function rollbackRevision(id: string): Promise<DataPolicyRevision> {
+export async function rollbackRevision(id: string, review?: string): Promise<DataPolicyRevision> {
 	return ok(
-		await client.POST('/data-policies/revisions/{id}/rollback', { params: { path: { id } } })
+		await client.POST('/data-policies/revisions/{id}/rollback', {
+			params: { path: { id } },
+			...(review === undefined ? {} : { body: { review } })
+		})
+	);
+}
+
+/** What a revision published, by catalog. */
+export async function getRevision(id: string): Promise<DataPolicyRevisionDetail> {
+	return ok(await client.GET('/data-policies/revisions/{id}', { params: { path: { id } } }));
+}
+
+/** What a revision changes against another one (the published one by default). */
+export async function compareRevisions(id: string, against?: string): Promise<DataPolicyChanges> {
+	return ok(
+		await client.GET('/data-policies/revisions/{id}/changes', {
+			params: { path: { id }, query: against ? { against } : {} }
+		})
+	);
+}
+
+/** Every catalog and policy a rollback to the revision would change. */
+export async function previewRollback(id: string): Promise<DataPolicyChanges> {
+	return ok(
+		await client.GET('/data-policies/revisions/{id}/rollback-preview', {
+			params: { path: { id } }
+		})
 	);
 }
 
