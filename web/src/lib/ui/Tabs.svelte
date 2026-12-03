@@ -7,7 +7,8 @@
 		onchange,
 		idPrefix = '',
 		label,
-		compact = false
+		compact = false,
+		controls = false
 	}: {
 		tabs: Tab[];
 		active: string;
@@ -18,6 +19,8 @@
 		label?: string;
 		/** Tighter tabs that scroll sideways in a narrow panel. */
 		compact?: boolean;
+		/** The open tab points at a panel `${idPrefix}panel-${id}` the caller renders. */
+		controls?: boolean;
 	} = $props();
 
 	function select(id: string) {
@@ -51,7 +54,7 @@
 			type="button"
 			role="tab"
 			aria-selected={active === tab.id}
-			aria-controls={`${idPrefix}panel-${tab.id}`}
+			aria-controls={controls && active === tab.id ? `${idPrefix}panel-${tab.id}` : undefined}
 			tabindex={active === tab.id ? 0 : -1}
 			class="-mb-px shrink-0 whitespace-nowrap border-b-2 font-semibold transition-colors duration-150 {compact
 				? 'px-3 py-2 text-[12px]'

@@ -293,6 +293,7 @@
 				idPrefix="table-"
 				label={m.tabledetail_tabs_label()}
 				compact
+				controls
 			/>
 		</div>
 
