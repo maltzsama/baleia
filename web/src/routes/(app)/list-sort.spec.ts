@@ -176,6 +176,27 @@ describe('list sorting (#1267)', () => {
 			expect(screen.queryByText('User 01')).toBeNull();
 			expect(screen.getByText('Page 1 of 2')).toBeTruthy();
 		});
+
+		it('goes back to the first page when the search changes to a set of the same size', async () => {
+			const all = Array.from({ length: 25 }, (_, i) => user(i + 1));
+			server.use(
+				http.get('/users', ({ response }) =>
+					response(200).json({
+						data: all,
+						pagination: { page: 1, per_page: 200, total: 25, total_pages: 1 }
+					})
+				)
+			);
+			setTestUrl('/settings/users');
+			render(UsersPage);
+			await screen.findByText('User 01');
+			await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+			expect(screen.getByText('Page 2 of 2')).toBeTruthy();
+
+			// Both searches match all 25 users.
+			await fireEvent.input(screen.getByLabelText('Search'), { target: { value: 'user' } });
+			expect(await screen.findByText('Page 1 of 2')).toBeTruthy();
+		});
 	});
 
 	describe('content spaces', () => {
@@ -213,6 +234,36 @@ describe('list sorting (#1267)', () => {
 			// Most recent first: Marketing was updated later.
 			expect(order()).toEqual(['Marketing', 'Finance']);
 			await waitFor(() => expect(testPage.url.searchParams.get('sort')).toBe('updated'));
+		});
+
+		it('runs the search of the URL on Back even when the box already holds that text', async () => {
+			workspaceStore.select(makeWorkspace({ id: WS }));
+			const asked: string[] = [];
+			server.use(
+				http.get('/workspaces', ({ response }) => response(200).json([makeWorkspace({ id: WS })])),
+				http.get('/workspaces/{id}/spaces', ({ response }) =>
+					response(200).json([makeSpace({ id: 's-1', name: 'Marketing' })])
+				),
+				http.get('/workspaces/{id}/queries', ({ response }) => response(200).json([])),
+				http.get('/workspaces/{id}/folders', ({ response }) => response(200).json([])),
+				http.get('/workspaces/{id}/content/search', ({ request, response }) => {
+					asked.push(new URL(request.url).searchParams.get('q') ?? '');
+					return response(200).json([]);
+				})
+			);
+			setTestUrl('/content?q=finance');
+			render(ContentPage);
+			await waitFor(() => expect(asked).toEqual(['finance']));
+
+			const field = screen.getByLabelText('Search content');
+			await fireEvent.input(field, { target: { value: 'marketing' } });
+			await fireEvent.keyDown(field, { key: 'Enter' });
+			await waitFor(() => expect(asked).toEqual(['finance', 'marketing']));
+
+			// Typed again, not submitted: the box says what the URL is about to.
+			await fireEvent.input(field, { target: { value: 'finance' } });
+			setTestUrl('/content?q=finance');
+			await waitFor(() => expect(asked).toEqual(['finance', 'marketing', 'finance']));
 		});
 	});
 });

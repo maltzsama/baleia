@@ -44,10 +44,13 @@
 	let query = $state(initial.q);
 	// How the spaces are ordered (#1267); in the URL so a link keeps it.
 	let sortKey = $state(initial.sort);
+	// The search the URL holds: a link or Back to another one runs it again, and
+	// a change of sort alone does not. It is not the text typed in the box.
+	let urlQuery = initial.q;
 	const urlState = useUrlState(VIEW, (next) => {
 		sortKey = next.sort;
-		// Only a different search text runs the search again.
-		if (next.q !== query) {
+		if (next.q !== urlQuery) {
+			urlQuery = next.q;
 			query = next.q;
 			void search();
 		}
@@ -72,7 +75,8 @@
 		const q = query.trim();
 		searchError = '';
 		tooShort = q.length > 0 && q.length < 2;
-		urlState.commit({ q: q.length >= 2 ? q : '' });
+		urlQuery = q.length >= 2 ? q : '';
+		urlState.commit({ q: urlQuery });
 		const current = searches.begin();
 		if (!workspaceId || q.length < 2) {
 			results = [];
@@ -115,6 +119,7 @@
 
 	function clearSearch() {
 		query = '';
+		urlQuery = '';
 		urlState.commit({ q: '' });
 		results = [];
 		searchedFor = '';
