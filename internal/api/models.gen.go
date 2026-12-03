@@ -6773,11 +6773,14 @@ type UpsertSemanticDocParams struct {
 
 // SearchSemanticDocsParams defines parameters for SearchSemanticDocs.
 type SearchSemanticDocsParams struct {
-	Q         string              `form:"q" json:"q"`
+	// Q Text to match; omit it to browse
+	Q         *string             `form:"q,omitempty" json:"q,omitempty"`
 	Tag       *string             `form:"tag,omitempty" json:"tag,omitempty"`
 	Certified *bool               `form:"certified,omitempty" json:"certified,omitempty"`
 	OwnerId   *openapi_types.UUID `form:"owner_id,omitempty" json:"owner_id,omitempty"`
+	CatalogId *openapi_types.UUID `form:"catalog_id,omitempty" json:"catalog_id,omitempty"`
 	Limit     *int                `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset    *int                `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
 // ListSemanticMetricsParams defines parameters for ListSemanticMetrics.

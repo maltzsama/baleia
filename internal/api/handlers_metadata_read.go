@@ -23,10 +23,12 @@ import (
 // catalogs granted to it, and anything else is a 404.
 
 const (
-	defaultSearch  = 50
-	maxSearch      = 200
-	minSearchQuery = 2
-	maxSearchQuery = 200
+	defaultSearch = 50
+	maxSearch     = 200
+	// maxSearchOffset bounds how deep a search can page.
+	maxSearchOffset = 10000
+	minSearchQuery  = 2
+	maxSearchQuery  = 200
 )
 
 // metadataWorkspace checks the caller is a member of the workspace. notFound

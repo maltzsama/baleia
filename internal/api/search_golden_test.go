@@ -182,7 +182,7 @@ func goldenSearch(ctx context.Context, t *testing.T, f *metaFixture, g goldenQue
 			keys = append(keys, federatedKey(item))
 		}
 	case "docs":
-		r, err := f.h.SearchSemanticDocs(ctx, SearchSemanticDocsRequestObject{Id: f.ws, Params: SearchSemanticDocsParams{Q: g.Q, Limit: &limit}})
+		r, err := f.h.SearchSemanticDocs(ctx, SearchSemanticDocsRequestObject{Id: f.ws, Params: SearchSemanticDocsParams{Q: &g.Q, Limit: &limit}})
 		if err != nil {
 			t.Fatal(err)
 		}

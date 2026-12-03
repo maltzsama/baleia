@@ -768,7 +768,7 @@ type ServerInterface interface {
 	// Create or replace a doc — workspace editors and admins (#653)
 	// (PUT /workspaces/{id}/semantic/docs)
 	UpsertSemanticDoc(w http.ResponseWriter, r *http.Request, id PathId, params UpsertSemanticDocParams)
-	// Search docs by text and tag — workspace members
+	// Search or browse docs — workspace members
 	// (GET /workspaces/{id}/semantic/docs/search)
 	SearchSemanticDocs(w http.ResponseWriter, r *http.Request, id PathId, params SearchSemanticDocsParams)
 	// Compile an explore query to SQL — space viewer
@@ -2394,7 +2394,7 @@ func (_ Unimplemented) UpsertSemanticDoc(w http.ResponseWriter, r *http.Request,
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Search docs by text and tag — workspace members
+// Search or browse docs — workspace members
 // (GET /workspaces/{id}/semantic/docs/search)
 func (_ Unimplemented) SearchSemanticDocs(w http.ResponseWriter, r *http.Request, id PathId, params SearchSemanticDocsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -12194,16 +12194,9 @@ func (siw *ServerInterfaceWrapper) SearchSemanticDocs(w http.ResponseWriter, r *
 	// Parameter object where we will unmarshal all parameters from the context
 	var params SearchSemanticDocsParams
 
-	// ------------- Required query parameter "q" -------------
+	// ------------- Optional query parameter "q" -------------
 
-	if paramValue := r.URL.Query().Get("q"); paramValue != "" {
-
-	} else {
-		siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
-		return
-	}
-
-	err = runtime.BindQueryParameter("form", true, true, "q", r.URL.Query(), &params.Q)
+	err = runtime.BindQueryParameter("form", true, false, "q", r.URL.Query(), &params.Q)
 	if err != nil {
 		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
 		return
@@ -12233,11 +12226,27 @@ func (siw *ServerInterfaceWrapper) SearchSemanticDocs(w http.ResponseWriter, r *
 		return
 	}
 
+	// ------------- Optional query parameter "catalog_id" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "catalog_id", r.URL.Query(), &params.CatalogId)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "catalog_id", Err: err})
+		return
+	}
+
 	// ------------- Optional query parameter "limit" -------------
 
 	err = runtime.BindQueryParameter("form", true, false, "limit", r.URL.Query(), &params.Limit)
 	if err != nil {
 		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "offset", r.URL.Query(), &params.Offset)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
 		return
 	}
 
@@ -28765,7 +28774,7 @@ type StrictServerInterface interface {
 	// Create or replace a doc — workspace editors and admins (#653)
 	// (PUT /workspaces/{id}/semantic/docs)
 	UpsertSemanticDoc(ctx context.Context, request UpsertSemanticDocRequestObject) (UpsertSemanticDocResponseObject, error)
-	// Search docs by text and tag — workspace members
+	// Search or browse docs — workspace members
 	// (GET /workspaces/{id}/semantic/docs/search)
 	SearchSemanticDocs(ctx context.Context, request SearchSemanticDocsRequestObject) (SearchSemanticDocsResponseObject, error)
 	// Compile an explore query to SQL — space viewer

@@ -7139,12 +7139,18 @@ paths:
     get:
       tags: [Semantic]
       operationId: searchSemanticDocs
-      summary: "Search docs by text and tag — workspace members"
+      summary: "Search or browse docs — workspace members"
+      description: >
+        With `q` (2 to 200 characters) the best match comes first. Without it
+        the docs are browsed, most recently updated first. Every filter works
+        either way, and only docs of catalogs the workspace may use are
+        returned. Both orders are total, so `offset` and `limit` page through
+        one ordering.
       parameters:
         - name: q
           in: query
-          required: true
-          schema: { type: string, minLength: 2, maxLength: 200 }
+          description: "Text to match; omit it to browse"
+          schema: { type: string, maxLength: 200 }
         - name: tag
           in: query
           schema: { type: string }
@@ -7154,12 +7160,18 @@ paths:
         - name: owner_id
           in: query
           schema: { type: string, format: uuid }
+        - name: catalog_id
+          in: query
+          schema: { type: string, format: uuid }
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
       responses:
         "200":
-          description: "Best match first"
+          description: "Best match first, or newest first when browsing"
           content:
             application/json:
               schema:
