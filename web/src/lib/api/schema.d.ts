@@ -3481,6 +3481,8 @@ export interface paths {
                 offset?: number;
                 /** @description Maximum rows to return when paging; 0 returns the whole result. */
                 limit?: number;
+                /** @description A JSON object that sorts, filters and searches the stored result before it is paged or exported: `sort` (`[{"column", "desc"}]`), `filters` (`[{"column", "op", "value"}]`, every one must hold) and `search` (`{"query", "columns"}`, text anywhere in the named columns, ignoring case). Operators: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `contains`, `starts_with`, `ends_with`, `is_null`, `not_null`. Values are compared as the column's type (numbers exactly, dates and timestamps in UTC, text byte by byte); comparing with NULL is never true, and NULL sorts last in either direction. It covers the whole stored result, not the pages loaded so far; `offset` and `limit` then page the view, `X-Total-Rows` is the number of rows it keeps, and an export writes the view. */
+                view?: string;
             };
             header?: never;
             path: {
@@ -3494,7 +3496,9 @@ export interface paths {
          * Single-statement result as Arrow IPC stream or an export
          * @description Streams one statement's result set from object storage. A statement
          *     whose result was truncated returns the buffered prefix. With
-         *     `format=csv|tsv|jsonl`, the object is converted as it streams.
+         *     `format=csv|tsv|jsonl`, the object is converted as it streams. With
+         *     `view`, the stored result is sorted, filtered and searched first; a
+         *     result stored in the older stream format has no view and answers 422.
          */
         get: operations["getStatementResults"];
         put?: never;
@@ -14575,6 +14579,8 @@ export interface operations {
                 offset?: number;
                 /** @description Maximum rows to return when paging; 0 returns the whole result. */
                 limit?: number;
+                /** @description A JSON object that sorts, filters and searches the stored result before it is paged or exported: `sort` (`[{"column", "desc"}]`), `filters` (`[{"column", "op", "value"}]`, every one must hold) and `search` (`{"query", "columns"}`, text anywhere in the named columns, ignoring case). Operators: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `contains`, `starts_with`, `ends_with`, `is_null`, `not_null`. Values are compared as the column's type (numbers exactly, dates and timestamps in UTC, text byte by byte); comparing with NULL is never true, and NULL sorts last in either direction. It covers the whole stored result, not the pages loaded so far; `offset` and `limit` then page the view, `X-Total-Rows` is the number of rows it keeps, and an export writes the view. */
+                view?: string;
             };
             header?: never;
             path: {
