@@ -156,6 +156,7 @@ type QueryStatement struct {
 	QueryHandle        *JSON           `gorm:"column:query_handle"`
 	ResultSets         JSON            `gorm:"column:result_sets;not null;default:('[]')"`
 	ErrorCode          *string         `gorm:"column:error_code"`
+	UpdateCount        *int64          `gorm:"column:update_count"` // rows a write affected; NULL is not reported, never zero (#1209)
 	Execution          *QueryExecution `gorm:"foreignKey:ExecutionID,ExecutionStartedAt;references:ID,StartedAt;constraint:OnDelete:CASCADE"`
 }
 

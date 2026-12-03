@@ -64,6 +64,9 @@ type StatementOutcome struct {
 	Truncated     bool
 	ErrorCode     string
 	Error         string
+	// UpdateCount is the rows a write affected, nil when the engine did not
+	// report it: unreported is not zero (#1209).
+	UpdateCount *int64
 }
 
 // ExecuteScriptResult lists the statements that ran, in order. After a
@@ -428,6 +431,7 @@ func (s *script) run(sess queryengine.Session, st StatementRef) (stop bool, err 
 	}
 
 	o.Status, o.RowCount, o.Truncated = "finished", sink.rows, sink.truncated
+	o.UpdateCount = sink.updated
 	if sink.writer != nil {
 		o.ResultKey, o.ResultBytes = sink.key, sink.uploaded
 	}
@@ -582,6 +586,7 @@ type resultSink struct {
 	uploadErr error
 	rows      int64
 	truncated bool
+	updated   *int64
 }
 
 func (s *resultSink) Begin(schema *arrow.Schema) error {
@@ -640,7 +645,15 @@ func (s *resultSink) Write(rec arrow.RecordBatch) error {
 	return nil
 }
 
-func (s *resultSink) End(queryengine.Stats) error { return nil }
+// End keeps the rows a write affected: the first result set that reports a
+// count is the statement's.
+func (s *resultSink) End(stats queryengine.Stats) error {
+	if s.updated == nil && stats.UpdateCount != nil {
+		n := *stats.UpdateCount
+		s.updated = &n
+	}
+	return nil
+}
 
 // finish closes the IPC stream and waits for the upload.
 func (s *resultSink) finish() error {

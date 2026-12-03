@@ -2410,6 +2410,7 @@ type UpdateQueryStatementParams struct {
 	Truncated     bool        `json:"truncated"`
 	ResultSets    []byte      `json:"result_sets"`
 	ErrorCode     *string     `json:"error_code"`
+	UpdateCount   *int64      `json:"update_count"`
 }
 
 type UpdateRetrieverAfterRefreshParams struct {

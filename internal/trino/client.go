@@ -132,6 +132,9 @@ type StatementResponse struct {
 	Columns []Column        `json:"columns"`
 	Data    [][]any         `json:"data"`
 	Error   *StatementError `json:"error"`
+	// UpdateCount is the rows a DML statement affected, when Trino reports it;
+	// nil is not zero.
+	UpdateCount *int64 `json:"updateCount"`
 }
 
 type StatementError struct {
@@ -320,6 +323,9 @@ type ExecuteOptions struct {
 	// OnProgress is called after every poll response, so the activity can
 	// heartbeat and therefore receive cancellation.
 	OnProgress func()
+	// OnUpdateCount receives the rows a DML statement affected, as soon as
+	// Trino reports them. It is never called for a statement without a count.
+	OnUpdateCount func(n int64)
 	// SessionProperties are sent as X-Trino-Session: k=v, ...
 	SessionProperties map[string]string
 	// PreparedStatements are sent as X-Trino-Prepared-Statement: name=sql, ...
@@ -428,6 +434,7 @@ func (c *Client) pumpStatement(ctx context.Context, sql string, opts ExecuteOpti
 	if sr.Error != nil {
 		return sr.ID, queryError(sr.ID, sr.Error)
 	}
+	reportUpdateCount(opts, sr)
 
 	if err := c.onPage(onPage, sr.Columns, sr.Data); err != nil {
 		return sr.ID, err
@@ -454,6 +461,7 @@ func (c *Client) pumpStatement(ctx context.Context, sql string, opts ExecuteOpti
 		if sr.Error != nil {
 			return sr.ID, queryError(sr.ID, sr.Error)
 		}
+		reportUpdateCount(opts, sr)
 		if err := c.onPage(onPage, sr.Columns, sr.Data); err != nil {
 			return "", err
 		}
@@ -464,6 +472,13 @@ func (c *Client) pumpStatement(ctx context.Context, sql string, opts ExecuteOpti
 	}
 
 	return sr.ID, nil
+}
+
+// reportUpdateCount hands the affected-row count of a response to the caller.
+func reportUpdateCount(opts ExecuteOptions, sr StatementResponse) {
+	if sr.UpdateCount != nil && opts.OnUpdateCount != nil {
+		opts.OnUpdateCount(*sr.UpdateCount)
+	}
 }
 
 // resolveUser returns the per-statement identity when set, else the client's

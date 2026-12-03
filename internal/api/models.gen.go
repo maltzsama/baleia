@@ -3459,6 +3459,9 @@ type ExecutionStatement struct {
 	RowsReturned *int                     `json:"rows_returned"`
 	Sql          string                   `json:"sql"`
 	Status       ExecutionStatementStatus `json:"status"`
+
+	// UpdateCount Affected rows for DML/DDL when the engine reports it; null when it does not, which is not zero
+	UpdateCount *int `json:"update_count"`
 }
 
 // ExecutionStatementStatus defines model for ExecutionStatement.Status.
@@ -4613,7 +4616,7 @@ type QueryStatement struct {
 	Status    QueryStatementStatus `json:"status"`
 	Truncated *bool                `json:"truncated"`
 
-	// UpdateCount Affected rows for DML/DDL when the engine reports it
+	// UpdateCount Affected rows for DML/DDL when the engine reports it; null when it does not, which is not zero
 	UpdateCount *int `json:"update_count"`
 }
 

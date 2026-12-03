@@ -527,11 +527,16 @@ func TestWorkbenchStatementsAndReferences(t *testing.T) {
 		t.Fatalf("handles = %+v, %v", handles, err)
 	}
 	finishedAt := PGTime(time.Now().UTC())
+	// A write that affected no rows records zero: reported, unlike a missing count (#1209).
+	zero := int64(0)
 	finished, err := f.r.UpdateQueryStatement(ctx, db.UpdateQueryStatementParams{
-		ID: first.ID, Status: "finished", ResultSets: []byte(`[]`), FinishedAt: finishedAt,
+		ID: first.ID, Status: "finished", ResultSets: []byte(`[]`), FinishedAt: finishedAt, UpdateCount: &zero,
 	})
 	if err != nil || finished.Status != "finished" {
 		t.Fatalf("UpdateQueryStatement = %+v, %v", finished, err)
+	}
+	if finished.UpdateCount == nil || *finished.UpdateCount != 0 {
+		t.Fatalf("recorded count = %v, want 0", finished.UpdateCount)
 	}
 	if _, err := f.r.UpdateQueryStatement(ctx, db.UpdateQueryStatementParams{ID: first.ID, Status: "failed"}); !errors.Is(err, db.ErrNoRows) {
 		t.Fatalf("second statement completion = %v, want ErrNoRows", err)
@@ -556,10 +561,15 @@ func TestWorkbenchStatementsAndReferences(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Persist references: %v", err)
 	}
-	if _, err := f.r.UpdateQueryStatement(ctx, db.UpdateQueryStatementParams{
+	second2, err := f.r.UpdateQueryStatement(ctx, db.UpdateQueryStatementParams{
 		ID: second.ID, Status: "finished", ResultSets: []byte(`[]`), FinishedAt: PGTime(time.Now().UTC()),
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatalf("finish joined statement: %v", err)
+	}
+	// A statement that reports no count has none, not zero.
+	if second2.UpdateCount != nil {
+		t.Fatalf("recorded count = %v, want none", *second2.UpdateCount)
 	}
 	var refs, joins int64
 	if err := f.gdb.Model(&model.StatementReference{}).Where("statement_id = ?", UUIDString(second.ID)).Count(&refs).Error; err != nil || refs != 2 {

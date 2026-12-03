@@ -26,6 +26,8 @@ type stmtRow struct {
 	code   string
 	handle []byte
 	result string
+	// What the statement recorded about itself (#1293).
+	updated *int64
 }
 
 // statementStore keeps an execution's statements in memory with the same
@@ -103,6 +105,7 @@ func (st *statementStore) UpdateQueryStatement(_ context.Context, p db.UpdateQue
 		if p.ResultKey != nil {
 			r.result = *p.ResultKey
 		}
+		r.updated = p.UpdateCount
 		return db.QueryStatement{}, nil
 	}
 	return db.QueryStatement{}, db.ErrNoRows
@@ -327,6 +330,35 @@ func TestExecuteScript_StopsOnFailure(t *testing.T) {
 	}
 	if len(fake.sqls) != 2 {
 		t.Fatalf("statements sent to the engine = %v", fake.sqls)
+	}
+}
+
+// TestExecuteScript_RecordsUpdateCount: what a write reports it affected is
+// stored with the statement; zero is stored, and a count the engine did not
+// report stays unset (#1293).
+func TestExecuteScript_RecordsUpdateCount(t *testing.T) {
+	zero, twelve := int64(0), int64(12)
+	for _, tt := range []struct {
+		name    string
+		updated *int64
+		want    *int64
+	}{
+		{"many", &twelve, &twelve},
+		{"zero", &zero, &zero},
+		{"not reported", nil, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := &fakeEngine{Engine: testTrino, noColumns: true, updated: tt.updated}
+			store := newStatementStore(1)
+			if _, err := runScript(t, &Activities{dialects: dialect.NewRegistry(), store: store, engines: fake, s3: &fakeS3{}, cfg: testActivitiesConfig()},
+				scriptParams("DELETE FROM t")); err != nil {
+				t.Fatal(err)
+			}
+			got := store.row(1).updated
+			if (got == nil) != (tt.want == nil) || (got != nil && *got != *tt.want) {
+				t.Errorf("update count = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 

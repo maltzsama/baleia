@@ -477,6 +477,7 @@ type QueryStatement struct {
 	QueryHandle   []byte      `json:"query_handle"`
 	ResultSets    []byte      `json:"result_sets"`
 	ErrorCode     *string     `json:"error_code"`
+	UpdateCount   *int64      `json:"update_count"`
 }
 
 type RefreshToken struct {

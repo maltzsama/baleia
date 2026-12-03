@@ -160,6 +160,7 @@ func (f *fakeCoordinator) last() http.Header {
 type collect struct {
 	schemas []*arrow.Schema
 	rows    int64
+	stats   queryengine.Stats
 }
 
 func (c *collect) Begin(s *arrow.Schema) error { c.schemas = append(c.schemas, s); return nil }
@@ -168,7 +169,7 @@ func (c *collect) Write(r arrow.RecordBatch) error {
 	r.Release()
 	return nil
 }
-func (c *collect) End(queryengine.Stats) error { return nil }
+func (c *collect) End(s queryengine.Stats) error { c.stats = s; return nil }
 
 func testEngine(t *testing.T, f *fakeCoordinator) *Engine {
 	t.Helper()
@@ -356,6 +357,44 @@ func TestStatementWithoutColumnsHasOneResultSet(t *testing.T) {
 	}
 	if len(sink.schemas) != 1 || sink.schemas[0].NumFields() != 0 {
 		t.Fatalf("schemas = %v", sink.schemas)
+	}
+}
+
+// TestExecuteReportsUpdateCount: the rows a write affected come from Trino's
+// updateCount, kept apart from the rows it returned; a statement without a
+// count has none, and a reported zero stays zero (#1209).
+func TestExecuteReportsUpdateCount(t *testing.T) {
+	t.Parallel()
+	count := func(n int64) *int64 { return &n }
+	cases := []struct {
+		name string
+		body map[string]any
+		want *int64
+	}{
+		{"insert with a row count column", map[string]any{
+			"id": "q1", "columns": []map[string]string{{"name": "rows", "type": "bigint"}},
+			"data": [][]any{{json.Number("12")}}, "updateType": "INSERT", "updateCount": 12,
+		}, count(12)},
+		{"delete that matched nothing", map[string]any{"id": "q2", "updateType": "DELETE", "updateCount": 0}, count(0)},
+		{"select", map[string]any{
+			"id": "q3", "columns": []map[string]string{{"name": "n", "type": "bigint"}}, "data": [][]any{{json.Number("1")}},
+		}, nil},
+		{"ddl", map[string]any{"id": "q4"}, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := &fakeCoordinator{respond: func(string) (http.Header, map[string]any) { return nil, c.body }}
+			s, _ := testEngine(t, f).OpenSession(context.Background(), queryengine.SessionSpec{})
+			sink := &collect{}
+			if err := s.Execute(context.Background(), "DELETE FROM t", queryengine.Callbacks{}, sink); err != nil {
+				t.Fatal(err)
+			}
+			got := sink.stats.UpdateCount
+			if (got == nil) != (c.want == nil) || (got != nil && *got != *c.want) {
+				t.Errorf("update count = %v, want %v", got, c.want)
+			}
+		})
 	}
 }
 
