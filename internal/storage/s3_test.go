@@ -2,6 +2,8 @@ package storage
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -83,5 +85,80 @@ func TestNew_SigningRegion(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// fakeStore answers every object request with the given status and S3 error
+// code, as a store does for a key or a bucket that is not there.
+func fakeStore(t *testing.T, status int, code string) *S3Client {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("location") {
+			w.Header().Set("Content-Type", "application/xml")
+			_, _ = w.Write([]byte(`<LocationConstraint xmlns="http://s3.amazonaws.com/doc/2006-03-01/"></LocationConstraint>`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/xml")
+		w.WriteHeader(status)
+		if r.Method != http.MethodHead {
+			_, _ = fmt.Fprintf(w, `<Error><Code>%s</Code><Message>%s</Message></Error>`, code, code)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c, err := New(Options{Endpoint: srv.URL, AccessKey: "key", SecretKey: "secret", Bucket: "results", Region: "us-east-1"})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	return c
+}
+
+// TestS3Client_ObjectNotFound: an object that is not there is ErrNotFound for
+// every way of reading it, so a handler can answer 404; a server failure or a
+// refusal is not, and stays an error a retry may fix (#1298). A HEAD answer has
+// no body, so minio-go reads any 404 on an object as NoSuchKey, a missing bucket
+// included: the object is not there either way.
+func TestS3Client_ObjectNotFound(t *testing.T) {
+	t.Parallel()
+
+	reads := map[string]func(c *S3Client) error{
+		"GetReader": func(c *S3Client) error {
+			r, _, err := c.GetReader(context.Background(), "k")
+			if r != nil {
+				_ = r.Close()
+			}
+			return err
+		},
+		"Get": func(c *S3Client) error {
+			_, _, err := c.Get(context.Background(), "k")
+			return err
+		},
+		"NewReaderAt": func(c *S3Client) error {
+			_, err := c.NewReaderAt(context.Background(), "k")
+			return err
+		},
+	}
+	tests := []struct {
+		name     string
+		status   int
+		code     string
+		wantGone bool
+	}{
+		{name: "missing key", status: http.StatusNotFound, code: "NoSuchKey", wantGone: true},
+		{name: "server failure", status: http.StatusInternalServerError, code: "InternalError"},
+		{name: "access denied", status: http.StatusForbidden, code: "AccessDenied"},
+	}
+	for _, tt := range tests {
+		for name, read := range reads {
+			t.Run(tt.name+"/"+name, func(t *testing.T) {
+				t.Parallel()
+				err := read(fakeStore(t, tt.status, tt.code))
+				if err == nil {
+					t.Fatal("read of an unavailable object returned no error")
+				}
+				if got := errors.Is(err, ErrNotFound); got != tt.wantGone {
+					t.Errorf("errors.Is(err, ErrNotFound) = %v, want %v (err: %v)", got, tt.wantGone, err)
+				}
+			})
+		}
 	}
 }

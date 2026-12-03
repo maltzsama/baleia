@@ -23,6 +23,7 @@ import (
 	"github.com/maltzsama/baleia/internal/content"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/queryengine"
+	"github.com/maltzsama/baleia/internal/storage"
 	"github.com/maltzsama/baleia/internal/workbench/executions"
 	"github.com/maltzsama/baleia/internal/workbench/folders"
 	"github.com/maltzsama/baleia/internal/workbench/savedqueries"
@@ -1045,7 +1046,7 @@ func (h *QueryHandlers) GetStatementResults(ctx context.Context, request GetStat
 	if format == exportArrow && limit > 0 {
 		page, err := h.pageOf(ctx, resultKey, int64(offset), int64(limit))
 		if err != nil {
-			return nil, err
+			return h.resultReadFailed(ctx, ev, err)
 		}
 		totalRows := int64(0)
 		if statement.RowsReturned != nil {
@@ -1062,7 +1063,7 @@ func (h *QueryHandlers) GetStatementResults(ctx context.Context, request GetStat
 
 	reader, contentType, err := h.s3.GetReader(ctx, resultKey)
 	if err != nil {
-		return nil, err
+		return h.resultReadFailed(ctx, ev, err)
 	}
 	if contentType == "" || format != exportArrow {
 		contentType = format.contentType()
@@ -1081,6 +1082,17 @@ func (h *QueryHandlers) GetStatementResults(ctx context.Context, request GetStat
 		pw.CloseWithError(convertResult(pw, reader, format))
 	}()
 	return arrowStreamResponse{reader: pr, contentType: contentType, disposition: disposition}, nil
+}
+
+// resultReadFailed answers a failed read of a stored result. An object that is
+// gone (retention, a lifecycle rule) is a 404 that no retry can change; any
+// other storage failure stays an error, so a transient one can be retried.
+func (h *QueryHandlers) resultReadFailed(ctx context.Context, ev audit.Event, err error) (GetStatementResultsResponseObject, error) {
+	if !errors.Is(err, storage.ErrNotFound) {
+		return nil, err
+	}
+	h.audited(ctx, ev.Failed(audit.ReasonNotFound))
+	return GetStatementResults404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "the stored result is gone"}}, nil
 }
 
 // pageOf returns rows [offset, offset+limit) of a stored result. New results are
