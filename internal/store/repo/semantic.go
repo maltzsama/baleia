@@ -202,7 +202,7 @@ func (r *Repo) SearchSemanticDocs(ctx context.Context, arg db.SearchSemanticDocs
 		if err != nil || len(visible) == 0 {
 			return err
 		}
-		found, err := r.candidates(tx, []string{scopeDocs + workspace}, []string{kindDoc}, pattern, int(arg.Lim+arg.Offset), true)
+		found, err := r.candidates(tx, []string{scopeDocs + workspace}, []string{kindDoc}, pattern, docSearchWant, true)
 		if err != nil || len(found[kindDoc]) == 0 {
 			return err
 		}
@@ -283,6 +283,11 @@ func pageOf[T any](list []T, offset, limit int32) []T {
 	end := min(start+int(limit), len(list))
 	return list[start:end]
 }
+
+// docSearchWant is how many exact and prefix matches a text search needs
+// before it stops looking for near spellings. It is a constant, not the page
+// being asked for, so every page of one query reads the same candidates.
+const docSearchWant = 50
 
 // docBrowseBatch is how many rows one read of a browse takes.
 const docBrowseBatch = 200

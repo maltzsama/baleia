@@ -7194,7 +7194,10 @@ paths:
         the docs are browsed, most recently updated first. Every filter works
         either way, and only docs of catalogs the workspace may use are
         returned. Both orders are total, so `offset` and `limit` page through
-        one ordering.
+        one ordering. A text search ranks the candidates the search index
+        proposes, at most 5000 per indexed term, so a word that matches more
+        documents than that is ranked among those candidates only; browsing has
+        no such limit.
       parameters:
         - name: q
           in: query
@@ -7217,7 +7220,7 @@ paths:
           schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
         - name: offset
           in: query
-          schema: { type: integer, minimum: 0, default: 0 }
+          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
       responses:
         "200":
           description: "Best match first, or newest first when browsing"
