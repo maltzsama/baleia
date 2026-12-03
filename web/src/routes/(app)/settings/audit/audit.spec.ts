@@ -171,6 +171,86 @@ describe('audit page', () => {
 		expect((screen.getByLabelText('Action') as HTMLSelectElement).value).toBe('');
 	});
 
+	// #1265: the time range, the actor and the request id are in the URL too.
+	it('reads the window, the actor and the request id from the URL', async () => {
+		setTestUrl(`/settings/audit?range=24h&actor_id=${ACTOR}&request_id=req-9`);
+		const asked: URLSearchParams[] = [];
+		server.use(
+			http.get('/audit/events', ({ request, response }) => {
+				asked.push(new URL(request.url).searchParams);
+				return response(200).json({ items: [event()], next_cursor: null });
+			})
+		);
+		render(AuditPage);
+		await screen.findByText('Ada Lovelace');
+
+		expect((screen.getByLabelText('Window') as HTMLSelectElement).value).toBe('24h');
+		expect(asked[0].get('actor_id')).toBe(ACTOR);
+		expect(asked[0].get('request_id')).toBe('req-9');
+		const from = Date.parse(asked[0].get('from') ?? '');
+		expect(Date.now() - from).toBeGreaterThan(23 * 3600_000);
+		expect(Date.now() - from).toBeLessThan(25 * 3600_000);
+	});
+
+	it('writes a window and an actor of its own, and never the default window', async () => {
+		render(AuditPage);
+		await screen.findByText('Ada Lovelace');
+		nav.goto.mockClear();
+
+		await fireEvent.change(screen.getByLabelText('Window'), { target: { value: '30d' } });
+		await waitFor(() => expect(nav.goto).toHaveBeenCalled());
+		expect(String(nav.goto.mock.calls.at(-1)![0])).toContain('range=30d');
+
+		nav.goto.mockClear();
+		await fireEvent.change(screen.getByLabelText('Window'), { target: { value: '7d' } });
+		await waitFor(() => expect(nav.goto).toHaveBeenCalled());
+		expect(String(nav.goto.mock.calls.at(-1)![0])).not.toContain('range=');
+	});
+
+	it('does not truncate a request id the URL cannot carry', async () => {
+		const long = 'r'.repeat(200);
+		const asked: (string | null)[] = [];
+		server.use(
+			http.get('/audit/events', ({ request, response }) => {
+				asked.push(new URL(request.url).searchParams.get('request_id'));
+				return response(200).json({ items: [event()], next_cursor: null });
+			})
+		);
+		render(AuditPage);
+		await screen.findByText('Ada Lovelace');
+		await fireEvent.input(screen.getByLabelText('Request id'), { target: { value: long } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+		await waitFor(() => expect(asked.at(-1)).toBe(long));
+		const loads = asked.length;
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		// The long id is kept and sent whole, and is not written to the URL.
+		expect(asked).toHaveLength(loads);
+		expect((screen.getByLabelText('Request id') as HTMLInputElement).value).toBe(long);
+		expect(String(nav.goto.mock.calls.at(-1)?.[0])).not.toContain('request_id');
+	});
+
+	it('falls back to the default window for one it does not offer', async () => {
+		setTestUrl('/settings/audit?range=forever');
+		render(AuditPage);
+		await screen.findByText('Ada Lovelace');
+		expect((screen.getByLabelText('Window') as HTMLSelectElement).value).toBe('7d');
+	});
+
+	it('ignores an actor in the link for someone who may not filter by actor', async () => {
+		authStore.set(makeMe({ global_actions: [] }));
+		setTestUrl(`/settings/audit?actor_id=${ACTOR}`);
+		const asked: (string | null)[] = [];
+		server.use(
+			http.get('/audit/events', ({ request, response }) => {
+				asked.push(new URL(request.url).searchParams.get('actor_id'));
+				return response(200).json({ items: [event()], next_cursor: null });
+			})
+		);
+		render(AuditPage);
+		await screen.findByText('Ada Lovelace');
+		expect(asked[0]).toBeNull();
+	});
+
 	it('reloads for a URL whose filter was typed but never submitted', async () => {
 		const outcomes: (string | null)[] = [];
 		server.use(

@@ -92,9 +92,12 @@ describe('data docs', () => {
 		);
 
 		await fireEvent.click(screen.getAllByRole('button', { name: /sales\.orders/ })[index]);
-		expect(goto).toHaveBeenCalledOnce();
-		const url = new URL(String(goto.mock.calls[0][0]), 'http://localhost');
-		expect(url.pathname).toBe('/data');
+		// The search itself also writes its filters to the URL (#1265).
+		const opened = goto.mock.calls
+			.map((call) => new URL(String(call[0]), 'http://localhost'))
+			.filter((target) => target.pathname === '/data');
+		expect(opened).toHaveLength(1);
+		const url = opened[0];
 		expect(url.searchParams.get('catalog')).toBe(CATALOG);
 		expect(url.searchParams.get('table')).toBe('orders');
 		expect(url.searchParams.get('column')).toBe(column);

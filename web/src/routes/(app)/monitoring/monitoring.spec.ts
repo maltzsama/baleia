@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const nav = vi.hoisted(() => ({ goto: vi.fn() }));
 vi.mock('$app/navigation', () => ({ goto: nav.goto }));
+vi.mock('$app/state', async () => ({ page: (await import('../../../test/nav.svelte')).testPage }));
 import { http, server } from '../../../test/server';
 import {
 	makeMaintenancePlan,
@@ -19,6 +20,7 @@ import { clearMetadataCache } from '$lib/metadata/client';
 import { authStore } from '$lib/stores/auth.svelte';
 import { toasts } from '$lib/ui/toast.svelte';
 import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { setTestUrl } from '../../../test/nav.svelte';
 import MonitoringPage from './+page.svelte';
 import type { TableHealth } from '$lib/monitoring/client';
 
@@ -34,6 +36,7 @@ async function loadMoreButton() {
 
 describe('monitoring page', () => {
 	beforeEach(() => {
+		setTestUrl('/monitoring');
 		clearMetadataCache();
 		authStore.set(makeMe());
 		workspaceStore.select(makeWorkspace({ id: WORKSPACE }));
@@ -91,7 +94,8 @@ describe('monitoring page', () => {
 		expect(await screen.findByText('Workers')).toBeTruthy();
 		// The tile and, now that a single snapshot is drawn, the chart legend.
 		expect(screen.getAllByText('Running').length).toBeGreaterThan(0);
-		await waitFor(() => expect(screen.getByText('3')).toBeTruthy());
+		// The tile and the workers chart's axis both read 3.
+		await waitFor(() => expect(screen.getAllByText('3').length).toBeGreaterThan(0));
 		expect(screen.queryByLabelText('Engine')).toBeNull();
 	});
 
@@ -903,6 +907,105 @@ describe('monitoring page', () => {
 		render(MonitoringPage);
 
 		expect(await screen.findByRole('slider', { name: 'Queries' })).toBeTruthy();
+	});
+
+	// #1266: memory and workers have their own charts over the queries chart's time axis.
+	describe('memory and worker history (#1266)', () => {
+		const at = (minute: number) => `2026-10-28T12:0${minute}:00Z`;
+		const point = (minute: number, extra: Record<string, unknown> = {}) => ({
+			captured_at: at(minute),
+			active_workers: 3,
+			running_queries: 1,
+			queued_queries: 0,
+			blocked_queries: 0,
+			total_memory_bytes: 100,
+			free_memory_bytes: 40,
+			...extra
+		});
+		const cluster = (series: ReturnType<typeof point>[]) =>
+			server.use(
+				http.get('/engines/{id}/monitoring/cluster', ({ response }) =>
+					response(200).json({ latest: series[series.length - 1] ?? null, series })
+				)
+			);
+
+		it('draws memory used and active workers beside the queries chart', async () => {
+			cluster([point(0), point(1, { free_memory_bytes: 0, active_workers: 4 }), point(2)]);
+			render(MonitoringPage);
+
+			const memory = await screen.findByRole('slider', { name: 'Memory used over time' });
+			expect(memory.getAttribute('aria-valuetext')).toContain('Memory used 60 %');
+			const workers = await screen.findByRole('slider', { name: 'Active workers over time' });
+			expect(workers.getAttribute('aria-valuetext')).toContain('Workers 3 workers');
+			// A full engine is 100%, not a missing value.
+			await fireEvent.keyDown(memory, { key: 'Home' });
+			await fireEvent.keyDown(memory, { key: 'ArrowRight' });
+			expect(memory.getAttribute('aria-valuetext')).toContain('Memory used 100 %');
+			// All three charts span the same instants.
+			const spans = ['Queries', 'Memory used over time', 'Active workers over time'].map((name) =>
+				screen.getByRole('slider', { name }).getAttribute('aria-valuemax')
+			);
+			expect(new Set(spans)).toEqual(new Set(['2']));
+		});
+
+		it('reads a full engine as 100% used on the tile, not as missing', async () => {
+			cluster([point(0, { free_memory_bytes: 0 })]);
+			render(MonitoringPage);
+
+			await screen.findByRole('slider', { name: 'Memory used over time' });
+			expect(screen.getByText('100%')).toBeTruthy();
+		});
+
+		it('shows a missing memory sample as a gap and keeps the time axis', async () => {
+			cluster([
+				point(0),
+				point(1, { total_memory_bytes: null, free_memory_bytes: null }),
+				point(2)
+			]);
+			render(MonitoringPage);
+
+			const memory = await screen.findByRole('slider', { name: 'Memory used over time' });
+			// Three instants, the middle one without a value.
+			expect(memory.getAttribute('aria-valuemax')).toBe('2');
+			await fireEvent.keyDown(memory, { key: 'Home' });
+			await fireEvent.keyDown(memory, { key: 'ArrowRight' });
+			expect(memory.getAttribute('aria-valuetext')).not.toContain('0 %');
+			// The two samples either side are lone dots, not joined across the gap.
+			expect(memory.querySelectorAll('circle').length).toBe(2);
+			expect(memory.querySelectorAll('path').length).toBe(1);
+			expect(memory.querySelector('path')?.getAttribute('d')?.match(/M/g)).toHaveLength(2);
+		});
+
+		it('says when the engine reports no memory at all', async () => {
+			cluster([
+				point(0, { total_memory_bytes: null, free_memory_bytes: null }),
+				point(1, { total_memory_bytes: null, free_memory_bytes: null })
+			]);
+			render(MonitoringPage);
+
+			expect(await screen.findByRole('img', { name: 'Memory used over time' })).toBeTruthy();
+			expect(
+				screen.getAllByText('This engine did not report memory in this window.').length
+			).toBeGreaterThan(0);
+			// Workers are still drawn.
+			expect(screen.getByRole('slider', { name: 'Active workers over time' })).toBeTruthy();
+		});
+
+		it('names one worker in the singular', async () => {
+			cluster([point(0, { active_workers: 1 })]);
+			render(MonitoringPage);
+
+			const workers = await screen.findByRole('slider', { name: 'Active workers over time' });
+			expect(workers.getAttribute('aria-valuetext')).toContain('Workers 1 worker.');
+		});
+
+		it('draws one sample as a dot', async () => {
+			cluster([point(0)]);
+			render(MonitoringPage);
+
+			const memory = await screen.findByRole('slider', { name: 'Memory used over time' });
+			expect(memory.querySelectorAll('circle').length).toBe(1);
+		});
 	});
 
 	it('keeps the cluster chart, with a note, for a window with no snapshot', async () => {

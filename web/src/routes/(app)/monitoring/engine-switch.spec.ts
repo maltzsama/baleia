@@ -1,11 +1,24 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { HttpResponse, delay, http as mswHttp } from 'msw';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, server } from '../../../test/server';
 import { makeMe, makeWorkspace } from '../../../test/factories';
 import { authStore } from '$lib/stores/auth.svelte';
 import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { setTestUrl } from '../../../test/nav.svelte';
 import MonitoringPage from './+page.svelte';
+
+vi.mock('$app/state', async () => ({ page: (await import('../../../test/nav.svelte')).testPage }));
+// The mocked navigation moves the mocked URL, as the router moves the real one.
+vi.mock('$app/navigation', async () => {
+	const { setTestUrl } = await import('../../../test/nav.svelte');
+	return {
+		goto: vi.fn(async (target: string | URL) => {
+			const next = new URL(String(target), 'http://localhost');
+			setTestUrl(`${next.pathname}${next.search}`);
+		})
+	};
+});
 
 const WS = '00000000-0000-0000-0000-000000000001';
 const A = '00000000-0000-0000-0000-0000000000a1';
@@ -33,6 +46,7 @@ async function pickEngine(name: string) {
 // answers, and sends a kill to the engine the query was listed under.
 describe('monitoring when the engine changes (#1234)', () => {
 	beforeEach(() => {
+		setTestUrl('/monitoring');
 		authStore.set(makeMe());
 		workspaceStore.select(makeWorkspace({ id: WS }));
 		server.use(

@@ -21,6 +21,9 @@
 	import Skeleton from '$lib/ui/Skeleton.svelte';
 	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
 
+	import { page } from '$app/state';
+	import { readUrlState, useUrlState, type UrlSpec } from '$lib/util/urlState.svelte';
+
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const spaces = $derived(savedQueries.spaces);
 	// A new metric goes into a space the caller can edit (#1230).
@@ -29,9 +32,22 @@
 	let metrics = $state<SemanticMetric[]>([]);
 	let loading = $state(true);
 	let error = $state('');
-	let q = $state('');
-	let certified = $state<'' | 'yes' | 'no'>('');
-	let spaceId = $state('');
+	// The filters the list was read with are in the URL (#1265).
+	const VIEW = {
+		q: { param: 'q' },
+		space: { param: 'space', max: 64 },
+		certified: { param: 'certified', allowed: ['yes', 'no'] }
+	} satisfies UrlSpec;
+	const initial = readUrlState(page.url, VIEW);
+	let q = $state(initial.q);
+	let certified = $state(initial.certified as '' | 'yes' | 'no');
+	let spaceId = $state(initial.space);
+	const urlState = useUrlState(VIEW, (next) => {
+		q = next.q;
+		spaceId = next.space;
+		certified = next.certified as '' | 'yes' | 'no';
+		void load();
+	});
 	// Whether the list on screen was read with a filter: an empty one then means
 	// "nothing matches", not "there are no metrics".
 	let filtered = $state(false);
@@ -44,13 +60,21 @@
 		const current = latest.begin();
 		// One snapshot of the filters, used for the request and for what it means.
 		const search = q.trim();
-		const space = spaceId;
 		const status = certified;
-		const hasFilter = !!(search || space || status);
+		let space = spaceId;
 		loading = true;
 		error = '';
 		try {
 			await savedQueries.reload(id);
+			if (!current()) return;
+			// A space the link names but this workspace does not have is no filter;
+			// a failed spaces list proves nothing, so it keeps the one asked for.
+			if (space && !savedQueries.error && !savedQueries.spaces.some((item) => item.id === space)) {
+				if (spaceId === space) spaceId = '';
+				space = '';
+			}
+			const hasFilter = !!(search || space || status);
+			urlState.commit({ q: search, space, certified: status });
 			const next = await listMetrics(id, {
 				q: search || undefined,
 				space_id: space || undefined,

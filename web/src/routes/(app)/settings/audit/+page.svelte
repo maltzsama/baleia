@@ -44,7 +44,16 @@
 		{ value: '30d', label: m.settings_audit_last_30_days() }
 	];
 
-	let range = $state('7d');
+	const DEFAULT_RANGE = '7d';
+	// A window the page does not offer reads as the default.
+	const rangeFrom = (value: string | null) =>
+		ranges.some((option) => option.value === value) ? (value as string) : DEFAULT_RANGE;
+	// Bounded, so a link cannot carry a novel in an identifier: one longer than
+	// this is not written to the URL and reads as none from it.
+	const ID_MAX = 128;
+	const idFrom = (value: string | null) => (value && value.length <= ID_MAX ? value : '');
+
+	let range = $state(DEFAULT_RANGE);
 	let actorId = $state('');
 	let action = $state('');
 	let resourceType = $state('');
@@ -91,12 +100,18 @@
 	}
 
 	// The filters in the URL; the other parameters (such as ws) stay (#1235).
+	// It writes what the table on screen was loaded with, never what is being
+	// typed since.
 	function syncUrl() {
 		const target = withParams(page.url, {
-			resource_type: resourceType,
-			resource_id: resourceId,
-			action,
-			outcome
+			// The default window is not written, so a bare URL stays bare.
+			range: applied.range === DEFAULT_RANGE ? '' : applied.range,
+			actor_id: isAdmin ? applied.actorId : '',
+			request_id: applied.requestId,
+			resource_type: applied.resourceType,
+			resource_id: applied.resourceId,
+			action: applied.action,
+			outcome: applied.outcome
 		});
 		// The pathname is the current one, so resolve() cannot type it.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
@@ -131,7 +146,15 @@
 
 	// The filters the table on screen was loaded with. The URL is compared with
 	// these, not with the fields, which may hold edits nobody submitted.
-	let applied = { resourceType: '', resourceId: '', action: '', outcome: '' };
+	let applied = {
+		range: DEFAULT_RANGE,
+		actorId: '',
+		requestId: '',
+		resourceType: '',
+		resourceId: '',
+		action: '',
+		outcome: ''
+	};
 	// A load or a page of more results answers only for the filters that asked.
 	const loadLatest = createLatest();
 	const moreLatest = createLatest();
@@ -139,7 +162,15 @@
 	async function load() {
 		const current = loadLatest.begin();
 		moreLatest.cancel();
-		applied = { resourceType, resourceId, action, outcome };
+		applied = {
+			range,
+			actorId: idFrom(actorId.trim()),
+			requestId: idFrom(requestId.trim()),
+			resourceType,
+			resourceId,
+			action,
+			outcome
+		};
 		loading = true;
 		loadingMore = false;
 		error = '';
@@ -236,6 +267,9 @@
 	$effect(() => {
 		const params = page.url.searchParams;
 		const next = {
+			range: rangeFrom(params.get('range')),
+			actorId: isAdmin ? idFrom(params.get('actor_id')) : '',
+			requestId: idFrom(params.get('request_id')),
 			resourceType: params.get('resource_type') ?? '',
 			resourceId: params.get('resource_id') ?? '',
 			action: params.get('action') ?? '',
@@ -244,12 +278,18 @@
 		untrack(() => {
 			if (!mounted) return;
 			if (
+				next.range === applied.range &&
+				next.actorId === applied.actorId &&
+				next.requestId === applied.requestId &&
 				next.resourceType === applied.resourceType &&
 				next.resourceId === applied.resourceId &&
 				next.action === applied.action &&
 				next.outcome === applied.outcome
 			)
 				return;
+			range = next.range;
+			actorId = next.actorId;
+			requestId = next.requestId;
 			resourceType = next.resourceType;
 			resourceId = next.resourceId;
 			action = next.action;
@@ -261,6 +301,9 @@
 	onMount(async () => {
 		mounted = true;
 		const params = page.url.searchParams;
+		range = rangeFrom(params.get('range'));
+		actorId = isAdmin ? idFrom(params.get('actor_id')) : '';
+		requestId = idFrom(params.get('request_id'));
 		resourceType = params.get('resource_type') ?? '';
 		resourceId = params.get('resource_id') ?? '';
 		action = params.get('action') ?? '';

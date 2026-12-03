@@ -6,6 +6,8 @@
 	import { authStore } from '$lib/stores/auth.svelte';
 	import { canGlobal } from '$lib/authz/can';
 	import { onMount } from 'svelte';
+	import { page } from '$app/state';
+	import { readUrlState, useUrlState, type UrlSpec } from '$lib/util/urlState.svelte';
 	import Badge from '$lib/ui/Badge.svelte';
 	import Button from '$lib/ui/Button.svelte';
 	import EmptyState from '$lib/ui/EmptyState.svelte';
@@ -33,10 +35,32 @@
 	let loading = $state(true);
 	let error = $state('');
 
-	let classFilter = $state('');
-	let kindFilter = $state('');
-	let healthFilter = $state('');
-	let enabledFilter = $state('');
+	// The filters are in the URL (#1265): a reload or a shared link restores them.
+	const VIEW = {
+		class: { param: 'class', allowed: ['federated', 'direct'] },
+		kind: { param: 'kind', max: 64 },
+		health: { param: 'health', allowed: ['ok', 'unreachable', 'unknown'] },
+		state: { param: 'state', allowed: ['enabled', 'disabled'] }
+	} satisfies UrlSpec;
+	const initial = readUrlState(page.url, VIEW);
+	let classFilter = $state(initial.class);
+	let kindFilter = $state(initial.kind);
+	let healthFilter = $state(initial.health);
+	let enabledFilter = $state(initial.state);
+	const urlState = useUrlState(VIEW, (next) => {
+		classFilter = next.class;
+		kindFilter = next.kind;
+		healthFilter = next.health;
+		enabledFilter = next.state;
+	});
+	$effect(() => {
+		urlState.commit({
+			class: classFilter,
+			kind: kindFilter,
+			health: healthFilter,
+			state: enabledFilter
+		});
+	});
 
 	let registerOpen = $state(false);
 	let registerProviderKind = $state('');

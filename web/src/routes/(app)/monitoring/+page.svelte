@@ -15,6 +15,8 @@
 	import { loadCatalogs, type MetadataCatalog } from '$lib/metadata/client';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { readUrlState, useUrlState, type UrlSpec } from '$lib/util/urlState.svelte';
 	import {
 		analyzeCatalogTableHealth,
 		dryRunTableMaintenance,
@@ -63,6 +65,7 @@
 		type TableHealth
 	} from '$lib/monitoring/client';
 	import { engineHealth, memoryUsedPercent, type EngineHealth } from '$lib/monitoring/health';
+	import { clusterTimeline, memorySeries, workerSeries } from '$lib/monitoring/clusterSeries';
 	import { getEngineQueues, type EngineQueue } from '$lib/workload/admin';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
@@ -71,14 +74,52 @@
 	const mayViewAllQueries = $derived(canGlobal(authStore.user, 'view_all_queries'));
 	const mayManageWorkload = $derived(canGlobal(authStore.user, 'manage_workload'));
 
+	// The view in the URL (#1265): engine, tab, time range and the filters each
+	// tab has applied, so a reload, a shared link and Back restore it. Typed text
+	// that is not applied yet stays out of it.
+	const VIEW = {
+		engine: { param: 'engine', max: 64 },
+		tab: { param: 'tab', fallback: 'cluster', allowed: ['cluster', 'queries', 'tables'] },
+		range: { param: 'range', fallback: '1h', allowed: ['5m', '1h', '6h', '24h', 'custom'] },
+		window: { param: 'window', max: 20 },
+		scope: { param: 'scope', fallback: 'mine', allowed: ['mine', 'all'] },
+		state: { param: 'state', allowed: ['running', 'finished', 'failed', 'cancelled'] },
+		q: { param: 'q' },
+		sort: { param: 'sort', fallback: 'created', allowed: ['created', 'elapsed', 'cpu', 'memory'] },
+		catalog: { param: 'catalog_id', max: 64 },
+		namespace: { param: 'namespace' },
+		needs: {
+			param: 'needs',
+			allowed: [
+				'compaction',
+				'snapshot_expiry',
+				'optimize',
+				'optimize_manifests',
+				'expire_snapshots',
+				'remove_orphan_files'
+			]
+		},
+		maxScore: { param: 'max_score', max: 5 },
+		trigger: { param: 'trigger', allowed: ['automatic', 'manual', 'dry_run'] },
+		operation: {
+			param: 'operation',
+			allowed: ['optimize', 'optimize_manifests', 'expire_snapshots', 'remove_orphan_files']
+		}
+	} satisfies UrlSpec;
+	const initial = readUrlState(page.url, VIEW);
+	// Everyone's queries are for those allowed to see them, whatever a link says.
+	const scopeFor = (value: string) =>
+		value === 'all' && canGlobal(authStore.user, 'view_all_queries') ? 'all' : 'mine';
+	const initialScope = scopeFor(initial.scope);
+
 	let engines = $state<MonitoringEngine[]>([]);
-	let engineId = $state('');
-	let tab = $state<'cluster' | 'queries' | 'tables'>('cluster');
+	let engineId = $state(initial.engine);
+	let tab = $state(initial.tab as 'cluster' | 'queries' | 'tables');
 	let loading = $state(true);
 	let error = $state('');
 
-	let windowPreset = $state('1h');
-	let customWindow = $state('90m');
+	let windowPreset = $state(initial.range);
+	let customWindow = $state(initial.window || '90m');
 	// The API accepts a Go duration (90m, 36h) or whole days (7d); the presets
 	// are shortcuts over the same value.
 	const clusterWindow = $derived(
@@ -139,6 +180,87 @@
 	const queriesReq = createLatest();
 	const catalogsReq = createLatest();
 	const healthReq = createLatest();
+
+	// The filters the lists on screen were read with. Text typed in a field and
+	// not applied yet is not in the URL: a change of tab or engine writes these.
+	const shown = {
+		scope: initialScope,
+		state: initial.state,
+		q: initial.q,
+		sort: initial.sort,
+		namespace: initial.namespace,
+		needs: initial.needs,
+		maxScore: initial.maxScore,
+		trigger: initial.trigger,
+		operation: initial.operation
+	};
+
+	// What the page has applied goes into the URL: the engine and the tab add a
+	// history entry (Back returns to the previous view); filters replace it.
+	function writeUrl(push = false) {
+		urlState.commit(
+			{
+				engine: engineId,
+				tab,
+				range: windowPreset,
+				window: windowPreset === 'custom' ? customWindow.trim() : '',
+				...shown,
+				catalog: catalogId
+			},
+			{ push }
+		);
+	}
+
+	// A link, Back or Forward changed the URL: show its view and read it.
+	function applyUrl(next: typeof initial) {
+		tab = next.tab as typeof tab;
+		windowPreset = next.range;
+		customWindow = next.window || '90m';
+		scope = scopeFor(next.scope);
+		Object.assign(shown, next, { scope });
+		queryState = next.state;
+		queryText = next.q;
+		querySort = next.sort as typeof querySort;
+		// The catalog of the link, or the first one, as when the page opens.
+		if (catalogs.length === 0) catalogId = next.catalog;
+		else catalogId = catalogs.some((c) => c.id === next.catalog) ? next.catalog : catalogs[0].id;
+		healthNamespace = next.namespace;
+		needs = next.needs;
+		maxScore = next.maxScore;
+		runTrigger = next.trigger;
+		runOperation = next.operation;
+		applied = null;
+		// The engine of the link, or the first one, as when the page opens.
+		const wanted = engines.some((e) => e.id === next.engine) ? next.engine : (engines[0]?.id ?? '');
+		if (wanted && wanted !== engineId) selectEngine(wanted);
+		else void loadActive();
+	}
+
+	const urlState = useUrlState(VIEW, applyUrl);
+
+	// The filters the user applies: read again, and written to the URL.
+	function applyQueryFilters() {
+		Object.assign(shown, {
+			scope,
+			state: queryState,
+			q: queryText.trim(),
+			sort: querySort
+		});
+		void loadQueries({ reset: true });
+		writeUrl();
+	}
+
+	function applyHealthFilters() {
+		Object.assign(shown, {
+			namespace: healthNamespace.trim(),
+			needs,
+			maxScore: maxScore.trim(),
+			trigger: runTrigger,
+			operation: runOperation
+		});
+		void loadHealth();
+		writeUrl();
+	}
 
 	function selectEngine(id: string) {
 		if (id === engineId) return;
@@ -223,14 +345,34 @@
 			: []
 	);
 
+	// Used memory as the card shows it; a full engine (nothing free) is 100%.
+	function usedMemoryText(point: ClusterPoint): string {
+		const used = memoryUsedPercent(point);
+		return used === null ? '—' : `${used}%`;
+	}
+
+	const workerUnit = (count: number) =>
+		// Only the word: the chart writes the number before it.
+		plural(count, m.monitoring_workers_unit_one, m.monitoring_workers_unit_other);
+
+	// Memory and workers have their own value axes and the same instants as the
+	// queries chart (#1266).
+	const timeline = $derived(cluster ? clusterTimeline(cluster.series) : []);
+	const memoryChart = $derived(
+		cluster ? [memorySeries(cluster.series, m.monitoring_memory_used())] : []
+	);
+	const workersChart = $derived(
+		cluster ? [workerSeries(cluster.series, m.monitoring_workers())] : []
+	);
+
 	let queryPage = $state<MonitoringQueryPage>({ items: [] });
 	let queriesLoading = $state(false);
 	let queriesError = $state('');
 	let exportingQueries = $state(false);
-	let scope = $state('mine');
-	let queryState = $state('');
-	let queryText = $state('');
-	let querySort = $state<'created' | 'elapsed' | 'cpu' | 'memory'>('created');
+	let scope = $state(initialScope);
+	let queryState = $state(initial.state);
+	let queryText = $state(initial.q);
+	let querySort = $state(initial.sort as 'created' | 'elapsed' | 'cpu' | 'memory');
 	// Top-N by duration, CPU or memory is a sort of the page the API returned.
 	const compareQueries = (a: MonitoringQuery, b: MonitoringQuery) => {
 		if (querySort === 'elapsed') return (b.elapsed_ms ?? -1) - (a.elapsed_ms ?? -1);
@@ -261,7 +403,7 @@
 	let catalogsError = $state('');
 	// A retry in flight is loading, not an empty list.
 	let catalogsLoading = $state(false);
-	let catalogId = $state('');
+	let catalogId = $state(initial.catalog);
 	// Read-only catalogs are analyzed, never maintained (#996).
 	const isReadOnly = (id: string) =>
 		catalogs.find((catalog) => catalog.id === id)?.read_only ?? false;
@@ -269,15 +411,15 @@
 	let health = $state<TableHealth[]>([]);
 	let healthLoading = $state(false);
 	let healthError = $state('');
-	let healthNamespace = $state('');
-	let needs = $state('');
-	let maxScore = $state('');
+	let healthNamespace = $state(initial.namespace);
+	let needs = $state(initial.needs);
+	let maxScore = $state(initial.maxScore);
 	// Whether the rows on screen were read with a filter: an empty list then is
 	// "nothing matches", not "nothing was ever analyzed".
 	let healthFiltered = $state(false);
 	let runs = $state<MaintenanceRun[]>([]);
-	let runTrigger = $state('');
-	let runOperation = $state('');
+	let runTrigger = $state(initial.trigger);
+	let runOperation = $state(initial.operation);
 	let analyzing = $state(false);
 	let maintainTarget = $state<TableHealth | null>(null);
 	let maintainOpen = $state(false);
@@ -370,7 +512,10 @@
 		error = '';
 		try {
 			engines = await listMonitoringEngines();
-			engineId = engines[0]?.id ?? '';
+			// The engine in the link, if this user can see it.
+			engineId = engines.some((engine) => engine.id === engineId)
+				? engineId
+				: (engines[0]?.id ?? '');
 		} catch (e) {
 			error = apiErrorMessage(e);
 		} finally {
@@ -479,7 +624,9 @@
 			const list = (await loadCatalogs(ws)).filter((catalog) => catalog.table_health);
 			if (!current()) return;
 			catalogs = list;
-			catalogId = list[0]?.id ?? '';
+			catalogId = list.some((catalog) => catalog.id === catalogId)
+				? catalogId
+				: (list[0]?.id ?? '');
 		} catch (e) {
 			if (current()) {
 				catalogs = [];
@@ -697,6 +844,7 @@
 
 	function selectTab(next: 'cluster' | 'queries' | 'tables') {
 		tab = next;
+		writeUrl(true);
 		void loadActive();
 	}
 
@@ -834,7 +982,7 @@
 		healthNamespace = '';
 		needs = '';
 		maxScore = '';
-		void loadHealth();
+		applyHealthFilters();
 	}
 
 	// When the catalog's tables were last analyzed, whatever the filters on
@@ -991,6 +1139,8 @@
 		healthError = '';
 		healthLoading = false;
 		healthNamespace = '';
+		shown.namespace = '';
+		writeUrl();
 		maintainOpen = false;
 		maintainTarget = null;
 		dueOpen = false;
@@ -1038,7 +1188,10 @@
 					label={m.common_engine()}
 					value={engineId}
 					options={engines.map((engine) => ({ value: engine.id, label: engine.name }))}
-					onchange={(event) => selectEngine((event.target as HTMLSelectElement).value)}
+					onchange={(event) => {
+						selectEngine((event.target as HTMLSelectElement).value);
+						writeUrl(true);
+					}}
 				/>
 			</div>
 		{/if}
@@ -1108,6 +1261,7 @@
 						onchange={() => {
 							void loadOverview();
 							void loadCluster();
+							writeUrl();
 						}}
 					/>
 				</div>
@@ -1121,6 +1275,7 @@
 								if (event.key !== 'Enter') return;
 								void loadOverview();
 								void loadCluster();
+								writeUrl();
 							}}
 						/>
 					</div>
@@ -1237,18 +1392,31 @@
 							{m.monitoring_memory_used()}
 						</div>
 						<div class="mt-1 text-xl font-semibold">
-							{cluster.latest.total_memory_bytes && cluster.latest.free_memory_bytes
-								? `${Math.round(
-										(1 - cluster.latest.free_memory_bytes / cluster.latest.total_memory_bytes) * 100
-									)}%`
-								: '—'}
+							{usedMemoryText(cluster.latest)}
 						</div>
 					</div>
 				</div>
 				<TimeSeriesChart
 					series={clusterSeries}
+					{timeline}
 					title={m.monitoring_queries()}
 					yLabel={m.monitoring_queries()}
+				/>
+				<TimeSeriesChart
+					series={memoryChart}
+					{timeline}
+					title={m.monitoring_memory_chart_title()}
+					yLabel={m.monitoring_memory_axis()}
+					unit={m.monitoring_memory_chart_unit()}
+					yMax={100}
+					emptyLabel={m.monitoring_memory_chart_empty()}
+				/>
+				<TimeSeriesChart
+					series={workersChart}
+					{timeline}
+					title={m.monitoring_workers_chart_title()}
+					yLabel={m.monitoring_workers_axis()}
+					unit={workerUnit}
 				/>
 			{/if}
 		{:else if tab === 'queries'}
@@ -1267,7 +1435,7 @@
 						},
 						...(mayViewAllQueries ? [{ value: 'all', label: m.monitoring_everyone() }] : [])
 					]}
-					onchange={() => loadQueries({ reset: true })}
+					onchange={applyQueryFilters}
 				/>
 				<Select
 					label={m.monitoring_state()}
@@ -1299,18 +1467,18 @@
 							}
 						}
 					]}
-					onchange={() => loadQueries({ reset: true })}
+					onchange={applyQueryFilters}
 				/>
 				<Input
 					label={m.monitoring_sql_contains()}
 					bind:value={queryText}
 					placeholder="orders"
-					onkeydown={onEnter(() => loadQueries({ reset: true }))}
+					onkeydown={onEnter(applyQueryFilters)}
 				/>
 				<Select
 					label={m.monitoring_sort()}
 					bind:value={querySort}
-					onchange={() => loadQueries({ reset: true })}
+					onchange={applyQueryFilters}
 					options={[
 						{ value: 'created', label: m.monitoring_sort_created() },
 						{ value: 'elapsed', label: m.monitoring_sort_elapsed() },
@@ -1319,7 +1487,7 @@
 					]}
 				/>
 				<div class="flex items-end gap-2">
-					<Button onclick={() => loadQueries({ reset: true })}>{m.monitoring_search()}</Button>
+					<Button onclick={applyQueryFilters}>{m.monitoring_search()}</Button>
 					<Button
 						variant="secondary"
 						loading={exportingQueries}
@@ -1460,13 +1628,13 @@
 					label={m.monitoring_catalog()}
 					bind:value={catalogId}
 					options={catalogs.map((catalog) => ({ value: catalog.id, label: catalog.name }))}
-					onchange={() => loadHealth()}
+					onchange={applyHealthFilters}
 				/>
 				<Input
 					label={m.monitoring_schema()}
 					bind:value={healthNamespace}
 					placeholder="sales"
-					onkeydown={onEnter(() => loadHealth())}
+					onkeydown={onEnter(applyHealthFilters)}
 				/>
 				<Select
 					label={m.monitoring_needs()}
@@ -1480,16 +1648,16 @@
 						{ value: 'expire_snapshots', label: m.maintenance_op_expire_snapshots() },
 						{ value: 'remove_orphan_files', label: m.maintenance_op_remove_orphan_files() }
 					]}
-					onchange={() => loadHealth()}
+					onchange={applyHealthFilters}
 				/>
 				<Input
 					label={m.monitoring_max_health_score()}
 					bind:value={maxScore}
 					placeholder="80"
-					onkeydown={onEnter(() => loadHealth())}
+					onkeydown={onEnter(applyHealthFilters)}
 				/>
 				<div class="flex items-end gap-2">
-					<Button onclick={() => loadHealth()}>{m.monitoring_refresh()}</Button>
+					<Button onclick={applyHealthFilters}>{m.monitoring_refresh()}</Button>
 					<Button variant="secondary" onclick={exportHealth}>{m.monitoring_export_csv()}</Button>
 					{#if catalogs.length > 0}
 						<Button variant="secondary" loading={analyzing} onclick={analyzeNow}
@@ -1670,7 +1838,7 @@
 									{ value: 'manual', label: m.maintenance_trigger_manual() },
 									{ value: 'dry_run', label: m.maintenance_trigger_dry_run() }
 								]}
-								onchange={() => loadHealth()}
+								onchange={applyHealthFilters}
 							/>
 						</div>
 						<div class="w-44">
@@ -1684,7 +1852,7 @@
 									{ value: 'expire_snapshots', label: m.maintenance_op_expire_snapshots() },
 									{ value: 'remove_orphan_files', label: m.maintenance_op_remove_orphan_files() }
 								]}
-								onchange={() => loadHealth()}
+								onchange={applyHealthFilters}
 							/>
 						</div>
 					</div>

@@ -3,6 +3,8 @@
 	import { m } from '$lib/paraglide/messages';
 	import { restorableKinds, restorableKindsText } from '$lib/content/kinds';
 	import { onMount } from 'svelte';
+	import { page } from '$app/state';
+	import { readUrlState, useUrlState, type UrlSpec } from '$lib/util/urlState.svelte';
 	import { watchWorkspace } from '$lib/stores/workspaceScope.svelte';
 	import { createLatest } from '$lib/util/latest';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
@@ -20,7 +22,16 @@
 	let items = $state<TrashItem[]>([]);
 	let loading = $state(true);
 	let error = $state('');
-	let kind = $state<'' | 'saved_query' | 'semantic_metric' | 'semantic_model'>('');
+	// The kind filter is in the URL (#1265); a kind that is not restorable is none.
+	type TrashKind = '' | 'saved_query' | 'semantic_metric' | 'semantic_model';
+	const VIEW = {
+		kind: { param: 'kind', allowed: restorableKinds.map((entry) => entry.kind) }
+	} satisfies UrlSpec;
+	let kind = $state(readUrlState(page.url, VIEW).kind as TrashKind);
+	const urlState = useUrlState(VIEW, (next) => {
+		kind = next.kind as TrashKind;
+		void load();
+	});
 	let busy = $state('');
 	let actionError = $state('');
 
@@ -36,6 +47,7 @@
 		const current = latest.begin();
 		loading = true;
 		error = '';
+		urlState.commit({ kind });
 		try {
 			const next = await listTrash(id, kind || undefined);
 			if (current()) items = next;

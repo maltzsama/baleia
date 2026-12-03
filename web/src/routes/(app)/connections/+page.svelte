@@ -46,6 +46,8 @@
 	import ConnectionTestResult from '$lib/connections/ConnectionTestResult.svelte';
 	import EditConnectionDialog from '$lib/connections/EditConnectionDialog.svelte';
 	import { filterConnections } from '$lib/connections/filter';
+	import { readUrlState, useUrlState, type UrlSpec } from '$lib/util/urlState.svelte';
+	import { page } from '$app/state';
 	import ActivityPanel from '$lib/audit/ActivityPanel.svelte';
 	import ProviderForm from '$lib/connections/ProviderForm.svelte';
 	import {
@@ -72,8 +74,22 @@
 	let cards = $state<Record<string, CardState>>({});
 	let loading = $state(true);
 	let error = $state('');
-	let search = $state('');
-	let typeFilter = $state('');
+	// The search and the type are in the URL (#1265): a reload or a shared link
+	// restores them, and typing replaces the entry instead of adding one.
+	const VIEW = {
+		q: { param: 'q' },
+		type: { param: 'type', max: 64 }
+	} satisfies UrlSpec;
+	const initial = readUrlState(page.url, VIEW);
+	let search = $state(initial.q);
+	let typeFilter = $state(initial.type);
+	const urlState = useUrlState(VIEW, (next) => {
+		search = next.q;
+		typeFilter = next.type;
+	});
+	$effect(() => {
+		urlState.commit({ q: search.trim(), type: typeFilter }, { debounce: 250 });
+	});
 
 	let editing = $state<CatalogConnection | null>(null);
 	let editOpen = $state(false);
@@ -109,7 +125,14 @@
 	// A type that no connection has any more cannot stay selected: it would
 	// hide every connection that is left.
 	$effect(() => {
-		if (typeFilter && !typeOptions.some((option) => option.value === typeFilter)) typeFilter = '';
+		// A failed load has no types to compare with: it must not drop the link's.
+		if (
+			!loading &&
+			!error &&
+			typeFilter &&
+			!typeOptions.some((option) => option.value === typeFilter)
+		)
+			typeFilter = '';
 	});
 
 	function providerOf(type: string): ConnectionProvider | undefined {
