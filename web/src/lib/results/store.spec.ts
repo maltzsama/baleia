@@ -82,6 +82,74 @@ describe('ResultsStore', () => {
 		expect(store.done).toBe(false);
 	});
 
+	// #1205: a result that was removed cannot come back, so no retry is offered.
+	it.each([404, 410])(
+		'marks results that are gone on HTTP %i, on the first page',
+		async (status) => {
+			vi.stubGlobal(
+				'fetch',
+				vi.fn(
+					async () => new Response(JSON.stringify({ code: 'not_found', message: 'x' }), { status })
+				)
+			);
+			const store = new ResultsStore();
+			await store.load('/x', 0);
+			expect(store.gone).toBe(true);
+		}
+	);
+
+	it('does not mark results as gone for a failure a retry can fix', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(
+				async () =>
+					new Response(JSON.stringify({ code: 'internal', message: 'x' }), { status: 500 })
+			)
+		);
+		const store = new ResultsStore();
+		await store.load('/x', 0);
+		expect(store.error).not.toBe('');
+		expect(store.gone).toBe(false);
+	});
+
+	it('marks a later page that is gone, and clears it once a page loads', async () => {
+		const pageBytes = ipc({ id: [1, 2, 3] });
+		let answer: 'ok' | 'gone' | 'broken' = 'ok';
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => {
+				if (answer === 'gone')
+					return new Response(JSON.stringify({ code: 'not_found', message: 'gone' }), {
+						status: 404
+					});
+				if (answer === 'broken')
+					return new Response(JSON.stringify({ code: 'internal', message: 'boom' }), {
+						status: 500
+					});
+				return new Response(pageBytes, { status: 200, headers: { 'X-Total-Rows': '1000000' } });
+			})
+		);
+		const store = new ResultsStore();
+		await store.load('/x', 0);
+		expect(store.pageGone).toBe(false);
+
+		answer = 'gone';
+		await store.ensurePage(1).catch(() => {});
+		expect(store.pageError).not.toBe('');
+		expect(store.pageGone).toBe(true);
+		expect(store.gone).toBe(false);
+
+		answer = 'broken';
+		await store.ensurePage(1).catch(() => {});
+		expect(store.pageGone).toBe(false);
+		expect(store.pageError).not.toBe('');
+
+		answer = 'ok';
+		await store.ensurePage(1);
+		expect(store.pageError).toBe('');
+		expect(store.pageGone).toBe(false);
+	});
+
 	it('fetches pages on demand with offset and limit', async () => {
 		const calls: string[] = [];
 		const pageBytes = ipc({ id: [1, 2, 3] });

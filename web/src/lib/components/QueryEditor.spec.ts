@@ -1,14 +1,22 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { EditorView } from '@codemirror/view';
-import { delay } from 'msw';
+import { delay, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { editor } from '$lib/stores/editor.svelte';
+import { authStore } from '$lib/stores/auth.svelte';
+import { hashText } from '$lib/util/hash';
 import { catalogAccessStore } from '$lib/stores/catalogAccess.svelte';
 import { loadDrafts } from '$lib/workbench/drafts';
 import { clearEnginesCache } from '$lib/engines/client';
 import { clearMetadataCache } from '$lib/metadata/client';
 import { http, server } from '../../test/server';
-import { makeSavedQuery, makeSpace, makeTableDetail, makeWorkspace } from '../../test/factories';
+import {
+	makeMe,
+	makeSavedQuery,
+	makeSpace,
+	makeTableDetail,
+	makeWorkspace
+} from '../../test/factories';
 import { formatKeys } from '$lib/util/keys';
 import { toasts } from '$lib/ui/toast.svelte';
 import { formatSQL, SqlToolLoadError, statementSpans } from '$lib/workbench/sqlingo';
@@ -1419,10 +1427,9 @@ describe('QueryEditor error position (#1204)', () => {
 		await fireEvent.click(screen.getByRole('button', { name: 'New tab' }));
 		await waitFor(() => expect(marked()).toBeNull());
 		view().dispatch({ changes: { from: 0, insert: SCRIPT } });
-		await fireEvent.click(screen.getAllByText(editor.tabs[0].name)[0]);
+		await fireEvent.click(screen.getByText(editor.tabs[0].name));
 		await waitFor(() => expect(marked()).not.toBeNull());
-		// Both tabs are called "Untitled": the second one in the strip.
-		await fireEvent.click(screen.getAllByText(editor.tabs[1].name)[1]);
+		await fireEvent.click(screen.getByText(editor.tabs[1].name));
 		await waitFor(() => expect(editor.activeId).toBe(editor.tabs[1].id));
 
 		await waitFor(() => expect(marked()).toBeNull());
@@ -1605,5 +1612,451 @@ describe('QueryEditor error position (#1204)', () => {
 		expect(await screen.findByText(/Column 'regionn' cannot be resolved/)).toBeTruthy();
 		expect(marked()).toBeNull();
 		expect(screen.queryByRole('button', { name: /Go to line/ })).toBeNull();
+	});
+});
+
+describe('QueryEditor restored runs and tab strip (#1205, #1206)', () => {
+	const RUN_A = '00000000-0000-0000-0000-0000000000a1';
+	const RUN_B = '00000000-0000-0000-0000-0000000000a2';
+
+	beforeEach(() => {
+		clearEnginesCache();
+		clearMetadataCache();
+		localStorage.clear();
+		editor.resetTabs();
+		FakeWebSocket.instances = [];
+		vi.stubGlobal('WebSocket', FakeWebSocket);
+		vi.mocked(loadDrafts).mockReset();
+		vi.mocked(loadDrafts).mockResolvedValue([]);
+		authStore.set(makeMe());
+	});
+
+	function draft(id: string, over: Record<string, unknown> = {}) {
+		return {
+			id,
+			name: `Tab ${id}`,
+			sql: `SELECT ${id}`,
+			savedRef: null,
+			bindingId: BINDING,
+			schema: 'sales',
+			readOnly: false,
+			savedSql: `SELECT ${id}`,
+			savedBindingId: BINDING,
+			savedSchema: 'sales',
+			...over
+		};
+	}
+
+	type Status = 'queued' | 'running' | 'finished' | 'failed' | 'cancelled';
+
+	function execution(id: string, status: Status) {
+		return {
+			id,
+			workspace_id: WS,
+			status,
+			sql: 'SELECT 1',
+			created_at: '2026-01-01T00:00:00Z',
+			started_at: '2026-01-01T00:00:00Z'
+		};
+	}
+
+	// What the run reports when the page connects: one snapshot, then it closes.
+	function snapshot(id: string, status: string, rows = 3) {
+		return {
+			type: 'snapshot',
+			execution_id: id,
+			seq: 1,
+			ts: '2026-01-01T00:00:01Z',
+			execution: { id, workspace_id: WS, status, sql: 'SELECT 1', read_only: false },
+			statements: [
+				{
+					id: `s-${id}`,
+					execution_id: id,
+					position: 1,
+					sql: 'SELECT 1',
+					status: status === 'finished' ? 'finished' : 'running',
+					rows_returned: status === 'finished' ? rows : null,
+					result_count: status === 'finished' ? 1 : 0
+				}
+			]
+		};
+	}
+
+	// Serves the executions a restored draft points at, and counts every submission.
+	function serve(runs: Record<string, Status | number>) {
+		const submitted: unknown[] = [];
+		const asked: string[] = [];
+		mockWorkbench();
+		server.use(
+			http.post('/workspaces/{id}/executions', async ({ request, response }) => {
+				submitted.push(await request.json());
+				return response(202).json({ ...execution(RUN_A, 'running'), sql: 'SELECT 1' });
+			}),
+			http.get('/workspaces/{id}/executions/{execution_id}', ({ params, response }) => {
+				asked.push(String(params.execution_id));
+				const outcome = runs[String(params.execution_id)];
+				if (typeof outcome === 'number')
+					return HttpResponse.json({ code: 'not_found', message: 'nope' }, { status: outcome });
+				return response(200).json(execution(String(params.execution_id), outcome ?? 'finished'));
+			}),
+			http.get('/workspaces/{id}/executions/{execution_id}/statements', ({ response }) =>
+				response(200).json([])
+			)
+		);
+		return { submitted, asked };
+	}
+
+	const tabNamed = (name: RegExp | string) => screen.getByRole('tab', { name });
+
+	it('shows a finished run again after a reload, and never runs the query again', async () => {
+		const { submitted, asked } = serve({ [RUN_A]: 'finished' });
+		vi.mocked(loadDrafts).mockResolvedValue([
+			draft('1', { executionId: RUN_A, runSqlHash: hashText('SELECT 1') })
+		]);
+		render(QueryEditor);
+
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1), { timeout: 5000 });
+		expect(FakeWebSocket.instances[0].url).toContain(RUN_A);
+		FakeWebSocket.instances[0].push(snapshot(RUN_A, 'finished', 3));
+
+		expect(await screen.findByText('3 rows')).toBeTruthy();
+		expect(asked).toEqual([RUN_A]);
+		expect(submitted).toHaveLength(0);
+	});
+
+	it('keeps an Explain run as an Explain after a reload', async () => {
+		serve({ [RUN_A]: 'finished' });
+		vi.mocked(loadDrafts).mockResolvedValue([
+			draft('1', { executionId: RUN_A, explain: true, runSqlHash: hashText('SELECT 1') })
+		]);
+		render(QueryEditor);
+
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1), { timeout: 5000 });
+		expect(editor.activeTab.explain).toBe(true);
+		expect(editor.activeTab.executionId).toBe(RUN_A);
+	});
+
+	it('reconnects to a run that is still going, also in a tab that is not shown', async () => {
+		const { submitted } = serve({ [RUN_A]: 'running', [RUN_B]: 'finished' });
+		vi.mocked(loadDrafts).mockResolvedValue([
+			draft('1'),
+			draft('2', { executionId: RUN_A, runSqlHash: hashText('SELECT 2') }),
+			draft('3', { executionId: RUN_B, runSqlHash: hashText('SELECT 3') })
+		]);
+		render(QueryEditor);
+
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1), { timeout: 5000 });
+		expect(FakeWebSocket.instances[0].url).toContain(RUN_A);
+		// The strip says it without opening the tab, and the finished tab has no socket yet.
+		await waitFor(() => expect(tabNamed('Tab 2, running')).toBeTruthy());
+		expect(FakeWebSocket.instances).toHaveLength(1);
+
+		// Showing the finished tab loads its run.
+		await fireEvent.click(screen.getByText('Tab 3'));
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+		expect(FakeWebSocket.instances[1].url).toContain(RUN_B);
+		expect(submitted).toHaveLength(0);
+	});
+
+	it('keeps the status of a tab that is not shown up to date while its run goes on', async () => {
+		serve({ [RUN_A]: 'queued' });
+		vi.mocked(loadDrafts).mockResolvedValue([
+			draft('1'),
+			draft('2', { executionId: RUN_A, runSqlHash: hashText('SELECT 2') })
+		]);
+		render(QueryEditor);
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1), { timeout: 5000 });
+		await waitFor(() => expect(tabNamed('Tab 2, queued')).toBeTruthy());
+
+		FakeWebSocket.instances[0].push(snapshot(RUN_A, 'running'));
+		await waitFor(() => expect(tabNamed('Tab 2, running')).toBeTruthy());
+
+		FakeWebSocket.instances[0].push({
+			type: 'execution_status',
+			execution_id: RUN_A,
+			seq: 2,
+			ts: '2026-01-01T00:00:02Z',
+			status: 'failed'
+		});
+		await waitFor(() => expect(tabNamed('Tab 2, failed')).toBeTruthy());
+		expect(editor.activeId).toBe('1');
+	});
+
+	it('reads a request that never got an answer as a run that could not be read', async () => {
+		serve({});
+		server.use(http.get('/workspaces/{id}/executions/{execution_id}', () => HttpResponse.error()));
+		vi.mocked(loadDrafts).mockResolvedValue([draft('1', { executionId: RUN_A })]);
+		render(QueryEditor);
+
+		expect(await screen.findByText('Could not load the last run of this tab')).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+		expect(editor.activeTab.runLost).toBe('unavailable');
+	});
+
+	it('opens no stream when the editor was closed while the run was being read', async () => {
+		const { submitted } = serve({});
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		let asked = false;
+		server.use(
+			http.get('/workspaces/{id}/executions/{execution_id}', async ({ params, response }) => {
+				asked = true;
+				await gate;
+				return response(200).json(execution(String(params.execution_id), 'running'));
+			})
+		);
+		vi.mocked(loadDrafts).mockResolvedValue([
+			draft('1', { executionId: RUN_A, runSqlHash: hashText('SELECT 1') })
+		]);
+		const view = render(QueryEditor);
+		await waitFor(() => expect(asked).toBe(true), { timeout: 5000 });
+
+		view.unmount();
+		release();
+		await new Promise((resolve) => setTimeout(resolve, 100));
+
+		expect(FakeWebSocket.instances).toHaveLength(0);
+		expect(submitted).toHaveLength(0);
+	});
+
+	it('keeps the hash of the SQL a rerun repeats, so results of older SQL stay marked as such', async () => {
+		serve({ [RUN_A]: 'failed' });
+		server.use(
+			http.post('/workspaces/{id}/executions', ({ response }) =>
+				response(202).json({ ...execution(RUN_B, 'running'), sql: 'SELECT 1' })
+			)
+		);
+		const ranFrom = hashText('SELECT 1');
+		vi.mocked(loadDrafts).mockResolvedValue([
+			draft('1', { sql: 'SELECT 1 -- edited', executionId: RUN_A, runSqlHash: ranFrom })
+		]);
+		render(QueryEditor);
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1), { timeout: 5000 });
+		FakeWebSocket.instances[0].push({
+			...snapshot(RUN_A, 'failed'),
+			statements: [
+				{
+					id: 's-a',
+					execution_id: RUN_A,
+					position: 1,
+					sql: 'SELECT 1',
+					status: 'failed',
+					error_code: 'not_found',
+					error_message: 'not_found: nope'
+				},
+				{ id: 's-b', execution_id: RUN_A, position: 2, sql: 'SELECT 2', status: 'skipped' }
+			]
+		});
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Re-run from statement 1' }));
+		await waitFor(() => expect(editor.activeTab.executionId).toBe(RUN_B));
+
+		// The server repeats the recorded statements, not the edited text.
+		expect(editor.activeTab.runSqlHash).toBe(ranFrom);
+		expect(
+			await screen.findByText('These results are from an earlier version of this SQL.')
+		).toBeTruthy();
+	});
+
+	it('says so when the run is gone, when access was lost, and offers a retry when it could not be read', async () => {
+		serve({ [RUN_A]: 404, [RUN_B]: 403 });
+		vi.mocked(loadDrafts).mockResolvedValue([
+			draft('1', { executionId: RUN_A }),
+			draft('2', { executionId: RUN_B })
+		]);
+		render(QueryEditor);
+
+		expect(await screen.findByText('The last run of this tab is no longer available')).toBeTruthy();
+		expect(FakeWebSocket.instances).toHaveLength(0);
+		await fireEvent.click(screen.getByText('Tab 2'));
+		expect(
+			await screen.findByText('You no longer have access to the last run of this tab')
+		).toBeTruthy();
+
+		// Dismissing forgets the pointer, so a later reload does not look for it.
+		await fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+		await waitFor(() => expect(editor.activeTab.executionId).toBe(''));
+		expect(screen.queryByText('You no longer have access to the last run of this tab')).toBeNull();
+	});
+
+	it('offers a retry when the last run could not be read, without running anything', async () => {
+		let attempts = 0;
+		const { submitted } = serve({});
+		server.use(
+			http.get('/workspaces/{id}/executions/{execution_id}', ({ params, response }) => {
+				attempts++;
+				if (attempts === 1)
+					return HttpResponse.json({ code: 'service_unavailable', message: 'x' }, { status: 503 });
+				return response(200).json(execution(String(params.execution_id), 'finished'));
+			})
+		);
+		vi.mocked(loadDrafts).mockResolvedValue([draft('1', { executionId: RUN_A })]);
+		render(QueryEditor);
+
+		expect(await screen.findByText('Could not load the last run of this tab')).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1), { timeout: 5000 });
+		expect(submitted).toHaveLength(0);
+	});
+
+	it('says that the results are from an earlier version when the SQL changed since the run', async () => {
+		serve({ [RUN_A]: 'finished' });
+		vi.mocked(loadDrafts).mockResolvedValue([
+			draft('1', {
+				sql: 'SELECT 1 -- edited',
+				executionId: RUN_A,
+				runSqlHash: hashText('SELECT 1')
+			})
+		]);
+		render(QueryEditor);
+
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1), { timeout: 5000 });
+		FakeWebSocket.instances[0].push(snapshot(RUN_A, 'finished'));
+		expect(
+			await screen.findByText('These results are from an earlier version of this SQL.')
+		).toBeTruthy();
+	});
+
+	it('does not say it when the SQL is the one that ran, and says it as soon as it is edited', async () => {
+		serve({ [RUN_A]: 'finished' });
+		vi.mocked(loadDrafts).mockResolvedValue([
+			draft('1', { sql: 'SELECT 1', executionId: RUN_A, runSqlHash: hashText('SELECT 1') })
+		]);
+		render(QueryEditor);
+
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1), { timeout: 5000 });
+		FakeWebSocket.instances[0].push(snapshot(RUN_A, 'finished'));
+		await screen.findByText('3 rows');
+		expect(screen.queryByText('These results are from an earlier version of this SQL.')).toBeNull();
+
+		const view = EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement)!;
+		view.dispatch({ changes: { from: view.state.doc.length, insert: ' ' } });
+		expect(
+			await screen.findByText('These results are from an earlier version of this SQL.')
+		).toBeTruthy();
+	});
+
+	// ── The tab strip ────────────────────────────────────────────────────
+	it('is a tab list whose tabs are named by their run and their unsaved edits', async () => {
+		serve({ [RUN_A]: 'running', [RUN_B]: 'failed' });
+		vi.mocked(loadDrafts).mockResolvedValue([
+			draft('1', { savedSql: 'SELECT 0' }),
+			draft('2', { executionId: RUN_A, runSqlHash: hashText('SELECT 2') }),
+			draft('3', { executionId: RUN_B, runSqlHash: hashText('SELECT 3') })
+		]);
+		render(QueryEditor);
+
+		expect(await screen.findByRole('tablist', { name: 'Workbench tabs' })).toBeTruthy();
+		expect(screen.getAllByRole('tab')).toHaveLength(3);
+		expect(tabNamed('Tab 1, unsaved changes').getAttribute('aria-selected')).toBe('true');
+		await waitFor(() => expect(tabNamed('Tab 2, running')).toBeTruthy());
+		await fireEvent.click(screen.getByText('Tab 3'));
+		await waitFor(() => expect(tabNamed('Tab 3, failed')).toBeTruthy());
+		// Let the run of the tab just shown finish loading before the test ends.
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2), { timeout: 5000 });
+	});
+
+	it('gives new tabs names that tell them apart', async () => {
+		mockWorkbench();
+		render(QueryEditor);
+		await screen.findByText('trino · trino');
+
+		await fireEvent.click(screen.getByRole('button', { name: 'New tab' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'New tab' }));
+
+		expect(editor.tabs.map((tab) => tab.name)).toEqual(['Untitled 1', 'Untitled 2', 'Untitled 3']);
+	});
+
+	it('renames a tab from the keyboard and keeps the name in the draft', async () => {
+		mockWorkbench();
+		render(QueryEditor);
+		await screen.findByText('trino · trino');
+
+		await fireEvent.keyDown(tabNamed('Untitled 1'), { key: 'F2' });
+		const field = (await screen.findByLabelText('Tab name')) as HTMLInputElement;
+		await fireEvent.input(field, { target: { value: '  Revenue  ' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+
+		await waitFor(() => expect(editor.tabs[0].name).toBe('Revenue'));
+		expect(tabNamed('Revenue')).toBeTruthy();
+	});
+
+	it('refuses an empty name and says that a saved query keeps its own name', async () => {
+		mockWorkbench();
+		render(QueryEditor);
+		await screen.findByText('trino · trino');
+		editor.markSaved(
+			editor.activeId,
+			makeSavedQuery({ id: 'q1', name: 'Revenue', slug: 'revenue' })
+		);
+
+		await fireEvent.doubleClick(await screen.findByRole('tab', { name: 'Revenue' }));
+		expect(
+			await screen.findByText(/Only this tab is renamed\. The saved query keeps its name/)
+		).toBeTruthy();
+		await fireEvent.input(screen.getByLabelText('Tab name'), { target: { value: '   ' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+
+		expect(await screen.findByText('Enter a name for the tab.')).toBeTruthy();
+		expect(editor.tabs[0].name).toBe('Revenue');
+	});
+
+	it('moves a tab from the keyboard and leaves its SQL and run with it', async () => {
+		serve({ [RUN_A]: 'finished' });
+		vi.mocked(loadDrafts).mockResolvedValue([
+			draft('1', { executionId: RUN_A, runSqlHash: hashText('SELECT 1') }),
+			draft('2')
+		]);
+		render(QueryEditor);
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1), { timeout: 5000 });
+		FakeWebSocket.instances[0].push(snapshot(RUN_A, 'finished'));
+		await screen.findByText('3 rows');
+
+		await fireEvent.keyDown(tabNamed('Tab 1, finished'), {
+			key: 'ArrowRight',
+			ctrlKey: true,
+			shiftKey: true
+		});
+
+		await waitFor(() => expect(editor.tabs.map((tab) => tab.id)).toEqual(['2', '1']));
+		expect(editor.activeId).toBe('1');
+		expect(editor.tabs[1].executionId).toBe(RUN_A);
+		expect(editor.tabs[1].sql).toBe('SELECT 1');
+		expect(editor.tabs[0].executionId).toBe('');
+		expect(screen.getByText('3 rows')).toBeTruthy();
+		const content = document.querySelector('.cm-content') as HTMLElement;
+		expect(content.textContent).toBe('SELECT 1');
+	});
+
+	it('moves a tab by dragging it onto another', async () => {
+		mockWorkbench();
+		vi.mocked(loadDrafts).mockResolvedValue([draft('1'), draft('2'), draft('3')]);
+		render(QueryEditor);
+		await screen.findByText('Tab 3');
+
+		const strip = (name: string) => screen.getByText(name).closest('[draggable="true"]')!;
+		const dataTransfer = { setData: vi.fn(), getData: vi.fn(), dropEffect: '' };
+		await fireEvent.dragStart(strip('Tab 3'), { dataTransfer });
+		await fireEvent.dragOver(strip('Tab 1'), { dataTransfer });
+		await fireEvent.drop(strip('Tab 1'), { dataTransfer });
+
+		await waitFor(() => expect(editor.tabs.map((tab) => tab.id)).toEqual(['3', '1', '2']));
+	});
+
+	it('moves between tabs with the arrow keys and Home and End', async () => {
+		mockWorkbench();
+		vi.mocked(loadDrafts).mockResolvedValue([draft('1'), draft('2'), draft('3')]);
+		render(QueryEditor);
+		await screen.findByText('Tab 3');
+
+		await fireEvent.keyDown(tabNamed('Tab 1'), { key: 'ArrowRight' });
+		await waitFor(() => expect(editor.activeId).toBe('2'));
+		await fireEvent.keyDown(tabNamed('Tab 2'), { key: 'End' });
+		await waitFor(() => expect(editor.activeId).toBe('3'));
+		await fireEvent.keyDown(tabNamed('Tab 3'), { key: 'ArrowRight' });
+		await waitFor(() => expect(editor.activeId).toBe('1'));
+		await fireEvent.keyDown(tabNamed('Tab 1'), { key: 'ArrowLeft' });
+		await waitFor(() => expect(editor.activeId).toBe('3'));
 	});
 });

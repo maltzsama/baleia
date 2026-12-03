@@ -39,6 +39,21 @@ async function responseError(response: Response): Promise<string> {
 	}
 }
 
+/** A failed read of the results, with the HTTP status it came back with. */
+class ResultsHttpError extends Error {
+	constructor(
+		message: string,
+		readonly status: number
+	) {
+		super(message);
+	}
+}
+
+/** Results that were removed from storage: reading them again cannot succeed. */
+function isGone(error: unknown): boolean {
+	return error instanceof ResultsHttpError && (error.status === 404 || error.status === 410);
+}
+
 function isAbort(error: unknown): boolean {
 	return error instanceof DOMException && error.name === 'AbortError';
 }
@@ -57,8 +72,12 @@ export class ResultsStore {
 	done = $state(false);
 	loading = $state(false);
 	error = $state('');
+	/** The results are no longer stored (HTTP 404 or 410): a retry cannot bring them back. */
+	gone = $state(false);
 	/** A page fetched while scrolling failed; the grid offers a retry. */
 	pageError = $state('');
+	// The failed page is gone for good (HTTP 404/410), so trying again cannot help.
+	pageGone = $state(false);
 
 	// Internal, deliberately non-reactive caches: the `version` signal drives
 	// re-renders, and a SvelteMap here would make page loads re-enter the effect
@@ -81,7 +100,9 @@ export class ResultsStore {
 		this.done = false;
 		this.loading = false;
 		this.error = '';
+		this.gone = false;
 		this.pageError = '';
+		this.pageGone = false;
 		this.pages.clear();
 		this.inflight.clear();
 		this.baseUrl = '';
@@ -106,7 +127,10 @@ export class ResultsStore {
 			await this.ensurePage(0, true);
 			this.done = true;
 		} catch (error) {
-			if (!isAbort(error)) this.error = apiErrorMessage(error);
+			if (!isAbort(error)) {
+				this.gone = isGone(error);
+				this.error = apiErrorMessage(error);
+			}
 		} finally {
 			this.loading = false;
 		}
@@ -124,10 +148,12 @@ export class ResultsStore {
 		const pending = this.fetchPage(page, isFirst)
 			.then(() => {
 				this.pageError = '';
+				this.pageGone = false;
 			})
 			.catch((err) => {
 				if (!isAbort(err)) {
 					this.pageError = apiErrorMessage(err);
+					this.pageGone = isGone(err);
 				}
 				// Re-throw so the initial load can surface it; callers that only
 				// want the retry banner pass `.catch(() => {})`.
@@ -156,7 +182,7 @@ export class ResultsStore {
 		const sep = this.baseUrl.includes('?') ? '&' : '?';
 		const url = `${this.baseUrl}${sep}offset=${offset}&limit=${RESULT_PAGE_SIZE}`;
 		const response = await apiFetch(url, { signal: this.controller?.signal });
-		if (!response.ok) throw new Error(await responseError(response));
+		if (!response.ok) throw new ResultsHttpError(await responseError(response), response.status);
 		if (!response.body) throw new Error('The result stream is empty');
 
 		const total = response.headers.get('X-Total-Rows');

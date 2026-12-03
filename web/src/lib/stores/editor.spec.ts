@@ -228,6 +228,108 @@ describe('editor store', () => {
 		expect(editor.tabs[0].sql).toBe('SELECT 9');
 	});
 
+	// #1206: names that tell new tabs apart, and a rename that is only the tab's.
+	it('names new tabs so they can be told apart, using the lowest free number', () => {
+		expect(editor.tabs[0].name).toBe('Untitled 1');
+		editor.addTab();
+		editor.addTab();
+		expect(editor.tabs.map((tab) => tab.name)).toEqual(['Untitled 1', 'Untitled 2', 'Untitled 3']);
+
+		editor.closeTab(editor.tabs[1].id);
+		editor.addTab();
+		expect(editor.tabs.map((tab) => tab.name)).toEqual(['Untitled 1', 'Untitled 3', 'Untitled 2']);
+	});
+
+	it('renames a tab, trimmed and limited, and refuses an empty name', () => {
+		const id = editor.activeId;
+		expect(editor.renameTab(id, '  Revenue  ')).toBe(true);
+		expect(editor.tabs[0].name).toBe('Revenue');
+		expect(editor.renameTab(id, '   ')).toBe(false);
+		expect(editor.tabs[0].name).toBe('Revenue');
+		editor.renameTab(id, 'x'.repeat(200));
+		expect(editor.tabs[0].name).toHaveLength(80);
+	});
+
+	it('renaming a tab with a saved query leaves the saved query alone', () => {
+		const tab = editor.openSavedQuery(query);
+		editor.renameTab(tab.id, 'My copy');
+		expect(tab.name).toBe('My copy');
+		expect(tab.savedRef?.slug).toBe('revenue');
+		expect(tab.savedId).toBe('q1');
+		expect(tab.dirty).toBe(false);
+	});
+
+	it("moves a tab, clamps the place, and keeps the active tab and each tab's own state", () => {
+		editor.addTab({ sql: 'SELECT 2' });
+		editor.addTab({ sql: 'SELECT 3' });
+		const [a, b, c] = editor.tabs.map((tab) => tab.id);
+		editor.setExecution(a, 'run-a', 'h-a');
+		editor.activate(b);
+
+		editor.moveTab(a, 99);
+		expect(editor.tabs.map((tab) => tab.id)).toEqual([b, c, a]);
+		editor.moveTab(a, -1);
+		expect(editor.tabs.map((tab) => tab.id)).toEqual([a, b, c]);
+		editor.moveTab('missing', 1);
+		expect(editor.tabs.map((tab) => tab.id)).toEqual([a, b, c]);
+
+		expect(editor.activeId).toBe(b);
+		expect(editor.tabs[0]).toMatchObject({ id: a, executionId: 'run-a', runSqlHash: 'h-a' });
+		expect(editor.tabs.find((tab) => tab.id === c)?.sql).toBe('SELECT 3');
+	});
+
+	// #1205: a tab keeps where its last run is, and forgets it on request.
+	it('points a tab at its run with the hash of the SQL it ran from, and clears it', () => {
+		const id = editor.activeId;
+		editor.setExecution(id, 'run-1', 'hash-1');
+		editor.tabs[0].explain = true;
+		editor.tabs[0].runStatus = 'finished';
+		editor.tabs[0].runLost = 'missing';
+		editor.setExecution(id, 'run-2', 'hash-2');
+		expect(editor.tabs[0]).toMatchObject({
+			executionId: 'run-2',
+			runSqlHash: 'hash-2',
+			runLost: ''
+		});
+
+		editor.clearExecution(id);
+		expect(editor.tabs[0]).toMatchObject({
+			executionId: '',
+			explain: false,
+			runSqlHash: '',
+			runStatus: '',
+			runLost: ''
+		});
+	});
+
+	it('restores the last run of a draft as an id, and treats an older draft as having none', async () => {
+		const base = {
+			name: 'Draft',
+			sql: 'SELECT 9',
+			savedRef: null,
+			bindingId: 'b1',
+			schema: 's',
+			readOnly: false,
+			savedSql: 'SELECT 9',
+			savedBindingId: '',
+			savedSchema: ''
+		};
+		vi.mocked(loadDrafts).mockResolvedValueOnce([
+			{ ...base, id: '7', executionId: 'run-7', explain: true, runSqlHash: 'h7' },
+			{ ...base, id: '8' }
+		]);
+		await editor.hydrate('u1', 'w1');
+
+		expect(editor.tabs[0]).toMatchObject({
+			executionId: 'run-7',
+			explain: true,
+			runSqlHash: 'h7',
+			runStatus: '',
+			runLost: ''
+		});
+		expect(editor.tabs[1]).toMatchObject({ executionId: '', explain: false, runSqlHash: '' });
+	});
+
 	it('persists through the drafts module', async () => {
 		await editor.persist('u1', 'w1');
 		expect(saveDrafts).toHaveBeenCalledWith('u1', 'w1', editor.tabs);

@@ -23,6 +23,9 @@ function tab(id: string, sql = 'SELECT 1'): EditorTab {
 		executionId: '',
 		runTarget: null,
 		explain: false,
+		runSqlHash: '',
+		runStatus: '',
+		runLost: '',
 		results: [],
 		columns: [],
 		rowCount: 0,
@@ -65,6 +68,51 @@ describe('workbench drafts', () => {
 
 		vi.mocked(get).mockRejectedValueOnce(new Error('no indexeddb'));
 		expect(await loadDrafts('u1', 'w1')).toEqual([]);
+	});
+
+	// #1205: the draft keeps where the last run is, never its rows.
+	it('keeps the last run of a tab as an id, whether it was an EXPLAIN and a hash, without rows', async () => {
+		const run = {
+			...tab('a'),
+			executionId: 'e1',
+			explain: true,
+			runSqlHash: 'abc',
+			results: [[1, 2]],
+			columns: ['n'],
+			rowCount: 1
+		};
+
+		await saveDrafts('u1', 'w1', [run]);
+
+		const [, stored] = vi.mocked(set).mock.calls[0];
+		expect((stored as Record<string, unknown>[])[0]).toMatchObject({
+			executionId: 'e1',
+			explain: true,
+			runSqlHash: 'abc'
+		});
+		expect(JSON.stringify(stored)).not.toContain('"results"');
+		expect(JSON.stringify(stored)).not.toContain('"rowCount"');
+	});
+
+	it('still loads a draft saved before the last run was kept', async () => {
+		const legacy = {
+			id: 'a',
+			name: 'Old',
+			sql: 'SELECT 1',
+			savedRef: null,
+			bindingId: 'b1',
+			schema: '',
+			readOnly: false,
+			savedSql: 'SELECT 1',
+			savedBindingId: 'b1',
+			savedSchema: ''
+		};
+		vi.mocked(get).mockResolvedValueOnce([legacy]);
+
+		const [loaded] = await loadDrafts('u1', 'w1');
+
+		expect(loaded).toMatchObject({ id: 'a', name: 'Old' });
+		expect(loaded.executionId).toBeUndefined();
 	});
 
 	it('never throws when writing fails', async () => {
