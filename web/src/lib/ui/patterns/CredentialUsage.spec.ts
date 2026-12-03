@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
+import { act, render, screen } from '@testing-library/svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import CredentialUsage from './CredentialUsage.svelte';
 import CredentialReplaceGuide from './CredentialReplaceGuide.svelte';
 import { EXPIRES_SOON_DAYS, expiryState, usageState, usedRecently } from './credentialState';
@@ -88,6 +88,27 @@ describe('CredentialUsage (#1275)', () => {
 	});
 });
 
+describe('CredentialUsage clock (#1275)', () => {
+	afterEach(() => vi.useRealTimers());
+
+	it('turns from expiring soon to expired while the page stays open', async () => {
+		vi.useFakeTimers();
+		render(CredentialUsage, {
+			credential: {
+				created_at: '2026-01-01T00:00:00Z',
+				usage_tracked: true,
+				expires_at: new Date(Date.now() + 60_000).toISOString()
+			}
+		});
+		expect(screen.getByText('Expires soon')).toBeTruthy();
+
+		await act(() => vi.advanceTimersByTime(120_000));
+
+		expect(screen.getByText('Expired')).toBeTruthy();
+		expect(screen.queryByText('Expires soon')).toBeNull();
+	});
+});
+
 describe('CredentialReplaceGuide (#1275)', () => {
 	it('lists the safe order: create, update clients, check use, revoke', () => {
 		render(CredentialReplaceGuide);
@@ -96,6 +117,7 @@ describe('CredentialReplaceGuide (#1275)', () => {
 		expect(steps).toEqual([
 			'Create a new one.',
 			'Update every client to use it.',
+			'Make a request with the new one and check that it shows a use.',
 			'Check that the old one shows no recent use.',
 			'Revoke the old one.'
 		]);

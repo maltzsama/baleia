@@ -3644,5 +3644,6 @@
 	"credential_replace_update": "Update every client to use it.",
 	"credential_replace_check": "Check that the old one shows no recent use.",
 	"credential_replace_revoke": "Revoke the old one.",
-	"credential_revoke_recently_used": "It was used recently, so a client may still depend on it."
+	"credential_revoke_recently_used": "It was used recently, so a client may still depend on it.",
+	"credential_replace_verify_new": "Make a request with the new one and check that it shows a use."
 }

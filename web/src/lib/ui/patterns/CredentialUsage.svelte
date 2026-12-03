@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { m } from '$lib/paraglide/messages';
 	import Badge from '$lib/ui/Badge.svelte';
 	import RelativeTime from './RelativeTime.svelte';
@@ -18,7 +19,15 @@
 		};
 	} = $props();
 
-	const expiry = $derived(expiryState(credential.expires_at));
+	// A clock, so a badge follows the credential from "soon" to "expired"
+	// while the page stays open.
+	let now = $state(Date.now());
+	onMount(() => {
+		const timer = setInterval(() => (now = Date.now()), 30_000);
+		return () => clearInterval(timer);
+	});
+
+	const expiry = $derived(expiryState(credential.expires_at, now));
 	const usage = $derived(usageState(credential));
 </script>
 

@@ -1752,7 +1752,7 @@ type ApiKey struct {
 	Id        openapi_types.UUID `json:"id"`
 	KeyPrefix string             `json:"key_prefix"`
 
-	// LastUsedAt When a request last authenticated with this credential, to the nearest few minutes: the time is written at most once every 5 minutes, so it is approximate and a use inside that window may not show. Failed attempts are not recorded. Null with `usage_tracked` true means it was never used; null with it false means nobody can say.
+	// LastUsedAt When a request last authenticated with this credential, to the nearest few minutes: the time is written at most once every 5 minutes, so it is approximate and a use inside that window may not show. Failed attempts are not recorded. The write is best effort, so a successful use whose write failed may be missing. Null with `usage_tracked` true means no use was recorded since the credential was created (never used, as far as is known); null with it false means nobody can say.
 	LastUsedAt *time.Time `json:"last_used_at"`
 	Name       string     `json:"name"`
 
@@ -1767,7 +1767,7 @@ type ApiKeyCreated struct {
 	Id        openapi_types.UUID `json:"id"`
 	KeyPrefix string             `json:"key_prefix"`
 
-	// LastUsedAt When a request last authenticated with this credential, to the nearest few minutes: the time is written at most once every 5 minutes, so it is approximate and a use inside that window may not show. Failed attempts are not recorded. Null with `usage_tracked` true means it was never used; null with it false means nobody can say.
+	// LastUsedAt When a request last authenticated with this credential, to the nearest few minutes: the time is written at most once every 5 minutes, so it is approximate and a use inside that window may not show. Failed attempts are not recorded. The write is best effort, so a successful use whose write failed may be missing. Null with `usage_tracked` true means no use was recorded since the credential was created (never used, as far as is known); null with it false means nobody can say.
 	LastUsedAt *time.Time `json:"last_used_at"`
 	Name       string     `json:"name"`
 

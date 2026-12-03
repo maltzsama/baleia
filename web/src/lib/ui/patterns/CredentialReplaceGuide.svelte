@@ -13,6 +13,7 @@
 	<ol class="mt-1 list-decimal pl-5 text-text-muted">
 		<li>{m.credential_replace_create()}</li>
 		<li>{m.credential_replace_update()}</li>
+		<li>{m.credential_replace_verify_new()}</li>
 		<li>{m.credential_replace_check()}</li>
 		<li>{m.credential_replace_revoke()}</li>
 	</ol>

@@ -4844,7 +4844,7 @@ export interface components {
             created_at: string;
             /**
              * Format: date-time
-             * @description When a request last authenticated with this credential, to the nearest few minutes: the time is written at most once every 5 minutes, so it is approximate and a use inside that window may not show. Failed attempts are not recorded. Null with `usage_tracked` true means it was never used; null with it false means nobody can say.
+             * @description When a request last authenticated with this credential, to the nearest few minutes: the time is written at most once every 5 minutes, so it is approximate and a use inside that window may not show. Failed attempts are not recorded. The write is best effort, so a successful use whose write failed may be missing. Null with `usage_tracked` true means no use was recorded since the credential was created (never used, as far as is known); null with it false means nobody can say.
              */
             last_used_at?: string | null;
             /** @description False for a credential created before uses were recorded, that has not been used since: its use before then is unknown, so a null `last_used_at` does not mean "never used". */
