@@ -1,8 +1,10 @@
 <script lang="ts">
 	import XIcon from '@lucide/svelte/icons/x';
+	import { untrack } from 'svelte';
 	import { m } from '$lib/paraglide/messages';
 	import type { components } from '$lib/api/schema';
 	import { apiErrorMessage, client } from '$lib/api/client';
+	import IdentityTestResult from './IdentityTestResult.svelte';
 	import Button from '$lib/ui/Button.svelte';
 	import Checkbox from '$lib/ui/Checkbox.svelte';
 	import IconButton from '$lib/ui/IconButton.svelte';
@@ -23,6 +25,7 @@
 	type WorkspaceRole = components['schemas']['WorkspaceRole'];
 	type WorkspaceMapping = { group: string; workspace_id: string; role: WorkspaceRole };
 	type Preview = components['schemas']['IdentityMappingPreview'];
+	type TestResult = components['schemas']['IdentityProviderTestResult'];
 
 	let {
 		open = $bindable(false),
@@ -123,6 +126,46 @@
 	let preview = $state<Preview | null>(null);
 	let previewError = $state('');
 	let previewing = $state(false);
+
+	// Test of the configuration as typed, before it is saved (#1261).
+	const testRun = createLatest();
+	let testUsername = $state('');
+	let testResult = $state<TestResult | null>(null);
+	let testing = $state(false);
+	let testError = $state('');
+
+	// What the probe reads: editing any of it makes the last result stale.
+	const probedSettings = $derived(
+		JSON.stringify([
+			type,
+			issuerUrl,
+			clientId,
+			clientSecret,
+			url,
+			startTls,
+			caPem,
+			bindDn,
+			bindPassword,
+			baseDn,
+			userFilter,
+			groupAttribute,
+			emailAttribute,
+			nameAttribute,
+			nestedGroups,
+			requiredGroup,
+			timeoutSeconds,
+			testUsername
+		])
+	);
+	$effect(() => {
+		void probedSettings;
+		untrack(() => {
+			testRun.cancel();
+			testing = false;
+			testResult = null;
+			testError = '';
+		});
+	});
 
 	// Secrets count as a change without being copied into the baseline (#1236).
 	const changes = trackChanges(() => ({
@@ -274,6 +317,46 @@
 		};
 	}
 
+	async function runTest() {
+		const current = testRun.begin();
+		testing = true;
+		testResult = null;
+		testError = '';
+		try {
+			const body = {
+				type,
+				provider_id: provider?.id
+			} as components['schemas']['TestIdentityProviderRequest'];
+			if (type === 'oidc') body.oidc = config() as components['schemas']['OIDCConfig'];
+			else {
+				body.ldap = config() as components['schemas']['LDAPConfig'];
+				if (testUsername.trim()) body.test_username = testUsername.trim();
+			}
+			const { data, error: err } = await client.POST('/admin/identity-providers/test', { body });
+			if (!current()) return;
+			if (err || !data) {
+				const asksAgain =
+					typeof err === 'object' &&
+					err !== null &&
+					'fields' in err &&
+					Array.isArray(err.fields) &&
+					err.fields.some(
+						(f: { field?: string; code?: string }) =>
+							(f.field === 'client_secret' || f.field === 'bind_password') && f.code === 'required'
+					);
+				testError = asksAgain
+					? m.idtest_enter_secret_again()
+					: apiErrorMessage(err, m.idtest_request_failed());
+				return;
+			}
+			testResult = data;
+		} catch (err) {
+			if (current()) testError = apiErrorMessage(err, m.idtest_request_failed());
+		} finally {
+			if (current()) testing = false;
+		}
+	}
+
 	async function submit() {
 		if (busy) return;
 		busy = true;
@@ -409,6 +492,11 @@
 		</div>
 
 		<Checkbox label={m.common_enabled()} bind:checked={enabled} />
+		{#if enabled && !testResult?.ok}
+			<p class="text-[12px] text-warning" role="status">
+				{testResult ? m.idtest_failed_enable() : m.idtest_untested_enable()}
+			</p>
+		{/if}
 
 		{#if type === 'oidc'}
 			<div class="grid grid-cols-2 gap-3">
@@ -503,6 +591,25 @@
 				options={roleOptions}
 			/>
 		{/if}
+
+		<div class="flex flex-col gap-2 rounded-md border border-border p-3">
+			{#if type === 'ldap'}
+				<Input
+					label={m.idtest_username()}
+					bind:value={testUsername}
+					hint={m.idtest_username_help()}
+				/>
+			{/if}
+			<div>
+				<Button loading={testing} disabled={testing} onclick={runTest}>{m.idtest_button()}</Button>
+			</div>
+			{#if testError}
+				<p class="text-[12px] text-danger" role="alert">{testError}</p>
+			{/if}
+			{#if testResult}
+				<IdentityTestResult result={testResult} />
+			{/if}
+		</div>
 
 		<div class="rounded-md border border-border p-3">
 			<div class="mb-2 flex items-center justify-between">

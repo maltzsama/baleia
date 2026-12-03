@@ -320,6 +320,203 @@ describe('identity providers settings', () => {
 		});
 	});
 
+	// #1261: the configuration is tested as typed, before it is saved.
+	describe('testing a provider before saving it', () => {
+		type TestBody = Record<string, unknown>;
+		const passed = { ok: true, checks: [{ name: 'discovery', status: 'ok' as const }] };
+
+		async function openNewOidc() {
+			baseHandlers();
+			renderPage(IdentityPage, { me: makeMe(), url: '/settings/identity' });
+			await screen.findByText('Okta');
+			await fireEvent.click(screen.getByRole('button', { name: 'Add provider' }));
+			await fireEvent.input(await screen.findByLabelText('Issuer URL'), {
+				target: { value: 'https://idp.example.test' }
+			});
+			await fireEvent.input(screen.getByLabelText('Client ID'), { target: { value: 'baleia' } });
+			await fireEvent.input(screen.getByLabelText('Client secret'), {
+				target: { value: 'secret' }
+			});
+		}
+
+		it('tests an unsaved OIDC provider and shows each check', async () => {
+			let body: TestBody | null = null;
+			server.use(
+				http.post('/admin/identity-providers/test', async ({ request, response }) => {
+					body = (await request.json()) as TestBody;
+					return response(200).json({
+						ok: false,
+						checks: [
+							{ name: 'discovery', status: 'ok' },
+							{ name: 'jwks', status: 'failed', message: 'jwks_unreachable' },
+							{ name: 'client_credentials', status: 'skipped', message: 'grant_not_supported' }
+						]
+					});
+				})
+			);
+			await openNewOidc();
+			await fireEvent.click(screen.getByRole('button', { name: 'Test configuration' }));
+
+			expect(await screen.findByText('Some checks failed')).toBeTruthy();
+			expect(body).toMatchObject({
+				type: 'oidc',
+				oidc: { issuer_url: 'https://idp.example.test', client_secret: 'secret' }
+			});
+			expect(body).not.toHaveProperty('provider_id');
+			expect(screen.getByText(/download the signing keys/)).toBeTruthy();
+			expect(screen.getByText(/does not offer the client credentials grant/)).toBeTruthy();
+			expect(screen.getByText('Skipped')).toBeTruthy();
+		});
+
+		it('clears the result when a tested setting is edited, and not for a mapping', async () => {
+			server.use(
+				http.post('/admin/identity-providers/test', ({ response }) => response(200).json(passed))
+			);
+			await openNewOidc();
+			await fireEvent.click(screen.getByRole('button', { name: 'Test configuration' }));
+			expect(await screen.findByText('All checks passed')).toBeTruthy();
+
+			await fireEvent.click(screen.getAllByRole('button', { name: 'Add rule' })[0]);
+			expect(screen.getByText('All checks passed')).toBeTruthy();
+
+			await fireEvent.input(screen.getByLabelText('Client ID'), { target: { value: 'other' } });
+			await waitFor(() => expect(screen.queryByText('All checks passed')).toBeNull());
+		});
+
+		it('warns before enabling an untested provider and still lets it be saved', async () => {
+			let created = false;
+			server.use(
+				http.post('/admin/identity-providers/test', ({ response }) => response(200).json(passed)),
+				http.post('/admin/identity-providers', ({ response }) => {
+					created = true;
+					return response(201).json(oidc);
+				})
+			);
+			await openNewOidc();
+			expect(screen.getByText(/has not passed a test/)).toBeTruthy();
+
+			await fireEvent.click(screen.getByRole('button', { name: 'Test configuration' }));
+			await screen.findByText('All checks passed');
+			expect(screen.queryByText(/has not passed a test/)).toBeNull();
+
+			await fireEvent.input(screen.getByLabelText('Client ID'), { target: { value: 'again' } });
+			expect(screen.getByText(/has not passed a test/)).toBeTruthy();
+			await fireEvent.click(screen.getByRole('button', { name: 'Create provider' }));
+			await waitFor(() => expect(created).toBe(true));
+		});
+
+		it('says the last test failed when enabling after a failure', async () => {
+			server.use(
+				http.post('/admin/identity-providers/test', ({ response }) =>
+					response(200).json({
+						ok: false,
+						checks: [{ name: 'discovery', status: 'failed', message: 'discovery_failed' }]
+					})
+				)
+			);
+			await openNewOidc();
+			await fireEvent.click(screen.getByRole('button', { name: 'Test configuration' }));
+			expect(await screen.findByText(/last test failed/)).toBeTruthy();
+			expect(screen.getByText(/serves the openid-configuration document/)).toBeTruthy();
+		});
+
+		it('tests an LDAP provider with the username to look up', async () => {
+			let body: TestBody | null = null;
+			server.use(
+				http.post('/admin/identity-providers/test', async ({ request, response }) => {
+					body = (await request.json()) as TestBody;
+					return response(200).json({
+						ok: true,
+						checks: [
+							{ name: 'tls', status: 'ok' },
+							{ name: 'service_bind', status: 'ok' },
+							{ name: 'user_search', status: 'skipped', message: 'no_test_username' }
+						]
+					});
+				})
+			);
+			baseHandlers();
+			renderPage(IdentityPage, { me: makeMe(), url: '/settings/identity' });
+			await screen.findByText('Okta');
+			await fireEvent.click(screen.getByRole('button', { name: 'Add provider' }));
+			await fireEvent.change(await screen.findByLabelText('Type'), { target: { value: 'ldap' } });
+			await fireEvent.input(await screen.findByLabelText('URL'), {
+				target: { value: 'ldaps://ldap.example.test' }
+			});
+			await fireEvent.click(screen.getByRole('button', { name: 'Test configuration' }));
+			expect(await screen.findByText(/Enter a username to look up/)).toBeTruthy();
+
+			await fireEvent.input(screen.getByLabelText('Username to look up (optional)'), {
+				target: { value: 'alice' }
+			});
+			await waitFor(() => expect(screen.queryByText(/Enter a username to look up/)).toBeNull());
+			await fireEvent.click(screen.getByRole('button', { name: 'Test configuration' }));
+			await screen.findByText('All checks passed');
+			expect(body).toMatchObject({ type: 'ldap', test_username: 'alice' });
+		});
+
+		describe('a stored provider', () => {
+			const detail = {
+				...oidc,
+				oidc: { issuer_url: 'https://idp.example.test', client_id: 'baleia', auto_create: false }
+			};
+
+			async function openStored() {
+				baseHandlers();
+				server.use(
+					http.get('/admin/identity-providers/{id}', ({ response }) => response(200).json(detail))
+				);
+				renderPage(IdentityPage, { me: makeMe(), url: '/settings/identity' });
+				await screen.findByText('Okta');
+				await fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+				await screen.findByLabelText('Issuer URL');
+			}
+
+			it('tests an edit with the stored secret: the secret is left empty and the id is sent', async () => {
+				let body: TestBody | null = null;
+				server.use(
+					http.post('/admin/identity-providers/test', async ({ request, response }) => {
+						body = (await request.json()) as TestBody;
+						return response(200).json(passed);
+					})
+				);
+				await openStored();
+				await fireEvent.click(screen.getByRole('button', { name: 'Test configuration' }));
+
+				expect(await screen.findByText('All checks passed')).toBeTruthy();
+				expect(body).toMatchObject({
+					type: 'oidc',
+					provider_id: oidc.id,
+					oidc: { client_secret: '' }
+				});
+			});
+
+			it('asks for the secret again when the destination changed', async () => {
+				server.use(
+					http.post('/admin/identity-providers/test', () =>
+						HttpResponse.json(
+							{
+								code: 'validation_error',
+								message: 'enter the secret again to test a new destination',
+								errors: [{ message: 'enter the secret again to test a new destination' }],
+								fields: [{ field: 'client_secret', code: 'required' }]
+							},
+							{ status: 422 }
+						)
+					)
+				);
+				await openStored();
+				await fireEvent.input(screen.getByLabelText('Issuer URL'), {
+					target: { value: 'https://elsewhere.example.test' }
+				});
+				await fireEvent.click(screen.getByRole('button', { name: 'Test configuration' }));
+
+				expect(await screen.findByText(/Enter its secret again/)).toBeTruthy();
+				expect(screen.queryByText('All checks passed')).toBeNull();
+			});
+		});
+	});
+
 	// #1236: the provider form asks before Escape or Cancel throws edits away.
 	describe('closing the provider form', () => {
 		async function openForm() {
