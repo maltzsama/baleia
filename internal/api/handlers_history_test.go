@@ -332,3 +332,93 @@ func TestHistory_RejectsUnknownClass(t *testing.T) {
 		t.Fatalf("response = %T, want 422", resp)
 	}
 }
+
+// TestHistory_ByTable (#1210): the history of one table lists the executions
+// whose statements referenced it, as each person's history rules allow; a table
+// the workspace was not granted is not found.
+func TestHistory_ByTable(t *testing.T) {
+	t.Parallel()
+	f := newHistoryFixture(t)
+	q := repo.New(f.gdb)
+	ctx := context.Background()
+	catalog := model.UUID(f.catalog.String())
+	if err := f.gdb.Create(&model.WorkspaceCatalogGrant{
+		WorkspaceID: model.UUID(f.ws.String()), CatalogID: catalog, GrantedBy: model.UUID(f.owner.String()),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	table, err := q.UpsertMetadataTable(ctx, db.UpsertMetadataTableParams{
+		CatalogID: pgUUID(f.catalog), Namespace: []string{"sales"}, Name: "orders", Kind: "table",
+		Fingerprint: "fp", Properties: []byte(`{}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reference := func(execution openapi_types.UUID, tableName string) {
+		t.Helper()
+		stmt, err := q.CreateQueryStatement(ctx, db.CreateQueryStatementParams{ExecutionID: pgUUID(execution), Position: 1, Sql: "select 1", Status: "finished"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := q.InsertStatementReference(ctx, db.InsertStatementReferenceParams{
+			StatementID: stmt.ID, WorkspaceID: pgUUID(f.ws), CatalogID: pgUUID(f.catalog),
+			Namespace: "sales", TableName: tableName, Alias: "t", Kind: "read",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := historyBase()
+	mine := f.addExecution(t, f.member, "finished", "SELECT * FROM sales.orders", base)
+	theirs := f.addExecution(t, f.owner, "finished", "SELECT * FROM sales.orders", base.Add(time.Hour))
+	other := f.addExecution(t, f.owner, "finished", "SELECT * FROM sales.customers", base.Add(2*time.Hour))
+	f.addExecution(t, f.owner, "finished", "SELECT 'sales.orders'", base.Add(3*time.Hour))
+	reference(mine, "orders")
+	reference(theirs, "orders")
+	reference(other, "customers")
+
+	byTable := ListExecutionsParams{TableId: (*openapi_types.UUID)(&table.ID.Bytes)}
+	if got := executionIDs(f.list(t, f.owner.String(), "member", byTable)); len(got) != 2 || got[0] != theirs.String() || got[1] != mine.String() {
+		t.Fatalf("the owner's history of the table = %v, want [%v %v]", got, theirs, mine)
+	}
+	// A member sees only their own runs, as in the whole history.
+	if got := executionIDs(f.list(t, f.member.String(), "member", byTable)); len(got) != 1 || got[0] != mine.String() {
+		t.Fatalf("a member's history of the table = %v, want [%v]", got, mine)
+	}
+
+	// Not found: a table that does not exist, and one of a catalog the workspace was not granted.
+	for name, id := range map[string]openapi_types.UUID{
+		"unknown":   openapi_types.UUID(repo.PGUUID(repo.NewUUID()).Bytes),
+		"ungranted": f.ungrantedTable(t, q),
+	} {
+		resp, err := f.h.ListExecutions(ctxAs(f.owner.String(), "member"), ListExecutionsRequestObject{Id: f.ws, Params: ListExecutionsParams{TableId: &id}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := resp.(ListExecutions404JSONResponse); !ok {
+			t.Errorf("%s table: response = %T, want 404", name, resp)
+		}
+	}
+}
+
+// ungrantedTable stores a table of a catalog the fixture's workspace has no grant on.
+func (f *historyFixture) ungrantedTable(t *testing.T, q *repo.Repo) openapi_types.UUID {
+	t.Helper()
+	conn, err := q.CreateCatalogConnection(context.Background(), db.CreateCatalogConnectionParams{
+		ID: repo.PGUUID(repo.NewUUID()), Name: "other", Type: "trino", Url: "http://o",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog := model.Catalog{ID: model.UUID(repo.NewUUID()), ConnectionID: model.UUID(conn.ID.String()), Name: "private", Origin: "native"}
+	if err := f.gdb.Create(&catalog).Error; err != nil {
+		t.Fatal(err)
+	}
+	table, err := q.UpsertMetadataTable(context.Background(), db.UpsertMetadataTableParams{
+		CatalogID: repo.PGUUID(string(catalog.ID)), Namespace: []string{"sales"}, Name: "orders", Kind: "table",
+		Fingerprint: "fp", Properties: []byte(`{}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return openapi_types.UUID(table.ID.Bytes)
+}

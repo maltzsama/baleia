@@ -6464,7 +6464,10 @@ type ListCatalogMetadataSyncRunsParams struct {
 
 // ListTableHealthParams defines parameters for ListTableHealth.
 type ListTableHealthParams struct {
-	Ns       *string `form:"ns,omitempty" json:"ns,omitempty"`
+	Ns *string `form:"ns,omitempty" json:"ns,omitempty"`
+
+	// Table Only this table (its exact name); combine with `ns` to read one table's health
+	Table    *string `form:"table,omitempty" json:"table,omitempty"`
 	Needs    *string `form:"needs,omitempty" json:"needs,omitempty"`
 	MaxScore *int    `form:"max_score,omitempty" json:"max_score,omitempty"`
 	Limit    *int    `form:"limit,omitempty" json:"limit,omitempty"`
@@ -6594,6 +6597,9 @@ type ListExecutionsParams struct {
 	Q         *string             `form:"q,omitempty" json:"q,omitempty"`
 	CatalogId *openapi_types.UUID `form:"catalog_id,omitempty" json:"catalog_id,omitempty"`
 	EngineId  *openapi_types.UUID `form:"engine_id,omitempty" json:"engine_id,omitempty"`
+
+	// TableId Only executions with a statement that read or wrote this table, from the table references parsed out of each statement (not a text match on the SQL). The table must be one of the workspace's granted catalogs (404 otherwise). A reference names the catalog, the last namespace level and the table, so same-named tables under namespaces that differ only above the last level are not told apart.
+	TableId *openapi_types.UUID `form:"table_id,omitempty" json:"table_id,omitempty"`
 
 	// Cursor next_cursor of the previous page
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`

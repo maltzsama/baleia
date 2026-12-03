@@ -160,7 +160,12 @@
 		class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--radius)] border border-border bg-bg-panel shadow-sm"
 	>
 		{#if selectedTable}
-			<TableDetail table={selectedTable} focusColumn={selection.column} />
+			<TableDetail
+				table={selectedTable}
+				focusColumn={selection.column}
+				tab={selection.tab}
+				ontabchange={(tab) => void selection.set({ tab })}
+			/>
 		{:else if linkState === 'resolving'}
 			<div class="space-y-2 p-4" role="status" aria-label={m.data_opening_the_linked_table()}>
 				<Skeleton class="h-5 w-1/3" />

@@ -1,0 +1,30 @@
+meta {
+  name: Table Query History
+  type: http
+  seq: 33
+}
+
+get {
+  url: {{base_url}}/workspaces/{{workspace_id}}/executions?table_id={{metadata_table_id}}&limit=10
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("the table's history is a page of executions", function () {
+    expect(res.body.data).to.be.an("array");
+    expect(res.body).to.have.property("next_cursor");
+  });
+}
+
+docs {
+  Follows the table references parsed out of each statement, not a text match on the SQL.
+}

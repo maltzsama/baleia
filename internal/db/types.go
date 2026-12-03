@@ -1389,9 +1389,19 @@ type ListExecutionHistoryParams struct {
 	Q           *string     `json:"q"`
 	CatalogID   UUID        `json:"catalog_id"`
 	EngineID    UUID        `json:"engine_id"`
-	CursorAt    Timestamptz `json:"cursor_at"`
-	CursorID    UUID        `json:"cursor_id"`
-	Lim         int32       `json:"lim"`
+	// Table, when set, keeps the executions with a statement that referenced it.
+	Table    *HistoryTable `json:"table"`
+	CursorAt Timestamptz   `json:"cursor_at"`
+	CursorID UUID          `json:"cursor_id"`
+	Lim      int32         `json:"lim"`
+}
+
+// HistoryTable names a table the way statement references do: the catalog,
+// the last level of the namespace and the table.
+type HistoryTable struct {
+	CatalogID UUID
+	Namespace string
+	Name      string
 }
 
 type ListExecutionHistoryRow struct {
@@ -1808,6 +1818,7 @@ type ListSyncBindingsRow struct {
 type ListTableHealthByCatalogParams struct {
 	CatalogID UUID    `json:"catalog_id"`
 	Ns        *string `json:"ns"`
+	Tbl       *string `json:"tbl"`
 	Needs     *string `json:"needs"`
 	MaxScore  *int32  `json:"max_score"`
 	Off       int32   `json:"off"`

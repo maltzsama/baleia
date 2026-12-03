@@ -201,6 +201,14 @@ describe('data page deep link', () => {
 		await fireEvent.click(await screen.findByRole('button', { name: /sales/i }));
 		await fireEvent.click(await screen.findByRole('button', { name: /orders/i }));
 
+		// The section lives in the URL: choosing one writes it, and the URL shows it.
+		goto.mockClear();
+		await fireEvent.click(await screen.findByRole('tab', { name: 'Lineage' }));
+		await waitFor(() => expect(goto).toHaveBeenCalled());
+		expect(
+			new URL(String(goto.mock.calls.at(-1)?.[0]), 'http://localhost').searchParams.get('tab')
+		).toBe('lineage');
+		setTestUrl('/data?tab=lineage');
 		expect(await screen.findByText('Used by')).toBeTruthy();
 		expect(await screen.findByRole('link', { name: /Orders model/ })).toBeTruthy();
 	});

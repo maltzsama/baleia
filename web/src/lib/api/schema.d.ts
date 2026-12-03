@@ -14480,6 +14480,8 @@ export interface operations {
                 q?: string;
                 catalog_id?: string;
                 engine_id?: string;
+                /** @description Only executions with a statement that read or wrote this table, from the table references parsed out of each statement (not a text match on the SQL). The table must be one of the workspace's granted catalogs (404 otherwise). A reference names the catalog, the last namespace level and the table, so same-named tables under namespaces that differ only above the last level are not told apart. */
+                table_id?: string;
                 /** @description next_cursor of the previous page */
                 cursor?: string;
                 limit?: number;
@@ -14506,6 +14508,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
             422: components["responses"]["UnprocessableEntity"];
         };
     };
@@ -14912,6 +14915,8 @@ export interface operations {
         parameters: {
             query?: {
                 ns?: string;
+                /** @description Only this table (its exact name); combine with `ns` to read one table's health */
+                table?: string;
                 needs?: string;
                 max_score?: number;
                 limit?: number;

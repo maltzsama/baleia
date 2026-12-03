@@ -456,7 +456,7 @@ func (h *OpsHandlers) ListTableHealth(ctx context.Context, request ListTableHeal
 	if !ok {
 		return ListTableHealth404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "catalog not found"}}, nil
 	}
-	filter := monitoring.HealthFilter{Namespace: request.Params.Ns, MaxScore: request.Params.MaxScore, Limit: request.Params.Limit, Offset: request.Params.Offset}
+	filter := monitoring.HealthFilter{Namespace: request.Params.Ns, Table: request.Params.Table, MaxScore: request.Params.MaxScore, Limit: request.Params.Limit, Offset: request.Params.Offset}
 	if request.Params.Needs != nil {
 		needs := string(*request.Params.Needs)
 		filter.Needs = &needs

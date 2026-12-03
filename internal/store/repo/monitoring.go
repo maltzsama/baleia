@@ -465,6 +465,9 @@ func (r *Repo) ListTableHealthByCatalog(ctx context.Context, arg db.ListTableHea
 	if arg.Ns != nil {
 		q = q.Where("namespace = ?", *arg.Ns)
 	}
+	if arg.Tbl != nil {
+		q = q.Where("table_name = ?", *arg.Tbl)
+	}
 	if arg.MaxScore != nil {
 		q = q.Where("health_score <= ?", *arg.MaxScore)
 	}

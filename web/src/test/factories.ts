@@ -4,6 +4,7 @@ import type { components } from '$lib/api/schema';
 
 type Workspace = components['schemas']['Workspace'];
 type ApiKey = components['schemas']['ApiKey'];
+type Execution = components['schemas']['Execution'];
 type SavedQuery = components['schemas']['SavedQuery'];
 type SemanticModel = components['schemas']['SemanticModel'];
 type SemanticMetric = components['schemas']['SemanticMetric'];
@@ -55,6 +56,21 @@ export function makeApiKey(overrides: Partial<ApiKey> = {}): ApiKey {
 		created_at: '2026-01-01T00:00:00Z',
 		...overrides
 	};
+}
+
+/** A finished run in the workspace history. */
+export function makeExecution(overrides: Partial<Execution> = {}): Execution {
+	return {
+		id: '00000000-0000-0000-0000-0000000000f1',
+		workspace_id: '00000000-0000-0000-0000-000000000001',
+		status: 'finished',
+		sql: 'SELECT * FROM sales.orders',
+		started_at: '2026-01-01T00:00:00Z',
+		user_name: 'Ada',
+		duration_ms: 1200,
+		rows_returned: 3,
+		...overrides
+	} as Execution;
 }
 
 export function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
