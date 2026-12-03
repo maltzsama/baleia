@@ -8,6 +8,9 @@ var GuardPartialKeys = guardPartialKeys
 // AddStatementUpdateCount exposes migration 26 to the external tests.
 var AddStatementUpdateCount = addStatementUpdateCount
 
+// AddStatementErrorPosition exposes migration 27 to the external tests.
+var AddStatementErrorPosition = addStatementErrorPosition
+
 // IndexSpansGuard reports whether the named index of a guarded table exists and
 // includes that table's guard column.
 func IndexSpansGuard(db *gorm.DB, table, index string) (exists, spans bool, err error) {

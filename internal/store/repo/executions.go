@@ -462,6 +462,8 @@ func (r *Repo) UpdateQueryStatement(ctx context.Context, arg db.UpdateQueryState
 				"result_sets":     model.JSON(resultSets),
 				"error_code":      arg.ErrorCode,
 				"update_count":    arg.UpdateCount,
+				"error_line":      arg.ErrorLine,
+				"error_column":    arg.ErrorColumn,
 			})
 		if res.Error != nil {
 			return res.Error
@@ -693,6 +695,8 @@ func toDBQueryStatement(s model.QueryStatement) db.QueryStatement {
 		ResultSets:    []byte(s.ResultSets),
 		ErrorCode:     s.ErrorCode,
 		UpdateCount:   s.UpdateCount,
+		ErrorLine:     s.ErrorLine,
+		ErrorColumn:   s.ErrorColumn,
 	}
 }
 

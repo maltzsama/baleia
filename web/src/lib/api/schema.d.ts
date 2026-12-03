@@ -7434,6 +7434,10 @@ export interface components {
             error_native?: string | null;
             /** @description Affected rows for DML/DDL when the engine reports it; null when it does not, which is not zero */
             update_count?: number | null;
+            /** @description The 1-based line the engine reported for a failure, counted in this statement's `sql`; null when it reported none */
+            error_line?: number | null;
+            /** @description The 1-based column on `error_line`, in characters; null when the engine reported no position */
+            error_column?: number | null;
             /** @description Number of result sets produced */
             result_count?: number;
             /** Format: date-time */
@@ -7495,6 +7499,8 @@ export interface components {
             truncated?: boolean;
             duration_ms?: number | null;
             update_count?: number | null;
+            error_line?: number | null;
+            error_column?: number | null;
         };
         StatementProgressEvent: {
             /** @enum {string} */

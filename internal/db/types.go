@@ -2411,6 +2411,8 @@ type UpdateQueryStatementParams struct {
 	ResultSets    []byte      `json:"result_sets"`
 	ErrorCode     *string     `json:"error_code"`
 	UpdateCount   *int64      `json:"update_count"`
+	ErrorLine     *int32      `json:"error_line"`
+	ErrorColumn   *int32      `json:"error_column"`
 }
 
 type UpdateRetrieverAfterRefreshParams struct {

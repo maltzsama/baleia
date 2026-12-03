@@ -129,4 +129,90 @@ describe('run reducer', () => {
 		expect(state.status).toBe('failed');
 		expect(state.statements[1].errorCode).toBe('interrupted');
 	});
+	// #1209: the rows a write affected arrive with the statement's end, and zero
+	// is a count while a missing one is not.
+	it.each([
+		['many', 12, 12],
+		['zero', 0, 0],
+		['missing', undefined, undefined],
+		['null', null, undefined]
+	])('carries the update count of a finished statement (%s)', (_, sent, shown) => {
+		const state = applyEvent(applyEvent(initialRunState('e1'), snapshot), {
+			type: 'statement_status',
+			execution_id: 'e1',
+			seq: 2,
+			ts: '2026-01-01T00:00:01Z',
+			position: 1,
+			status: 'finished',
+			update_count: sent,
+			result_count: 0,
+			truncated: false
+		} as ExecutionEvent);
+		expect(state.statements[1].updateCount).toBe(shown);
+	});
+
+	it('keeps the update count of the snapshot when a later event omits it', () => {
+		const withCount = {
+			...snapshot,
+			statements: [
+				{
+					id: 's1',
+					execution_id: 'e1',
+					position: 1,
+					sql: 'DELETE FROM t',
+					status: 'finished',
+					update_count: 7
+				}
+			]
+		} as ExecutionEvent;
+		let state = applyEvent(initialRunState('e1'), withCount);
+		expect(state.statements[1].updateCount).toBe(7);
+		state = applyEvent(state, {
+			type: 'statement_progress',
+			execution_id: 'e1',
+			seq: 2,
+			ts: '2026-01-01T00:00:01Z',
+			position: 1,
+			rows_so_far: 0
+		} as ExecutionEvent);
+		expect(state.statements[1].updateCount).toBe(7);
+	});
+
+	// #1204: the engine's position of a failure, from a live event and a snapshot.
+	it('carries the error position of a failed statement', () => {
+		let state = applyEvent(initialRunState('e1'), snapshot);
+		state = applyEvent(state, {
+			type: 'statement_status',
+			execution_id: 'e1',
+			seq: 2,
+			ts: '2026-01-01T00:00:01Z',
+			position: 1,
+			status: 'failed',
+			error_code: 'not_found',
+			error_line: 2,
+			error_column: 8,
+			result_count: 0,
+			truncated: false
+		} as ExecutionEvent);
+		expect(state.statements[1].errorLine).toBe(2);
+		expect(state.statements[1].errorColumn).toBe(8);
+
+		const reloaded = applyEvent(initialRunState('e1'), {
+			...snapshot,
+			seq: 5,
+			statements: [
+				{
+					id: 's1',
+					execution_id: 'e1',
+					position: 1,
+					sql: 'SELECT x',
+					status: 'failed',
+					error_line: 3,
+					error_column: 1
+				}
+			]
+		} as ExecutionEvent);
+		expect(reloaded.statements[1].errorLine).toBe(3);
+		expect(reloaded.statements[1].errorColumn).toBe(1);
+	});
 });

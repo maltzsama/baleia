@@ -15,7 +15,9 @@
 		oncancel,
 		onrerun,
 		onpick,
-		ondetails
+		ondetails,
+		located,
+		onlocate
 	}: {
 		state: RunState;
 		executing: boolean;
@@ -24,6 +26,10 @@
 		onrerun: (position: number) => void;
 		onpick?: (position: number) => void;
 		ondetails?: () => void;
+		// Where in the tab an engine error is, for the statements whose position
+		// could be told reliably (#1204): only these get a way to jump there.
+		located?: Record<number, { line: number; column: number }>;
+		onlocate?: (position: number) => void;
 	} = $props();
 
 	const statements = $derived(orderedStatements(state));
@@ -49,6 +55,17 @@
 		return plural(rows, m.run_runpanel_row_count_one, m.run_runpanel_row_count_other);
 	}
 
+	// What a write affected, apart from the rows a query returned (#1209). Zero is
+	// shown; a count the engine did not report is not.
+	function affectedLabel(statement: StatementState): string {
+		if (statement.updateCount == null || statement.status !== 'finished') return '';
+		return plural(
+			statement.updateCount,
+			m.run_runpanel_rows_affected_one,
+			m.run_runpanel_rows_affected_other
+		);
+	}
+
 	// A lone statement is summarised in the header; the list (one row per
 	// statement) is for scripts, where it tells the statements apart (#393).
 	const single = $derived(statements.length === 1 ? statements[0] : null);
@@ -56,6 +73,17 @@
 		single && single.status === 'failed' && single.errorCode ? single : null
 	);
 </script>
+
+{#snippet locate(position: number)}
+	{@const at = located?.[position]}
+	{#if at && onlocate}
+		<div class="mt-1">
+			<Button size="sm" onclick={() => onlocate(position)}>
+				{m.run_runpanel_go_to_error({ line: at.line, column: at.column })}
+			</Button>
+		</div>
+	{/if}
+{/snippet}
 
 <section
 	class="flex flex-col border-t border-border bg-bg-panel"
@@ -77,6 +105,9 @@
 		{#if single}
 			{#if rowsLabel(single)}
 				<span class="font-semibold">{rowsLabel(single)}</span>
+			{/if}
+			{#if affectedLabel(single)}
+				<span class="font-semibold">{affectedLabel(single)}</span>
 			{/if}
 			{#if single.durationMs != null}
 				<span class="text-slate-600 dark:text-slate-300">{formatDuration(single.durationMs)}</span>
@@ -160,6 +191,7 @@
 					error_native: engineMessage(singleError.errorCode!, singleError.errorMessage)
 				}}
 			/>
+			{@render locate(singleError.position)}
 		</div>
 	{:else if state.errorCode === 'queue_timeout' || state.errorCode === 'queue_full'}
 		<div class="px-3.5 py-2">
@@ -190,6 +222,9 @@
 						{#if rowsLabel(statement)}
 							<span class="shrink-0">{rowsLabel(statement)}</span>
 						{/if}
+						{#if affectedLabel(statement)}
+							<span class="shrink-0">{affectedLabel(statement)}</span>
+						{/if}
 						{#if statement.durationMs != null}
 							<span class="w-14 shrink-0 text-right text-slate-600 dark:text-slate-300">
 								{formatDuration(statement.durationMs)}
@@ -206,6 +241,7 @@
 									error_native: engineMessage(statement.errorCode, statement.errorMessage)
 								}}
 							/>
+							{@render locate(statement.position)}
 						</div>
 					{/if}
 				</li>

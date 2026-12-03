@@ -4142,6 +4142,8 @@ components:
             worker stopped mid-statement (its outcome on the engine is unknown).
         error_native: { type: string, nullable: true, description: "The engine's own error identifier (SQLSTATE, Trino errorName, gRPC status)" }
         update_count: { type: integer, nullable: true, description: "Affected rows for DML/DDL when the engine reports it; null when it does not, which is not zero" }
+        error_line: { type: integer, nullable: true, minimum: 1, description: "The 1-based line the engine reported for a failure, counted in this statement's `sql`; null when it reported none" }
+        error_column: { type: integer, nullable: true, minimum: 1, description: "The 1-based column on `error_line`, in characters; null when the engine reported no position" }
         result_count: { type: integer, description: "Number of result sets produced" }
         started_at: { type: string, format: date-time, nullable: true }
         finished_at: { type: string, format: date-time, nullable: true }
@@ -4213,6 +4215,8 @@ components:
         truncated: { type: boolean }
         duration_ms: { type: integer, nullable: true }
         update_count: { type: integer, nullable: true }
+        error_line: { type: integer, nullable: true, minimum: 1 }
+        error_column: { type: integer, nullable: true, minimum: 1 }
 
     StatementProgressEvent:
       type: object

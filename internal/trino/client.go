@@ -43,6 +43,9 @@ type QueryError struct {
 	// a catalog that refuses a table shows as an Iceberg ForbiddenException
 	// under ICEBERG_CATALOG_ERROR or INVALID_VIEW.
 	Causes []string
+	// Line and Column are where Trino says the statement went wrong, 1-based
+	// and counted in the statement it was sent; 0 when it reported none.
+	Line, Column int
 }
 
 func (e *QueryError) Error() string {
@@ -79,7 +82,12 @@ func queryError(id string, se *StatementError) *QueryError {
 	for f := se.FailureInfo; f != nil && len(causes) < maxFailureCauses; f = f.Cause {
 		causes = append(causes, f.Type)
 	}
-	return &QueryError{QueryID: id, Message: se.Message, ErrorName: se.ErrorName, ErrorType: se.ErrorType, Causes: causes}
+	qe := &QueryError{QueryID: id, Message: se.Message, ErrorName: se.ErrorName, ErrorType: se.ErrorType, Causes: causes}
+	// A location counts only whole: a line without its column cannot be marked.
+	if loc := se.ErrorLocation; loc != nil && loc.LineNumber > 0 && loc.ColumnNumber > 0 {
+		qe.Line, qe.Column = loc.LineNumber, loc.ColumnNumber
+	}
+	return qe
 }
 
 // ServerInfo is the answer of GET /v1/info.
@@ -143,6 +151,15 @@ type StatementError struct {
 	ErrorName   string       `json:"errorName"`
 	ErrorType   string       `json:"errorType"`
 	FailureInfo *FailureInfo `json:"failureInfo"`
+	// ErrorLocation is where in the statement the failure is, for errors that
+	// have one (a column that cannot be resolved, a syntax error).
+	ErrorLocation *ErrorLocation `json:"errorLocation"`
+}
+
+// ErrorLocation is the 1-based line and column Trino reports.
+type ErrorLocation struct {
+	LineNumber   int `json:"lineNumber"`
+	ColumnNumber int `json:"columnNumber"`
 }
 
 // FailureInfo is the part of Trino's failureInfo Baleia reads: each failure's

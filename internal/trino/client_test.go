@@ -343,6 +343,40 @@ func TestErrorCauses(t *testing.T) {
 	}
 }
 
+// TestErrorLocation: the line and column Trino reports reach the QueryError,
+// and a location that is not whole (no column, or zero) is no location (#1204).
+func TestErrorLocation(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name         string
+		location     string
+		line, column int
+	}{
+		{"whole", `"errorLocation":{"lineNumber":2,"columnNumber":8},`, 2, 8},
+		{"absent", ``, 0, 0},
+		{"without a column", `"errorLocation":{"lineNumber":2},`, 0, 0},
+		{"zero line", `"errorLocation":{"lineNumber":0,"columnNumber":8},`, 0, 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `{"id":"q","error":{"message":"line 2:8: Column 'regionn' cannot be resolved",`+
+					c.location+`"errorName":"COLUMN_NOT_FOUND","errorType":"USER_ERROR"}}`)
+			}))
+			defer srv.Close()
+			_, err := New(srv.URL, "baleia").Execute(context.Background(), "SELECT 1", "", "")
+			var qe *QueryError
+			if !errors.As(err, &qe) {
+				t.Fatalf("err = %#v", err)
+			}
+			if qe.Line != c.line || qe.Column != c.column {
+				t.Errorf("position = %d:%d, want %d:%d", qe.Line, qe.Column, c.line, c.column)
+			}
+		})
+	}
+}
+
 // TestUpdateCountIsReported: the count of a DML statement reaches the caller
 // from whichever page carries it, and a statement without one reports nothing.
 func TestUpdateCountIsReported(t *testing.T) {

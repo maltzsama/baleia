@@ -67,6 +67,9 @@ type StatementOutcome struct {
 	// UpdateCount is the rows a write affected, nil when the engine did not
 	// report it: unreported is not zero (#1209).
 	UpdateCount *int64
+	// ErrorLine and ErrorColumn are the engine's own position of a failure
+	// inside this statement, 0 when it reported none (#1204).
+	ErrorLine, ErrorColumn int
 }
 
 // ExecuteScriptResult lists the statements that ran, in order. After a
@@ -427,6 +430,9 @@ func (s *script) run(sess queryengine.Session, st StatementRef) (stop bool, err 
 	if err != nil {
 		observe(metrics.StatementError, err, 0, 0)
 		o.Status, o.ErrorCode, o.Error = "failed", string(queryengine.CodeOf(err)), err.Error()
+		if line, column, ok := queryengine.PositionOf(err); ok {
+			o.ErrorLine, o.ErrorColumn = line, column
+		}
 		return true, s.finish(o)
 	}
 

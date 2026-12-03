@@ -76,6 +76,8 @@ func (a wsQuerier) ListQueryStatementsByWorkspace(ctx context.Context, execution
 			StartedAt:    s.StartedAt,
 			FinishedAt:   s.FinishedAt,
 			UpdateCount:  s.UpdateCount,
+			ErrorLine:    s.ErrorLine,
+			ErrorColumn:  s.ErrorColumn,
 		}
 	}
 	return result, nil
