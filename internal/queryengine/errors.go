@@ -27,12 +27,16 @@ const (
 )
 
 // Error is a typed engine failure. Message is safe to log; Native is the
-// engine's own code (SQLSTATE, Trino errorName, …).
+// engine's own code (SQLSTATE, Trino errorName, …). Line and Column are the
+// 1-based position the engine reported inside the statement it was sent, both
+// 0 when it reported none: the position is never worked out from Message.
 type Error struct {
 	Code    ErrorCode
 	Message string
 	Engine  string
 	Native  string
+	Line    int
+	Column  int
 }
 
 func (e *Error) Error() string {
@@ -51,6 +55,53 @@ func (e *Error) Is(target error) bool {
 // NewError builds an *Error.
 func NewError(code ErrorCode, engine, native, msg string) *Error {
 	return &Error{Code: code, Message: msg, Engine: engine, Native: native}
+}
+
+// WithPosition returns the error with the position the engine reported. A line
+// without a column, or either below 1, is no position and leaves it unset.
+func (e *Error) WithPosition(line, column int) *Error {
+	if line >= 1 && column >= 1 {
+		e.Line, e.Column = line, column
+	}
+	return e
+}
+
+// LineColumn turns a 1-based character offset into sql into its 1-based line
+// and column, counted in characters, as engines report them. ok is false when
+// the offset is outside sql, so no position is made up.
+func LineColumn(sql string, offset int) (line, column int, ok bool) {
+	if offset < 1 {
+		return 0, 0, false
+	}
+	line, column = 1, 1
+	n := 1
+	for _, r := range sql {
+		if n == offset {
+			return line, column, true
+		}
+		if r == '\n' {
+			line++
+			column = 1
+		} else {
+			column++
+		}
+		n++
+	}
+	// An offset just past the end is where a statement that stops too early
+	// went wrong.
+	if n == offset {
+		return line, column, true
+	}
+	return 0, 0, false
+}
+
+// PositionOf returns the position of an engine error, ok false when it has none.
+func PositionOf(err error) (line, column int, ok bool) {
+	var e *Error
+	if errors.As(err, &e) && e.Line >= 1 && e.Column >= 1 {
+		return e.Line, e.Column, true
+	}
+	return 0, 0, false
 }
 
 // CodeOf returns the code of an engine error, CodeCancelled for a cancelled
