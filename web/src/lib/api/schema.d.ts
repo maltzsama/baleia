@@ -13115,6 +13115,9 @@ export interface operations {
                 provider_kind?: string;
                 attention?: boolean;
                 action?: string;
+                /** @description Order of the whole filtered list, applied before limit and offset. Ties break by name, then id. */
+                sort?: "name" | "origin" | "provider" | "connection" | "metadata_synced_at" | "attention";
+                order?: "asc" | "desc";
                 limit?: number;
                 offset?: number;
             };

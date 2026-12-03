@@ -1,9 +1,12 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/maltzsama/baleia/internal/audit"
 	"github.com/maltzsama/baleia/internal/authz"
@@ -76,9 +79,82 @@ func (h *CatalogHandlers) ListAllCatalogs(ctx context.Context, request ListAllCa
 		}
 		filtered = append(filtered, sum)
 	}
+	// The order covers the whole filtered list, so a page is a slice of it.
+	sortCatalogSummaries(filtered, catalogSortKey(request.Params.Sort), request.Params.Order != nil && *request.Params.Order == Desc)
 	start := min(offset, len(filtered))
 	end := min(start+limit, len(filtered))
 	return ListAllCatalogs200JSONResponse(filtered[start:end]), nil
+}
+
+func catalogSortKey(sort *ListAllCatalogsParamsSort) ListAllCatalogsParamsSort {
+	if sort == nil {
+		return ListAllCatalogsParamsSortName
+	}
+	return *sort
+}
+
+// sortCatalogSummaries orders a list by one column. A missing value (no
+// provider, a connection the caller cannot see, a catalog never synced) sorts
+// last in either direction, and ties break by name and then id, so a page
+// boundary never moves between two requests.
+func sortCatalogSummaries(list []CatalogSummary, key ListAllCatalogsParamsSort, desc bool) {
+	name := func(c CatalogSummary) string { return strings.ToLower(derefString(c.Name)) }
+	id := func(c CatalogSummary) string {
+		if c.Id == nil {
+			return ""
+		}
+		return c.Id.String()
+	}
+	text := func(c CatalogSummary) (string, bool) {
+		switch key {
+		case ListAllCatalogsParamsSortOrigin:
+			return strings.ToLower(c.Origin), true
+		case ListAllCatalogsParamsSortProvider:
+			if c.ProviderKind == nil {
+				return "", false
+			}
+			return strings.ToLower(*c.ProviderKind), true
+		case ListAllCatalogsParamsSortConnection:
+			if c.Connection == nil {
+				return "", false
+			}
+			return strings.ToLower(c.Connection.Name), true
+		case ListAllCatalogsParamsSortMetadataSyncedAt:
+			if c.MetadataSyncedAt == nil {
+				return "", false
+			}
+			return c.MetadataSyncedAt.UTC().Format(time.RFC3339Nano), true
+		case ListAllCatalogsParamsSortAttention:
+			if c.NeedsAttention {
+				return "1", true
+			}
+			return "0", true
+		default:
+			return name(c), true
+		}
+	}
+	slices.SortStableFunc(list, func(a, b CatalogSummary) int {
+		av, aok := text(a)
+		bv, bok := text(b)
+		switch {
+		case aok != bok:
+			if aok {
+				return -1
+			}
+			return 1
+		case aok:
+			if c := cmp.Compare(av, bv); c != 0 {
+				if desc {
+					return -c
+				}
+				return c
+			}
+		}
+		if c := cmp.Compare(name(a), name(b)); c != 0 {
+			return c
+		}
+		return cmp.Compare(id(a), id(b))
+	})
 }
 
 // GetCatalogDetail — GET /catalogs/{catalog_id} (#109).

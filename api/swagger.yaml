@@ -8833,6 +8833,16 @@ paths:
         - name: action
           in: query
           schema: { type: string }
+        - name: sort
+          in: query
+          description: "Order of the whole filtered list, applied before limit and offset. Ties break by name, then id."
+          schema:
+            type: string
+            enum: [name, origin, provider, connection, metadata_synced_at, attention]
+            default: name
+        - name: order
+          in: query
+          schema: { type: string, enum: [asc, desc], default: asc }
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 200, default: 50 }

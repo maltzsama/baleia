@@ -1489,6 +1489,22 @@ const (
 	ExportAuditCSVParamsOutcomeError   ExportAuditCSVParamsOutcome = "error"
 )
 
+// Defines values for ListAllCatalogsParamsSort.
+const (
+	ListAllCatalogsParamsSortAttention        ListAllCatalogsParamsSort = "attention"
+	ListAllCatalogsParamsSortConnection       ListAllCatalogsParamsSort = "connection"
+	ListAllCatalogsParamsSortMetadataSyncedAt ListAllCatalogsParamsSort = "metadata_synced_at"
+	ListAllCatalogsParamsSortName             ListAllCatalogsParamsSort = "name"
+	ListAllCatalogsParamsSortOrigin           ListAllCatalogsParamsSort = "origin"
+	ListAllCatalogsParamsSortProvider         ListAllCatalogsParamsSort = "provider"
+)
+
+// Defines values for ListAllCatalogsParamsOrder.
+const (
+	Asc  ListAllCatalogsParamsOrder = "asc"
+	Desc ListAllCatalogsParamsOrder = "desc"
+)
+
 // Defines values for ListMaintenanceRunsParamsTrigger.
 const (
 	ListMaintenanceRunsParamsTriggerAutomatic ListMaintenanceRunsParamsTrigger = "automatic"
@@ -6379,9 +6395,19 @@ type ListAllCatalogsParams struct {
 	ProviderKind *string             `form:"provider_kind,omitempty" json:"provider_kind,omitempty"`
 	Attention    *bool               `form:"attention,omitempty" json:"attention,omitempty"`
 	Action       *string             `form:"action,omitempty" json:"action,omitempty"`
-	Limit        *int                `form:"limit,omitempty" json:"limit,omitempty"`
-	Offset       *int                `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Sort Order of the whole filtered list, applied before limit and offset. Ties break by name, then id.
+	Sort   *ListAllCatalogsParamsSort  `form:"sort,omitempty" json:"sort,omitempty"`
+	Order  *ListAllCatalogsParamsOrder `form:"order,omitempty" json:"order,omitempty"`
+	Limit  *int                        `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *int                        `form:"offset,omitempty" json:"offset,omitempty"`
 }
+
+// ListAllCatalogsParamsSort defines parameters for ListAllCatalogs.
+type ListAllCatalogsParamsSort string
+
+// ListAllCatalogsParamsOrder defines parameters for ListAllCatalogs.
+type ListAllCatalogsParamsOrder string
 
 // SetCatalogDiscoverableJSONBody defines parameters for SetCatalogDiscoverable.
 type SetCatalogDiscoverableJSONBody struct {
