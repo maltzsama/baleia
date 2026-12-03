@@ -536,8 +536,13 @@ describe('history filters', () => {
 		membersAsked = 0;
 		server.use(
 			http.get('/workspaces/{id}/executions', ({ request, response }) => {
-				queries.push(new URL(request.url).searchParams);
-				return response(200).json({ data: executions as never, next_cursor: next });
+				const params = new URL(request.url).searchParams;
+				queries.push(params);
+				// The page after the cursor is empty and last: the same row twice would
+				// repeat a key in the table.
+				return params.get('cursor')
+					? response(200).json({ data: [], next_cursor: null })
+					: response(200).json({ data: executions as never, next_cursor: next });
 			}),
 			http.get('/workspaces/{id}/targets', ({ response }) =>
 				response(200).json([
@@ -714,6 +719,22 @@ describe('history filters', () => {
 		expect(queries[1].get('status')).toBe('finished');
 		// A preset is relative to now, and every page of one listing shares the instant.
 		expect(queries[1].get('from')).toBe(queries[0].get('from'));
+	});
+
+	it('keeps the loaded pages when a row is opened', async () => {
+		serve([makeExecution()], 'more');
+		setTestUrl('/history?status=finished&range=24h');
+		render(HistoryPage);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+		await waitFor(() => expect(queries.length).toBe(2));
+
+		// Opening a row changes the URL, not the filters: the listing stays as it is.
+		await fireEvent.click(screen.getByText('SELECT * FROM orders'));
+		await screen.findByRole('dialog', { name: 'Execution details' });
+		await new Promise((resolve) => setTimeout(resolve, 100));
+
+		expect(queries.length).toBe(2);
+		expect(screen.getByText('SELECT * FROM orders')).toBeTruthy();
 	});
 
 	it('says the options could not load, and loads them again', async () => {

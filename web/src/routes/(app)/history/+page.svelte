@@ -129,7 +129,10 @@
 		nextCursor = null;
 		loading = true;
 		error = '';
-		void fetchPage(undefined, seq);
+		// The filters are read by the request, not followed: only the key above and the
+		// workspace restart the listing, so opening a row (a new URL, the same filters)
+		// keeps the pages already loaded.
+		void untrack(() => fetchPage(undefined, seq));
 	});
 
 	async function fetchPage(cursor: string | undefined, seq: number) {
