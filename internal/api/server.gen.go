@@ -759,6 +759,9 @@ type ServerInterface interface {
 	// Remove a set of synonyms
 	// (DELETE /workspaces/{id}/search/glossary/{entry_id})
 	DeleteSearchGlossaryEntry(w http.ResponseWriter, r *http.Request, id PathId, entryId openapi_types.UUID)
+	// Change the term and synonyms of an entry
+	// (PUT /workspaces/{id}/search/glossary/{entry_id})
+	UpdateSearchGlossaryEntry(w http.ResponseWriter, r *http.Request, id PathId, entryId openapi_types.UUID)
 	// Delete a doc — workspace editors and admins (#653)
 	// (DELETE /workspaces/{id}/semantic/docs)
 	DeleteSemanticDoc(w http.ResponseWriter, r *http.Request, id PathId, params DeleteSemanticDocParams)
@@ -2373,6 +2376,12 @@ func (_ Unimplemented) SearchGlossaryInsights(w http.ResponseWriter, r *http.Req
 // Remove a set of synonyms
 // (DELETE /workspaces/{id}/search/glossary/{entry_id})
 func (_ Unimplemented) DeleteSearchGlossaryEntry(w http.ResponseWriter, r *http.Request, id PathId, entryId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Change the term and synonyms of an entry
+// (PUT /workspaces/{id}/search/glossary/{entry_id})
+func (_ Unimplemented) UpdateSearchGlossaryEntry(w http.ResponseWriter, r *http.Request, id PathId, entryId openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -11902,6 +11911,48 @@ func (siw *ServerInterfaceWrapper) DeleteSearchGlossaryEntry(w http.ResponseWrit
 	handler.ServeHTTP(w, r)
 }
 
+// UpdateSearchGlossaryEntry operation middleware
+func (siw *ServerInterfaceWrapper) UpdateSearchGlossaryEntry(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "entry_id" -------------
+	var entryId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "entry_id", chi.URLParam(r, "entry_id"), &entryId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "entry_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateSearchGlossaryEntry(w, r, id, entryId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteSemanticDoc operation middleware
 func (siw *ServerInterfaceWrapper) DeleteSemanticDoc(w http.ResponseWriter, r *http.Request) {
 
@@ -14890,6 +14941,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/workspaces/{id}/search/glossary/{entry_id}", wrapper.DeleteSearchGlossaryEntry)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/workspaces/{id}/search/glossary/{entry_id}", wrapper.UpdateSearchGlossaryEntry)
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/workspaces/{id}/semantic/docs", wrapper.DeleteSemanticDoc)
@@ -25917,6 +25971,72 @@ func (response DeleteSearchGlossaryEntry404JSONResponse) VisitDeleteSearchGlossa
 	return json.NewEncoder(w).Encode(response)
 }
 
+type UpdateSearchGlossaryEntryRequestObject struct {
+	Id      PathId             `json:"id"`
+	EntryId openapi_types.UUID `json:"entry_id"`
+	Body    *UpdateSearchGlossaryEntryJSONRequestBody
+}
+
+type UpdateSearchGlossaryEntryResponseObject interface {
+	VisitUpdateSearchGlossaryEntryResponse(w http.ResponseWriter) error
+}
+
+type UpdateSearchGlossaryEntry200JSONResponse SearchGlossaryEntry
+
+func (response UpdateSearchGlossaryEntry200JSONResponse) VisitUpdateSearchGlossaryEntryResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateSearchGlossaryEntry401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response UpdateSearchGlossaryEntry401JSONResponse) VisitUpdateSearchGlossaryEntryResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateSearchGlossaryEntry403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response UpdateSearchGlossaryEntry403JSONResponse) VisitUpdateSearchGlossaryEntryResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateSearchGlossaryEntry404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response UpdateSearchGlossaryEntry404JSONResponse) VisitUpdateSearchGlossaryEntryResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateSearchGlossaryEntry409JSONResponse struct{ ConflictJSONResponse }
+
+func (response UpdateSearchGlossaryEntry409JSONResponse) VisitUpdateSearchGlossaryEntryResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateSearchGlossaryEntry422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response UpdateSearchGlossaryEntry422JSONResponse) VisitUpdateSearchGlossaryEntryResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type DeleteSemanticDocRequestObject struct {
 	Id     PathId `json:"id"`
 	Params DeleteSemanticDocParams
@@ -28765,6 +28885,9 @@ type StrictServerInterface interface {
 	// Remove a set of synonyms
 	// (DELETE /workspaces/{id}/search/glossary/{entry_id})
 	DeleteSearchGlossaryEntry(ctx context.Context, request DeleteSearchGlossaryEntryRequestObject) (DeleteSearchGlossaryEntryResponseObject, error)
+	// Change the term and synonyms of an entry
+	// (PUT /workspaces/{id}/search/glossary/{entry_id})
+	UpdateSearchGlossaryEntry(ctx context.Context, request UpdateSearchGlossaryEntryRequestObject) (UpdateSearchGlossaryEntryResponseObject, error)
 	// Delete a doc — workspace editors and admins (#653)
 	// (DELETE /workspaces/{id}/semantic/docs)
 	DeleteSemanticDoc(ctx context.Context, request DeleteSemanticDocRequestObject) (DeleteSemanticDocResponseObject, error)
@@ -35852,6 +35975,40 @@ func (sh *strictHandler) DeleteSearchGlossaryEntry(w http.ResponseWriter, r *htt
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeleteSearchGlossaryEntryResponseObject); ok {
 		if err := validResponse.VisitDeleteSearchGlossaryEntryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateSearchGlossaryEntry operation middleware
+func (sh *strictHandler) UpdateSearchGlossaryEntry(w http.ResponseWriter, r *http.Request, id PathId, entryId openapi_types.UUID) {
+	var request UpdateSearchGlossaryEntryRequestObject
+
+	request.Id = id
+	request.EntryId = entryId
+
+	var body UpdateSearchGlossaryEntryJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateSearchGlossaryEntry(ctx, request.(UpdateSearchGlossaryEntryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateSearchGlossaryEntry")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateSearchGlossaryEntryResponseObject); ok {
+		if err := validResponse.VisitUpdateSearchGlossaryEntryResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

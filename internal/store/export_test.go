@@ -42,3 +42,6 @@ var UnboundFreeText = unboundFreeText
 
 // RenameTrinoAccessMode exposes migration 19 to the external tests.
 var RenameTrinoAccessMode = renameTrinoAccessMode
+
+// AddGlossaryUpdatedAt runs migration 28 for the upgrade test.
+var AddGlossaryUpdatedAt = addGlossaryUpdatedAt

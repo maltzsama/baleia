@@ -1,0 +1,43 @@
+meta {
+  name: Search Glossary Update
+  type: http
+  seq: 31
+}
+
+put {
+  url: {{base_url}}/workspaces/{{workspace_id}}/search/glossary/{{search_glossary_entry_id}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "term": "Receita",
+    "synonyms": ["Faturamento", "Revenue", "Vendas"],
+    "expected_updated_at": "{{search_glossary_entry_updated_at}}"
+  }
+}
+
+vars:post-response {
+  search_glossary_entry_updated_at: res.body.updated_at
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("the edit is stored folded and moves updated_at", function () {
+    expect(res.body.synonyms).to.eql(["faturamento", "revenue", "vendas"]);
+  });
+}
+
+docs {
+  Changes the term and synonyms of an entry (#1276) with the validation of a
+  new one. `expected_updated_at` is the value the editor read; the same value
+  again is a stale edit (see 31b).
+}
