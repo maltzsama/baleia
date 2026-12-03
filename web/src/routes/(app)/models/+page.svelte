@@ -78,8 +78,14 @@
 				if (!current()) return;
 				contentLoadedFor = id;
 			}
-			// A space the link names but this workspace does not have is no filter.
-			if (spaceId && !savedQueries.spaces.some((space) => space.id === spaceId)) spaceId = '';
+			// A space the link names but this workspace does not have is no filter;
+			// a failed spaces list proves nothing, so it keeps the one asked for.
+			if (
+				spaceId &&
+				!savedQueries.error &&
+				!savedQueries.spaces.some((space) => space.id === spaceId)
+			)
+				spaceId = '';
 			const next = await listModels(id, spaceId || undefined);
 			if (current()) models = next;
 		} catch (e) {

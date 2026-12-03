@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { HttpResponse, delay } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('$app/state', async () => ({ page: (await import('../../test/nav.svelte')).testPage }));
@@ -113,6 +114,19 @@ describe('list filters in the URL (#1265)', () => {
 			render(ConnectionsPage);
 			expect(await screen.findByText('Warehouse')).toBeTruthy();
 			await waitFor(() => expect(testPage.url.searchParams.get('type')).toBeNull());
+		});
+
+		it('keeps the type of a link when the list failed to load', async () => {
+			server.use(
+				http.get('/catalog-connections', () =>
+					HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 })
+				)
+			);
+			setTestUrl('/connections?type=testdb');
+			render(ConnectionsPage);
+			await screen.findByRole('button', { name: 'Try again' });
+			await delay(350);
+			expect(testPage.url.searchParams.get('type')).toBe('testdb');
 		});
 
 		it('follows Back to another search', async () => {
@@ -281,6 +295,26 @@ describe('list filters in the URL (#1265)', () => {
 			await fireEvent.keyDown(field, { key: 'Enter' });
 			await waitFor(() => expect(testPage.url.searchParams.get('q')).toBe('users'));
 			expect(writes().at(-1)?.replace).toBe(true);
+		});
+
+		it('keeps a search the URL cannot carry instead of emptying the box', async () => {
+			workspaceHandlers();
+			const asked: string[] = [];
+			server.use(
+				http.get('/workspaces/{id}/content/search', ({ request, response }) => {
+					asked.push(new URL(request.url).searchParams.get('q') ?? '');
+					return response(200).json([]);
+				})
+			);
+			render(ContentPage);
+			const long = 'x'.repeat(250);
+			const field = await screen.findByLabelText('Search content');
+			await fireEvent.input(field, { target: { value: long } });
+			await fireEvent.keyDown(field, { key: 'Enter' });
+			await waitFor(() => expect(asked).toEqual([long]));
+			await delay(50);
+			expect((field as HTMLInputElement).value).toBe(long);
+			expect(testPage.url.searchParams.get('q')).toBeNull();
 		});
 	});
 

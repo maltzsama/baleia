@@ -125,7 +125,13 @@
 	// A type that no connection has any more cannot stay selected: it would
 	// hide every connection that is left.
 	$effect(() => {
-		if (!loading && typeFilter && !typeOptions.some((option) => option.value === typeFilter))
+		// A failed load has no types to compare with: it must not drop the link's.
+		if (
+			!loading &&
+			!error &&
+			typeFilter &&
+			!typeOptions.some((option) => option.value === typeFilter)
+		)
 			typeFilter = '';
 	});
 

@@ -177,7 +177,11 @@
 			if (tag && !nextTags.some((item) => item.tag === tag)) tag = '';
 			if (ownerId && !owners.some((owner) => owner.id === ownerId)) ownerId = '';
 		} catch {
-			// Filters still work without suggestions.
+			// A tag or an owner with no option to show it cannot stay applied.
+			if (current()) {
+				tag = '';
+				ownerId = '';
+			}
 		}
 		// A link with a search opens its results, once its filters are known.
 		if (!opened && q.trim().length >= 2) void search();

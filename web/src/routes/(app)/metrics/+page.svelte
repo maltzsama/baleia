@@ -61,14 +61,18 @@
 		// One snapshot of the filters, used for the request and for what it means.
 		const search = q.trim();
 		const status = certified;
+		let space = spaceId;
 		loading = true;
 		error = '';
 		try {
 			await savedQueries.reload(id);
 			if (!current()) return;
-			// A space the link names but this workspace does not have is no filter.
-			if (spaceId && !savedQueries.spaces.some((space) => space.id === spaceId)) spaceId = '';
-			const space = spaceId;
+			// A space the link names but this workspace does not have is no filter;
+			// a failed spaces list proves nothing, so it keeps the one asked for.
+			if (space && !savedQueries.error && !savedQueries.spaces.some((item) => item.id === space)) {
+				if (spaceId === space) spaceId = '';
+				space = '';
+			}
 			const hasFilter = !!(search || space || status);
 			urlState.commit({ q: search, space, certified: status });
 			const next = await listMetrics(id, {
