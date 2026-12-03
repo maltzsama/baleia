@@ -240,6 +240,17 @@ export const errorCatalog: Record<string, ErrorEntry> = {
 			return m.errors_catalog_choose_a_supported_option();
 		}
 	},
+	snapshot_expired: {
+		get title() {
+			return m.errors_catalog_snapshot_expired();
+		},
+		get explanation() {
+			return m.errors_catalog_the_snapshot_was_removed_from_the_table();
+		},
+		get remediation() {
+			return m.errors_catalog_refresh_the_list_and_pick_a_snapshot();
+		}
+	},
 	version_conflict: {
 		get title() {
 			return m.errors_catalog_changed_elsewhere();
