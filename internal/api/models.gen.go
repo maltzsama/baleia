@@ -5135,9 +5135,18 @@ type SemanticMetricRenderRequest struct {
 	BindingId  *openapi_types.UUID    `json:"binding_id"`
 	CatalogId  openapi_types.UUID     `json:"catalog_id"`
 	Definition map[string]interface{} `json:"definition"`
-	Grain      *string                `json:"grain"`
-	Namespace  []string               `json:"namespace"`
-	Table      string                 `json:"table"`
+
+	// From Render only: keeps the rows of the time column at or after this moment; needs a grain
+	From  *time.Time `json:"from"`
+	Grain *string    `json:"grain"`
+
+	// Limit Render only: caps the rows of the query, in the dialect's own syntax, for a preview
+	Limit     *int     `json:"limit"`
+	Namespace []string `json:"namespace"`
+	Table     string   `json:"table"`
+
+	// To Render only: keeps the rows of the time column before this moment; needs a grain
+	To *time.Time `json:"to"`
 }
 
 // SemanticMetricRenderResult defines model for SemanticMetricRenderResult.
@@ -6900,6 +6909,9 @@ type GetSemanticMetricSqlParams struct {
 	Grain     *GetSemanticMetricSqlParamsGrain `form:"grain,omitempty" json:"grain,omitempty"`
 	From      *time.Time                       `form:"from,omitempty" json:"from,omitempty"`
 	To        *time.Time                       `form:"to,omitempty" json:"to,omitempty"`
+
+	// Limit Caps the rows of the query, in the dialect's own syntax, for a preview
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // GetSemanticMetricSqlParamsGrain defines parameters for GetSemanticMetricSql.
