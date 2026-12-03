@@ -19,6 +19,9 @@
 	import Skeleton from '$lib/ui/Skeleton.svelte';
 	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
 	import ApiKeyUsage from '$lib/ui/patterns/ApiKeyUsage.svelte';
+	import CredentialReplaceGuide from '$lib/ui/patterns/CredentialReplaceGuide.svelte';
+	import CredentialUsage from '$lib/ui/patterns/CredentialUsage.svelte';
+	import { usedRecently } from '$lib/ui/patterns/credentialState';
 	import OneTimeSecret from '$lib/ui/patterns/OneTimeSecret.svelte';
 	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
 
@@ -376,13 +379,18 @@
 			{:else if tokens.length === 0}
 				<p class="text-slate-600 dark:text-slate-300">{m.service_accounts_no_tokens()}</p>
 			{:else}
-				<ul class="flex flex-col gap-1">
+				<CredentialReplaceGuide />
+				<ul class="flex flex-col gap-2">
 					{#each tokens as token (token.id)}
 						<li class="flex items-center justify-between gap-2">
-							<span>
-								{token.name}
-								<span class="font-mono text-slate-600 dark:text-slate-300">{token.key_prefix}…</span
-								>
+							<span class="flex flex-col gap-0.5">
+								<span>
+									{token.name}
+									<span class="font-mono text-slate-600 dark:text-slate-300"
+										>{token.key_prefix}…</span
+									>
+								</span>
+								<CredentialUsage credential={token} />
 							</span>
 							<Button
 								size="sm"
@@ -457,7 +465,10 @@
 	bind:open={revokeOpen}
 	title={m.service_accounts_revoke()}
 	resourceName={revoking?.name ?? ''}
-	consequences={[m.service_accounts_revoke_consequence()]}
+	consequences={[
+		m.service_accounts_revoke_consequence(),
+		...(usedRecently(revoking?.last_used_at) ? [m.credential_revoke_recently_used()] : [])
+	]}
 	onconfirm={revoke}
 />
 
