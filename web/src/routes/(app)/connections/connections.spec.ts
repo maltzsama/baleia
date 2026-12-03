@@ -171,6 +171,46 @@ describe('connections page', () => {
 		expect(screen.getByText('Lake')).toBeTruthy();
 	});
 
+	it('drops the type filter once no connection of that type is left', async () => {
+		let lakeGone = false;
+		server.use(
+			http.get('/catalog-connections', ({ response }) =>
+				response(200).json([
+					makeConnection({ id: CONNECTION, name: 'Warehouse' }),
+					...(lakeGone
+						? []
+						: [
+								makeConnection({
+									id: OTHER_CONNECTION,
+									name: 'Lake',
+									type: 'iceberg',
+									config: {}
+								})
+							])
+				])
+			),
+			http.delete('/catalog-connections/{id}', ({ response }) => {
+				lakeGone = true;
+				return response(204).empty();
+			})
+		);
+		render(ConnectionsPage);
+		await screen.findByText('Warehouse');
+		await fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'iceberg' } });
+		expect(screen.queryByText('Warehouse')).toBeNull();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+		// The dialog waits for the catalogs and the impact before confirming.
+		await screen.findByText(/catalog\(s\) and their bindings/);
+		await fireEvent.input(await screen.findByLabelText('Type "Lake" to confirm'), {
+			target: { value: 'Lake' }
+		});
+		await fireEvent.click(screen.getByRole('button', { name: 'Remove connection' }));
+
+		expect(await screen.findByText('Warehouse')).toBeTruthy();
+		expect((screen.getByLabelText('Type') as HTMLSelectElement).value).toBe('');
+	});
+
 	it('confirms deletion with the resource name and removes the card', async () => {
 		render(ConnectionsPage);
 		await screen.findByText('Warehouse');

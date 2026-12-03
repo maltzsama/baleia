@@ -383,6 +383,18 @@ describe('identity providers settings', () => {
 			await waitFor(() => expect(screen.queryByText('All checks passed')).toBeNull());
 		});
 
+		it('clears the result when auto-create or the allowed domains change', async () => {
+			server.use(
+				http.post('/admin/identity-providers/test', ({ response }) => response(200).json(passed))
+			);
+			await openNewOidc();
+			await fireEvent.click(screen.getByRole('button', { name: 'Test configuration' }));
+			await screen.findByText('All checks passed');
+
+			await fireEvent.click(screen.getByLabelText(/Auto-create users/));
+			await waitFor(() => expect(screen.queryByText('All checks passed')).toBeNull());
+		});
+
 		it('warns before enabling an untested provider and still lets it be saved', async () => {
 			let created = false;
 			server.use(

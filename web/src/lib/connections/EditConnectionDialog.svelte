@@ -46,6 +46,8 @@
 	let saving = $state(false);
 	let testing = $state(false);
 	let error = $state('');
+	/** A refusal of the test: it describes the draft that was tested, not a save. */
+	let testError = $state('');
 	let testResult = $state<TestResult | null>(null);
 	let testFieldErrors = $state<Record<string, string>>({});
 	let askAgain = $state(false);
@@ -80,6 +82,7 @@
 			testing = false;
 			testResult = null;
 			testFieldErrors = {};
+			testError = '';
 			askAgain = false;
 		});
 	});
@@ -114,7 +117,7 @@
 		testResult = null;
 		testFieldErrors = {};
 		askAgain = false;
-		error = '';
+		testError = '';
 		try {
 			const result = await testChanges(connection.id, {
 				name,
@@ -131,9 +134,9 @@
 				// A new destination asks for the credentials again; any other
 				// field error is the ordinary validation of the form.
 				askAgain = Object.values(e.fieldCodes ?? {}).includes('required');
-				if (!askAgain) error = e.message;
+				if (!askAgain) testError = e.message;
 			} else {
-				error = apiErrorMessage(e);
+				testError = apiErrorMessage(e);
 			}
 		} finally {
 			if (run === testRun) testing = false;
@@ -172,6 +175,9 @@
 		</div>
 		{#if error}
 			<ErrorPanel error={{ code: 'validation_error', message: error }} />
+		{/if}
+		{#if testError}
+			<ErrorPanel error={{ code: 'validation_error', message: testError }} />
 		{/if}
 		{#if askAgain}
 			<p class="text-[12px] text-warning" role="alert">{m.conntest_enter_again()}</p>

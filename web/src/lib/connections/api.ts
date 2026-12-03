@@ -4,6 +4,7 @@
 import { apiErrorMessage, client } from '$lib/api/client';
 import { fieldErrorMessage, type FieldError } from '$lib/api/errors';
 import type { components } from '$lib/api/schema';
+import { m } from '$lib/paraglide/messages';
 import { catalogAccessStore } from '$lib/stores/catalogAccess.svelte';
 import type { AccessMode } from './accessModes';
 
@@ -197,7 +198,7 @@ export async function testStored(id: string): Promise<TestResult> {
 	const { data, error, response } = await client.POST('/catalog-connections/{id}/test', {
 		params: { path: { id } }
 	});
-	if (error || !data) throw toError(error, response?.status, 'The connection test failed');
+	if (error || !data) throw toError(error, response?.status, m.conntest_request_failed());
 	return data;
 }
 
@@ -214,7 +215,7 @@ export async function testChanges(
 		params: { path: { id } },
 		body: draft as unknown as components['schemas']['UpdateCatalogConnectionRequest']
 	});
-	if (error || !data) throw toError(error, response?.status, 'The connection test failed');
+	if (error || !data) throw toError(error, response?.status, m.conntest_request_failed());
 	return data;
 }
 

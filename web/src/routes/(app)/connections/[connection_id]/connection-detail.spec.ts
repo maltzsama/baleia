@@ -114,6 +114,30 @@ describe('connection detail', () => {
 		expect(await screen.findByRole('heading', { name: 'renamed' })).toBeTruthy();
 	});
 
+	it('drops a stored test that answers after the connection was saved', async () => {
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		server.use(
+			http.get('/connection-providers', ({ response }) => response(200).json([makeProvider()])),
+			http.post('/catalog-connections/{id}/test', async ({ response }) => {
+				await gate;
+				return response(200).json(makeTestResult());
+			}),
+			http.patch('/catalog-connections/{id}', async ({ response }) =>
+				response(200).json(makeConnection({ id: CONNECTION, name: 'stream' }))
+			)
+		);
+		renderPage(ConnectionDetailPage, { me: makeMe(), url: `/connections/${CONNECTION}` });
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Test' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+		await fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+		await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull());
+		release();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(screen.queryByText('All checks passed')).toBeNull();
+	});
+
 	it('hides Edit from someone who may not update the connection', async () => {
 		server.use(
 			http.get('/catalog-connections/{id}', ({ response }) =>

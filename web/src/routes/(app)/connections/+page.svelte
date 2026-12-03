@@ -106,6 +106,12 @@
 			.sort((a, b) => a.label.localeCompare(b.label))
 	]);
 
+	// A type that no connection has any more cannot stay selected: it would
+	// hide every connection that is left.
+	$effect(() => {
+		if (typeFilter && !typeOptions.some((option) => option.value === typeFilter)) typeFilter = '';
+	});
+
 	function providerOf(type: string): ConnectionProvider | undefined {
 		return providers.find((p) => p.kind === type);
 	}
@@ -390,7 +396,12 @@
 				title={m.connections_no_connection_matches({ query: search })}
 				description={m.common_try_other_words_or_clear_the_search()}
 			>
-				<Button onclick={() => (search = '')}>{m.common_clear_search()}</Button>
+				<Button
+					onclick={() => {
+						search = '';
+						typeFilter = '';
+					}}>{m.common_clear_search()}</Button
+				>
 			</EmptyState>
 		</div>
 	{:else}

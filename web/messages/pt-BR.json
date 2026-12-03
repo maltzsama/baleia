@@ -3440,5 +3440,6 @@
 	"idtest_hint_search_failed": "O diretório não conseguiu executar a busca. Confira o base DN e se a conta de serviço pode lê-lo.",
 	"idtest_hint_user_not_found": "A busca não achou usuário com esse nome. Confira o base DN e o filtro de usuário.",
 	"connections_filter_type": "Tipo",
-	"connections_filter_all_types": "Todos os tipos"
+	"connections_filter_all_types": "Todos os tipos",
+	"conntest_request_failed": "O teste da conexão não pôde ser executado."
 }

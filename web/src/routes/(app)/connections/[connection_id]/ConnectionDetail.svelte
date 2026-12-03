@@ -57,6 +57,8 @@
 	let testResult = $state<TestResult | null>(null);
 	let testError = $state('');
 	let testing = $state(false);
+	/** Advances on each save; a stored-test answer from the earlier configuration is dropped. */
+	let configVersion = 0;
 
 	let editOpen = $state(false);
 
@@ -116,17 +118,21 @@
 
 	async function runTest() {
 		if (!connectionId) return;
+		const version = configVersion;
 		testing = true;
 		testError = '';
 		testResult = null;
 		try {
-			testResult = await testStored(connectionId);
+			const result = await testStored(connectionId);
+			if (version !== configVersion) return;
+			testResult = result;
 			testOpen = true;
 		} catch (e) {
+			if (version !== configVersion) return;
 			testError = apiErrorMessage(e);
 			testOpen = true;
 		} finally {
-			testing = false;
+			if (version === configVersion) testing = false;
 		}
 	}
 
@@ -351,6 +357,10 @@
 		{engines}
 		support={editSupport}
 		onsaved={(updated) => {
+			configVersion += 1;
+			testing = false;
+			testResult = null;
+			testOpen = false;
 			conn = updated;
 			toasts.success(m.connections_connection_saved());
 		}}

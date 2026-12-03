@@ -115,4 +115,26 @@ describe('EditConnectionDialog test of unsaved changes (#1259)', () => {
 		await fireEvent.click(screen.getByRole('button', { name: 'Test changes' }));
 		expect(await screen.findByText(/credentials were rejected/)).toBeTruthy();
 	});
+
+	it('clears a refusal of the test when a field is edited', async () => {
+		server.use(
+			http.post('/catalog-connections/{id}/test-changes', () =>
+				HttpResponse.json(
+					{
+						code: 'validation_error',
+						message: 'invalid connection config',
+						errors: [{ field: 'port', message: 'port must be between 1 and 65535' }],
+						fields: []
+					},
+					{ status: 422 }
+				)
+			)
+		);
+		mount();
+		await fireEvent.click(screen.getByRole('button', { name: 'Test changes' }));
+		expect(await screen.findByText(/port must be between/)).toBeTruthy();
+
+		await fireEvent.input(screen.getByLabelText(/Host/), { target: { value: 'db2' } });
+		await waitFor(() => expect(screen.queryByText(/port must be between/)).toBeNull());
+	});
 });

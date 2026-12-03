@@ -3440,5 +3440,6 @@
 	"idtest_hint_search_failed": "The directory could not run the search. Check the base DN and that the service account may read it.",
 	"idtest_hint_user_not_found": "The search found no user with that name. Check the base DN and the user filter.",
 	"connections_filter_type": "Type",
-	"connections_filter_all_types": "All types"
+	"connections_filter_all_types": "All types",
+	"conntest_request_failed": "The connection test could not run."
 }

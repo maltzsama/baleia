@@ -137,10 +137,13 @@
 	// What the probe reads: editing any of it makes the last result stale.
 	const probedSettings = $derived(
 		JSON.stringify([
+			provider?.id ?? null,
 			type,
 			issuerUrl,
 			clientId,
 			clientSecret,
+			autoCreate,
+			allowedDomains,
 			url,
 			startTls,
 			caPem,
