@@ -23,6 +23,7 @@ import (
 	"github.com/maltzsama/baleia/internal/content"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/queryengine"
+	"github.com/maltzsama/baleia/internal/resultview"
 	"github.com/maltzsama/baleia/internal/storage"
 	"github.com/maltzsama/baleia/internal/workbench/executions"
 	"github.com/maltzsama/baleia/internal/workbench/folders"
@@ -1032,6 +1033,16 @@ func (h *QueryHandlers) GetStatementResults(ctx context.Context, request GetStat
 		return GetStatementResults422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "offset and limit must be zero or greater")}, nil
 	}
 
+	rawView := ""
+	if request.Params.View != nil {
+		rawView = *request.Params.View
+	}
+	view, err := resultview.Parse(rawView)
+	if err != nil {
+		h.audited(ctx, ev.Failed(audit.ReasonValidation))
+		return GetStatementResults422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, err.Error())}, nil
+	}
+
 	resultKey := resultKeyFor(statement.ResultSets, statement.ResultKey, resultIndex)
 	if resultKey == "" {
 		h.audited(ctx, ev.Failed(audit.ReasonNotFound))
@@ -1039,6 +1050,10 @@ func (h *QueryHandlers) GetStatementResults(ctx context.Context, request GetStat
 	}
 
 	disposition := fmt.Sprintf("attachment; filename=%q", fmt.Sprintf("%s-%d.%s", request.ExecutionId, request.Position, format.extension()))
+
+	if !view.Empty() {
+		return h.viewedResults(ctx, ev, resultKey, view, format, offset, limit, disposition)
+	}
 
 	// Paged read of the stored Arrow object: seek to the covering batches and
 	// re-emit only the requested rows, so the client never downloads the whole
@@ -1082,6 +1097,74 @@ func (h *QueryHandlers) GetStatementResults(ctx context.Context, request GetStat
 		pw.CloseWithError(convertResult(pw, reader, format))
 	}()
 	return arrowStreamResponse{reader: pr, contentType: contentType, disposition: disposition}, nil
+}
+
+// resultViewChunk is how many rows of a view are read and written at a time.
+const resultViewChunk = 20000
+
+// viewedResults answers a read of a stored result sorted, filtered and searched
+// by view (#1203). The whole stored object is read once to find the rows, kept
+// for the next page; the rows are then taken from it in the view's order, paged
+// or streamed whole for an export.
+func (h *QueryHandlers) viewedResults(ctx context.Context, ev audit.Event, key string, spec resultview.Spec, format exportFormat, offset, limit int, disposition string) (GetStatementResultsResponseObject, error) {
+	view, err := h.resultViews.Get(ctx, key+"\x00"+spec.Key(), func(ctx context.Context) (*resultview.View, error) {
+		ra, err := h.s3.NewReaderAt(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+		return resultview.Compute(ctx, ra, spec)
+	})
+	var bad *resultview.SpecError
+	switch {
+	case errors.As(err, &bad):
+		h.audited(ctx, ev.Failed(audit.ReasonValidation))
+		return GetStatementResults422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, bad.Message)}, nil
+	case errors.Is(err, arrowipc.ErrNotFile):
+		h.audited(ctx, ev.Failed(audit.ReasonValidation))
+		return GetStatementResults422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "this result was stored in an older format and cannot be sorted or filtered; run the query again")}, nil
+	case err != nil:
+		return h.resultReadFailed(ctx, ev, err)
+	}
+	totalRows := int64(len(view.Rows))
+
+	if format == exportArrow && limit > 0 {
+		ra, err := h.s3.NewReaderAt(ctx, key)
+		if err != nil {
+			return h.resultReadFailed(ctx, ev, err)
+		}
+		var page bytes.Buffer
+		if err := arrowipc.TakeRows(&page, ra, view.Positions(offset, limit), resultViewChunk); err != nil {
+			return h.resultReadFailed(ctx, ev, err)
+		}
+		h.audited(ctx, ev.Allowed())
+		return arrowStreamResponse{
+			reader:      io.NopCloser(&page),
+			contentType: "application/vnd.apache.arrow.stream",
+			disposition: disposition,
+			totalRows:   &totalRows,
+		}, nil
+	}
+
+	ra, err := h.s3.NewReaderAt(ctx, key)
+	if err != nil {
+		return h.resultReadFailed(ctx, ev, err)
+	}
+	h.audited(ctx, ev.Allowed())
+	rows := view.Positions(0, 0)
+	pr, pw := io.Pipe()
+	if format == exportArrow {
+		go func() { pw.CloseWithError(arrowipc.TakeRows(pw, ra, rows, resultViewChunk)) }()
+		return arrowStreamResponse{reader: pr, contentType: format.contentType(), disposition: disposition, totalRows: &totalRows}, nil
+	}
+	// Convert the view as it is read, as a stored result is.
+	arrowRead, arrowWrite := io.Pipe()
+	go func() { arrowWrite.CloseWithError(arrowipc.TakeRows(arrowWrite, ra, rows, resultViewChunk)) }()
+	go func() {
+		err := convertResult(pw, arrowRead, format)
+		_ = arrowRead.CloseWithError(err)
+		pw.CloseWithError(err)
+	}()
+	return arrowStreamResponse{reader: pr, contentType: format.contentType(), disposition: disposition}, nil
 }
 
 // resultReadFailed answers a failed read of a stored result. An object that is
