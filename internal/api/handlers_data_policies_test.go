@@ -797,7 +797,7 @@ func TestDataPolicies_ChangesAndReview(t *testing.T) {
 	}
 
 	// Editing a published policy lists the fields that differ, with both sides.
-	update.Expression, update.Version = "region = 'BR'", row.Version+2
+	update.Expression, update.Version = "region = 'BR'", row.Version+1
 	if resp, err := f.h.UpdateDataPolicy(ctx, UpdateDataPolicyRequestObject{Id: row.Id, Body: &update}); err != nil {
 		t.Fatal(err)
 	} else if _, ok := resp.(UpdateDataPolicy200JSONResponse); !ok {
@@ -880,7 +880,7 @@ func TestDataPolicies_ChangesAndReview(t *testing.T) {
 		t.Fatalf("rollback preview = %+v", pre)
 	}
 	// Published meanwhile: the preview no longer describes the rollback.
-	update.Expression, update.Version = "region = 'AR'", row.Version+4
+	update.Expression, update.Version = "region = 'AR'", row.Version+2
 	if resp, err := f.h.UpdateDataPolicy(ctx, UpdateDataPolicyRequestObject{Id: row.Id, Body: &update}); err != nil {
 		t.Fatal(err)
 	} else if _, ok := resp.(UpdateDataPolicy200JSONResponse); !ok {
