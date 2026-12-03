@@ -24,6 +24,9 @@ func (h *CatalogHandlers) ListAllCatalogs(ctx context.Context, request ListAllCa
 	if err != nil {
 		return ListAllCatalogs401JSONResponse{UnauthorizedJSONResponse: UnauthorizedJSONResponse{Code: ErrorCodeUnauthorized, Message: "invalid user"}}, nil
 	}
+	if bad := invalidCatalogSort(request.Params.Sort, request.Params.Order); len(bad) > 0 {
+		return ListAllCatalogs422JSONResponse{UnprocessableEntityJSONResponse: unprocessableFields("sort or order is not one of the allowed values", bad...)}, nil
+	}
 	rows, err := h.topology.VisibleCatalogs(ctx, p.UserID, p.IsAdmin())
 	if err != nil {
 		return nil, err
@@ -86,6 +89,25 @@ func (h *CatalogHandlers) ListAllCatalogs(ctx context.Context, request ListAllCa
 	return ListAllCatalogs200JSONResponse(filtered[start:end]), nil
 }
 
+// invalidCatalogSort names the sort parameters whose value is not one of the
+// enum the spec declares: the generated binder accepts any string, and an
+// unknown value must not silently fall back to another order.
+func invalidCatalogSort(sort *ListAllCatalogsParamsSort, order *ListAllCatalogsParamsOrder) []FieldError {
+	var bad []FieldError
+	if sort != nil {
+		switch *sort {
+		case ListAllCatalogsParamsSortName, ListAllCatalogsParamsSortOrigin, ListAllCatalogsParamsSortProvider,
+			ListAllCatalogsParamsSortConnection, ListAllCatalogsParamsSortMetadataSyncedAt, ListAllCatalogsParamsSortAttention:
+		default:
+			bad = append(bad, FieldError{Field: "sort", Code: FieldCodeNotAllowed})
+		}
+	}
+	if order != nil && *order != Asc && *order != Desc {
+		bad = append(bad, FieldError{Field: "order", Code: FieldCodeNotAllowed})
+	}
+	return bad
+}
+
 func catalogSortKey(sort *ListAllCatalogsParamsSort) ListAllCatalogsParamsSort {
 	if sort == nil {
 		return ListAllCatalogsParamsSortName
@@ -105,45 +127,55 @@ func sortCatalogSummaries(list []CatalogSummary, key ListAllCatalogsParamsSort, 
 		}
 		return c.Id.String()
 	}
-	text := func(c CatalogSummary) (string, bool) {
+	// value is the cell a column compares: text, a time, or missing.
+	type value struct {
+		text string
+		at   time.Time
+		ok   bool
+	}
+	cell := func(c CatalogSummary) value {
 		switch key {
 		case ListAllCatalogsParamsSortOrigin:
-			return strings.ToLower(c.Origin), true
+			return value{text: strings.ToLower(c.Origin), ok: true}
 		case ListAllCatalogsParamsSortProvider:
 			if c.ProviderKind == nil {
-				return "", false
+				return value{}
 			}
-			return strings.ToLower(*c.ProviderKind), true
+			return value{text: strings.ToLower(*c.ProviderKind), ok: true}
 		case ListAllCatalogsParamsSortConnection:
 			if c.Connection == nil {
-				return "", false
+				return value{}
 			}
-			return strings.ToLower(c.Connection.Name), true
+			return value{text: strings.ToLower(c.Connection.Name), ok: true}
 		case ListAllCatalogsParamsSortMetadataSyncedAt:
 			if c.MetadataSyncedAt == nil {
-				return "", false
+				return value{}
 			}
-			return c.MetadataSyncedAt.UTC().Format(time.RFC3339Nano), true
+			return value{at: *c.MetadataSyncedAt, ok: true}
 		case ListAllCatalogsParamsSortAttention:
 			if c.NeedsAttention {
-				return "1", true
+				return value{text: "1", ok: true}
 			}
-			return "0", true
+			return value{text: "0", ok: true}
 		default:
-			return name(c), true
+			return value{text: name(c), ok: true}
 		}
 	}
 	slices.SortStableFunc(list, func(a, b CatalogSummary) int {
-		av, aok := text(a)
-		bv, bok := text(b)
+		av, bv := cell(a), cell(b)
 		switch {
-		case aok != bok:
-			if aok {
+		case av.ok != bv.ok:
+			if av.ok {
 				return -1
 			}
 			return 1
-		case aok:
-			if c := cmp.Compare(av, bv); c != 0 {
+		case av.ok:
+			c := cmp.Compare(av.text, bv.text)
+			if c == 0 {
+				// Times compare as times: their text form does not sort.
+				c = av.at.Compare(bv.at)
+			}
+			if c != 0 {
 				if desc {
 					return -c
 				}

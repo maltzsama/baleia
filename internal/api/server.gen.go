@@ -17984,6 +17984,17 @@ func (response ListAllCatalogs401JSONResponse) VisitListAllCatalogsResponse(w ht
 	return json.NewEncoder(w).Encode(response)
 }
 
+type ListAllCatalogs422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response ListAllCatalogs422JSONResponse) VisitListAllCatalogsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type DeleteCatalogDetailRequestObject struct {
 	CatalogId openapi_types.UUID `json:"catalog_id"`
 }

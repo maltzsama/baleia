@@ -8858,6 +8858,7 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/CatalogSummary" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
 
   /catalogs/{catalog_id}:
     parameters:

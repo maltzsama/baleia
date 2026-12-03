@@ -78,3 +78,32 @@ func TestCatalogSortKey(t *testing.T) {
 	key := ListAllCatalogsParamsSortOrigin
 	require.Equal(t, ListAllCatalogsParamsSortOrigin, catalogSortKey(&key))
 }
+
+func TestSortCatalogSummaries_fractionalSeconds(t *testing.T) {
+	t.Parallel()
+	whole := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	half := whole.Add(500 * time.Millisecond)
+	a := summary(1, "whole", "native", nil)
+	a.MetadataSyncedAt = &whole
+	b := summary(2, "half", "native", nil)
+	b.MetadataSyncedAt = &half
+
+	// The text form of "…:00Z" sorts after "…:00.5Z"; the instants do not.
+	list := []CatalogSummary{b, a}
+	sortCatalogSummaries(list, ListAllCatalogsParamsSortMetadataSyncedAt, false)
+	require.Equal(t, []string{"whole", "half"}, names(list))
+	sortCatalogSummaries(list, ListAllCatalogsParamsSortMetadataSyncedAt, true)
+	require.Equal(t, []string{"half", "whole"}, names(list))
+}
+
+func TestInvalidCatalogSort(t *testing.T) {
+	t.Parallel()
+	require.Empty(t, invalidCatalogSort(nil, nil))
+	ok, order := ListAllCatalogsParamsSortProvider, Desc
+	require.Empty(t, invalidCatalogSort(&ok, &order))
+
+	bad, badOrder := ListAllCatalogsParamsSort("unknown"), ListAllCatalogsParamsOrder("descending")
+	require.Equal(t,
+		[]FieldError{{Field: "sort", Code: FieldCodeNotAllowed}, {Field: "order", Code: FieldCodeNotAllowed}},
+		invalidCatalogSort(&bad, &badOrder))
+}
