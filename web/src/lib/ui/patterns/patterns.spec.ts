@@ -96,6 +96,7 @@ describe('DataTable', () => {
 		const onloadmore = vi.fn();
 		render(DataTable, {
 			props: {
+				caption: 'Orders',
 				columns: [{ key: 'name', label: 'Name' }],
 				rows: [{ id: '1', name: 'orders' }],
 				rowKey: (row: Record<string, unknown>) => String(row.id),

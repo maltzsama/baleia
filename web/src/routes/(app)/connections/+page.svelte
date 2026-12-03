@@ -46,6 +46,7 @@
 	import ConnectionTestResult from '$lib/connections/ConnectionTestResult.svelte';
 	import EditConnectionDialog from '$lib/connections/EditConnectionDialog.svelte';
 	import { filterConnections } from '$lib/connections/filter';
+	import { sortRows } from '$lib/util/sort';
 	import { readUrlState, useUrlState, type UrlSpec } from '$lib/util/urlState.svelte';
 	import { page } from '$app/state';
 	import ActivityPanel from '$lib/audit/ActivityPanel.svelte';
@@ -76,19 +77,24 @@
 	let error = $state('');
 	// The search and the type are in the URL (#1265): a reload or a shared link
 	// restores them, and typing replaces the entry instead of adding one.
+	const SORTS = ['name', 'type', 'newest'];
 	const VIEW = {
 		q: { param: 'q' },
-		type: { param: 'type', max: 64 }
+		type: { param: 'type', max: 64 },
+		sort: { param: 'sort', fallback: 'name', allowed: SORTS }
 	} satisfies UrlSpec;
 	const initial = readUrlState(page.url, VIEW);
 	let search = $state(initial.q);
 	let typeFilter = $state(initial.type);
+	// How the cards are ordered (#1267).
+	let sortKey = $state(initial.sort);
 	const urlState = useUrlState(VIEW, (next) => {
 		search = next.q;
 		typeFilter = next.type;
+		sortKey = next.sort;
 	});
 	$effect(() => {
-		urlState.commit({ q: search.trim(), type: typeFilter }, { debounce: 250 });
+		urlState.commit({ q: search.trim(), type: typeFilter, sort: sortKey }, { debounce: 250 });
 	});
 
 	let editing = $state<CatalogConnection | null>(null);
@@ -113,7 +119,20 @@
 	let activityOpen = $state(false);
 
 	const filtered = $derived(
-		filterConnections(connections, search, typeFilter, (kind) => providerOf(kind)?.label)
+		sortRows(
+			filterConnections(connections, search, typeFilter, (kind) => providerOf(kind)?.label),
+			{ key: sortKey, direction: sortKey === 'newest' ? 'desc' : 'asc' },
+			(connection, key) => {
+				switch (key) {
+					case 'type':
+						return providerOf(connection.type)?.label ?? connection.type;
+					case 'newest':
+						return Date.parse(connection.created_at);
+					default:
+						return connection.name;
+				}
+			}
+		)
 	);
 	const typeOptions = $derived([
 		{ value: '', label: m.connections_filter_all_types() },
@@ -384,7 +403,18 @@
 				ariaLabel={m.connections_filter_type()}
 			/>
 		</div>
-		<span class="ml-auto font-mono text-xs text-slate-600 dark:text-slate-300"
+		<div class="w-44">
+			<Select
+				bind:value={sortKey}
+				ariaLabel={m.connections_sort_by()}
+				options={[
+					{ value: 'name', label: m.connections_sort_name() },
+					{ value: 'type', label: m.connections_sort_type() },
+					{ value: 'newest', label: m.connections_sort_newest() }
+				]}
+			/>
+		</div>
+		<span class="ml-auto font-mono text-xs text-slate-600 dark:text-slate-300" role="status"
 			>{plural(filtered.length, m.connections_count_one, m.connections_count_other)}</span
 		>
 	</div>
@@ -437,11 +467,9 @@
 					<div class="flex items-center gap-2">
 						<KindIcon kind={connection.type} family={provider?.family} size={20} />
 						<div class="min-w-0 flex-1">
-							<button
-								type="button"
-								class="truncate text-left text-[13px] font-semibold hover:underline"
-								onclick={() => goto(resolve(`/connections/${connection.id}`))}
-								>{connection.name}</button
+							<a
+								class="block truncate text-left text-[13px] font-semibold hover:underline"
+								href={resolve(`/connections/${connection.id}`)}>{connection.name}</a
 							>
 							<div class="truncate font-mono text-[10px] text-slate-600 dark:text-slate-300">
 								{provider?.label ?? connection.type}{summary(connection)

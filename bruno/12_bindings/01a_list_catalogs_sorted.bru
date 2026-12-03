@@ -1,0 +1,36 @@
+meta {
+  name: List Catalogs Sorted
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{base_url}}/catalogs?sort=name&order=desc&limit=200
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 200
+  res.body: isArray
+}
+
+tests {
+  test("the whole list is ordered by name, descending", function () {
+    const names = res.body.map((item) => (item.name || "").toLowerCase());
+    for (let i = 1; i < names.length; i++) {
+      expect(names[i - 1] >= names[i]).to.equal(true);
+    }
+  });
+}
+
+docs {
+  sort (name, origin, provider, connection, metadata_synced_at, attention) and
+  order (asc, desc) apply to the whole filtered list before limit and offset,
+  so a page is a slice of one ordering. A missing value sorts last in either
+  direction; ties break by name and then id.
+}

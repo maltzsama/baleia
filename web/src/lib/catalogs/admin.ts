@@ -57,6 +57,8 @@ export async function listCatalogs(
 		provider_kind?: string;
 		attention?: boolean;
 		action?: string;
+		sort?: 'name' | 'origin' | 'provider' | 'connection' | 'metadata_synced_at' | 'attention';
+		order?: 'asc' | 'desc';
 		limit?: number;
 		offset?: number;
 	} = {}

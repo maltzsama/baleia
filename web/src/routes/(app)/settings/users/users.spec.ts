@@ -70,9 +70,13 @@ describe('users settings', () => {
 		expect(screen.queryByText('member')).toBeNull();
 		expect(screen.queryByText('suspended')).toBeNull();
 
+		// The column titles follow the language too.
+		expect(screen.getByRole('columnheader', { name: /Papel/ })).toBeTruthy();
+
 		setAppLocale('en');
 		expect(await screen.findByText('Member')).toBeTruthy();
 		expect(screen.getByText('Suspended')).toBeTruthy();
+		expect(screen.getByRole('columnheader', { name: /Role/ })).toBeTruthy();
 	});
 
 	// #1084: a failing list renders the catalog copy with a retry, never the

@@ -76,6 +76,7 @@
 			]}
 			rows={[{ id: '1', name: 'orders', status: 'active' }]}
 			rowKey={(row) => String(row.id)}
+			caption="Example table"
 		/>
 	</section>
 
