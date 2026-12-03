@@ -45,3 +45,9 @@ var RenameTrinoAccessMode = renameTrinoAccessMode
 
 // AddGlossaryUpdatedAt runs migration 28 for the upgrade test.
 var AddGlossaryUpdatedAt = addGlossaryUpdatedAt
+
+// MarkAPIKeysBeforeUsageTracking runs migration 29 for the upgrade test.
+var MarkAPIKeysBeforeUsageTracking = markAPIKeysBeforeUsageTracking
+
+// UsageTrackingBegan is the cutoff migration 29 uses.
+var UsageTrackingBegan = usageTrackingBegan

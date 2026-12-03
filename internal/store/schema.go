@@ -327,7 +327,38 @@ func AllMigrations() (*Registry, error) {
 			Name:    "add search glossary update time",
 			Up:      addGlossaryUpdatedAt,
 		},
+		Migration{
+			// Tells a key that was never used from one whose use before uses
+			// were recorded is unknown (#1275).
+			Version: 29,
+			Name:    "mark api keys from before usage tracking",
+			Up:      markAPIKeysBeforeUsageTracking,
+		},
 	)
+}
+
+// usageTrackingBegan is when API keys started recording their last use: the
+// day X-Api-Key authentication and api_keys.last_used_at arrived (#276). A key
+// created before it could have been used in ways nothing recorded.
+var usageTrackingBegan = time.Date(2026, time.October, 18, 0, 0, 0, 0, time.UTC)
+
+// markAPIKeysBeforeUsageTracking adds api_keys.usage_unknown and sets it on the
+// keys created before uses were recorded that have no recorded use. It is safe
+// to run again: the column is added once and the marking converges on the same
+// rows, because a key that has been used since no longer matches.
+func markAPIKeysBeforeUsageTracking(db *gorm.DB) error {
+	if !db.Migrator().HasColumn(&model.APIKey{}, "UsageUnknown") {
+		if err := db.Migrator().AddColumn(&model.APIKey{}, "UsageUnknown"); err != nil {
+			return fmt.Errorf("add api_keys.usage_unknown: %w", err)
+		}
+	}
+	err := db.Model(&model.APIKey{}).
+		Where("created_at < ? AND last_used_at IS NULL", usageTrackingBegan).
+		Update("usage_unknown", true).Error
+	if err != nil {
+		return fmt.Errorf("mark api keys from before usage tracking: %w", err)
+	}
+	return nil
 }
 
 // addGlossaryUpdatedAt adds the updated_at column to search_synonyms.

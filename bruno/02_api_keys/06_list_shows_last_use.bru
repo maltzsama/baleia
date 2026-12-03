@@ -1,0 +1,32 @@
+meta {
+  name: List API Keys Shows Last Use
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{base_url}}/api-keys
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("the key used a moment ago shows when", function () {
+    const key = res.body.find((k) => k.id === bru.getVar("api_key_id"));
+    expect(key).to.be.an("object");
+    expect(key.usage_tracked).to.equal(true);
+    expect(key.last_used_at).to.be.a("string");
+  });
+}
+
+docs {
+  The time is approximate: it is written at most once every 5 minutes.
+}

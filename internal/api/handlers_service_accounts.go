@@ -382,7 +382,8 @@ func (h *AuthHandlers) CreateServiceAccountToken(ctx context.Context, request Cr
 		Changes: map[string]audit.Change{"token": {To: key.Name}}})
 	pub := dbApiKeyToPublic(key)
 	return CreateServiceAccountToken201JSONResponse{
-		Id: pub.Id, Name: pub.Name, KeyPrefix: pub.KeyPrefix, ExpiresAt: pub.ExpiresAt, CreatedAt: pub.CreatedAt, Secret: secret,
+		Id: pub.Id, Name: pub.Name, KeyPrefix: pub.KeyPrefix, ExpiresAt: pub.ExpiresAt, CreatedAt: pub.CreatedAt,
+		UsageTracked: pub.UsageTracked, Secret: secret,
 	}, nil
 }
 

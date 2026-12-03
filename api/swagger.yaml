@@ -888,13 +888,30 @@ components:
     # ── API Keys ───────────────────────────────────────────────
     ApiKey:
       type: object
-      required: [id, name, key_prefix, created_at]
+      required: [id, name, key_prefix, created_at, usage_tracked]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         key_prefix: { type: string, example: "bal_abc..." }
         expires_at: { type: string, format: date-time, nullable: true }
         created_at: { type: string, format: date-time }
+        last_used_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: >
+            When a request last authenticated with this credential, to the
+            nearest few minutes: the time is written at most once every 5
+            minutes, so it is approximate and a use inside that window may not
+            show. Failed attempts are not recorded. Null with `usage_tracked`
+            true means it was never used; null with it false means nobody can
+            say.
+        usage_tracked:
+          type: boolean
+          description: >
+            False for a credential created before uses were recorded, that has
+            not been used since: its use before then is unknown, so a null
+            `last_used_at` does not mean "never used".
 
     ApiKeyCreated:
       allOf:

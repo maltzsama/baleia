@@ -53,6 +53,8 @@ type ApiKey struct {
 	Prefix      string      `json:"prefix"`
 	Scopes      []string    `json:"scopes"`
 	LastUsedAt  Timestamptz `json:"last_used_at"`
+	// UsageUnknown: from before uses were recorded and not seen since (#1275).
+	UsageUnknown bool `json:"usage_unknown"`
 }
 
 type AssistantConversation struct {
