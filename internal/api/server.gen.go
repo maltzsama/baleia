@@ -309,6 +309,9 @@ type ServerInterface interface {
 	// Add a row filter or column mask to one of the catalog's tables
 	// (POST /catalogs/{id}/data-policies)
 	CreateDataPolicy(w http.ResponseWriter, r *http.Request, id PathId)
+	// What publishing the catalog's draft would change (owner of its connection or an admin)
+	// (GET /catalogs/{id}/data-policies/changes)
+	GetCatalogDataPolicyChanges(w http.ResponseWriter, r *http.Request, id PathId)
 	// SECURITY DEFINER views over the catalog's policied tables, and whose policies they apply
 	// (GET /catalogs/{id}/data-policies/definer-views)
 	ListCatalogDefinerViews(w http.ResponseWriter, r *http.Request, id PathId)
@@ -342,9 +345,18 @@ type ServerInterface interface {
 	// Published revisions, newest first (global admin)
 	// (GET /data-policies/revisions)
 	ListDataPolicyRevisions(w http.ResponseWriter, r *http.Request, params ListDataPolicyRevisionsParams)
+	// What a revision published, by catalog (global admin)
+	// (GET /data-policies/revisions/{id})
+	GetDataPolicyRevision(w http.ResponseWriter, r *http.Request, id PathId)
+	// What a revision changes against another one, in every catalog (global admin)
+	// (GET /data-policies/revisions/{id}/changes)
+	CompareDataPolicyRevisions(w http.ResponseWriter, r *http.Request, id PathId, params CompareDataPolicyRevisionsParams)
 	// Publish an earlier revision's policies again with a fresh lease (global admin)
 	// (POST /data-policies/revisions/{id}/rollback)
 	RollbackDataPolicyRevision(w http.ResponseWriter, r *http.Request, id PathId)
+	// Every catalog and policy a rollback to the revision would change (global admin)
+	// (GET /data-policies/revisions/{id}/rollback-preview)
+	PreviewDataPolicyRollback(w http.ResponseWriter, r *http.Request, id PathId)
 	// The published revision and each engine's integration (global admin)
 	// (GET /data-policies/status)
 	GetDataPolicyStatus(w http.ResponseWriter, r *http.Request)
@@ -1464,6 +1476,12 @@ func (_ Unimplemented) CreateDataPolicy(w http.ResponseWriter, r *http.Request, 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// What publishing the catalog's draft would change (owner of its connection or an admin)
+// (GET /catalogs/{id}/data-policies/changes)
+func (_ Unimplemented) GetCatalogDataPolicyChanges(w http.ResponseWriter, r *http.Request, id PathId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // SECURITY DEFINER views over the catalog's policied tables, and whose policies they apply
 // (GET /catalogs/{id}/data-policies/definer-views)
 func (_ Unimplemented) ListCatalogDefinerViews(w http.ResponseWriter, r *http.Request, id PathId) {
@@ -1530,9 +1548,27 @@ func (_ Unimplemented) ListDataPolicyRevisions(w http.ResponseWriter, r *http.Re
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// What a revision published, by catalog (global admin)
+// (GET /data-policies/revisions/{id})
+func (_ Unimplemented) GetDataPolicyRevision(w http.ResponseWriter, r *http.Request, id PathId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// What a revision changes against another one, in every catalog (global admin)
+// (GET /data-policies/revisions/{id}/changes)
+func (_ Unimplemented) CompareDataPolicyRevisions(w http.ResponseWriter, r *http.Request, id PathId, params CompareDataPolicyRevisionsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Publish an earlier revision's policies again with a fresh lease (global admin)
 // (POST /data-policies/revisions/{id}/rollback)
 func (_ Unimplemented) RollbackDataPolicyRevision(w http.ResponseWriter, r *http.Request, id PathId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Every catalog and policy a rollback to the revision would change (global admin)
+// (GET /data-policies/revisions/{id}/rollback-preview)
+func (_ Unimplemented) PreviewDataPolicyRollback(w http.ResponseWriter, r *http.Request, id PathId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -5989,6 +6025,39 @@ func (siw *ServerInterfaceWrapper) CreateDataPolicy(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// GetCatalogDataPolicyChanges operation middleware
+func (siw *ServerInterfaceWrapper) GetCatalogDataPolicyChanges(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCatalogDataPolicyChanges(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListCatalogDefinerViews operation middleware
 func (siw *ServerInterfaceWrapper) ListCatalogDefinerViews(w http.ResponseWriter, r *http.Request) {
 
@@ -6348,6 +6417,83 @@ func (siw *ServerInterfaceWrapper) ListDataPolicyRevisions(w http.ResponseWriter
 	handler.ServeHTTP(w, r)
 }
 
+// GetDataPolicyRevision operation middleware
+func (siw *ServerInterfaceWrapper) GetDataPolicyRevision(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetDataPolicyRevision(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CompareDataPolicyRevisions operation middleware
+func (siw *ServerInterfaceWrapper) CompareDataPolicyRevisions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CompareDataPolicyRevisionsParams
+
+	// ------------- Optional query parameter "against" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "against", r.URL.Query(), &params.Against)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "against", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CompareDataPolicyRevisions(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // RollbackDataPolicyRevision operation middleware
 func (siw *ServerInterfaceWrapper) RollbackDataPolicyRevision(w http.ResponseWriter, r *http.Request) {
 
@@ -6372,6 +6518,39 @@ func (siw *ServerInterfaceWrapper) RollbackDataPolicyRevision(w http.ResponseWri
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RollbackDataPolicyRevision(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PreviewDataPolicyRollback operation middleware
+func (siw *ServerInterfaceWrapper) PreviewDataPolicyRollback(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewDataPolicyRollback(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -14230,6 +14409,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/catalogs/{id}/data-policies", wrapper.CreateDataPolicy)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/catalogs/{id}/data-policies/changes", wrapper.GetCatalogDataPolicyChanges)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/catalogs/{id}/data-policies/definer-views", wrapper.ListCatalogDefinerViews)
 	})
 	r.Group(func(r chi.Router) {
@@ -14263,7 +14445,16 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/data-policies/revisions", wrapper.ListDataPolicyRevisions)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/data-policies/revisions/{id}", wrapper.GetDataPolicyRevision)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/data-policies/revisions/{id}/changes", wrapper.CompareDataPolicyRevisions)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/data-policies/revisions/{id}/rollback", wrapper.RollbackDataPolicyRevision)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/data-policies/revisions/{id}/rollback-preview", wrapper.PreviewDataPolicyRollback)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/data-policies/status", wrapper.GetDataPolicyStatus)
@@ -18994,6 +19185,70 @@ func (response CreateDataPolicy422JSONResponse) VisitCreateDataPolicyResponse(w 
 	return json.NewEncoder(w).Encode(response)
 }
 
+type GetCatalogDataPolicyChangesRequestObject struct {
+	Id PathId `json:"id"`
+}
+
+type GetCatalogDataPolicyChangesResponseObject interface {
+	VisitGetCatalogDataPolicyChangesResponse(w http.ResponseWriter) error
+}
+
+type GetCatalogDataPolicyChanges200JSONResponse DataPolicyChanges
+
+func (response GetCatalogDataPolicyChanges200JSONResponse) VisitGetCatalogDataPolicyChangesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetCatalogDataPolicyChanges401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetCatalogDataPolicyChanges401JSONResponse) VisitGetCatalogDataPolicyChangesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetCatalogDataPolicyChanges403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetCatalogDataPolicyChanges403JSONResponse) VisitGetCatalogDataPolicyChangesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetCatalogDataPolicyChanges404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetCatalogDataPolicyChanges404JSONResponse) VisitGetCatalogDataPolicyChangesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetCatalogDataPolicyChanges409JSONResponse struct{ ConflictJSONResponse }
+
+func (response GetCatalogDataPolicyChanges409JSONResponse) VisitGetCatalogDataPolicyChangesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetCatalogDataPolicyChanges422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response GetCatalogDataPolicyChanges422JSONResponse) VisitGetCatalogDataPolicyChangesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type ListCatalogDefinerViewsRequestObject struct {
 	Id PathId `json:"id"`
 }
@@ -19048,7 +19303,8 @@ func (response ListCatalogDefinerViews503JSONResponse) VisitListCatalogDefinerVi
 }
 
 type PublishCatalogDataPoliciesRequestObject struct {
-	Id PathId `json:"id"`
+	Id   PathId `json:"id"`
+	Body *PublishCatalogDataPoliciesJSONRequestBody
 }
 
 type PublishCatalogDataPoliciesResponseObject interface {
@@ -19505,8 +19761,98 @@ func (response ListDataPolicyRevisions403JSONResponse) VisitListDataPolicyRevisi
 	return json.NewEncoder(w).Encode(response)
 }
 
-type RollbackDataPolicyRevisionRequestObject struct {
+type GetDataPolicyRevisionRequestObject struct {
 	Id PathId `json:"id"`
+}
+
+type GetDataPolicyRevisionResponseObject interface {
+	VisitGetDataPolicyRevisionResponse(w http.ResponseWriter) error
+}
+
+type GetDataPolicyRevision200JSONResponse DataPolicyRevisionDetail
+
+func (response GetDataPolicyRevision200JSONResponse) VisitGetDataPolicyRevisionResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetDataPolicyRevision401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetDataPolicyRevision401JSONResponse) VisitGetDataPolicyRevisionResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetDataPolicyRevision403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetDataPolicyRevision403JSONResponse) VisitGetDataPolicyRevisionResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetDataPolicyRevision404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetDataPolicyRevision404JSONResponse) VisitGetDataPolicyRevisionResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CompareDataPolicyRevisionsRequestObject struct {
+	Id     PathId `json:"id"`
+	Params CompareDataPolicyRevisionsParams
+}
+
+type CompareDataPolicyRevisionsResponseObject interface {
+	VisitCompareDataPolicyRevisionsResponse(w http.ResponseWriter) error
+}
+
+type CompareDataPolicyRevisions200JSONResponse DataPolicyChanges
+
+func (response CompareDataPolicyRevisions200JSONResponse) VisitCompareDataPolicyRevisionsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CompareDataPolicyRevisions401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response CompareDataPolicyRevisions401JSONResponse) VisitCompareDataPolicyRevisionsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CompareDataPolicyRevisions403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CompareDataPolicyRevisions403JSONResponse) VisitCompareDataPolicyRevisionsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CompareDataPolicyRevisions404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response CompareDataPolicyRevisions404JSONResponse) VisitCompareDataPolicyRevisionsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type RollbackDataPolicyRevisionRequestObject struct {
+	Id   PathId `json:"id"`
+	Body *RollbackDataPolicyRevisionJSONRequestBody
 }
 
 type RollbackDataPolicyRevisionResponseObject interface {
@@ -19572,6 +19918,70 @@ type RollbackDataPolicyRevision503JSONResponse struct{ ServiceUnavailableJSONRes
 func (response RollbackDataPolicyRevision503JSONResponse) VisitRollbackDataPolicyRevisionResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(503)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewDataPolicyRollbackRequestObject struct {
+	Id PathId `json:"id"`
+}
+
+type PreviewDataPolicyRollbackResponseObject interface {
+	VisitPreviewDataPolicyRollbackResponse(w http.ResponseWriter) error
+}
+
+type PreviewDataPolicyRollback200JSONResponse DataPolicyChanges
+
+func (response PreviewDataPolicyRollback200JSONResponse) VisitPreviewDataPolicyRollbackResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewDataPolicyRollback401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response PreviewDataPolicyRollback401JSONResponse) VisitPreviewDataPolicyRollbackResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewDataPolicyRollback403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response PreviewDataPolicyRollback403JSONResponse) VisitPreviewDataPolicyRollbackResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewDataPolicyRollback404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response PreviewDataPolicyRollback404JSONResponse) VisitPreviewDataPolicyRollbackResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewDataPolicyRollback409JSONResponse struct{ ConflictJSONResponse }
+
+func (response PreviewDataPolicyRollback409JSONResponse) VisitPreviewDataPolicyRollbackResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewDataPolicyRollback422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response PreviewDataPolicyRollback422JSONResponse) VisitPreviewDataPolicyRollbackResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -27861,6 +28271,9 @@ type StrictServerInterface interface {
 	// Add a row filter or column mask to one of the catalog's tables
 	// (POST /catalogs/{id}/data-policies)
 	CreateDataPolicy(ctx context.Context, request CreateDataPolicyRequestObject) (CreateDataPolicyResponseObject, error)
+	// What publishing the catalog's draft would change (owner of its connection or an admin)
+	// (GET /catalogs/{id}/data-policies/changes)
+	GetCatalogDataPolicyChanges(ctx context.Context, request GetCatalogDataPolicyChangesRequestObject) (GetCatalogDataPolicyChangesResponseObject, error)
 	// SECURITY DEFINER views over the catalog's policied tables, and whose policies they apply
 	// (GET /catalogs/{id}/data-policies/definer-views)
 	ListCatalogDefinerViews(ctx context.Context, request ListCatalogDefinerViewsRequestObject) (ListCatalogDefinerViewsResponseObject, error)
@@ -27894,9 +28307,18 @@ type StrictServerInterface interface {
 	// Published revisions, newest first (global admin)
 	// (GET /data-policies/revisions)
 	ListDataPolicyRevisions(ctx context.Context, request ListDataPolicyRevisionsRequestObject) (ListDataPolicyRevisionsResponseObject, error)
+	// What a revision published, by catalog (global admin)
+	// (GET /data-policies/revisions/{id})
+	GetDataPolicyRevision(ctx context.Context, request GetDataPolicyRevisionRequestObject) (GetDataPolicyRevisionResponseObject, error)
+	// What a revision changes against another one, in every catalog (global admin)
+	// (GET /data-policies/revisions/{id}/changes)
+	CompareDataPolicyRevisions(ctx context.Context, request CompareDataPolicyRevisionsRequestObject) (CompareDataPolicyRevisionsResponseObject, error)
 	// Publish an earlier revision's policies again with a fresh lease (global admin)
 	// (POST /data-policies/revisions/{id}/rollback)
 	RollbackDataPolicyRevision(ctx context.Context, request RollbackDataPolicyRevisionRequestObject) (RollbackDataPolicyRevisionResponseObject, error)
+	// Every catalog and policy a rollback to the revision would change (global admin)
+	// (GET /data-policies/revisions/{id}/rollback-preview)
+	PreviewDataPolicyRollback(ctx context.Context, request PreviewDataPolicyRollbackRequestObject) (PreviewDataPolicyRollbackResponseObject, error)
 	// The published revision and each engine's integration (global admin)
 	// (GET /data-policies/status)
 	GetDataPolicyStatus(ctx context.Context, request GetDataPolicyStatusRequestObject) (GetDataPolicyStatusResponseObject, error)
@@ -31167,6 +31589,32 @@ func (sh *strictHandler) CreateDataPolicy(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// GetCatalogDataPolicyChanges operation middleware
+func (sh *strictHandler) GetCatalogDataPolicyChanges(w http.ResponseWriter, r *http.Request, id PathId) {
+	var request GetCatalogDataPolicyChangesRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetCatalogDataPolicyChanges(ctx, request.(GetCatalogDataPolicyChangesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCatalogDataPolicyChanges")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCatalogDataPolicyChangesResponseObject); ok {
+		if err := validResponse.VisitGetCatalogDataPolicyChangesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListCatalogDefinerViews operation middleware
 func (sh *strictHandler) ListCatalogDefinerViews(w http.ResponseWriter, r *http.Request, id PathId) {
 	var request ListCatalogDefinerViewsRequestObject
@@ -31198,6 +31646,13 @@ func (sh *strictHandler) PublishCatalogDataPolicies(w http.ResponseWriter, r *ht
 	var request PublishCatalogDataPoliciesRequestObject
 
 	request.Id = id
+
+	var body PublishCatalogDataPoliciesJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.PublishCatalogDataPolicies(ctx, request.(PublishCatalogDataPoliciesRequestObject))
@@ -31471,11 +31926,71 @@ func (sh *strictHandler) ListDataPolicyRevisions(w http.ResponseWriter, r *http.
 	}
 }
 
+// GetDataPolicyRevision operation middleware
+func (sh *strictHandler) GetDataPolicyRevision(w http.ResponseWriter, r *http.Request, id PathId) {
+	var request GetDataPolicyRevisionRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetDataPolicyRevision(ctx, request.(GetDataPolicyRevisionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetDataPolicyRevision")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetDataPolicyRevisionResponseObject); ok {
+		if err := validResponse.VisitGetDataPolicyRevisionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CompareDataPolicyRevisions operation middleware
+func (sh *strictHandler) CompareDataPolicyRevisions(w http.ResponseWriter, r *http.Request, id PathId, params CompareDataPolicyRevisionsParams) {
+	var request CompareDataPolicyRevisionsRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CompareDataPolicyRevisions(ctx, request.(CompareDataPolicyRevisionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CompareDataPolicyRevisions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CompareDataPolicyRevisionsResponseObject); ok {
+		if err := validResponse.VisitCompareDataPolicyRevisionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // RollbackDataPolicyRevision operation middleware
 func (sh *strictHandler) RollbackDataPolicyRevision(w http.ResponseWriter, r *http.Request, id PathId) {
 	var request RollbackDataPolicyRevisionRequestObject
 
 	request.Id = id
+
+	var body RollbackDataPolicyRevisionJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.RollbackDataPolicyRevision(ctx, request.(RollbackDataPolicyRevisionRequestObject))
@@ -31490,6 +32005,32 @@ func (sh *strictHandler) RollbackDataPolicyRevision(w http.ResponseWriter, r *ht
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RollbackDataPolicyRevisionResponseObject); ok {
 		if err := validResponse.VisitRollbackDataPolicyRevisionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PreviewDataPolicyRollback operation middleware
+func (sh *strictHandler) PreviewDataPolicyRollback(w http.ResponseWriter, r *http.Request, id PathId) {
+	var request PreviewDataPolicyRollbackRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PreviewDataPolicyRollback(ctx, request.(PreviewDataPolicyRollbackRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewDataPolicyRollback")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreviewDataPolicyRollbackResponseObject); ok {
+		if err := validResponse.VisitPreviewDataPolicyRollbackResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

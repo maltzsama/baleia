@@ -459,6 +459,21 @@ const (
 	DataPolicyAllowedActionUpdate DataPolicyAllowedAction = "update"
 )
 
+// Defines values for DataPolicyChangeField.
+const (
+	DataPolicyChangeFieldExpression DataPolicyChangeField = "expression"
+	DataPolicyChangeFieldMode       DataPolicyChangeField = "mode"
+	DataPolicyChangeFieldPriority   DataPolicyChangeField = "priority"
+	DataPolicyChangeFieldSubjects   DataPolicyChangeField = "subjects"
+)
+
+// Defines values for DataPolicyChangeKind.
+const (
+	DataPolicyChangeKindAdded   DataPolicyChangeKind = "added"
+	DataPolicyChangeKindChanged DataPolicyChangeKind = "changed"
+	DataPolicyChangeKindRemoved DataPolicyChangeKind = "removed"
+)
+
 // Defines values for DataPolicyEngineStateHealth.
 const (
 	DataPolicyHealthDisabled  DataPolicyEngineStateHealth = "disabled"
@@ -2968,6 +2983,47 @@ type DataPolicy struct {
 // DataPolicyAllowedAction defines model for DataPolicyAllowedAction.
 type DataPolicyAllowedAction string
 
+// DataPolicyCatalogChanges defines model for DataPolicyCatalogChanges.
+type DataPolicyCatalogChanges struct {
+	CatalogId openapi_types.UUID `json:"catalog_id"`
+
+	// CatalogName Null when the catalog no longer exists
+	CatalogName *string `json:"catalog_name"`
+
+	// NamesFrom The catalog's names on the enforcing engines before; empty unless they differ
+	NamesFrom []string           `json:"names_from"`
+	NamesTo   []string           `json:"names_to"`
+	Policies  []DataPolicyChange `json:"policies"`
+}
+
+// DataPolicyChange defines model for DataPolicyChange.
+type DataPolicyChange struct {
+	// After Absent when removed
+	After *DataPolicyPublished `json:"after"`
+
+	// Before Absent when added
+	Before *DataPolicyPublished `json:"before"`
+	Change DataPolicyChangeKind `json:"change"`
+
+	// Fields What a changed policy differs in
+	Fields []DataPolicyChangeField `json:"fields"`
+}
+
+// DataPolicyChangeField defines model for DataPolicyChangeField.
+type DataPolicyChangeField string
+
+// DataPolicyChangeKind defines model for DataPolicyChangeKind.
+type DataPolicyChangeKind string
+
+// DataPolicyChanges defines model for DataPolicyChanges.
+type DataPolicyChanges struct {
+	// Catalogs Only the catalogs that change
+	Catalogs []DataPolicyCatalogChanges `json:"catalogs"`
+
+	// Review Names this change; send it back to publish or roll back exactly it
+	Review string `json:"review"`
+}
+
 // DataPolicyDefinerView defines model for DataPolicyDefinerView.
 type DataPolicyDefinerView struct {
 	// Owner The identity it runs as: whose policies apply
@@ -3023,6 +3079,24 @@ type DataPolicyProblem struct {
 // DataPolicyProblemCode defines model for DataPolicyProblem.Code.
 type DataPolicyProblemCode string
 
+// DataPolicyPublished A policy as a revision holds it: the compiled expression that is enforced
+type DataPolicyPublished struct {
+	// Column A mask's column
+	Column     *string        `json:"column"`
+	Expression string         `json:"expression"`
+	Kind       DataPolicyKind `json:"kind"`
+
+	// Mode A row filter's mode
+	Mode *DataPolicyMode `json:"mode"`
+	Name string          `json:"name"`
+
+	// Priority A mask's priority
+	Priority *int32              `json:"priority"`
+	Schema   string              `json:"schema"`
+	Subjects []DataPolicySubject `json:"subjects"`
+	Table    string              `json:"table"`
+}
+
 // DataPolicyRefusal defines model for DataPolicyRefusal.
 type DataPolicyRefusal struct {
 	Code    ErrorCode `json:"code"`
@@ -3051,6 +3125,22 @@ type DataPolicyRevision struct {
 
 	// SourceId The revision a re-issue or rollback copies
 	SourceId *openapi_types.UUID `json:"source_id"`
+}
+
+// DataPolicyRevisionCatalog defines model for DataPolicyRevisionCatalog.
+type DataPolicyRevisionCatalog struct {
+	CatalogId openapi_types.UUID `json:"catalog_id"`
+
+	// CatalogName Null when the catalog no longer exists
+	CatalogName *string               `json:"catalog_name"`
+	Names       []string              `json:"names"`
+	Policies    []DataPolicyPublished `json:"policies"`
+}
+
+// DataPolicyRevisionDetail defines model for DataPolicyRevisionDetail.
+type DataPolicyRevisionDetail struct {
+	Catalogs []DataPolicyRevisionCatalog `json:"catalogs"`
+	Revision DataPolicyRevision          `json:"revision"`
 }
 
 // DataPolicyRevisionReason defines model for DataPolicyRevisionReason.
@@ -4804,6 +4894,12 @@ type RetrieverRefreshHistoryRefreshType string
 // RetrieverRefreshHistoryStatus defines model for RetrieverRefreshHistory.Status.
 type RetrieverRefreshHistoryStatus string
 
+// ReviewedDataPolicyChanges defines model for ReviewedDataPolicyChanges.
+type ReviewedDataPolicyChanges struct {
+	// Review The `review` of the changes that were read
+	Review string `json:"review"`
+}
+
 // SavedQuery defines model for SavedQuery.
 type SavedQuery struct {
 	CreatedAt time.Time           `json:"created_at"`
@@ -6334,6 +6430,12 @@ type ListDataPolicyRevisionsParams struct {
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// CompareDataPolicyRevisionsParams defines parameters for CompareDataPolicyRevisions.
+type CompareDataPolicyRevisionsParams struct {
+	// Against The revision to compare with; the published one when omitted
+	Against *openapi_types.UUID `form:"against,omitempty" json:"against,omitempty"`
+}
+
 // GetDialectParams defines parameters for GetDialect.
 type GetDialectParams struct {
 	IfNoneMatch *string `json:"If-None-Match,omitempty"`
@@ -6819,6 +6921,9 @@ type CreateCatalogBindingJSONRequestBody = CreateBindingRequest
 // CreateDataPolicyJSONRequestBody defines body for CreateDataPolicy for application/json ContentType.
 type CreateDataPolicyJSONRequestBody = CreateDataPolicyRequest
 
+// PublishCatalogDataPoliciesJSONRequestBody defines body for PublishCatalogDataPolicies for application/json ContentType.
+type PublishCatalogDataPoliciesJSONRequestBody = ReviewedDataPolicyChanges
+
 // CreateCatalogJSONRequestBody defines body for CreateCatalog for application/json ContentType.
 type CreateCatalogJSONRequestBody = CreateCatalogRequest
 
@@ -6827,6 +6932,9 @@ type UpdateCatalogJSONRequestBody = UpdateCatalogRequest
 
 // PreviewCronJSONRequestBody defines body for PreviewCron for application/json ContentType.
 type PreviewCronJSONRequestBody = CronPreviewRequest
+
+// RollbackDataPolicyRevisionJSONRequestBody defines body for RollbackDataPolicyRevision for application/json ContentType.
+type RollbackDataPolicyRevisionJSONRequestBody = ReviewedDataPolicyChanges
 
 // UpdateDataPolicyJSONRequestBody defines body for UpdateDataPolicy for application/json ContentType.
 type UpdateDataPolicyJSONRequestBody = UpdateDataPolicyRequest

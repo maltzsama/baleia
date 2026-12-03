@@ -5,6 +5,8 @@ import { http, server } from '../../../test/server';
 import {
 	makeCatalog,
 	makeDataPolicy,
+	makeDataPolicyChanges,
+	makeDataPolicyPublished,
 	makeDataPolicyStatus,
 	makeMe,
 	makeMetadataCatalog,
@@ -103,8 +105,50 @@ function directory() {
 	];
 }
 
+// What publishing would change: a mask edited, a row filter added and one removed.
+const draftChanges = () =>
+	makeDataPolicyChanges([
+		{
+			change: 'changed',
+			before: makeDataPolicyPublished({
+				kind: 'column_mask',
+				column: 'email',
+				mode: null,
+				priority: 5,
+				name: 'email-mask',
+				subjects: [{ everyone: true }],
+				expression: "'***'"
+			}),
+			after: makeDataPolicyPublished({
+				kind: 'column_mask',
+				column: 'email',
+				mode: null,
+				priority: 5,
+				name: 'email-mask',
+				subjects: [{ everyone: true }, { user: ada }],
+				expression: "'###'"
+			}),
+			fields: ['subjects', 'expression']
+		},
+		{
+			change: 'added',
+			after: makeDataPolicyPublished({ name: 'br-only', expression: "country = 'BR'" }),
+			fields: []
+		},
+		{
+			change: 'removed',
+			before: makeDataPolicyPublished({ name: 'old-filter', expression: 'false' }),
+			fields: []
+		}
+	]);
+
 function mockCatalog(
-	options: { actions?: CatalogAction; draft?: boolean; enabled?: boolean } = {}
+	options: {
+		actions?: CatalogAction;
+		draft?: boolean;
+		enabled?: boolean;
+		changes?: ReturnType<typeof makeDataPolicyChanges>;
+	} = {}
 ) {
 	server.use(
 		...directory(),
@@ -116,6 +160,9 @@ function mockCatalog(
 				draft: options.draft ?? true,
 				policies: options.enabled === false ? [] : [filter, mask]
 			})
+		),
+		http.get('/catalogs/{id}/data-policies/changes', ({ response }) =>
+			response(200).json(options.changes ?? draftChanges())
 		),
 		http.get('/catalogs/{id}/data-policies/definer-views', ({ response }) =>
 			response(200).json([
@@ -361,6 +408,7 @@ describe('governance by object', () => {
 		renderPage(GovernancePage, { me: admin() });
 		await fireEvent.click(await screen.findByRole('button', { name: 'Publish' }));
 		const dialog = await screen.findByRole('dialog', { name: 'Publish the policies of governed' });
+		await within(dialog).findByText(/1 added · 1 changed · 1 removed/);
 		await fireEvent.click(within(dialog).getByRole('button', { name: 'Publish' }));
 
 		const refused = await screen.findByRole('region', { name: 'The publish was refused' });
@@ -452,6 +500,163 @@ describe('governance by object', () => {
 
 		await fireEvent.input(name, { target: { value: 'eu-only' } });
 		await waitFor(() => expect(name.getAttribute('aria-invalid')).toBeNull());
+	});
+
+	// #1263: the changes are read before they are published, and the publish
+	// makes the ones that were read.
+	describe('reviewing a publish', () => {
+		async function openPublish() {
+			renderPage(GovernancePage, { me: admin() });
+			await fireEvent.click(await screen.findByRole('button', { name: 'Publish' }));
+			return within(
+				await screen.findByRole('dialog', { name: 'Publish the policies of governed' })
+			);
+		}
+		const counts = /1 added · 1 changed · 1 removed/;
+
+		it('lists what is added, changed and removed, with both sides of a change', async () => {
+			mockCatalog();
+			const dialog = await openPublish();
+			await dialog.findByText(counts);
+			const text = dialog
+				.getAllByRole('listitem')
+				.filter((li) => li.querySelector('dl, .rounded-full'))
+				.map((li) => li.textContent ?? '');
+			expect(text.some((t) => t.includes('Changed') && t.includes('email-mask'))).toBe(true);
+			expect(text.some((t) => t.includes('Added') && t.includes('br-only'))).toBe(true);
+			expect(text.some((t) => t.includes('Removed') && t.includes('old-filter'))).toBe(true);
+			// A change names what differs, not a blob.
+			expect(dialog.getByText('Now applies to: User Ada Lovelace')).toBeTruthy();
+			expect(dialog.getByRole('region', { name: 'Expression: Before' }).textContent).toBe("'***'");
+			expect(dialog.getByRole('region', { name: 'Expression: After' }).textContent).toBe("'###'");
+		});
+
+		it('publishes the changes that were read, and not before they load', async () => {
+			mockCatalog();
+			const published = vi.fn();
+			let release: () => void = () => {};
+			const gate = new Promise<void>((resolve) => (release = resolve));
+			server.use(
+				http.get('/catalogs/{id}/data-policies/changes', async () => {
+					await gate;
+					return HttpResponse.json(draftChanges());
+				}),
+				http.post('/catalogs/{id}/data-policies/publish', async ({ request }) => {
+					published(await request.json());
+					return HttpResponse.json(
+						{
+							id: '00000000-0000-0000-0000-0000000000f9',
+							number: 3,
+							reason: 'publish',
+							digest: 'abc',
+							not_after: '2026-01-02T00:00:00Z',
+							created_at: '2026-01-01T00:00:00Z',
+							published: true
+						},
+						{ status: 201 }
+					);
+				})
+			);
+			const dialog = await openPublish();
+			const publish = dialog.getByRole('button', { name: 'Publish' }) as HTMLButtonElement;
+			expect(publish.disabled).toBe(true);
+			release();
+			await dialog.findByText(counts);
+			await waitFor(() => expect(publish.disabled).toBe(false));
+			await fireEvent.click(publish);
+			await waitFor(() => expect(published).toHaveBeenCalledWith({ review: 'review-1' }));
+		});
+
+		it('reads the changes again when the draft changed during the review', async () => {
+			mockCatalog();
+			let reads = 0;
+			server.use(
+				http.get('/catalogs/{id}/data-policies/changes', () => {
+					reads++;
+					return HttpResponse.json(
+						reads === 1 ? draftChanges() : { ...draftChanges(), review: 'review-2' }
+					);
+				}),
+				http.post('/catalogs/{id}/data-policies/publish', () =>
+					HttpResponse.json({ code: 'concurrent_change', message: 'changed' }, { status: 409 })
+				)
+			);
+			const dialog = await openPublish();
+			await dialog.findByText(counts);
+			await fireEvent.click(dialog.getByRole('button', { name: 'Publish' }));
+
+			expect(await dialog.findByText(/were not the ones you reviewed/)).toBeTruthy();
+			await waitFor(() => expect(reads).toBe(2));
+			await dialog.findByText(counts);
+			expect((dialog.getByRole('button', { name: 'Publish' }) as HTMLButtonElement).disabled).toBe(
+				false
+			);
+		});
+
+		it('keeps Publish locked when the changes cannot be read, and retries', async () => {
+			mockCatalog();
+			let fail = true;
+			server.use(
+				http.get('/catalogs/{id}/data-policies/changes', () =>
+					fail
+						? HttpResponse.json({ code: 'internal', message: 'boom' }, { status: 500 })
+						: HttpResponse.json(draftChanges())
+				)
+			);
+			const dialog = await openPublish();
+			expect(await dialog.findByText(/You cannot confirm what you have not read/)).toBeTruthy();
+			expect((dialog.getByRole('button', { name: 'Publish' }) as HTMLButtonElement).disabled).toBe(
+				true
+			);
+			fail = false;
+			await fireEvent.click(dialog.getByRole('button', { name: 'Try again' }));
+			await dialog.findByText(counts);
+			expect((dialog.getByRole('button', { name: 'Publish' }) as HTMLButtonElement).disabled).toBe(
+				false
+			);
+		});
+
+		it('shows a change between two people who share a name', async () => {
+			const first = '00000000-0000-0000-0000-0000000000a1';
+			const second = '00000000-0000-0000-0000-0000000000b2';
+			mockCatalog({
+				changes: makeDataPolicyChanges([
+					{
+						change: 'changed',
+						before: makeDataPolicyPublished({ subjects: [{ user: first }] }),
+						after: makeDataPolicyPublished({ subjects: [{ user: second }] }),
+						fields: ['subjects']
+					}
+				])
+			});
+			const person = (id: string) => ({
+				id,
+				name: 'Alex Twin',
+				email: `${id.slice(-2)}@example.com`,
+				role: 'member' as const,
+				auth_provider: 'local' as const,
+				kind: 'human' as const,
+				status: 'active' as const,
+				created_at: '2026-01-01T00:00:00Z'
+			});
+			server.use(
+				http.get('/users', ({ response }) =>
+					response(200).json({
+						data: [person(first), person(second)],
+						pagination: { page: 1, per_page: 100, total: 2, total_pages: 1 }
+					})
+				)
+			);
+			const dialog = await openPublish();
+			expect(await dialog.findByText(/Now applies to: User Alex Twin \(000000b2\)/)).toBeTruthy();
+			expect(dialog.getByText(/No longer applies to: User Alex Twin \(000000a1\)/)).toBeTruthy();
+		});
+
+		it('says so when nothing changes', async () => {
+			mockCatalog({ changes: makeDataPolicyChanges([]) });
+			const dialog = await openPublish();
+			expect(await dialog.findByText('No policy changes.')).toBeTruthy();
+		});
 	});
 
 	// #1262: names come from the stored metadata, and stay free text.
