@@ -445,6 +445,9 @@ describe('governance by object', () => {
 		expect(form.getAllByRole('alert').some((alert) => alert.textContent === format)).toBe(true);
 		expect(form.getByText('A policy needs at least one subject.')).toBeTruthy();
 		expect(form.getByLabelText('Expression').getAttribute('aria-invalid')).toBe('true');
+		// The editor's error is read with it.
+		const described = form.getByLabelText('Expression').getAttribute('aria-describedby');
+		expect(described && document.getElementById(described)?.textContent).toBeTruthy();
 		expect(created).not.toHaveBeenCalled();
 
 		await fireEvent.input(name, { target: { value: 'eu-only' } });
@@ -578,6 +581,21 @@ describe('governance by object', () => {
 			await waitFor(() => expect(template.value).toBe('custom'));
 			await fireEvent.input(form.getByLabelText('Column'), { target: { value: 'email' } });
 			expect(textOf(expression)).toBe('upper("phone")');
+		});
+
+		it('says when a table or column read fails after the schemas loaded', async () => {
+			const form = await openEditor();
+			server.use(
+				http.get('/workspaces/{id}/metadata/catalogs/{catalog_id}/tables', () =>
+					HttpResponse.json({ code: 'internal', message: 'boom' }, { status: 500 })
+				)
+			);
+			const schema = form.getByLabelText('Schema') as HTMLInputElement;
+			await waitFor(() => expect(names(schema)).toEqual(['hr', 'sales']));
+			await fireEvent.input(schema, { target: { value: 'hr' } });
+			expect(await form.findByText(/Could not load suggestions/)).toBeTruthy();
+			await fireEvent.input(form.getByLabelText('Table'), { target: { value: 'anything' } });
+			expect((form.getByLabelText('Table') as HTMLInputElement).value).toBe('anything');
 		});
 
 		it('types the names by hand, and says so, when no workspace shows the catalog', async () => {

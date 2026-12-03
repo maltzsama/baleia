@@ -13,8 +13,8 @@ import {
 	type MetadataColumn
 } from '$lib/metadata/client';
 
-/** Workspaces tried, in the order given, before giving up on suggestions. */
-const MAX_WORKSPACES = 10;
+/** Workspaces asked at once while looking for one that grants the catalog. */
+const WORKSPACE_BATCH = 5;
 /** Tables listed for one schema; a larger schema is typed, not scrolled. */
 const MAX_TABLES = 2000;
 const TABLE_PAGE = 500;
@@ -22,18 +22,29 @@ const TABLE_PAGE = 500;
 export type SuggestedTable = { id: string; name: string };
 export type SuggestedColumn = { name: string; type: string };
 
-/** The first workspace that grants the catalog, or null when none does. */
+/**
+ * A workspace that grants the catalog, or null when none of them does. Every
+ * workspace given is asked, a few at a time, so "none" is never a cut-off.
+ */
 export async function findMetadataWorkspace(
 	catalogId: string,
 	workspaceIds: readonly string[]
 ): Promise<string | null> {
-	for (const id of workspaceIds.slice(0, MAX_WORKSPACES)) {
-		try {
-			const catalogs = await loadCatalogs(id);
-			if (catalogs.some((catalog) => catalog.id === catalogId)) return id;
-		} catch {
-			// A workspace that cannot be read is skipped, not fatal.
-		}
+	for (let i = 0; i < workspaceIds.length; i += WORKSPACE_BATCH) {
+		const batch = workspaceIds.slice(i, i + WORKSPACE_BATCH);
+		const found = await Promise.all(
+			batch.map(async (id) => {
+				try {
+					const catalogs = await loadCatalogs(id);
+					return catalogs.some((catalog) => catalog.id === catalogId) ? id : null;
+				} catch {
+					// A workspace that cannot be read is skipped, not fatal.
+					return null;
+				}
+			})
+		);
+		const hit = found.find((id) => id !== null);
+		if (hit) return hit;
 	}
 	return null;
 }
@@ -51,12 +62,12 @@ export async function loadSchemaNames(workspaceId: string, catalogId: string): P
 		.sort((a, b) => a.localeCompare(b));
 }
 
-/** Every table of a schema, by name. */
+/** The tables of a schema, by name; `complete` is false past the suggestion limit. */
 export async function loadTableNames(
 	workspaceId: string,
 	catalogId: string,
 	schema: string
-): Promise<SuggestedTable[]> {
+): Promise<{ tables: SuggestedTable[]; complete: boolean }> {
 	const out: SuggestedTable[] = [];
 	let cursor: string | undefined;
 	do {
@@ -64,7 +75,7 @@ export async function loadTableNames(
 		for (const item of page.items) out.push({ id: item.id, name: item.name });
 		cursor = page.next_cursor ?? undefined;
 	} while (cursor && out.length < MAX_TABLES);
-	return out;
+	return { tables: out, complete: !cursor };
 }
 
 /** A table's columns with the types the engine shows them as. */

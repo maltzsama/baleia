@@ -103,6 +103,10 @@
 	let schemaNames = $state.raw<string[]>([]);
 	let tables = $state.raw<SuggestedTable[] | null>(null);
 	let columns = $state.raw<SuggestedColumn[] | null>(null);
+	// More tables than the suggestions list: an unlisted name is not known absent.
+	let tablesComplete = $state(true);
+	// A table or column read failed after the schemas loaded.
+	let detailFailed = $state(false);
 	const tablesRun = createLatest();
 	const columnsRun = createLatest();
 
@@ -140,13 +144,19 @@
 		const known = metaState === 'ready' && schemaNames.includes(name);
 		const current = tablesRun.begin();
 		tables = null;
+		tablesComplete = true;
+		detailFailed = false;
 		if (!known) return;
 		void loadTableNames(metaWorkspace, catalogId, name)
 			.then((list) => {
-				if (current()) tables = list;
+				if (!current()) return;
+				tables = list.tables;
+				tablesComplete = list.complete;
 			})
 			.catch(() => {
-				if (current()) tables = null;
+				if (!current()) return;
+				tables = null;
+				detailFailed = true;
 			});
 	});
 
@@ -162,7 +172,9 @@
 				if (current()) columns = list;
 			})
 			.catch(() => {
-				if (current()) columns = null;
+				if (!current()) return;
+				columns = null;
+				detailFailed = true;
 			});
 	});
 
@@ -173,7 +185,7 @@
 			: undefined
 	);
 	const tableWarning = $derived(
-		tables && tableName.trim() && !tables.some((t) => t.name === tableName.trim())
+		tables && tablesComplete && tableName.trim() && !tables.some((t) => t.name === tableName.trim())
 			? notInMetadata()
 			: undefined
 	);
@@ -187,7 +199,7 @@
 			? m.governance_metadata_loading()
 			: metaState === 'none'
 				? m.governance_metadata_unavailable()
-				: metaState === 'error'
+				: metaState === 'error' || detailFailed
 					? m.governance_metadata_failed()
 					: ''
 	);
@@ -202,7 +214,7 @@
 
 	// A column picked from the metadata brings its type to the null template,
 	// unless the type was typed.
-	let nullTypeTyped = $state(saved !== null);
+	let nullTypeTyped = $state(saved?.type !== undefined);
 	$effect(() => {
 		const found = columns?.find((c) => c.name === column.trim());
 		if (found && !nullTypeTyped) untrack(() => (nullType = found.type));
