@@ -23,6 +23,7 @@ import {
 	makeLineageGraph,
 	makeMetadataBinding,
 	makeTableHealth,
+	makeTableSnapshot,
 	makeTableDetail,
 	makeWorkspace,
 	makeWorkspaceBIStatus
@@ -502,6 +503,7 @@ describe('TableDetail tabs (#1210)', () => {
 			'Preview',
 			'Queries',
 			'Lineage',
+			'Snapshots',
 			'Health'
 		]);
 		expect(screen.getByRole('tablist', { name: 'Table sections' })).toBeTruthy();
@@ -765,6 +767,28 @@ describe('TableDetail tabs (#1210)', () => {
 			release();
 			expect(await screen.findByText('33')).toBeTruthy();
 		});
+	});
+
+	it('reads the snapshots only when their tab opens, through the table binding', async () => {
+		serve();
+		const reads: URL[] = [];
+		server.use(
+			http.get('/workspaces/{id}/metadata/tables/{table_id}/snapshots', ({ request, response }) => {
+				reads.push(new URL(request.url));
+				return response(200).json({ data: [makeTableSnapshot()], next_cursor: null });
+			})
+		);
+		render(TableDetail, { props: { table: tableRef() } });
+		await screen.findByText('orders');
+		await openTab('Columns');
+		await openTab('Lineage');
+		expect(reads).toHaveLength(0);
+
+		await openTab('Snapshots');
+		expect(await screen.findByText('8124759283746501923')).toBeTruthy();
+		expect(reads).toHaveLength(1);
+		expect(reads[0].pathname).toContain(`/tables/${TABLE_ID}/snapshots`);
+		expect(reads[0].searchParams.get('binding_id')).toBe(tableRef().bindings[0].binding_id);
 	});
 
 	it('keeps the tab list scrollable and compact for a narrow panel', async () => {

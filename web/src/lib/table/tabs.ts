@@ -8,6 +8,7 @@ export const TABLE_TABS = [
 	'preview',
 	'queries',
 	'lineage',
+	'snapshots',
 	'health'
 ] as const;
 export type TableTab = (typeof TABLE_TABS)[number];
@@ -32,6 +33,7 @@ export function tableTabs(): { id: TableTab; label: string }[] {
 		{ id: 'preview', label: m.tabledetail_tab_preview() },
 		{ id: 'queries', label: m.tabledetail_tab_queries() },
 		{ id: 'lineage', label: m.tabledetail_tab_lineage() },
+		{ id: 'snapshots', label: m.tabledetail_tab_snapshots() },
 		{ id: 'health', label: m.tabledetail_tab_health() }
 	];
 }

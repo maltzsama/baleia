@@ -5,6 +5,7 @@ import type { components } from '$lib/api/schema';
 type Workspace = components['schemas']['Workspace'];
 type ApiKey = components['schemas']['ApiKey'];
 type Execution = components['schemas']['Execution'];
+type TableSnapshot = components['schemas']['TableSnapshot'];
 type SavedQuery = components['schemas']['SavedQuery'];
 type SemanticModel = components['schemas']['SemanticModel'];
 type SemanticMetric = components['schemas']['SemanticMetric'];
@@ -524,6 +525,18 @@ export function makeSemanticMetric(overrides: Partial<SemanticMetric> = {}): Sem
 		updated_at: '2026-01-01T00:00:00Z',
 		version: 1,
 		allowed_actions: ['view', 'update', 'delete'],
+		...overrides
+	};
+}
+
+export function makeTableSnapshot(overrides: Partial<TableSnapshot> = {}): TableSnapshot {
+	return {
+		snapshot_id: '8124759283746501923',
+		committed_at: '2026-01-01T00:00:00Z',
+		operation: 'append',
+		current: false,
+		refs: [],
+		summary: {},
 		...overrides
 	};
 }

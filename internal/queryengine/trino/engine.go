@@ -321,6 +321,56 @@ func (e *Engine) IcebergHealthStatements(table []string, now time.Time) (queryen
 	}, nil
 }
 
+// IcebergSnapshotStatements read the table's $snapshots and $refs, newest
+// snapshot first. Page.Limit is a number the caller bounded; ids and times are
+// numbers, never text from a request, so nothing here is quoted twice.
+func (e *Engine) IcebergSnapshotStatements(table []string, page queryengine.IcebergSnapshotPage) (queryengine.IcebergSnapshotSQL, error) {
+	if len(table) == 0 {
+		return queryengine.IcebergSnapshotSQL{}, errors.New("invalid table name: empty")
+	}
+	if page.Limit < 1 {
+		return queryengine.IcebergSnapshotSQL{}, errors.New("invalid snapshot page: the limit must be positive")
+	}
+	snapshots, err := e.metadataTable(table, "$snapshots")
+	if err != nil {
+		return queryengine.IcebergSnapshotSQL{}, err
+	}
+	refs, err := e.metadataTable(table, "$refs")
+	if err != nil {
+		return queryengine.IcebergSnapshotSQL{}, err
+	}
+	if page.MaxRefs < 1 {
+		return queryengine.IcebergSnapshotSQL{}, errors.New("invalid snapshot page: the ref limit must be positive")
+	}
+	const committed = "CAST(round(to_unixtime(committed_at) * 1000) AS bigint)"
+	var where string
+	switch {
+	case page.ID != nil:
+		where = fmt.Sprintf(" WHERE snapshot_id = %d", *page.ID)
+	case page.After != nil:
+		where = fmt.Sprintf(" WHERE %[1]s < %[2]d OR (%[1]s = %[2]d AND snapshot_id < %[3]d)",
+			committed, page.After.CommittedMs, page.After.SnapshotID)
+	}
+	// The rows are numbered in the order the page needs and cut by that
+	// number: the cut and the order are the statement's own, whatever the
+	// engine does with an ORDER BY inside a subquery, and the row limit stays
+	// out of the SQL text (it is dialect SQL, internal/dialect).
+	return queryengine.IcebergSnapshotSQL{
+		Snapshots: fmt.Sprintf("SELECT CAST(snapshot_id AS varchar), CAST(ms AS varchar), operation, CAST(parent_id AS varchar), summary_json "+
+			"FROM (SELECT snapshot_id, %s AS ms, operation, parent_id, json_format(CAST(summary AS json)) AS summary_json, "+
+			"row_number() OVER (ORDER BY committed_at DESC, snapshot_id DESC) AS rn FROM %s%s) AS page "+
+			"WHERE rn <= %d ORDER BY rn", committed, snapshots, where, page.Limit),
+		Refs: fmt.Sprintf("SELECT name, type, CAST(snapshot_id AS varchar) FROM ("+
+			"SELECT name, type, snapshot_id, row_number() OVER (ORDER BY CASE WHEN name = 'main' THEN 0 ELSE 1 END, name) AS rn FROM %s) AS refs "+
+			"WHERE rn <= %d ORDER BY rn", refs, page.MaxRefs),
+	}, nil
+}
+
+// TimeTravelSQL reads the table as of a snapshot, with Trino's FOR VERSION AS OF.
+func (e *Engine) TimeTravelSQL(qualified string, snapshotID int64) string {
+	return fmt.Sprintf("SELECT *\nFROM %s FOR VERSION AS OF %d", qualified, snapshotID)
+}
+
 // metadataTable names one of the table's Iceberg metadata tables: the last
 // part of table with suffix ($files, $snapshots, …), quoted by the dialect.
 func (e *Engine) metadataTable(table []string, suffix string) (string, error) {
@@ -382,6 +432,7 @@ func (e *Engine) ExpressionTypes(ctx context.Context, table []string, exprs []st
 }
 
 var _ queryengine.QueryResourcesReader = (*Engine)(nil)
+var _ queryengine.IcebergSnapshotReader = (*Engine)(nil)
 
 // QueryResources reads the query's statistics from the coordinator as the
 // admin identity, which sees every user's queries (#407).

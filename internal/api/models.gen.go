@@ -681,6 +681,7 @@ const (
 	ErrorCodeResourceExhausted         ErrorCode = "resource_exhausted"
 	ErrorCodeServiceUnavailable        ErrorCode = "service_unavailable"
 	ErrorCodeSlugConflict              ErrorCode = "slug_conflict"
+	ErrorCodeSnapshotExpired           ErrorCode = "snapshot_expired"
 	ErrorCodeSpaceMissing              ErrorCode = "space_missing"
 	ErrorCodeSpaceNotFound             ErrorCode = "space_not_found"
 	ErrorCodeSyncInProgress            ErrorCode = "sync_in_progress"
@@ -1217,6 +1218,12 @@ const (
 const (
 	TableMaintenanceAllowedActionUpdate TableMaintenanceAllowedAction = "update"
 	TableMaintenanceAllowedActionView   TableMaintenanceAllowedAction = "view"
+)
+
+// Defines values for TableSnapshotRefType.
+const (
+	Branch TableSnapshotRefType = "branch"
+	Tag    TableSnapshotRefType = "tag"
 )
 
 // Defines values for TeamMemberRole.
@@ -5515,6 +5522,55 @@ type TableMaintenance struct {
 // TableMaintenanceAllowedAction defines model for TableMaintenanceAllowedAction.
 type TableMaintenanceAllowedAction string
 
+// TableSnapshot defines model for TableSnapshot.
+type TableSnapshot struct {
+	CommittedAt time.Time `json:"committed_at"`
+
+	// Current The snapshot the main branch points at
+	Current bool `json:"current"`
+
+	// Operation append, overwrite, replace or delete
+	Operation        *string `json:"operation"`
+	ParentSnapshotId *string `json:"parent_snapshot_id"`
+
+	// Refs Branches and tags that point at this snapshot
+	Refs []TableSnapshotRef `json:"refs"`
+
+	// SnapshotId Decimal string: keeps all 64 bits
+	SnapshotId string `json:"snapshot_id"`
+
+	// Summary Allow-listed summary entries: file counts and sizes, never record counts
+	Summary map[string]string `json:"summary"`
+}
+
+// TableSnapshotPage defines model for TableSnapshotPage.
+type TableSnapshotPage struct {
+	// BindingId The binding the snapshots were read through
+	BindingId *openapi_types.UUID `json:"binding_id,omitempty"`
+	Data      []TableSnapshot     `json:"data"`
+
+	// NextCursor Pass as cursor for the next page; null on the last one
+	NextCursor *string `json:"next_cursor"`
+}
+
+// TableSnapshotQuery defines model for TableSnapshotQuery.
+type TableSnapshotQuery struct {
+	BindingId  openapi_types.UUID `json:"binding_id"`
+	SnapshotId string             `json:"snapshot_id"`
+
+	// Sql A read of the table as of the snapshot, in the binding's dialect
+	Sql string `json:"sql"`
+}
+
+// TableSnapshotRef defines model for TableSnapshotRef.
+type TableSnapshotRef struct {
+	Name string               `json:"name"`
+	Type TableSnapshotRefType `json:"type"`
+}
+
+// TableSnapshotRefType defines model for TableSnapshotRef.Type.
+type TableSnapshotRefType string
+
 // TargetRequest Where to run. binding_id names a target; catalog_id picks the catalog's only enabled binding, or the one on engine_id when it has several. Omitted, the workspace default applies, else the workspace's only target; otherwise 422 target_required.
 type TargetRequest struct {
 	BindingId *openapi_types.UUID `json:"binding_id,omitempty"`
@@ -6709,6 +6765,21 @@ type SearchMetadataParamsMatch string
 // GetMetadataTableParams defines parameters for GetMetadataTable.
 type GetMetadataTableParams struct {
 	// BindingId The binding the user browses through: types are shown (display_type) and the name qualified in its engine's dialect. Default: the catalog's first enabled binding
+	BindingId *openapi_types.UUID `form:"binding_id,omitempty" json:"binding_id,omitempty"`
+}
+
+// ListTableSnapshotsParams defines parameters for ListTableSnapshots.
+type ListTableSnapshotsParams struct {
+	// BindingId The binding to read through. Default: the catalog's first enabled binding
+	BindingId *openapi_types.UUID `form:"binding_id,omitempty" json:"binding_id,omitempty"`
+
+	// Cursor next_cursor of the previous page
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// GetTableSnapshotQueryParams defines parameters for GetTableSnapshotQuery.
+type GetTableSnapshotQueryParams struct {
 	BindingId *openapi_types.UUID `form:"binding_id,omitempty" json:"binding_id,omitempty"`
 }
 

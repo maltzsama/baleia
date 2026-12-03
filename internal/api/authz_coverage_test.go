@@ -553,6 +553,10 @@ var operationAccess = map[string]access{
 	// The function catalog calls the engine, so it resolves the target (the
 	// workspace's granted binding) instead of reading the snapshot.
 	"ListMetadataFunctions": checked("metadataWorkspace", "ResolveTarget"),
+	// Snapshots are read through the engine as the caller (#1215): the table
+	// must be granted to the workspace and the binding resolved for it.
+	"ListTableSnapshots":    checked("metadataWorkspace", "ResolveTarget"),
+	"GetTableSnapshotQuery": checked("metadataWorkspace", "ResolveTarget"),
 	"ListLineage":           checked("metadataWorkspace", "grantedTable"),
 	// Semantic layer v1 (#33): workspace members; docs only on catalogs the
 	// workspace may use (semanticCatalog wraps grantedCatalog). Docs are not

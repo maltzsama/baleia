@@ -22,6 +22,7 @@
 	import TablePreview from '$lib/table/TablePreview.svelte';
 	import TableQueries from '$lib/table/TableQueries.svelte';
 	import TableHealthPanel from '$lib/table/TableHealthPanel.svelte';
+	import TableSnapshots from '$lib/table/TableSnapshots.svelte';
 	import { resolveTab, tableTabs, type TableTab } from '$lib/table/tabs';
 	import type { SemanticDoc } from '$lib/semantic/docs';
 	import BIConnectionDialog from '$lib/bi/BIConnectionDialog.svelte';
@@ -482,6 +483,14 @@
 				<div class="px-4 py-3">
 					<LineageGraph {workspaceId} node={`table:${detail.id}`} direction="up" />
 				</div>
+			{:else if activeTab === 'snapshots'}
+				<TableSnapshots
+					{workspaceId}
+					tableId={detail.id}
+					tableName={detail.name}
+					bindingId={detail.binding_id ?? ''}
+					current={detailCurrent}
+				/>
 			{:else if activeTab === 'health'}
 				<TableHealthPanel
 					catalogId={detail.catalog_id}

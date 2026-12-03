@@ -687,6 +687,12 @@ type ServerInterface interface {
 	// A table with its columns, typed and named for one of its catalog's bindings
 	// (GET /workspaces/{id}/metadata/tables/{table_id})
 	GetMetadataTable(w http.ResponseWriter, r *http.Request, id PathId, tableId openapi_types.UUID, params GetMetadataTableParams)
+	// An Iceberg table's snapshots, newest first, with its branches and tags
+	// (GET /workspaces/{id}/metadata/tables/{table_id}/snapshots)
+	ListTableSnapshots(w http.ResponseWriter, r *http.Request, id PathId, tableId openapi_types.UUID, params ListTableSnapshotsParams)
+	// The query that reads the table as of a snapshot, not run
+	// (GET /workspaces/{id}/metadata/tables/{table_id}/snapshots/{snapshot_id}/query)
+	GetTableSnapshotQuery(w http.ResponseWriter, r *http.Request, id PathId, tableId openapi_types.UUID, snapshotId string, params GetTableSnapshotQueryParams)
 	// Users and teams a non-admin manager may add to a space
 	// (GET /workspaces/{id}/principals)
 	ListWorkspacePrincipals(w http.ResponseWriter, r *http.Request, id PathId, params ListWorkspacePrincipalsParams)
@@ -2232,6 +2238,18 @@ func (_ Unimplemented) SearchMetadata(w http.ResponseWriter, r *http.Request, id
 // A table with its columns, typed and named for one of its catalog's bindings
 // (GET /workspaces/{id}/metadata/tables/{table_id})
 func (_ Unimplemented) GetMetadataTable(w http.ResponseWriter, r *http.Request, id PathId, tableId openapi_types.UUID, params GetMetadataTableParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// An Iceberg table's snapshots, newest first, with its branches and tags
+// (GET /workspaces/{id}/metadata/tables/{table_id}/snapshots)
+func (_ Unimplemented) ListTableSnapshots(w http.ResponseWriter, r *http.Request, id PathId, tableId openapi_types.UUID, params ListTableSnapshotsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The query that reads the table as of a snapshot, not run
+// (GET /workspaces/{id}/metadata/tables/{table_id}/snapshots/{snapshot_id}/query)
+func (_ Unimplemented) GetTableSnapshotQuery(w http.ResponseWriter, r *http.Request, id PathId, tableId openapi_types.UUID, snapshotId string, params GetTableSnapshotQueryParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -10859,6 +10877,137 @@ func (siw *ServerInterfaceWrapper) GetMetadataTable(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// ListTableSnapshots operation middleware
+func (siw *ServerInterfaceWrapper) ListTableSnapshots(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "table_id" -------------
+	var tableId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "table_id", chi.URLParam(r, "table_id"), &tableId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "table_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListTableSnapshotsParams
+
+	// ------------- Optional query parameter "binding_id" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "binding_id", r.URL.Query(), &params.BindingId)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "binding_id", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "cursor", r.URL.Query(), &params.Cursor)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "limit", r.URL.Query(), &params.Limit)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTableSnapshots(w, r, id, tableId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTableSnapshotQuery operation middleware
+func (siw *ServerInterfaceWrapper) GetTableSnapshotQuery(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "table_id" -------------
+	var tableId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "table_id", chi.URLParam(r, "table_id"), &tableId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "table_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "snapshot_id" -------------
+	var snapshotId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "snapshot_id", chi.URLParam(r, "snapshot_id"), &snapshotId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "snapshot_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTableSnapshotQueryParams
+
+	// ------------- Optional query parameter "binding_id" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "binding_id", r.URL.Query(), &params.BindingId)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "binding_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTableSnapshotQuery(w, r, id, tableId, snapshotId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListWorkspacePrincipals operation middleware
 func (siw *ServerInterfaceWrapper) ListWorkspacePrincipals(w http.ResponseWriter, r *http.Request) {
 
@@ -14885,6 +15034,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/workspaces/{id}/metadata/tables/{table_id}", wrapper.GetMetadataTable)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/workspaces/{id}/metadata/tables/{table_id}/snapshots", wrapper.ListTableSnapshots)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/workspaces/{id}/metadata/tables/{table_id}/snapshots/{snapshot_id}/query", wrapper.GetTableSnapshotQuery)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/workspaces/{id}/principals", wrapper.ListWorkspacePrincipals)
@@ -24904,6 +25059,103 @@ func (response GetMetadataTable404JSONResponse) VisitGetMetadataTableResponse(w 
 	return json.NewEncoder(w).Encode(response)
 }
 
+type ListTableSnapshotsRequestObject struct {
+	Id      PathId             `json:"id"`
+	TableId openapi_types.UUID `json:"table_id"`
+	Params  ListTableSnapshotsParams
+}
+
+type ListTableSnapshotsResponseObject interface {
+	VisitListTableSnapshotsResponse(w http.ResponseWriter) error
+}
+
+type ListTableSnapshots200JSONResponse TableSnapshotPage
+
+func (response ListTableSnapshots200JSONResponse) VisitListTableSnapshotsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListTableSnapshots401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListTableSnapshots401JSONResponse) VisitListTableSnapshotsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListTableSnapshots404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ListTableSnapshots404JSONResponse) VisitListTableSnapshotsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListTableSnapshots422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response ListTableSnapshots422JSONResponse) VisitListTableSnapshotsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetTableSnapshotQueryRequestObject struct {
+	Id         PathId             `json:"id"`
+	TableId    openapi_types.UUID `json:"table_id"`
+	SnapshotId string             `json:"snapshot_id"`
+	Params     GetTableSnapshotQueryParams
+}
+
+type GetTableSnapshotQueryResponseObject interface {
+	VisitGetTableSnapshotQueryResponse(w http.ResponseWriter) error
+}
+
+type GetTableSnapshotQuery200JSONResponse TableSnapshotQuery
+
+func (response GetTableSnapshotQuery200JSONResponse) VisitGetTableSnapshotQueryResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetTableSnapshotQuery401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetTableSnapshotQuery401JSONResponse) VisitGetTableSnapshotQueryResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetTableSnapshotQuery404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetTableSnapshotQuery404JSONResponse) VisitGetTableSnapshotQueryResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetTableSnapshotQuery422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response GetTableSnapshotQuery422JSONResponse) VisitGetTableSnapshotQueryResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type ListWorkspacePrincipalsRequestObject struct {
 	Id     PathId `json:"id"`
 	Params ListWorkspacePrincipalsParams
@@ -28838,6 +29090,12 @@ type StrictServerInterface interface {
 	// A table with its columns, typed and named for one of its catalog's bindings
 	// (GET /workspaces/{id}/metadata/tables/{table_id})
 	GetMetadataTable(ctx context.Context, request GetMetadataTableRequestObject) (GetMetadataTableResponseObject, error)
+	// An Iceberg table's snapshots, newest first, with its branches and tags
+	// (GET /workspaces/{id}/metadata/tables/{table_id}/snapshots)
+	ListTableSnapshots(ctx context.Context, request ListTableSnapshotsRequestObject) (ListTableSnapshotsResponseObject, error)
+	// The query that reads the table as of a snapshot, not run
+	// (GET /workspaces/{id}/metadata/tables/{table_id}/snapshots/{snapshot_id}/query)
+	GetTableSnapshotQuery(ctx context.Context, request GetTableSnapshotQueryRequestObject) (GetTableSnapshotQueryResponseObject, error)
 	// Users and teams a non-admin manager may add to a space
 	// (GET /workspaces/{id}/principals)
 	ListWorkspacePrincipals(ctx context.Context, request ListWorkspacePrincipalsRequestObject) (ListWorkspacePrincipalsResponseObject, error)
@@ -35301,6 +35559,63 @@ func (sh *strictHandler) GetMetadataTable(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMetadataTableResponseObject); ok {
 		if err := validResponse.VisitGetMetadataTableResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListTableSnapshots operation middleware
+func (sh *strictHandler) ListTableSnapshots(w http.ResponseWriter, r *http.Request, id PathId, tableId openapi_types.UUID, params ListTableSnapshotsParams) {
+	var request ListTableSnapshotsRequestObject
+
+	request.Id = id
+	request.TableId = tableId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListTableSnapshots(ctx, request.(ListTableSnapshotsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTableSnapshots")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTableSnapshotsResponseObject); ok {
+		if err := validResponse.VisitListTableSnapshotsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTableSnapshotQuery operation middleware
+func (sh *strictHandler) GetTableSnapshotQuery(w http.ResponseWriter, r *http.Request, id PathId, tableId openapi_types.UUID, snapshotId string, params GetTableSnapshotQueryParams) {
+	var request GetTableSnapshotQueryRequestObject
+
+	request.Id = id
+	request.TableId = tableId
+	request.SnapshotId = snapshotId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetTableSnapshotQuery(ctx, request.(GetTableSnapshotQueryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTableSnapshotQuery")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTableSnapshotQueryResponseObject); ok {
+		if err := validResponse.VisitGetTableSnapshotQueryResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

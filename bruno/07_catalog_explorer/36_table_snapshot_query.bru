@@ -1,0 +1,32 @@
+meta {
+  name: Table Snapshot Query
+  type: http
+  seq: 36
+}
+
+get {
+  url: {{base_url}}/workspaces/{{workspace_id}}/metadata/tables/{{metadata_table_id}}/snapshots/1/query
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+tests {
+  test("a snapshot that does not exist is a clear 404, never a failed run", function () {
+    if (res.status === 404) {
+      expect(res.body.code).to.equal("snapshot_expired");
+    } else {
+      expect(res.status).to.equal(422);
+      expect(res.body.code).to.equal("not_supported");
+    }
+  });
+}
+
+docs {
+  Renders the time-travel statement for the snapshot without running it, after
+  checking as the caller that the snapshot still exists (404 `snapshot_expired`
+  when it does not).
+}

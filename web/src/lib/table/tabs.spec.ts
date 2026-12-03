@@ -10,6 +10,7 @@ describe('table tabs (#1210)', () => {
 			'Preview',
 			'Queries',
 			'Lineage',
+			'Snapshots',
 			'Health'
 		]);
 	});
