@@ -89,7 +89,11 @@
 	// (re-issues and subject updates have no author).
 	function authorOf(revision: DataPolicyRevision): string {
 		if (!revision.created_by) return m.governance_revision_author_system();
-		return names.users[revision.created_by] ?? m.governance_revision_author_unavailable();
+		return (
+			names.users[revision.created_by] ??
+			directory.users.find((user) => user.id === revision.created_by)?.name ??
+			m.governance_revision_author_unavailable()
+		);
 	}
 
 	async function confirmRollback() {

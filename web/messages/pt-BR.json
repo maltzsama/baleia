@@ -3452,7 +3452,6 @@
 	"governance_change_added": "Adicionada",
 	"governance_change_removed": "Removida",
 	"governance_change_changed": "Alterada",
-	"governance_changes_counts": "{added} adicionadas · {changed} alteradas · {removed} removidas",
 	"governance_change_catalog_deleted": "Catálogo excluído",
 	"governance_change_names": "Nomes do catálogo nos motores: {from} → {to}",
 	"governance_change_before": "Antes",
@@ -3479,5 +3478,11 @@
 	"governance_rollback_review_title": "O que o rollback muda",
 	"governance_could_not_load_revision": "Não foi possível carregar a revisão",
 	"governance_publish_review_title": "O que esta publicação muda",
-	"governance_revision_view_button": "Ver"
+	"governance_revision_view_button": "Ver",
+	"governance_changes_added_one": "{count} adicionada",
+	"governance_changes_added_other": "{count} adicionadas",
+	"governance_changes_changed_one": "{count} alterada",
+	"governance_changes_changed_other": "{count} alteradas",
+	"governance_changes_removed_one": "{count} removida",
+	"governance_changes_removed_other": "{count} removidas"
 }

@@ -616,6 +616,42 @@ describe('governance by object', () => {
 			);
 		});
 
+		it('shows a change between two people who share a name', async () => {
+			const first = '00000000-0000-0000-0000-0000000000a1';
+			const second = '00000000-0000-0000-0000-0000000000b2';
+			mockCatalog({
+				changes: makeDataPolicyChanges([
+					{
+						change: 'changed',
+						before: makeDataPolicyPublished({ subjects: [{ user: first }] }),
+						after: makeDataPolicyPublished({ subjects: [{ user: second }] }),
+						fields: ['subjects']
+					}
+				])
+			});
+			const person = (id: string) => ({
+				id,
+				name: 'Alex Twin',
+				email: `${id.slice(-2)}@example.com`,
+				role: 'member' as const,
+				auth_provider: 'local' as const,
+				kind: 'human' as const,
+				status: 'active' as const,
+				created_at: '2026-01-01T00:00:00Z'
+			});
+			server.use(
+				http.get('/users', ({ response }) =>
+					response(200).json({
+						data: [person(first), person(second)],
+						pagination: { page: 1, per_page: 100, total: 2, total_pages: 1 }
+					})
+				)
+			);
+			const dialog = await openPublish();
+			expect(await dialog.findByText(/Now applies to: User Alex Twin \(000000b2\)/)).toBeTruthy();
+			expect(dialog.getByText(/No longer applies to: User Alex Twin \(000000a1\)/)).toBeTruthy();
+		});
+
 		it('says so when nothing changes', async () => {
 			mockCatalog({ changes: makeDataPolicyChanges([]) });
 			const dialog = await openPublish();

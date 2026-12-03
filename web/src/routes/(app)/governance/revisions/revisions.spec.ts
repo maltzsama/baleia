@@ -146,6 +146,34 @@ describe('governance revisions', () => {
 		expect(screen.getByText('Baleia (automatic)')).toBeTruthy();
 	});
 
+	it('falls back to the directory when names cannot be resolved', async () => {
+		mock();
+		server.use(
+			http.post('/audit/resolve', () =>
+				HttpResponse.json({ code: 'internal', message: 'boom' }, { status: 500 })
+			),
+			http.get('/users', ({ response }) =>
+				response(200).json({
+					data: [
+						{
+							id: ada,
+							name: 'Ada Lovelace',
+							email: 'ada@example.com',
+							role: 'member',
+							auth_provider: 'local',
+							kind: 'human',
+							status: 'active',
+							created_at: '2026-01-01T00:00:00Z'
+						}
+					],
+					pagination: { page: 1, per_page: 100, total: 1, total_pages: 1 }
+				})
+			)
+		);
+		renderPage(RevisionsPage, { me: admin() });
+		expect(await screen.findByText('Ada Lovelace')).toBeTruthy();
+	});
+
 	it('says an author is unavailable when the name cannot be resolved', async () => {
 		mock();
 		server.use(

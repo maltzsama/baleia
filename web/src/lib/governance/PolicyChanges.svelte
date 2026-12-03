@@ -7,7 +7,14 @@
 	import CodeBlock from '$lib/ui/patterns/CodeBlock.svelte';
 	import PolicySummary from './PolicySummary.svelte';
 	import { modeLabel, policyTitle } from './publishedLabels';
-	import type { DataPolicyChange, DataPolicyChanges, DataPolicyPublished } from './api';
+	import { plural } from '$lib/i18n/plural';
+	import { subjectKey } from './policies';
+	import type {
+		DataPolicyChange,
+		DataPolicyChanges,
+		DataPolicyPublished,
+		DataPolicySubject
+	} from './api';
 	import { subjectSummary, type Directory } from './directory';
 
 	let {
@@ -31,20 +38,41 @@
 	const count = (change: DataPolicyChange['change']) =>
 		changes.catalogs.reduce((n, c) => n + c.policies.filter((p) => p.change === change).length, 0);
 
-	const subjectNames = (policy: DataPolicyPublished) =>
-		policy.subjects.map((subject) => subjectSummary(subject, directory));
-	const without = (list: string[], other: string[]) => list.filter((name) => !other.includes(name));
+	// Subjects are told apart by what they refer to, never by the name shown:
+	// two people can share one.
+	const identity = (subject: DataPolicySubject) =>
+		`${subjectKey(subject)}|${(subject.except ?? []).map(subjectKey).sort().join(',')}`;
+	// Who a policy gained and lost, by name. A name both lists show is followed by
+	// the end of the id, so a change between two people of one name is not invisible.
+	function subjectChanges(before: DataPolicyPublished, after: DataPolicyPublished) {
+		const was = new Set(before.subjects.map(identity));
+		const now = new Set(after.subjects.map(identity));
+		const gained = after.subjects.filter((subject) => !was.has(identity(subject)));
+		const lost = before.subjects.filter((subject) => !now.has(identity(subject)));
+		const names = (list: DataPolicySubject[]) =>
+			list.map((subject) => subjectSummary(subject, directory));
+		const clash = new Set(names(gained).filter((name) => names(lost).includes(name)));
+		const label = (subject: DataPolicySubject) => {
+			const name = subjectSummary(subject, directory);
+			return clash.has(name) ? `${name} (${subjectKey(subject).slice(-8)})` : name;
+		};
+		return { gained: gained.map(label), lost: lost.map(label) };
+	}
 </script>
 
 {#if changes.catalogs.length === 0}
 	<p class="text-[12px] text-text-muted" role="status">{m.governance_changes_none()}</p>
 {:else}
 	<p class="mb-2 text-[12px] text-text-muted" role="status">
-		{m.governance_changes_counts({
-			added: String(count('added')),
-			changed: String(count('changed')),
-			removed: String(count('removed'))
-		})}
+		{[
+			plural(count('added'), m.governance_changes_added_one, m.governance_changes_added_other),
+			plural(
+				count('changed'),
+				m.governance_changes_changed_one,
+				m.governance_changes_changed_other
+			),
+			plural(count('removed'), m.governance_changes_removed_one, m.governance_changes_removed_other)
+		].join(' · ')}
 	</p>
 	<div class="flex flex-col gap-4">
 		{#each changes.catalogs as catalog (catalog.catalog_id)}
@@ -89,22 +117,21 @@
 												<dd>{before.priority} → {after.priority}</dd>
 											</div>
 										{:else if field === 'subjects'}
-											{@const was = subjectNames(before)}
-											{@const now = subjectNames(after)}
+											{@const diff = subjectChanges(before, after)}
 											<div>
 												<dt class="font-semibold text-text-muted">{m.governance_subjects()}</dt>
 												<dd class="flex flex-col gap-0.5">
-													{#if without(now, was).length > 0}
+													{#if diff.gained.length > 0}
 														<span>
 															{m.governance_change_subjects_added({
-																names: without(now, was).join(', ')
+																names: diff.gained.join(', ')
 															})}
 														</span>
 													{/if}
-													{#if without(was, now).length > 0}
+													{#if diff.lost.length > 0}
 														<span>
 															{m.governance_change_subjects_removed({
-																names: without(was, now).join(', ')
+																names: diff.lost.join(', ')
 															})}
 														</span>
 													{/if}

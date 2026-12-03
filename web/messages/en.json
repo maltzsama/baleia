@@ -3452,7 +3452,6 @@
 	"governance_change_added": "Added",
 	"governance_change_removed": "Removed",
 	"governance_change_changed": "Changed",
-	"governance_changes_counts": "{added} added · {changed} changed · {removed} removed",
 	"governance_change_catalog_deleted": "Deleted catalog",
 	"governance_change_names": "Engine catalog names: {from} → {to}",
 	"governance_change_before": "Before",
@@ -3479,5 +3478,11 @@
 	"governance_rollback_review_title": "What the rollback changes",
 	"governance_could_not_load_revision": "Could not load the revision",
 	"governance_publish_review_title": "What this publish changes",
-	"governance_revision_view_button": "View"
+	"governance_revision_view_button": "View",
+	"governance_changes_added_one": "{count} added",
+	"governance_changes_added_other": "{count} added",
+	"governance_changes_changed_one": "{count} changed",
+	"governance_changes_changed_other": "{count} changed",
+	"governance_changes_removed_one": "{count} removed",
+	"governance_changes_removed_other": "{count} removed"
 }
