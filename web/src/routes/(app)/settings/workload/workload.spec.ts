@@ -387,3 +387,163 @@ describe('workload rule form (#1228)', () => {
 		expect(within(dialog).queryByText('Enter a whole number of 1 or more.')).toBeNull();
 	});
 });
+
+// #1257: ids are picked by name, shown by name, and never dropped when gone.
+describe('workload rule pickers (#1257)', () => {
+	const TEAM = '00000000-0000-4000-8000-0000000000e1';
+	const GONE_TEAM = '00000000-0000-4000-8000-0000000000e2';
+	const USER = '00000000-0000-4000-8000-0000000000e3';
+
+	type Row = { id: string; name: string; detail?: string };
+	const directory: Record<string, Row[]> = {
+		team: [{ id: TEAM, name: 'Data platform' }],
+		user: [{ id: USER, name: 'Ada', detail: 'ada@example.test' }],
+		engine: [{ id: ENGINE, name: 'Trino prod', detail: 'trino' }]
+	};
+
+	let created: Record<string, unknown>[];
+	let updated: Record<string, unknown>[];
+	let tested: Record<string, unknown>[];
+	let askedKinds: string[];
+
+	/** Serves the directory by kind; a kind in `failing` answers 403. */
+	function arrange(rules: WorkloadRule[], failing: string[] = []) {
+		created = [];
+		updated = [];
+		tested = [];
+		askedKinds = [];
+		server.use(
+			http.get('/engines', ({ response }) => response(200).json([makeEngine({ id: ENGINE })])),
+			http.get('/workload-rules', ({ response }) => response(200).json(rules)),
+			http.get('/engines/{id}/queues', ({ response }) => response(200).json(makeQueues())),
+			http.get('/lookup/resources', ({ request, response }) => {
+				const url = new URL(request.url);
+				const kind = url.searchParams.get('kind') ?? '';
+				askedKinds.push(kind);
+				if (failing.includes(kind)) return response(403).json({ code: 'forbidden', message: 'no' });
+				const ids = url.searchParams.getAll('ids');
+				const rows = (directory[kind] ?? []).filter((r) => !ids.length || ids.includes(r.id));
+				return response(200).json({ data: rows });
+			}),
+			http.post('/workload-rules', async ({ request, response }) => {
+				const body = (await request.json()) as Record<string, unknown>;
+				created.push(body);
+				return response(201).json({ ...ruleB, ...body } as WorkloadRule);
+			}),
+			http.patch('/workload-rules/{rule_id}', async ({ request, response }) => {
+				const body = (await request.json()) as Record<string, unknown>;
+				updated.push(body);
+				return response(200).json({ ...rules[0], ...body } as WorkloadRule);
+			}),
+			http.post('/workload-rules:test', async ({ request, response }) => {
+				tested.push((await request.json()) as Record<string, unknown>);
+				return response(200).json({ class: 'heavy', reason: 'origin:editor', weight: 1 });
+			})
+		);
+		const me = makeMe();
+		me.global_actions = [...(me.global_actions ?? []), 'manage_workload'];
+		renderPage(WorkloadPage, { me, url: '/settings/workload' });
+	}
+
+	async function pick(root: HTMLElement | typeof document.body, label: string, option: RegExp) {
+		// The page also has an engine <select>, which is a combobox too: the picker is the text one.
+		const box = within(root)
+			.getAllByRole('combobox', { name: label })
+			.find((el) => el.getAttribute('aria-autocomplete') === 'list')!;
+		await fireEvent.focus(box);
+		await fireEvent.click(await within(root).findByRole('option', { name: option }));
+	}
+
+	beforeEach(() => {
+		localStorage.clear();
+		window.history.replaceState(null, '', '/settings/workload');
+	});
+
+	it('shows the names a rule matches, and says an id that is gone is gone', async () => {
+		arrange([
+			{ ...ruleA, match: { team_id: TEAM, user_id: USER, role: 'admin' } },
+			{ ...ruleB, match: { team_id: GONE_TEAM } }
+		]);
+		expect(await screen.findByText(/Team: Data platform/)).toBeTruthy();
+		expect(screen.getByText(/User: Ada/)).toBeTruthy();
+		expect(screen.getByText(/Role: Admin/)).toBeTruthy();
+		expect(screen.getByText(/Team: No longer exists \(00000000\)/)).toBeTruthy();
+		// One request per kind, not one per rule.
+		expect(askedKinds.filter((k) => k === 'team')).toHaveLength(1);
+	});
+
+	it('shows the short id, not "gone", when the names could not be asked', async () => {
+		arrange([{ ...ruleA, match: { team_id: TEAM } }], ['team']);
+		expect(await screen.findByText(/Team: 00000000/)).toBeTruthy();
+		expect(screen.queryByText(/No longer exists/)).toBeNull();
+	});
+
+	it('picks by name and sends the ids, with the role from a fixed list', async () => {
+		arrange([ruleB]);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Add rule' }));
+		const dialog = await screen.findByRole('dialog');
+		await pick(dialog, 'Team', /Data platform/);
+		await pick(dialog, 'User', /Ada/);
+		await pick(dialog, 'Engine', /Trino prod/);
+		const role = within(dialog).getByLabelText('Role') as HTMLSelectElement;
+		expect([...role.options].map((o) => o.textContent)).toEqual(['All', 'Admin', 'Member']);
+		await fireEvent.change(role, { target: { value: 'member' } });
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+		await waitFor(() => expect(created).toHaveLength(1));
+		expect(created[0].match).toEqual({
+			team_id: TEAM,
+			user_id: USER,
+			engine_id: ENGINE,
+			role: 'member'
+		});
+	});
+
+	it('keeps an id that is gone when the rule is edited and saved', async () => {
+		arrange([{ ...ruleA, match: { team_id: GONE_TEAM, origin: 'retriever' } }]);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Edit rule' }));
+		const dialog = await screen.findByRole('dialog');
+		expect(await within(dialog).findByText(/No longer exists/)).toBeTruthy();
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+		await waitFor(() => expect(updated).toHaveLength(1));
+		expect(updated[0].match).toEqual({ team_id: GONE_TEAM, origin: 'retriever' });
+		// Saving reloads the rules and asks their names again: let that land in the test.
+		await waitFor(() => expect(askedKinds.filter((k) => k === 'team')).toHaveLength(3));
+	});
+
+	it('tests a rule with every condition the API supports', async () => {
+		arrange([ruleB]);
+		await screen.findByRole('button', { name: 'Add rule' });
+		await pick(document.body, 'Team', /Data platform/);
+		await pick(document.body, 'Engine', /Trino prod/);
+		await fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'admin' } });
+		await fireEvent.input(screen.getByLabelText('Statements in the run'), {
+			target: { value: '3' }
+		});
+		await fireEvent.click(screen.getByRole('button', { name: 'Test a run' }));
+
+		await waitFor(() => expect(tested).toHaveLength(1));
+		expect(tested[0]).toEqual({
+			origin: 'editor',
+			team_id: TEAM,
+			engine_id: ENGINE,
+			role: 'admin',
+			statements: 3
+		});
+		expect(await screen.findByText(/Would be classified Heavy because origin:editor/)).toBeTruthy();
+	});
+
+	it('refuses an invalid statement count in the test and sends nothing', async () => {
+		arrange([ruleB]);
+		await screen.findByRole('button', { name: 'Add rule' });
+		await fireEvent.input(screen.getByLabelText('Statements in the run'), {
+			target: { value: '0' }
+		});
+		await fireEvent.click(screen.getByRole('button', { name: 'Test a run' }));
+		expect(
+			await screen.findByText('Enter a whole number of 1 or more, or leave it empty.')
+		).toBeTruthy();
+		expect(tested).toHaveLength(0);
+	});
+});

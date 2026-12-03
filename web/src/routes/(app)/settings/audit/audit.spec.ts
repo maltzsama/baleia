@@ -115,6 +115,11 @@ describe('audit page', () => {
 	it('applies the filters when the form is submitted', async () => {
 		const actors: (string | null)[] = [];
 		server.use(
+			http.get('/lookup/resources', ({ response }) =>
+				response(200).json({
+					data: [{ id: ACTOR, name: 'Ada Lovelace', detail: 'ada@example.test' }]
+				})
+			),
 			http.get('/audit/events', ({ request, response }) => {
 				actors.push(new URL(request.url).searchParams.get('actor_id'));
 				return response(200).json({ items: [event()], next_cursor: null });
@@ -123,7 +128,9 @@ describe('audit page', () => {
 		render(AuditPage);
 		await screen.findByText('Ada Lovelace');
 
-		await fireEvent.input(screen.getByLabelText('Actor id'), { target: { value: ACTOR } });
+		// The actor is picked by name; the filter still sends its id (#1257).
+		await fireEvent.focus(screen.getByRole('combobox', { name: 'Actor' }));
+		await fireEvent.click(await screen.findByRole('option', { name: /Ada Lovelace/ }));
 		await fireEvent.submit(screen.getByRole('button', { name: 'Search' }).closest('form')!);
 
 		await waitFor(() => expect(actors).toContain(ACTOR));

@@ -360,4 +360,78 @@ describe('identity providers settings', () => {
 			await waitFor(() => expect(dialog.hasAttribute('open')).toBe(false));
 		});
 	});
+
+	// #1257: team and workspace mappings are picked by name, and the preview says names.
+	it('picks the team and the workspace of a mapping by name and previews them by name', async () => {
+		const TEAM = '00000000-0000-4000-8000-0000000000c1';
+		const WS = '00000000-0000-4000-8000-0000000000c2';
+		baseHandlers();
+		let body: Record<string, unknown> | null = null;
+		server.use(
+			http.get('/lookup/resources', ({ request, response }) => {
+				const url = new URL(request.url);
+				const kind = url.searchParams.get('kind');
+				const rows =
+					kind === 'team' ? [{ id: TEAM, name: 'Data platform' }] : [{ id: WS, name: 'Analytics' }];
+				return response(200).json({ data: rows });
+			}),
+			http.post('/admin/identity-providers/mapping-preview', ({ response }) =>
+				response(200).json({
+					role: 'member',
+					teams: [{ team_id: TEAM, team_role: 'member' }],
+					workspaces: [{ workspace_id: WS, role: 'viewer' }]
+				})
+			),
+			http.post('/admin/identity-providers', async ({ request, response }) => {
+				body = (await request.json()) as Record<string, unknown>;
+				return response(201).json(oidc);
+			})
+		);
+
+		renderPage(IdentityPage, { me: makeMe(), url: '/settings/identity' });
+		await screen.findByText('Okta');
+		await fireEvent.click(screen.getByRole('button', { name: 'Add provider' }));
+		const dialog = await screen.findByRole('dialog');
+		await fireEvent.input(await within(dialog).findByLabelText('Name'), {
+			target: { value: 'Mapped' }
+		});
+		await fireEvent.input(within(dialog).getByLabelText('Issuer URL'), {
+			target: { value: 'https://idp.example.test' }
+		});
+		await fireEvent.input(within(dialog).getByLabelText('Client ID'), { target: { value: 'b' } });
+		await fireEvent.input(within(dialog).getByLabelText('Client secret'), {
+			target: { value: 's' }
+		});
+
+		// Role, team and workspace mappings each have an "Add rule".
+		const add = within(dialog).getAllByRole('button', { name: 'Add rule' });
+		await fireEvent.click(add[1]);
+		await fireEvent.click(within(dialog).getAllByRole('button', { name: 'Add rule' })[2]);
+		const groups = within(dialog).getAllByLabelText('Directory group');
+		await fireEvent.input(groups[groups.length - 2], { target: { value: 'data' } });
+		await fireEvent.input(groups[groups.length - 1], { target: { value: 'analysts' } });
+
+		const pick = async (label: string, option: RegExp) => {
+			await fireEvent.focus(within(dialog).getByRole('combobox', { name: label }));
+			await fireEvent.click(await within(dialog).findByRole('option', { name: option }));
+		};
+		await pick('Team', /Data platform/);
+		await pick('Workspace', /Analytics/);
+
+		await fireEvent.input(within(dialog).getByLabelText('Test groups (comma separated)'), {
+			target: { value: 'data' }
+		});
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Preview' }));
+		expect(await within(dialog).findByText(/Data platform \(member\)/)).toBeTruthy();
+		expect(within(dialog).getByText(/Analytics/)).toBeTruthy();
+
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Create provider' }));
+		await waitFor(() => expect(body).not.toBeNull());
+		expect(body).toMatchObject({
+			oidc: {
+				team_mapping: [{ group: 'data', team_id: TEAM, team_role: 'member' }],
+				workspace_mapping: [{ group: 'analysts', workspace_id: WS, role: 'viewer' }]
+			}
+		});
+	});
 });

@@ -27,6 +27,7 @@
 	import Select from '$lib/ui/Select.svelte';
 	import Skeleton from '$lib/ui/Skeleton.svelte';
 	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
+	import ResourcePicker from '$lib/ui/patterns/ResourcePicker.svelte';
 	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
 
 	type Names = {
@@ -340,12 +341,7 @@
 		</div>
 		{#if isAdmin}
 			<div class="min-w-64 flex-1">
-				<Input
-					label={m.settings_audit_actor_id()}
-					bind:value={actorId}
-					placeholder={m.settings_audit_uuid()}
-					class="font-mono"
-				/>
+				<ResourcePicker kind="user" label={m.settings_audit_actor()} bind:value={actorId} />
 			</div>
 		{/if}
 		<div class="min-w-64 flex-1">

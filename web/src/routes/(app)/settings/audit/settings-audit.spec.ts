@@ -36,7 +36,7 @@ describe('settings audit scoping', () => {
 			expect(screen.getByText(/Your events and the events of workspaces you own/)).toBeTruthy()
 		);
 		expect(screen.queryByRole('button', { name: 'Export CSV' })).toBeNull();
-		expect(screen.queryByLabelText('Actor id')).toBeNull();
+		expect(screen.queryByRole('combobox', { name: 'Actor' })).toBeNull();
 	});
 
 	it('shows the all-events controls to an admin', async () => {
@@ -48,6 +48,6 @@ describe('settings audit scoping', () => {
 			expect(screen.getByText(/Every security and data operation on this instance/)).toBeTruthy()
 		);
 		expect(screen.getByRole('button', { name: 'Export CSV' })).toBeTruthy();
-		expect(screen.getByLabelText('Actor id')).toBeTruthy();
+		expect(screen.getByRole('combobox', { name: 'Actor' })).toBeTruthy();
 	});
 });
