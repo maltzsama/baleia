@@ -29,7 +29,7 @@
 		createConnection,
 		grantCatalogAccess,
 		listEngines,
-		listGrantableWorkspaces,
+		listWorkspaces,
 		listWorkspaceCatalogIds,
 		loadCategories,
 		loadProviders,
@@ -140,7 +140,14 @@
 	let access = $state<Record<string, string[]>>({});
 	let engineCount = $state(0);
 	let accessRun = 0;
-	let grantable = $state<Workspace[]>([]);
+	// Every workspace the person can open: the next actions look at all of them,
+	// and the grant form only at those they may grant from.
+	let workspaces = $state<Workspace[]>([]);
+	let workspacesFailed = $state(false);
+	let accessLoading = $state(false);
+	let workspacesLoading = $state(false);
+	let accessFailures = $state(0);
+	const grantable = $derived(workspaces.filter((w) => w.allowed_actions.includes('manage_grants')));
 	let grantCatalog = $state('');
 	// Catalogs the engine has not applied yet: the connection is committed, but
 	// they are not usable until the reconciler or a retry applies them.
@@ -465,17 +472,11 @@
 			const result = await createConnection(draft);
 			const catalogs: Catalog[] = result.catalogs;
 			created = { connection: result, engine: result.engine ?? undefined, catalogs };
-			try {
-				grantable = await listGrantableWorkspaces();
-			} catch {
-				grantable = [];
-			}
 			grantCatalog = catalogs[0]?.id ?? '';
-			grantWorkspace = grantable[0]?.id ?? '';
 			engineCount = result.engine ? 1 : accessMode === FEDERATED ? bindEngineIds.length : 0;
 			access = {};
-			void refreshAccess();
 			step = 5;
+			await loadWorkspaces();
 		} catch (e) {
 			createError = apiErrorMessage(e);
 		} finally {
@@ -483,43 +484,79 @@
 		}
 	}
 
+	// Reads the workspaces, then who can see the new catalogs; either can fail
+	// and be tried again without creating or granting anything twice.
+	async function loadWorkspaces() {
+		workspacesFailed = false;
+		workspacesLoading = true;
+		try {
+			workspaces = await listWorkspaces();
+		} catch {
+			workspaces = [];
+			workspacesFailed = true;
+			return;
+		} finally {
+			workspacesLoading = false;
+		}
+		grantWorkspace = grantable[0]?.id ?? '';
+		await refreshAccess();
+	}
+
 	async function refreshAccess() {
 		if (!nextActions || !created) return;
 		const run = ++accessRun;
+		accessLoading = true;
 		const ids = new Set(created.catalogs.map((catalog) => catalog.id));
 		const seen: Record<string, string[]> = {};
-		await eachLimited(grantable, 4, async (workspace) => {
-			const visible = await listWorkspaceCatalogIds(workspace.id);
-			seen[workspace.id] = visible.filter((id) => ids.has(id));
+		let failures = 0;
+		await eachLimited(workspaces, 4, async (workspace) => {
+			try {
+				const visible = await listWorkspaceCatalogIds(workspace.id);
+				seen[workspace.id] = visible.filter((id) => ids.has(id));
+			} catch {
+				failures += 1;
+			}
 		});
-		if (run === accessRun) access = seen;
+		if (run !== accessRun) return;
+		access = seen;
+		accessFailures = failures;
+		accessLoading = false;
 	}
 
-	// The workspace the next actions open: the current one when it can see the
-	// catalogs, else the first that can.
-	const target = $derived.by(() => {
-		const seeing = grantable.filter((workspace) => (access[workspace.id]?.length ?? 0) > 0);
-		return seeing.find((w) => w.id === workspaceStore.current?.id) ?? seeing[0] ?? null;
-	});
+	// What the next actions can open: the workspaces that see the catalogs.
+	const seeing = $derived(workspaces.filter((w) => (access[w.id]?.length ?? 0) > 0));
+
+	/**
+	 * The workspace one action opens: one that sees the catalogs and lets the
+	 * person do it, the current one first.
+	 */
+	function targetFor(action: 'view' | 'run') {
+		// Nothing opens before the engine has applied the catalogs, and SQL needs an engine.
+		if (unapplied.length > 0 || (action === 'run' && engineCount === 0)) return null;
+		const allowed = seeing.filter((w) => can(w, action));
+		return allowed.find((w) => w.id === workspaceStore.current?.id) ?? allowed[0] ?? null;
+	}
+	const exploreTarget = $derived(targetFor('view'));
+	const queryTarget = $derived(targetFor('run'));
 
 	/** Why the next action is not offered yet, in words; empty when it is. */
 	function whyNot(action: 'view' | 'run'): string {
 		if (unapplied.length > 0) return m.connections_wizard_next_not_applied();
 		if (action === 'run' && engineCount === 0) return m.connections_wizard_next_no_engine();
-		if (!target) {
+		if (seeing.length === 0) {
+			// A failed check is not "no access": the person is told to try again.
+			if (accessFailures > 0) return m.connections_wizard_next_check_failed();
 			return grantable.length > 0
 				? m.connections_wizard_next_no_access()
 				: m.connections_wizard_next_ask_admin();
 		}
-		if (!can(target, action)) {
-			return action === 'run'
-				? m.connections_wizard_next_cannot_run({ workspace: target.name })
-				: m.connections_wizard_next_cannot_view({ workspace: target.name });
-		}
-		return '';
+		const first = seeing[0];
+		return action === 'run'
+			? m.connections_wizard_next_cannot_run({ workspace: first.name })
+			: m.connections_wizard_next_cannot_view({ workspace: first.name });
 	}
-	const exploreWhyNot = $derived(whyNot('view'));
-	const queryWhyNot = $derived(whyNot('run'));
+	const exploreWhyNot = $derived(exploreTarget ? '' : whyNot('view'));
+	const queryWhyNot = $derived(queryTarget ? '' : whyNot('run'));
 
 	async function grant() {
 		if (!grantCatalog || !grantWorkspace) return;
@@ -577,7 +614,7 @@
 				{@const number = index + 1}
 				{@const done = number < current}
 				<li class="flex items-center gap-2">
-					{#if done && !created}
+					{#if done && !created && !creating}
 						<button
 							type="button"
 							class="inline-flex items-center gap-1 rounded text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
@@ -1090,6 +1127,13 @@
 			{/if}
 		</div>
 
+		{#if workspacesFailed}
+			<div class="rounded-lg border border-danger/30 bg-red-50 p-3" role="alert">
+				<p class="text-[12px] text-danger">{m.connections_wizard_workspaces_failed()}</p>
+				<Button class="mt-2" size="sm" onclick={loadWorkspaces}>{m.common_retry()}</Button>
+			</div>
+		{/if}
+
 		{#if created?.catalogs.length && grantable.length > 0}
 			<section class="rounded-lg border border-border bg-bg-panel p-4">
 				<h2 class="text-[13px] font-semibold">{m.connections_connectionwizard_grant_access()}</h2>
@@ -1144,48 +1188,58 @@
 				class="rounded-lg border border-border bg-bg-panel p-4"
 				aria-labelledby="wizard-next-heading"
 			>
-				<h2 id="wizard-next-heading" class="text-[13px] font-semibold">
+				<h2 id="wizard-next-heading" class="mb-3 text-[13px] font-semibold">
 					{m.connections_wizard_next_title()}
 				</h2>
-				{#if target}
-					<p class="mb-3 text-[11px] text-slate-600 dark:text-slate-300">
-						{m.connections_wizard_next_in_workspace({ workspace: target.name })}
+				{#if workspacesLoading || accessLoading}
+					<p class="text-[11px] text-slate-600 dark:text-slate-300" role="status">
+						{m.connections_wizard_next_checking()}
 					</p>
+				{:else if !workspacesFailed}
+					<ul class="flex flex-col gap-3 text-[12px]">
+						<li>
+							{#if exploreTarget}
+								<a
+									class="font-semibold text-primary hover:underline"
+									href={resolve(
+										`/data?ws=${encodeURIComponent(exploreTarget.id)}&catalog=${encodeURIComponent(access[exploreTarget.id][0])}`
+									)}
+								>
+									{m.connections_wizard_explore()}
+								</a>
+								<p class="text-[11px] text-slate-600 dark:text-slate-300">
+									{m.connections_wizard_next_in_workspace({ workspace: exploreTarget.name })}
+								</p>
+							{:else}
+								<span class="font-semibold text-slate-600 dark:text-slate-300">
+									{m.connections_wizard_explore()}
+								</span>
+								<p class="text-[11px] text-slate-600 dark:text-slate-300">{exploreWhyNot}</p>
+							{/if}
+						</li>
+						<li>
+							{#if queryTarget}
+								<a
+									class="font-semibold text-primary hover:underline"
+									href={resolve(`/sql?ws=${encodeURIComponent(queryTarget.id)}`)}
+								>
+									{m.connections_wizard_query()}
+								</a>
+								<p class="text-[11px] text-slate-600 dark:text-slate-300">
+									{m.connections_wizard_next_in_workspace({ workspace: queryTarget.name })}
+								</p>
+							{:else}
+								<span class="font-semibold text-slate-600 dark:text-slate-300">
+									{m.connections_wizard_query()}
+								</span>
+								<p class="text-[11px] text-slate-600 dark:text-slate-300">{queryWhyNot}</p>
+							{/if}
+						</li>
+					</ul>
+					{#if accessFailures > 0 && seeing.length === 0}
+						<Button size="sm" class="mt-3" onclick={refreshAccess}>{m.common_retry()}</Button>
+					{/if}
 				{/if}
-				<ul class="flex flex-col gap-3 text-[12px]">
-					<li>
-						{#if target && !exploreWhyNot}
-							<a
-								class="font-semibold text-primary hover:underline"
-								href={resolve(
-									`/data?ws=${encodeURIComponent(target.id)}&catalog=${encodeURIComponent(access[target.id][0])}`
-								)}
-							>
-								{m.connections_wizard_explore()}
-							</a>
-						{:else}
-							<span class="font-semibold text-slate-600 dark:text-slate-300">
-								{m.connections_wizard_explore()}
-							</span>
-							<p class="text-[11px] text-slate-600 dark:text-slate-300">{exploreWhyNot}</p>
-						{/if}
-					</li>
-					<li>
-						{#if target && !queryWhyNot}
-							<a
-								class="font-semibold text-primary hover:underline"
-								href={resolve(`/sql?ws=${encodeURIComponent(target.id)}`)}
-							>
-								{m.connections_wizard_query()}
-							</a>
-						{:else}
-							<span class="font-semibold text-slate-600 dark:text-slate-300">
-								{m.connections_wizard_query()}
-							</span>
-							<p class="text-[11px] text-slate-600 dark:text-slate-300">{queryWhyNot}</p>
-						{/if}
-					</li>
-				</ul>
 			</section>
 		{/if}
 

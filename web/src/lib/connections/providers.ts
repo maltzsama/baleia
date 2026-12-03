@@ -256,7 +256,9 @@ export function matchesProvider(
 		provider.label,
 		provider.kind,
 		provider.description ?? '',
+		// The label comes from the categories request; the key is always there.
 		categoryLabel ?? '',
+		(provider.category ?? '').replaceAll('_', ' '),
 		...provider.roles.map((role) => roleLabel(role))
 	]
 		.join(' ')

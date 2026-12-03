@@ -288,9 +288,14 @@ export async function listWorkspaceCatalogIds(workspaceId: string): Promise<stri
 	return data.map((catalog) => catalog.id);
 }
 
-/** Workspaces the caller can grant catalogs to (they carry manage_grants). */
-export async function listGrantableWorkspaces(): Promise<Workspace[]> {
+/** Every workspace the caller can open, with what they may do in it. */
+export async function listWorkspaces(): Promise<Workspace[]> {
 	const { data, error, response } = await client.GET('/workspaces');
 	if (error || !data) throw toError(error, response?.status, 'Could not load workspaces');
-	return data.filter((w) => w.allowed_actions.includes('manage_grants'));
+	return data;
+}
+
+/** Workspaces the caller can grant catalogs to (they carry manage_grants). */
+export async function listGrantableWorkspaces(): Promise<Workspace[]> {
+	return (await listWorkspaces()).filter((w) => w.allowed_actions.includes('manage_grants'));
 }

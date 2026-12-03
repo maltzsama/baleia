@@ -277,7 +277,7 @@ describe('ConnectionWizard next actions (#1260)', () => {
 		expect(screen.getByRole('link', { name: 'Write a query' }).getAttribute('href')).toBe(
 			`/sql?ws=${WS}`
 		);
-		expect(screen.getByText('In the workspace Team')).toBeTruthy();
+		expect(screen.getAllByText('In the workspace Team')).toHaveLength(2);
 	});
 
 	it('explains that access is missing, and offers the actions after a grant', async () => {
@@ -348,5 +348,194 @@ describe('ConnectionWizard next actions (#1260)', () => {
 		});
 		expect(screen.queryByText('What to do next')).toBeNull();
 		expect(screen.queryByRole('link', { name: 'Explore data' })).toBeNull();
+	});
+
+	it('offers the actions in a workspace where the person can query but not grant', async () => {
+		await create({
+			workspaces: [makeWorkspace({ id: WS, name: 'Analysts', allowed_actions: ['view', 'run'] })],
+			visible: [CATALOG]
+		});
+		expect(await screen.findByRole('link', { name: 'Explore data' })).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Write a query' })).toBeTruthy();
+		// They cannot grant, so there is no grant form.
+		expect(screen.queryByRole('button', { name: 'Grant' })).toBeNull();
+	});
+
+	it('sends each action to a workspace that allows it', async () => {
+		const reader = '00000000-0000-0000-0000-0000000000a1';
+		await create({
+			workspaces: [
+				makeWorkspace({ id: reader, name: 'Reader', allowed_actions: ['view'] }),
+				makeWorkspace({ id: WS, name: 'Runner', allowed_actions: ['view', 'run'] })
+			],
+			visible: [CATALOG]
+		});
+		const query = await screen.findByRole('link', { name: 'Write a query' });
+		expect(query.getAttribute('href')).toBe(`/sql?ws=${WS}`);
+		expect(screen.getByRole('link', { name: 'Explore data' })).toBeTruthy();
+	});
+
+	it('says it is checking before it says anything about access', async () => {
+		let release = () => {};
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		mockApi([testdb]);
+		server.use(
+			http.get('/workspaces', ({ response }) =>
+				response(200).json([makeWorkspace({ id: WS, allowed_actions: [...full] })])
+			),
+			http.get('/workspaces/{id}/metadata/catalogs', async ({ response }) => {
+				await gate;
+				return response(200).json([makeMetadataCatalog({ id: CATALOG })]);
+			}),
+			http.post('/catalog-connections', ({ response }) =>
+				response(201).json(
+					makeCreatedConnection({
+						catalogs: [makeCatalog({ id: CATALOG })],
+						engine: makeEngine({ id: ENGINE })
+					})
+				)
+			)
+		);
+		render(ConnectionWizard);
+		await fillConfiguration();
+		await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+		await fireEvent.click(screen.getByRole('radio', { name: /^Direct/ }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+		await screen.findByText('Tested');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+		expect(await screen.findByText('Checking who can see the catalogs…')).toBeTruthy();
+		expect(screen.queryByText(/Grant access above/)).toBeNull();
+		release();
+		expect(await screen.findByRole('link', { name: 'Explore data' })).toBeTruthy();
+	});
+
+	it('lets the person retry a failed access check without creating anything again', async () => {
+		let failing = true;
+		let created = 0;
+		mockApi([testdb]);
+		server.use(
+			http.get('/workspaces', ({ response }) =>
+				response(200).json([makeWorkspace({ id: WS, allowed_actions: [...full] })])
+			),
+			http.get('/workspaces/{id}/metadata/catalogs', ({ response }) =>
+				failing
+					? HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 })
+					: response(200).json([makeMetadataCatalog({ id: CATALOG })])
+			),
+			http.post('/catalog-connections', ({ response }) => {
+				created += 1;
+				return response(201).json(
+					makeCreatedConnection({
+						catalogs: [makeCatalog({ id: CATALOG })],
+						engine: makeEngine({ id: ENGINE })
+					})
+				);
+			})
+		);
+		render(ConnectionWizard);
+		await fillConfiguration();
+		await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+		await fireEvent.click(screen.getByRole('radio', { name: /^Direct/ }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+		await screen.findByText('Tested');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+		expect((await screen.findAllByText(/Could not check which workspaces/)).length).toBe(2);
+		expect(screen.queryByText(/Grant access above/)).toBeNull();
+
+		failing = false;
+		const section = screen.getByRole('region', { name: 'What to do next' });
+		await fireEvent.click(within(section).getByRole('button', { name: 'Retry' }));
+		expect(await screen.findByRole('link', { name: 'Explore data' })).toBeTruthy();
+		expect(created).toBe(1);
+	});
+
+	it('shows a failed workspace list with a retry instead of asking for an administrator', async () => {
+		let failing = true;
+		mockApi([testdb]);
+		server.use(
+			http.get('/workspaces', ({ response }) =>
+				failing
+					? HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 })
+					: response(200).json([makeWorkspace({ id: WS, allowed_actions: [...full] })])
+			),
+			http.get('/workspaces/{id}/metadata/catalogs', ({ response }) =>
+				response(200).json([makeMetadataCatalog({ id: CATALOG })])
+			),
+			http.post('/catalog-connections', ({ response }) =>
+				response(201).json(
+					makeCreatedConnection({
+						catalogs: [makeCatalog({ id: CATALOG })],
+						engine: makeEngine({ id: ENGINE })
+					})
+				)
+			)
+		);
+		render(ConnectionWizard);
+		await fillConfiguration();
+		await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+		await fireEvent.click(screen.getByRole('radio', { name: /^Direct/ }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+		await screen.findByText('Tested');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+		const alert = await screen.findByRole('alert');
+		expect(alert.textContent).toContain('Could not load your workspaces');
+		expect(screen.queryByText(/Ask a workspace administrator/)).toBeNull();
+
+		failing = false;
+		await fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+		expect(await screen.findByRole('link', { name: 'Explore data' })).toBeTruthy();
+		expect(screen.queryByRole('alert')).toBeNull();
+	});
+});
+
+describe('ConnectionWizard while the connection is being created (#1260)', () => {
+	it('does not let the person go back to a completed step', async () => {
+		mockApi([testdb]);
+		let release = () => {};
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		server.use(
+			http.post('/catalog-connections', async ({ response }) => {
+				await gate;
+				return response(201).json(makeCreatedConnection());
+			})
+		);
+		render(ConnectionWizard);
+		await fillConfiguration();
+		await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+		await fireEvent.click(screen.getByRole('radio', { name: /^Direct/ }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+		await screen.findByText('Tested');
+
+		const progress = () => screen.getByRole('navigation', { name: 'Connection setup progress' });
+		expect(within(progress()).getAllByRole('button')).toHaveLength(3);
+		await fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+		await waitFor(() => expect(within(progress()).queryAllByRole('button')).toHaveLength(0));
+		release();
+		expect(await screen.findByText('Created')).toBeTruthy();
+	});
+});
+
+describe('ConnectionWizard category search (#1260)', () => {
+	it('finds a provider by its category when the categories request failed', async () => {
+		mockApi([makeProvider({ category: 'catalog_manager' }), other]);
+		server.use(
+			http.get('/connection-categories', () =>
+				HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 })
+			)
+		);
+		render(ConnectionWizard);
+		await screen.findByText('Test Database');
+		await fireEvent.input(screen.getByLabelText('Search providers'), {
+			target: { value: 'catalog manager' }
+		});
+		expect(screen.getByText('Test Database')).toBeTruthy();
+		expect(screen.queryByText('Other Database')).toBeNull();
 	});
 });
