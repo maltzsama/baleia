@@ -703,3 +703,210 @@ func TestDataPolicies_InspectViews(t *testing.T) {
 		t.Fatalf("inspection with a Hive catalog = %+v", inspection)
 	}
 }
+
+// #1263: what a publish or a rollback changes is readable first, and the
+// change that is made is the one that was read.
+func TestDataPolicies_ChangesAndReview(t *testing.T) {
+	t.Parallel()
+	f := newDataPolicyFixture(t)
+	ctx := f.admin
+	if code, body, _ := f.create(t, ctx, rowFilterBody("eu", "region = 'EU'")); code != 201 {
+		t.Fatalf("create = %d %s", code, body)
+	}
+	changes := func(ctx context.Context) GetCatalogDataPolicyChangesResponseObject {
+		t.Helper()
+		resp, err := f.h.GetCatalogDataPolicyChanges(ctx, GetCatalogDataPolicyChangesRequestObject{Id: f.catalog})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	read := func() DataPolicyChanges {
+		t.Helper()
+		got, ok := changes(ctx).(GetCatalogDataPolicyChanges200JSONResponse)
+		if !ok {
+			t.Fatal("changes were not served")
+		}
+		return DataPolicyChanges(got)
+	}
+
+	// A catalog manager reads this catalog's changes; a member reads nothing.
+	switch changes(f.member).(type) {
+	case GetCatalogDataPolicyChanges403JSONResponse, GetCatalogDataPolicyChanges404JSONResponse:
+	default:
+		t.Fatal("a member read the catalog's changes")
+	}
+
+	first := read()
+	if first.Review == "" || len(first.Catalogs) != 1 || len(first.Catalogs[0].Policies) != 1 {
+		t.Fatalf("changes = %+v", first)
+	}
+	added := first.Catalogs[0].Policies[0]
+	if added.Change != DataPolicyChangeKindAdded || added.Before != nil || added.After == nil ||
+		added.After.Name != "eu" || added.After.Expression != "region = 'EU'" || len(added.After.Subjects) != 1 {
+		t.Fatalf("added policy = %+v", added)
+	}
+	if first.Catalogs[0].CatalogName == nil || *first.Catalogs[0].CatalogName != "lake" {
+		t.Fatalf("catalog name = %v", first.Catalogs[0].CatalogName)
+	}
+
+	// The draft changes while the first answer is being read: publishing it
+	// is refused, nothing is published, and the new answer publishes.
+	row := func() DataPolicy {
+		t.Helper()
+		list, err := f.h.ListCatalogDataPolicies(ctx, ListCatalogDataPoliciesRequestObject{Id: f.catalog})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list.(ListCatalogDataPolicies200JSONResponse).Policies[0]
+	}()
+	update := UpdateDataPolicyRequest{
+		Name: "eu", Kind: DataPolicyKindRowFilter, Schema: "sales", Table: "orders", Mode: ptr(DataPolicyModePermissive),
+		Subjects: row.Subjects, Expression: "region = 'US'", Version: row.Version,
+	}
+	if resp, err := f.h.UpdateDataPolicy(ctx, UpdateDataPolicyRequestObject{Id: row.Id, Body: &update}); err != nil {
+		t.Fatal(err)
+	} else if _, ok := resp.(UpdateDataPolicy200JSONResponse); !ok {
+		t.Fatalf("update = %+v", resp)
+	}
+	publish := func(review *ReviewedDataPolicyChanges) PublishCatalogDataPoliciesResponseObject {
+		t.Helper()
+		resp, err := f.h.PublishCatalogDataPolicies(ctx, PublishCatalogDataPoliciesRequestObject{Id: f.catalog, Body: review})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	stale, ok := publish(&ReviewedDataPolicyChanges{Review: first.Review}).(PublishCatalogDataPolicies409JSONResponse)
+	if !ok || stale.Code != ErrorCodeConcurrentChange {
+		t.Fatalf("publishing a change that is no longer the draft = %+v", stale)
+	}
+	if len(f.objects.objects) != 0 {
+		t.Fatal("a refused publish stored a bundle")
+	}
+	second := read()
+	if second.Review == first.Review {
+		t.Fatal("a different change has the same review")
+	}
+	rev1, ok := publish(&ReviewedDataPolicyChanges{Review: second.Review}).(PublishCatalogDataPolicies201JSONResponse)
+	if !ok {
+		t.Fatal("the reviewed change was not published")
+	}
+	if got := read(); len(got.Catalogs) != 0 {
+		t.Fatalf("changes after publishing = %+v, want none", got)
+	}
+
+	// Editing a published policy lists the fields that differ, with both sides.
+	update.Expression, update.Version = "region = 'BR'", row.Version+2
+	if resp, err := f.h.UpdateDataPolicy(ctx, UpdateDataPolicyRequestObject{Id: row.Id, Body: &update}); err != nil {
+		t.Fatal(err)
+	} else if _, ok := resp.(UpdateDataPolicy200JSONResponse); !ok {
+		t.Fatalf("second update = %+v", resp)
+	}
+	edited := read()
+	changed := edited.Catalogs[0].Policies[0]
+	if changed.Change != DataPolicyChangeKindChanged || changed.Before == nil || changed.After == nil ||
+		changed.Before.Expression != "region = 'US'" || changed.After.Expression != "region = 'BR'" ||
+		len(changed.Fields) != 1 || changed.Fields[0] != DataPolicyChangeFieldExpression {
+		t.Fatalf("changed policy = %+v", changed)
+	}
+	rev2, ok := publish(&ReviewedDataPolicyChanges{Review: edited.Review}).(PublishCatalogDataPolicies201JSONResponse)
+	if !ok {
+		t.Fatal("publish of the edit failed")
+	}
+
+	// A revision shows what it published, and two revisions compare.
+	detailResp, err := f.h.GetDataPolicyRevision(ctx, GetDataPolicyRevisionRequestObject{Id: rev1.Id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	detail, ok := detailResp.(GetDataPolicyRevision200JSONResponse)
+	if !ok || detail.Revision.Id != rev1.Id || detail.Revision.Published || len(detail.Catalogs) != 1 ||
+		len(detail.Catalogs[0].Policies) != 1 || detail.Catalogs[0].Policies[0].Expression != "region = 'US'" {
+		t.Fatalf("revision detail = %+v", detailResp)
+	}
+	if resp, _ := f.h.GetDataPolicyRevision(f.member, GetDataPolicyRevisionRequestObject{Id: rev1.Id}); resp == nil {
+		t.Fatal("no response")
+	} else if _, ok := resp.(GetDataPolicyRevision403JSONResponse); !ok {
+		t.Fatalf("a member read a revision: %+v", resp)
+	}
+	if resp, _ := f.h.GetDataPolicyRevision(ctx, GetDataPolicyRevisionRequestObject{Id: openapi_types.UUID(uuid.New())}); resp == nil {
+		t.Fatal("no response")
+	} else if _, ok := resp.(GetDataPolicyRevision404JSONResponse); !ok {
+		t.Fatalf("an unknown revision: %+v", resp)
+	}
+	cmpResp, err := f.h.CompareDataPolicyRevisions(ctx, CompareDataPolicyRevisionsRequestObject{
+		Id: rev2.Id, Params: CompareDataPolicyRevisionsParams{Against: &rev1.Id},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	compared, ok := cmpResp.(CompareDataPolicyRevisions200JSONResponse)
+	if !ok || len(compared.Catalogs) != 1 || compared.Catalogs[0].Policies[0].Change != DataPolicyChangeKindChanged {
+		t.Fatalf("compare = %+v", cmpResp)
+	}
+	// Against nothing, the published revision is the base: rev2 itself differs by nothing.
+	same, _ := f.h.CompareDataPolicyRevisions(ctx, CompareDataPolicyRevisionsRequestObject{Id: rev2.Id})
+	if got, ok := same.(CompareDataPolicyRevisions200JSONResponse); !ok || len(got.Catalogs) != 0 {
+		t.Fatalf("compare with the published revision = %+v", same)
+	}
+	if resp, _ := f.h.CompareDataPolicyRevisions(ctx, CompareDataPolicyRevisionsRequestObject{
+		Id: rev2.Id, Params: CompareDataPolicyRevisionsParams{Against: ptr(openapi_types.UUID(uuid.New()))},
+	}); resp == nil {
+		t.Fatal("no response")
+	} else if _, ok := resp.(CompareDataPolicyRevisions404JSONResponse); !ok {
+		t.Fatalf("compare with an unknown revision: %+v", resp)
+	}
+
+	// A rollback shows every catalog and policy it changes, and rolls back
+	// exactly that.
+	preview := func(ctx context.Context, id openapi_types.UUID) PreviewDataPolicyRollbackResponseObject {
+		t.Helper()
+		resp, err := f.h.PreviewDataPolicyRollback(ctx, PreviewDataPolicyRollbackRequestObject{Id: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	if _, ok := preview(f.member, rev1.Id).(PreviewDataPolicyRollback403JSONResponse); !ok {
+		t.Fatal("a member previewed a rollback")
+	}
+	if _, ok := preview(ctx, openapi_types.UUID(uuid.New())).(PreviewDataPolicyRollback404JSONResponse); !ok {
+		t.Fatal("a rollback to an unknown revision was previewed")
+	}
+	pre, ok := preview(ctx, rev1.Id).(PreviewDataPolicyRollback200JSONResponse)
+	if !ok || pre.Review == "" || len(pre.Catalogs) != 1 || pre.Catalogs[0].Policies[0].Change != DataPolicyChangeKindChanged ||
+		pre.Catalogs[0].Policies[0].After.Expression != "region = 'US'" {
+		t.Fatalf("rollback preview = %+v", pre)
+	}
+	// Published meanwhile: the preview no longer describes the rollback.
+	update.Expression, update.Version = "region = 'AR'", row.Version+4
+	if resp, err := f.h.UpdateDataPolicy(ctx, UpdateDataPolicyRequestObject{Id: row.Id, Body: &update}); err != nil {
+		t.Fatal(err)
+	} else if _, ok := resp.(UpdateDataPolicy200JSONResponse); !ok {
+		t.Fatalf("third update = %+v", resp)
+	}
+	if _, ok := publish(nil).(PublishCatalogDataPolicies201JSONResponse); !ok {
+		t.Fatal("a publish without a review must publish what is current")
+	}
+	roll := func(review string) RollbackDataPolicyRevisionResponseObject {
+		t.Helper()
+		resp, err := f.h.RollbackDataPolicyRevision(ctx, RollbackDataPolicyRevisionRequestObject{
+			Id: rev1.Id, Body: &ReviewedDataPolicyChanges{Review: review},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	if staleRoll, ok := roll(pre.Review).(RollbackDataPolicyRevision409JSONResponse); !ok || staleRoll.Code != ErrorCodeConcurrentChange {
+		t.Fatalf("rollback of a change that is no longer the one read = %+v", staleRoll)
+	}
+	fresh, ok := preview(ctx, rev1.Id).(PreviewDataPolicyRollback200JSONResponse)
+	if !ok {
+		t.Fatal("no fresh preview")
+	}
+	if _, ok := roll(fresh.Review).(RollbackDataPolicyRevision201JSONResponse); !ok {
+		t.Fatal("the reviewed rollback failed")
+	}
+}

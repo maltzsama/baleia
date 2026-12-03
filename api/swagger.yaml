@@ -3322,6 +3322,82 @@ components:
         created_at: { type: string, format: date-time }
         published: { type: boolean, description: "The revision the published pointer names" }
 
+    ReviewedDataPolicyChanges:
+      type: object
+      required: [review]
+      properties:
+        review: { type: string, description: "The `review` of the changes that were read" }
+
+    DataPolicyPublished:
+      type: object
+      description: "A policy as a revision holds it: the compiled expression that is enforced"
+      required: [kind, schema, table, name, subjects, expression]
+      properties:
+        kind: { $ref: "#/components/schemas/DataPolicyKind" }
+        schema: { type: string }
+        table: { type: string }
+        column: { type: string, nullable: true, description: "A mask's column" }
+        name: { type: string }
+        mode: { allOf: [{ $ref: "#/components/schemas/DataPolicyMode" }], nullable: true, description: "A row filter's mode" }
+        priority: { type: integer, format: int32, nullable: true, description: "A mask's priority" }
+        subjects: { type: array, items: { $ref: "#/components/schemas/DataPolicySubject" } }
+        expression: { type: string }
+
+    DataPolicyChange:
+      type: object
+      required: [change, fields]
+      properties:
+        change: { $ref: "#/components/schemas/DataPolicyChangeKind" }
+        before: { allOf: [{ $ref: "#/components/schemas/DataPolicyPublished" }], nullable: true, description: "Absent when added" }
+        after: { allOf: [{ $ref: "#/components/schemas/DataPolicyPublished" }], nullable: true, description: "Absent when removed" }
+        fields:
+          type: array
+          description: "What a changed policy differs in"
+          items: { $ref: "#/components/schemas/DataPolicyChangeField" }
+
+    DataPolicyChangeKind:
+      type: string
+      x-enum-varnames: [DataPolicyChangeKindAdded, DataPolicyChangeKindRemoved, DataPolicyChangeKindChanged]
+      enum: [added, removed, changed]
+
+    DataPolicyChangeField:
+      type: string
+      x-enum-varnames: [DataPolicyChangeFieldMode, DataPolicyChangeFieldPriority, DataPolicyChangeFieldSubjects, DataPolicyChangeFieldExpression]
+      enum: [mode, priority, subjects, expression]
+
+    DataPolicyCatalogChanges:
+      type: object
+      required: [catalog_id, names_from, names_to, policies]
+      properties:
+        catalog_id: { type: string, format: uuid }
+        catalog_name: { type: string, nullable: true, description: "Null when the catalog no longer exists" }
+        names_from: { type: array, items: { type: string }, description: "The catalog's names on the enforcing engines before; empty unless they differ" }
+        names_to: { type: array, items: { type: string } }
+        policies: { type: array, items: { $ref: "#/components/schemas/DataPolicyChange" } }
+
+    DataPolicyChanges:
+      type: object
+      required: [review, catalogs]
+      properties:
+        review: { type: string, description: "Names this change; send it back to publish or roll back exactly it" }
+        catalogs: { type: array, items: { $ref: "#/components/schemas/DataPolicyCatalogChanges" }, description: "Only the catalogs that change" }
+
+    DataPolicyRevisionCatalog:
+      type: object
+      required: [catalog_id, names, policies]
+      properties:
+        catalog_id: { type: string, format: uuid }
+        catalog_name: { type: string, nullable: true, description: "Null when the catalog no longer exists" }
+        names: { type: array, items: { type: string } }
+        policies: { type: array, items: { $ref: "#/components/schemas/DataPolicyPublished" } }
+
+    DataPolicyRevisionDetail:
+      type: object
+      required: [revision, catalogs]
+      properties:
+        revision: { $ref: "#/components/schemas/DataPolicyRevision" }
+        catalogs: { type: array, items: { $ref: "#/components/schemas/DataPolicyRevisionCatalog" } }
+
     DataPolicyProblem:
       type: object
       required: [code]
@@ -10903,6 +10979,15 @@ paths:
         catalog name another catalog has, catalogs bound to enforcing engines
         whose views cannot be read, trusted-owned DEFINER views over a policied
         table. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off.
+        With a `review` (from GET .../changes) the publish makes exactly the
+        change that was read: 409 concurrent_change when the draft or what is
+        published for the catalog is no longer the one reviewed. Without one it
+        publishes whatever is current.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReviewedDataPolicyChanges" }
       responses:
         "201":
           description: "Published"
@@ -10915,6 +11000,32 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/DataPolicyRefused" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /catalogs/{id}/data-policies/changes:
+    parameters:
+      - $ref: "#/components/parameters/PathId"
+    get:
+      tags: [DataPolicies]
+      operationId: getCatalogDataPolicyChanges
+      summary: "What publishing the catalog's draft would change (owner of its connection or an admin)"
+      description: >
+        The policies added, removed and changed between what the published
+        revision holds for this catalog and what publishing now would make of
+        it: enabled, valid policies, as compiled. Only this catalog is shown.
+        `review` names the change; send it back when publishing. 409
+        data_policies_disabled while BALEIA_DATA_POLICIES is off; 422 when the
+        catalog cannot carry policies (as for a publish).
+      responses:
+        "200":
+          description: "Changes"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DataPolicyChanges" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
 
   /catalogs/{id}/data-policies/definer-views:
     parameters:
@@ -11006,6 +11117,70 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /data-policies/revisions/{id}:
+    parameters:
+      - $ref: "#/components/parameters/PathId"
+    get:
+      tags: [DataPolicies]
+      operationId: getDataPolicyRevision
+      summary: "What a revision published, by catalog (global admin)"
+      description: "The compiled expression is what is enforced; subjects are the references the revision holds, not who they matched."
+      responses:
+        "200":
+          description: "Revision"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DataPolicyRevisionDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /data-policies/revisions/{id}/changes:
+    parameters:
+      - $ref: "#/components/parameters/PathId"
+      - name: against
+        in: query
+        description: "The revision to compare with; the published one when omitted"
+        schema: { type: string, format: uuid }
+    get:
+      tags: [DataPolicies]
+      operationId: compareDataPolicyRevisions
+      summary: "What a revision changes against another one, in every catalog (global admin)"
+      description: "Read from `against` to this revision: a policy only in this revision is added."
+      responses:
+        "200":
+          description: "Changes"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DataPolicyChanges" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /data-policies/revisions/{id}/rollback-preview:
+    parameters:
+      - $ref: "#/components/parameters/PathId"
+    get:
+      tags: [DataPolicies]
+      operationId: previewDataPolicyRollback
+      summary: "Every catalog and policy a rollback to the revision would change (global admin)"
+      description: >
+        From what is published now to what the rollback would publish, with
+        each catalog under the names it has today. `review` names the change;
+        send it back to roll back. 422 when a catalog cannot carry policies
+        today (the rollback would be refused).
+      responses:
+        "200":
+          description: "Changes"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DataPolicyChanges" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+
   /data-policies/revisions/{id}/rollback:
     parameters:
       - $ref: "#/components/parameters/PathId"
@@ -11016,7 +11191,15 @@ paths:
       description: >
         The earlier revision stays as it is; the new revision copies its
         policies with today's subjects. Refused like a publish (422
-        data_policy_invalid).
+        data_policy_invalid). With a `review` (from GET .../rollback-preview)
+        it makes exactly the change that was read: 409 concurrent_change when
+        the published revision, a catalog's names or the revision are no longer
+        the ones reviewed. Without one it rolls back whatever is current.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReviewedDataPolicyChanges" }
       responses:
         "201":
           description: "Published"
