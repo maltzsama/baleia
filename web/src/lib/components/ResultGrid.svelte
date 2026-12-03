@@ -4,7 +4,7 @@
 	import Modal from '$lib/ui/Modal.svelte';
 	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
-	import { cellText, formatCell, fullJson, type ColumnMeta } from '$lib/results/format';
+	import { UNLOADED, cellText, formatCell, fullJson, type ColumnMeta } from '$lib/results/format';
 	import { RESULT_PAGE_SIZE, type ResultsStore } from '$lib/results/store.svelte';
 	import { cycleSort, isSortable, serializeView, shownColumns } from '$lib/results/view';
 	import ResultViewBar from './ResultViewBar.svelte';
@@ -40,24 +40,29 @@
 	let anchor = $state<{ row: number; col: number } | null>(null);
 	let observedColumns: ColumnMeta[] | undefined;
 	let observedRows = '';
+	let observedLayout = '';
 	let expanded = $state<{ value: unknown; column: ColumnMeta } | null>(null);
 	let retryTick = $state(0);
 
 	// The rows of the view: a new sort, filter or search puts other rows under
 	// the selection, so it ends.
 	const rowsKey = $derived(serializeView(store.view, store.columns));
+	const shown = $derived(shownColumns(store.columns, store.view));
+	// Hiding or pinning a column moves the others, so the positions a selection
+	// holds would name other cells: it ends with the layout too.
+	const layoutKey = $derived(JSON.stringify(shown.map((column) => column.name)));
 
 	$effect(() => {
 		const columns = store.columns;
 		const rows = rowsKey;
-		if (columns === observedColumns && rows === observedRows) return;
+		const layout = layoutKey;
+		if (columns === observedColumns && rows === observedRows && layout === observedLayout) return;
 		observedColumns = columns;
 		observedRows = rows;
+		observedLayout = layout;
 		selected = null;
 		anchor = null;
 	});
-
-	const shown = $derived(shownColumns(store.columns, store.view));
 
 	type Layout = {
 		column: ColumnMeta;
@@ -69,6 +74,20 @@
 		width: number;
 		pinned: boolean;
 	};
+
+	// Pinned columns stay put while the rest scroll, which only works when they
+	// leave room for the rest: wider than most of the viewport, they scroll like
+	// any column (still first), so every column stays reachable.
+	const sticky = $derived(
+		viewportWidth === 0 ||
+			shown.reduce(
+				(sum, column) =>
+					sum +
+					(store.view.pinned.includes(column.name) ? (widths[column.name] ?? DEFAULT_WIDTH) : 0),
+				0
+			) <=
+				viewportWidth * 0.6
+	);
 
 	const columnLayouts = $derived.by<Layout[]>(() => {
 		let x = 0;
@@ -86,7 +105,7 @@
 				index: indexByName.get(column.name) ?? position,
 				start: x,
 				width,
-				pinned: store.view.pinned.includes(column.name)
+				pinned: sticky && store.view.pinned.includes(column.name)
 			};
 			x += width;
 			return layout;
@@ -248,6 +267,55 @@
 		}
 	}
 
+	/**
+	 * Reads rows [first, last] of the layouts as tab-separated lines, page by
+	 * page, each as soon as it is in memory (the next may evict it). Null when a
+	 * page could not be read or other rows replaced these meanwhile: a copy is
+	 * whole or it is not made.
+	 */
+	async function readLines(
+		first: number,
+		last: number,
+		layouts: Layout[]
+	): Promise<string[] | null> {
+		const epoch = store.epoch;
+		const lines: string[] = [];
+		for (
+			let page = Math.floor(first / RESULT_PAGE_SIZE);
+			page <= Math.floor(last / RESULT_PAGE_SIZE);
+			page++
+		) {
+			try {
+				await store.ensurePage(page);
+			} catch {
+				return null;
+			}
+			if (store.epoch !== epoch) return null;
+			const from = Math.max(first, page * RESULT_PAGE_SIZE);
+			const to = Math.min(last, (page + 1) * RESULT_PAGE_SIZE - 1);
+			for (let row = from; row <= to; row++) {
+				const cells: string[] = [];
+				for (const layout of layouts) {
+					const value = store.cell(row, layout.index);
+					if (value === UNLOADED) return null;
+					cells.push(cellText(value, layout.column));
+				}
+				lines.push(cells.join('\t'));
+			}
+		}
+		return lines;
+	}
+
+	async function copyLines(first: number, last: number, layouts: Layout[], header: boolean) {
+		const lines = await readLines(first, last, layouts);
+		if (!lines) {
+			toasts.error(m.results_view_copy_incomplete());
+			return;
+		}
+		if (header) lines.unshift(layouts.map((layout) => layout.column.name).join('\t'));
+		void copy(lines.join('\n'));
+	}
+
 	/** The selection as tab-separated text, with the column names first if asked. */
 	async function copyRange(withHeaders: boolean) {
 		if (!range) return;
@@ -262,54 +330,19 @@
 			);
 			return;
 		}
-		const layouts = columnLayouts.slice(col0, col1 + 1);
-		const lines: string[] = withHeaders
-			? [layouts.map((layout) => layout.column.name).join('\t')]
-			: [];
-		// Read a page as soon as it is in memory: the next one may evict it.
-		for (
-			let page = Math.floor(row0 / RESULT_PAGE_SIZE);
-			page <= Math.floor(row1 / RESULT_PAGE_SIZE);
-			page++
-		) {
-			await store.ensurePage(page).catch(() => {});
-			const first = Math.max(row0, page * RESULT_PAGE_SIZE);
-			const last = Math.min(row1, (page + 1) * RESULT_PAGE_SIZE - 1);
-			for (let row = first; row <= last; row++) {
-				lines.push(
-					layouts.map((layout) => cellText(store.cell(row, layout.index), layout.column)).join('\t')
-				);
-			}
-		}
-		void copy(lines.join('\n'));
+		await copyLines(row0, row1, columnLayouts.slice(col0, col1 + 1), withHeaders);
 	}
 
 	async function copyRow() {
 		if (!selected) return;
-		const row = selected.row;
-		await store.ensurePage(Math.floor(row / RESULT_PAGE_SIZE)).catch(() => {});
-		const line = columnLayouts
-			.map((layout) => cellText(store.cell(row, layout.index), layout.column))
-			.join('\t');
-		void copy(line);
+		await copyLines(selected.row, selected.row, columnLayouts, false);
 	}
 
 	async function copyColumn() {
 		if (!selected) return;
 		const layout = columnLayouts[selected.col];
-		if (!layout) return;
-		// Walk the pages so evicted rows are refetched and read in order.
-		const lines: string[] = [];
-		const pages = Math.ceil(store.rowCount / RESULT_PAGE_SIZE);
-		for (let page = 0; page < pages; page++) {
-			await store.ensurePage(page).catch(() => {});
-			const start = page * RESULT_PAGE_SIZE;
-			const end = Math.min(start + RESULT_PAGE_SIZE, store.rowCount);
-			for (let row = start; row < end; row++) {
-				lines.push(cellText(store.cell(row, layout.index), layout.column));
-			}
-		}
-		void copy(lines.join('\n'));
+		if (!layout || store.rowCount === 0) return;
+		await copyLines(0, store.rowCount - 1, [layout], false);
 	}
 
 	function toggleSort(name: string, add: boolean) {

@@ -3530,5 +3530,6 @@
 	"results_view_export_original": "Original result",
 	"results_view_export_current": "Current view",
 	"results_view_active": "Active sort, filters and search",
-	"results_view_no_match": "No rows match the current filters and search."
+	"results_view_no_match": "No rows match the current filters and search.",
+	"results_view_copy_incomplete": "The selection could not be read completely, or the rows changed meanwhile, so nothing was copied. Select again."
 }

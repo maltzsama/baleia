@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { tableFromArrays, tableToIPC } from 'apache-arrow';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ResultsStore, RESULT_PAGE_SIZE } from '$lib/results/store.svelte';
+import { toasts } from '$lib/ui/toast.svelte';
 import ResultGrid from './ResultGrid.svelte';
 
 const URL_BASE = '/workspaces/ws/executions/e/statements/1/results';
@@ -257,6 +258,62 @@ describe('ResultGrid view (#1203)', () => {
 		await fireEvent.keyDown(grid, { key: 'ArrowDown' });
 		expect(grid.querySelectorAll('[role="gridcell"][aria-selected="true"]')).toHaveLength(1);
 		expect(screen.getByRole('button', { name: 'Copy cell' })).toBeTruthy();
+	});
+
+	it('ends the selection when a column is hidden, so it never names other cells', async () => {
+		serve(() => ({ values: {}, total: 0 }));
+		await open();
+		const grid = screen.getByRole('grid');
+		await fireEvent.focus(grid);
+		await fireEvent.keyDown(grid, { key: 'ArrowRight' });
+		expect(grid.getAttribute('aria-activedescendant')).toContain('-c1');
+
+		await fireEvent.click(screen.getByRole('button', { name: /Columns/ }));
+		await fireEvent.click(screen.getByRole('checkbox', { name: 'Show id' }));
+		expect(grid.getAttribute('aria-activedescendant')).toBeNull();
+		expect((screen.getByRole('button', { name: 'Copy cell' }) as HTMLButtonElement).disabled).toBe(
+			true
+		);
+	});
+
+	it('copies nothing when the rows change while it reads', async () => {
+		serve(() => ({ values: { id: [9, 8], note: ['z', 'y'] }, total: 2 }));
+		const store = await open();
+		const grid = screen.getByRole('grid');
+		await fireEvent.focus(grid);
+		await fireEvent.keyDown(grid, { key: 'ArrowDown', shiftKey: true });
+
+		// Another sort lands while the copy waits for its page.
+		const ensure = store.ensurePage.bind(store);
+		let armed = true;
+		store.ensurePage = (page: number, isFirst?: boolean) => {
+			if (armed) {
+				armed = false;
+				store.setView({ ...store.view, search: 'z' });
+			}
+			return ensure(page, isFirst);
+		};
+		await fireEvent.click(screen.getByRole('button', { name: 'Copy selection' }));
+		await waitFor(() =>
+			expect(toasts.items.some((item) => /nothing was copied/.test(item.message))).toBe(true)
+		);
+		expect(navigator.clipboard.writeText).not.toHaveBeenCalled();
+	});
+
+	it('does not search after the bar is gone', async () => {
+		vi.useFakeTimers();
+		try {
+			const requests = serve(() => ({ values: { id: [1], note: ['a'] }, total: 1 }));
+			const store = await open();
+			const box = screen.getByRole('searchbox', { name: 'Find in the results' });
+			await fireEvent.input(box, { target: { value: 'late' } });
+			cleanup();
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(requests).toHaveLength(1);
+			expect(store.view.search).toBe('');
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('leaves the keys of a header button to the button', async () => {

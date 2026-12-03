@@ -10,6 +10,7 @@
 	import PinIcon from '@lucide/svelte/icons/pin';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import XIcon from '@lucide/svelte/icons/x';
+	import { onDestroy } from 'svelte';
 	import type { ResultsStore } from '$lib/results/store.svelte';
 	import { needsValue, opsFor, type FilterOp } from '$lib/results/view';
 
@@ -46,6 +47,9 @@
 			searchText = external;
 		}
 	});
+
+	// A search typed just before the result changes must not land on the next one.
+	onDestroy(() => clearTimeout(timer));
 
 	function commitSearch() {
 		clearTimeout(timer);

@@ -3530,5 +3530,6 @@
 	"results_view_export_original": "Resultado original",
 	"results_view_export_current": "Visão atual",
 	"results_view_active": "Ordem, filtros e busca ativos",
-	"results_view_no_match": "Nenhuma linha corresponde aos filtros e à busca atuais."
+	"results_view_no_match": "Nenhuma linha corresponde aos filtros e à busca atuais.",
+	"results_view_copy_incomplete": "Não foi possível ler a seleção por completo, ou as linhas mudaram nesse meio-tempo; nada foi copiado. Selecione de novo."
 }

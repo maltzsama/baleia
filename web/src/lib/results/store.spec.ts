@@ -228,6 +228,23 @@ describe('ResultsStore', () => {
 			expect(store.viewActive).toBe(false);
 		});
 
+		it('learns the stored row count from an unfiltered answer, never a filtered one', async () => {
+			vi.stubGlobal(
+				'fetch',
+				vi.fn(async (input: string) =>
+					String(input).includes('view=')
+						? new Response(ipc({ id: [1, 2] }), { status: 200, headers: { 'X-Total-Rows': '2' } })
+						: new Response(ipc({ id: [1] }), { status: 200, headers: { 'X-Total-Rows': '120000' } })
+				)
+			);
+			const store = new ResultsStore();
+			await store.load(url, 0);
+			expect(store.totalRows).toBe(120000);
+			store.setView(view({ search: 'x' }));
+			await vi.waitFor(() => expect(store.rowCount).toBe(2));
+			expect(store.totalRows).toBe(120000);
+		});
+
 		it('only reads again when the rows change, not for the layout', async () => {
 			const fetchMock = vi.fn<(input: string) => Promise<Response>>(
 				async () => new Response(ipc({ id: [1], note: ['a'] }), { status: 200 })

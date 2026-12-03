@@ -103,6 +103,11 @@ export class ResultsStore {
 	private viewKey = '';
 	private generation = 0;
 
+	/** Changes whenever other rows replace the ones on screen (a new view or result). */
+	get epoch(): number {
+		return this.generation;
+	}
+
 	reset(): void {
 		this.cancel();
 		this.columns = [];
@@ -263,13 +268,18 @@ export class ResultsStore {
 		const view = this.viewKey ? `&view=${encodeURIComponent(this.viewKey)}` : '';
 		const url = `${this.baseUrl}${sep}offset=${offset}&limit=${RESULT_PAGE_SIZE}${view}`;
 		const generation = this.generation;
+		const unfiltered = this.viewKey === '';
 		const response = await apiFetch(url, { signal: this.controller?.signal });
 		if (generation !== this.generation) return;
 		if (!response.ok) throw new ResultsHttpError(await responseError(response), response.status);
 		if (!response.body) throw new Error('The result stream is empty');
 
 		const total = response.headers.get('X-Total-Rows');
-		if (total !== null) this.rowCount = Number(total);
+		if (total !== null) {
+			this.rowCount = Number(total);
+			// Only the unfiltered answer says how many rows are stored.
+			if (unfiltered) this.totalRows = Number(total);
+		}
 
 		const body = isFirst
 			? countBytes(response.body, (bytes) => {
