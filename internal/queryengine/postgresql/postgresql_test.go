@@ -3,8 +3,10 @@ package postgresql
 import (
 	"math/big"
 	"testing"
+	"time"
 
 	"github.com/apache/arrow-go/v18/arrow"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/queryengine"
@@ -204,4 +206,41 @@ func TestMapStatementErrorPosition(t *testing.T) {
 			t.Errorf("code = %s, want %s", got, queryengine.CodeNotFound)
 		}
 	})
+}
+
+// failingRows is a result that opens fine and fails while the rows arrive, which
+// is how PostgreSQL reports a statement it validates only as it runs.
+type failingRows struct {
+	pgx.Rows
+	err error
+}
+
+func (r failingRows) FieldDescriptions() []pgconn.FieldDescription { return nil }
+func (r failingRows) Next() bool                                   { return false }
+func (r failingRows) Err() error                                   { return r.err }
+
+type discardSink struct{}
+
+func (discardSink) Begin(*arrow.Schema) error     { return nil }
+func (discardSink) Write(arrow.RecordBatch) error { return nil }
+func (discardSink) End(queryengine.Stats) error   { return nil }
+
+// TestStreamKeepsErrorPosition: a failure that arrives with the rows keeps its
+// position inside the statement the user wrote, like one from the query call
+// (#1204).
+func TestStreamKeepsErrorPosition(t *testing.T) {
+	t.Parallel()
+	original := "CREATE TABLE outcome_probe (\n  c no_such_type)"
+	tagged := queryengine.TagStatement(original, "tag")
+	prefix := len(tagged) - len(original)
+	rows := failingRows{err: &pgconn.PgError{Code: "42704", Message: "type \"no_such_type\" does not exist", Position: int32(prefix + 34)}}
+
+	err := (&session{}).stream(rows, original, tagged, discardSink{}, time.Now())
+	line, column, ok := queryengine.PositionOf(err)
+	if !ok || line != 2 || column != 5 {
+		t.Fatalf("position = %d:%d ok=%v, want 2:5 (err %v)", line, column, ok, err)
+	}
+	if got := queryengine.CodeOf(err); got == "" {
+		t.Error("the failure lost its code")
+	}
 }

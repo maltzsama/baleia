@@ -109,7 +109,7 @@ func (s *session) Execute(ctx context.Context, sql string, cb queryengine.Callba
 		return mapStatementError(err, original, sql)
 	}
 	defer rows.Close()
-	return s.stream(rows, sink, start)
+	return s.stream(rows, original, sql, sink, start)
 }
 
 // executeReadOnly runs one statement in a read-only transaction and rolls it
@@ -124,13 +124,15 @@ func (s *session) executeReadOnly(ctx context.Context, original, sql string, sin
 	if err != nil {
 		return mapStatementError(err, original, sql)
 	}
-	err = s.stream(rows, sink, start)
+	err = s.stream(rows, original, sql, sink, start)
 	rows.Close()
 	return err
 }
 
-// stream turns a pgx rows result into Arrow batches and one result set.
-func (s *session) stream(rows pgx.Rows, sink queryengine.RecordSink, start time.Time) error {
+// stream turns a pgx rows result into Arrow batches and one result set. A
+// failure while the rows arrive (PostgreSQL validates some statements only as
+// they run) keeps its position, like one from the query call.
+func (s *session) stream(rows pgx.Rows, original, tagged string, sink queryengine.RecordSink, start time.Time) error {
 	fds := rows.FieldDescriptions()
 	schema, cols, err := schemaOf(fds)
 	if err != nil {
@@ -170,7 +172,7 @@ func (s *session) stream(rows pgx.Rows, sink queryengine.RecordSink, start time.
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return mapError(err)
+		return mapStatementError(err, original, tagged)
 	}
 	if err := flush(); err != nil {
 		return err
