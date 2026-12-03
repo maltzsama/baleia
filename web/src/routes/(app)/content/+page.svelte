@@ -23,13 +23,22 @@
 	import Skeleton from '$lib/ui/Skeleton.svelte';
 	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
 
+	import { page } from '$app/state';
+	import { readUrlState, useUrlState, type UrlSpec } from '$lib/util/urlState.svelte';
+
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const spaces = $derived(savedQueries.spaces);
 	const loading = $derived(savedQueries.loading);
 	const error = $derived(savedQueries.error);
 
 	let spaceOpen = $state(false);
-	let query = $state('');
+	// The search that was run is in the URL (#1265): a link opens its results.
+	const VIEW = { q: { param: 'q', max: 200 } } satisfies UrlSpec;
+	let query = $state(readUrlState(page.url, VIEW).q);
+	const urlState = useUrlState(VIEW, (next) => {
+		query = next.q;
+		void search();
+	});
 	let searching = $state(false);
 	let searchError = $state('');
 	let results = $state<ContentSearchItem[]>([]);
@@ -50,6 +59,7 @@
 		const q = query.trim();
 		searchError = '';
 		tooShort = q.length > 0 && q.length < 2;
+		urlState.commit({ q: q.length >= 2 ? q : '' });
 		const current = searches.begin();
 		if (!workspaceId || q.length < 2) {
 			results = [];
@@ -75,6 +85,7 @@
 
 	function clearSearch() {
 		query = '';
+		urlState.commit({ q: '' });
 		results = [];
 		searchedFor = '';
 		searchError = '';

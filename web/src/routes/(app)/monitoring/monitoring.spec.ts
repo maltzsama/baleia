@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const nav = vi.hoisted(() => ({ goto: vi.fn() }));
 vi.mock('$app/navigation', () => ({ goto: nav.goto }));
+vi.mock('$app/state', async () => ({ page: (await import('../../../test/nav.svelte')).testPage }));
 import { http, server } from '../../../test/server';
 import {
 	makeMaintenancePlan,
@@ -19,6 +20,7 @@ import { clearMetadataCache } from '$lib/metadata/client';
 import { authStore } from '$lib/stores/auth.svelte';
 import { toasts } from '$lib/ui/toast.svelte';
 import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { setTestUrl } from '../../../test/nav.svelte';
 import MonitoringPage from './+page.svelte';
 import type { TableHealth } from '$lib/monitoring/client';
 
@@ -34,6 +36,7 @@ async function loadMoreButton() {
 
 describe('monitoring page', () => {
 	beforeEach(() => {
+		setTestUrl('/monitoring');
 		clearMetadataCache();
 		authStore.set(makeMe());
 		workspaceStore.select(makeWorkspace({ id: WORKSPACE }));

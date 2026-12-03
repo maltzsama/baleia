@@ -20,6 +20,9 @@
 	import Skeleton from '$lib/ui/Skeleton.svelte';
 	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
 
+	import { page } from '$app/state';
+	import { readUrlState, useUrlState, type UrlSpec } from '$lib/util/urlState.svelte';
+
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const spaces = $derived(savedQueries.spaces);
 	// Models live in a space the caller can edit (#1230).
@@ -28,9 +31,24 @@
 	let models = $state<SemanticModel[]>([]);
 	let loading = $state(true);
 	let error = $state('');
-	let q = $state('');
-	let spaceId = $state('');
+	// The search and the space are in the URL (#1265); typing replaces the entry.
+	const VIEW = {
+		q: { param: 'q' },
+		space: { param: 'space', max: 64 }
+	} satisfies UrlSpec;
+	const initial = readUrlState(page.url, VIEW);
+	let q = $state(initial.q);
+	let spaceId = $state(initial.space);
 	let migrateOpen = $state(false);
+	const urlState = useUrlState(VIEW, (next) => {
+		const spaceChanged = next.space !== spaceId;
+		q = next.q;
+		spaceId = next.space;
+		if (spaceChanged) void load();
+	});
+	$effect(() => {
+		urlState.commit({ q: q.trim(), space: spaceId }, { debounce: 250 });
+	});
 
 	const visible = $derived(
 		models.filter((model) => {
@@ -60,6 +78,8 @@
 				if (!current()) return;
 				contentLoadedFor = id;
 			}
+			// A space the link names but this workspace does not have is no filter.
+			if (spaceId && !savedQueries.spaces.some((space) => space.id === spaceId)) spaceId = '';
 			const next = await listModels(id, spaceId || undefined);
 			if (current()) models = next;
 		} catch (e) {

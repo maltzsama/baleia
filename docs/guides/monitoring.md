@@ -15,6 +15,10 @@ Workers, running, queued and blocked queries, and memory, sampled by a poller an
 
 The queries on the engine, filterable by state and text, with their detail: SQL, user, timings and statistics. You can cancel your own queries from here, and an admin can cancel anyone's. That cannot be undone: the query is stopped on the engine, its user gets an error instead of the results, and the cancellation is audited (best effort, like every audit event).
 
+## Links
+
+The view is in the address: engine, tab, time range and the filters you applied, so a reload or a shared link opens the same view and Back and Forward walk through it. The same holds for the connection, engine, metric, model, docs, content search, trash and audit lists. Typing in a search replaces the entry instead of adding one per character. A value a link carries that does not exist (or that you may not use, such as everyone's queries) is ignored. Only non-sensitive filters are written; the audit link carries the actor and request id you filtered by, and never an event's contents.
+
 ## Table health
 
 **Table health** lists the tables of source catalogs whose connection is an Iceberg catalog: Polaris, Iceberg REST, Nessie, Lakekeeper and Unity. Baleia reads those tables' metadata from the catalog itself.

@@ -1,5 +1,18 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('$app/state', async () => ({ page: (await import('../../../test/nav.svelte')).testPage }));
+// The mocked navigation moves the mocked URL, as the router moves the real one.
+vi.mock('$app/navigation', async () => {
+	const { setTestUrl } = await import('../../../test/nav.svelte');
+	return {
+		goto: vi.fn(async (target: string | URL) => {
+			const next = new URL(String(target), 'http://localhost');
+			setTestUrl(`${next.pathname}${next.search}`);
+		})
+	};
+});
+
 import { workspaceStore } from '$lib/stores/workspace.svelte';
 import { http, server } from '../../../test/server';
 import { makeMe, makeSpace, makeWorkspace } from '../../../test/factories';

@@ -25,12 +25,37 @@
 	import Select from '$lib/ui/Select.svelte';
 	import Skeleton from '$lib/ui/Skeleton.svelte';
 
+	import { page } from '$app/state';
+	import { readUrlState, useUrlState, type UrlSpec } from '$lib/util/urlState.svelte';
+
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 
-	let q = $state('');
-	let tag = $state('');
-	let certified = $state(false);
-	let ownerId = $state('');
+	// The search that was run is in the URL (#1265): a link opens its results.
+	const VIEW = {
+		q: { param: 'q', max: 200 },
+		tag: { param: 'tag', max: 100 },
+		certified: { param: 'certified', allowed: ['1'] },
+		owner: { param: 'owner', max: 64 }
+	} satisfies UrlSpec;
+	const initial = readUrlState(page.url, VIEW);
+	let q = $state(initial.q);
+	let tag = $state(initial.tag);
+	let certified = $state(initial.certified === '1');
+	let ownerId = $state(initial.owner);
+	const urlState = useUrlState(VIEW, (next) => {
+		q = next.q;
+		tag = next.tag;
+		certified = next.certified === '1';
+		ownerId = next.owner;
+		if (next.q.trim().length >= 2) void search();
+		else {
+			searches.cancel();
+			results = [];
+			searched = false;
+			loading = false;
+			error = '';
+		}
+	});
 	let tags = $state<SemanticTag[]>([]);
 	let owners = $state<{ id: string; name: string }[]>([]);
 	let results = $state<SemanticDocSearchResult[]>([]);
@@ -60,6 +85,12 @@
 		loading = true;
 		error = '';
 		searched = true;
+		urlState.commit({
+			q: q.trim(),
+			tag,
+			certified: certified ? '1' : '',
+			owner: ownerId
+		});
 		try {
 			const found = await searchDocs(workspaceId, {
 				q: q.trim(),
@@ -142,10 +173,17 @@
 			if (!current()) return;
 			tags = nextTags;
 			owners = users.map((user) => ({ id: user.id, name: user.name }));
+			// A tag or an owner this workspace does not have is no filter.
+			if (tag && !nextTags.some((item) => item.tag === tag)) tag = '';
+			if (ownerId && !owners.some((owner) => owner.id === ownerId)) ownerId = '';
 		} catch {
 			// Filters still work without suggestions.
 		}
+		// A link with a search opens its results, once its filters are known.
+		if (!opened && q.trim().length >= 2) void search();
+		opened = true;
 	});
+	let opened = false;
 </script>
 
 <div class="flex-1 overflow-y-auto p-7">
