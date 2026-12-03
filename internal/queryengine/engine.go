@@ -269,6 +269,9 @@ type IcebergSnapshotPage struct {
 	Limit int
 	After *IcebergSnapshotKey
 	ID    *int64
+	// MaxRefs bounds the branches and tags read: the cut keeps main first,
+	// then the others by name. Zero reads none.
+	MaxRefs int
 }
 
 // IcebergSnapshotKey places a snapshot in the newest-first order.

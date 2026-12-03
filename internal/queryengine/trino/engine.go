@@ -339,6 +339,9 @@ func (e *Engine) IcebergSnapshotStatements(table []string, page queryengine.Iceb
 	if err != nil {
 		return queryengine.IcebergSnapshotSQL{}, err
 	}
+	if page.MaxRefs < 1 {
+		return queryengine.IcebergSnapshotSQL{}, errors.New("invalid snapshot page: the ref limit must be positive")
+	}
 	const committed = "CAST(round(to_unixtime(committed_at) * 1000) AS bigint)"
 	var where string
 	switch {
@@ -348,11 +351,18 @@ func (e *Engine) IcebergSnapshotStatements(table []string, page queryengine.Iceb
 		where = fmt.Sprintf(" WHERE %[1]s < %[2]d OR (%[1]s = %[2]d AND snapshot_id < %[3]d)",
 			committed, page.After.CommittedMs, page.After.SnapshotID)
 	}
+	// The rows are numbered in the order the page needs and cut by that
+	// number: the cut and the order are the statement's own, whatever the
+	// engine does with an ORDER BY inside a subquery, and the row limit stays
+	// out of the SQL text (it is dialect SQL, internal/dialect).
 	return queryengine.IcebergSnapshotSQL{
-		Snapshots: fmt.Sprintf("SELECT CAST(snapshot_id AS varchar), CAST(%s AS varchar), operation, "+
-			"CAST(parent_id AS varchar), json_format(CAST(summary AS json)) FROM %s%s "+
-			"ORDER BY committed_at DESC, snapshot_id DESC LIMIT %d", committed, snapshots, where, page.Limit),
-		Refs: fmt.Sprintf("SELECT name, type, CAST(snapshot_id AS varchar) FROM %s ORDER BY name", refs),
+		Snapshots: fmt.Sprintf("SELECT CAST(snapshot_id AS varchar), CAST(ms AS varchar), operation, CAST(parent_id AS varchar), summary_json "+
+			"FROM (SELECT snapshot_id, %s AS ms, operation, parent_id, json_format(CAST(summary AS json)) AS summary_json, "+
+			"row_number() OVER (ORDER BY committed_at DESC, snapshot_id DESC) AS rn FROM %s%s) AS page "+
+			"WHERE rn <= %d ORDER BY rn", committed, snapshots, where, page.Limit),
+		Refs: fmt.Sprintf("SELECT name, type, CAST(snapshot_id AS varchar) FROM ("+
+			"SELECT name, type, snapshot_id, row_number() OVER (ORDER BY CASE WHEN name = 'main' THEN 0 ELSE 1 END, name) AS rn FROM %s) AS refs "+
+			"WHERE rn <= %d ORDER BY rn", refs, page.MaxRefs),
 	}, nil
 }
 

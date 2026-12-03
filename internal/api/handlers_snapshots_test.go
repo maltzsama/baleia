@@ -142,11 +142,16 @@ func TestListTableSnapshots_Supported(t *testing.T) {
 	if len(f.reads.specs) != 2 {
 		t.Fatalf("reads = %d, want 2 (snapshots and refs)", len(f.reads.specs))
 	}
+	// The refs are cut in the statement itself, so a table with more than the
+	// bound still lists its snapshots.
+	if !strings.Contains(f.reads.sql[1], "$refs") || !strings.Contains(f.reads.sql[1], "rn <= 1000") {
+		t.Errorf("refs statement = %s", f.reads.sql[1])
+	}
 	spec := f.reads.specs[0]
 	if !spec.ReadOnly || spec.Identity.UserID == "" || spec.Identity.Principal != f.owner || spec.AllowedCatalogsSource == nil {
 		t.Errorf("session spec = %+v", spec)
 	}
-	if !strings.Contains(f.reads.sql[0], `"lake_t"."sales"."orders$snapshots"`) || !strings.HasSuffix(f.reads.sql[0], "LIMIT 26") {
+	if !strings.Contains(f.reads.sql[0], `"lake_t"."sales"."orders$snapshots"`) || !strings.Contains(f.reads.sql[0], "rn <= 26") {
 		t.Errorf("snapshots statement = %s", f.reads.sql[0])
 	}
 }
@@ -163,7 +168,7 @@ func TestListTableSnapshots_Paging(t *testing.T) {
 	if len(page.Data) != 2 || page.NextCursor == nil {
 		t.Fatalf("first page = %d snapshots, next %v", len(page.Data), page.NextCursor)
 	}
-	if !strings.HasSuffix(f.reads.sql[0], "LIMIT 3") {
+	if !strings.Contains(f.reads.sql[0], "rn <= 3") {
 		t.Errorf("a page of 2 reads one more to know there is a next: %s", f.reads.sql[0])
 	}
 
@@ -332,6 +337,21 @@ func TestGetTableSnapshotQuery(t *testing.T) {
 	}
 	if !strings.Contains(f.reads.sql[0], "snapshot_id = "+maxSnapshotID) {
 		t.Errorf("the lookup is not by id: %s", f.reads.sql[0])
+	}
+}
+
+// A path id that parses but is not canonical answers in the canonical form,
+// the one the list and the SQL use.
+func TestGetTableSnapshotQuery_CanonicalID(t *testing.T) {
+	t.Parallel()
+	f := newSnapshotFixture(t)
+	f.reads.answer = func(string) [][]string { return [][]string{{"5", "1800000001000", "append", "", `{}`}} }
+	res, ok := f.query(t, f.owner, "+005").(GetTableSnapshotQuery200JSONResponse)
+	if !ok {
+		t.Fatalf("response = %T, want 200", res)
+	}
+	if res.SnapshotId != "5" || !strings.HasSuffix(res.Sql, "FOR VERSION AS OF 5") {
+		t.Errorf("response = %+v", res)
 	}
 }
 

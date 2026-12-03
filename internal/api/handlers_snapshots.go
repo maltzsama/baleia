@@ -233,7 +233,7 @@ func (h *CatalogHandlers) ListTableSnapshots(ctx context.Context, request ListTa
 		}
 		return ListTableSnapshots422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(fail.code, fail.message)}, nil
 	}
-	stmts, err := read.reader.IcebergSnapshotStatements(read.path, queryengine.IcebergSnapshotPage{Limit: limit + 1, After: after})
+	stmts, err := read.reader.IcebergSnapshotStatements(read.path, queryengine.IcebergSnapshotPage{Limit: limit + 1, After: after, MaxRefs: snapshotMaxRefs})
 	if err != nil {
 		return ListTableSnapshots422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeInvalidIdentifier, "the table name cannot be used in a query")}, nil
 	}
@@ -310,7 +310,7 @@ func (h *CatalogHandlers) GetTableSnapshotQuery(ctx context.Context, request Get
 		}
 		return GetTableSnapshotQuery422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(fail.code, fail.message)}, nil
 	}
-	stmts, err := read.reader.IcebergSnapshotStatements(read.path, queryengine.IcebergSnapshotPage{Limit: 1, ID: &id})
+	stmts, err := read.reader.IcebergSnapshotStatements(read.path, queryengine.IcebergSnapshotPage{Limit: 1, ID: &id, MaxRefs: 1})
 	if err != nil {
 		return GetTableSnapshotQuery422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeInvalidIdentifier, "the table name cannot be used in a query")}, nil
 	}
@@ -331,7 +331,7 @@ func (h *CatalogHandlers) GetTableSnapshotQuery(ctx context.Context, request Get
 		return GetTableSnapshotQuery422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeInvalidIdentifier, "the table name cannot be used in a query")}, nil
 	}
 	return GetTableSnapshotQuery200JSONResponse{
-		SnapshotId: request.SnapshotId,
+		SnapshotId: strconv.FormatInt(id, 10),
 		Sql:        read.reader.TimeTravelSQL(qualified, id),
 		BindingId:  openapi_types.UUID(read.target.BindingID.Bytes),
 	}, nil

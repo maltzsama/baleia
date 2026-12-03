@@ -564,15 +564,17 @@ func TestIcebergHealthStatements(t *testing.T) {
 }
 
 // TestIcebergSnapshotStatements: the snapshot reads go to the table's
-// metadata tables, quoted, newest first, paged by a keyset on commit time and
-// id (#1215).
+// metadata tables, quoted, numbered newest first and cut by that number, paged
+// by a keyset on commit time and id (#1215). No LIMIT is spelled here: row
+// limits are dialect SQL.
 func TestIcebergSnapshotStatements(t *testing.T) {
 	t.Parallel()
 	e := testEngine(t, &fakeCoordinator{})
 	table := []string{"glue_iceberg", "sales", "orders"}
-	const head = `SELECT CAST(snapshot_id AS varchar), CAST(CAST(round(to_unixtime(committed_at) * 1000) AS bigint) AS varchar), operation, ` +
-		`CAST(parent_id AS varchar), json_format(CAST(summary AS json)) FROM "glue_iceberg"."sales"."orders$snapshots"`
-	const tail = ` ORDER BY committed_at DESC, snapshot_id DESC LIMIT `
+	const head = `SELECT CAST(snapshot_id AS varchar), CAST(ms AS varchar), operation, CAST(parent_id AS varchar), summary_json ` +
+		`FROM (SELECT snapshot_id, CAST(round(to_unixtime(committed_at) * 1000) AS bigint) AS ms, operation, parent_id, ` +
+		`json_format(CAST(summary AS json)) AS summary_json, row_number() OVER (ORDER BY committed_at DESC, snapshot_id DESC) AS rn ` +
+		`FROM "glue_iceberg"."sales"."orders$snapshots"`
 	const at = `CAST(round(to_unixtime(committed_at) * 1000) AS bigint)`
 	big := int64(9223372036854775807) // beyond a float's 2^53: it must stay an integer
 	tests := []struct {
@@ -580,10 +582,10 @@ func TestIcebergSnapshotStatements(t *testing.T) {
 		page queryengine.IcebergSnapshotPage
 		want string
 	}{
-		{"first page", queryengine.IcebergSnapshotPage{Limit: 26}, head + tail + "26"},
-		{"next page", queryengine.IcebergSnapshotPage{Limit: 26, After: &queryengine.IcebergSnapshotKey{CommittedMs: 1800000000123, SnapshotID: big}},
-			head + " WHERE " + at + " < 1800000000123 OR (" + at + " = 1800000000123 AND snapshot_id < 9223372036854775807)" + tail + "26"},
-		{"one snapshot", queryengine.IcebergSnapshotPage{Limit: 1, ID: &big}, head + " WHERE snapshot_id = 9223372036854775807" + tail + "1"},
+		{"first page", queryengine.IcebergSnapshotPage{Limit: 26, MaxRefs: 1000}, head + `) AS page WHERE rn <= 26 ORDER BY rn`},
+		{"next page", queryengine.IcebergSnapshotPage{Limit: 26, MaxRefs: 1000, After: &queryengine.IcebergSnapshotKey{CommittedMs: 1800000000123, SnapshotID: big}},
+			head + " WHERE " + at + " < 1800000000123 OR (" + at + " = 1800000000123 AND snapshot_id < 9223372036854775807)) AS page WHERE rn <= 26 ORDER BY rn"},
+		{"one snapshot", queryengine.IcebergSnapshotPage{Limit: 1, MaxRefs: 1, ID: &big}, head + " WHERE snapshot_id = 9223372036854775807) AS page WHERE rn <= 1 ORDER BY rn"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -595,19 +597,32 @@ func TestIcebergSnapshotStatements(t *testing.T) {
 			if got.Snapshots != tt.want {
 				t.Errorf("snapshots = %q\nwant        %q", got.Snapshots, tt.want)
 			}
-			if want := `SELECT name, type, CAST(snapshot_id AS varchar) FROM "glue_iceberg"."sales"."orders$refs" ORDER BY name`; got.Refs != want {
-				t.Errorf("refs = %q", got.Refs)
+			if strings.Contains(strings.ToUpper(got.Snapshots+got.Refs), "LIMIT") {
+				t.Errorf("a LIMIT clause is spelled: %q %q", got.Snapshots, got.Refs)
 			}
 		})
 	}
-	if _, err := e.IcebergSnapshotStatements(nil, queryengine.IcebergSnapshotPage{Limit: 1}); err == nil {
+	// The refs are cut by number too, main first, so a table with many keeps its current snapshot.
+	got, err := e.IcebergSnapshotStatements(table, queryengine.IcebergSnapshotPage{Limit: 1, MaxRefs: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `SELECT name, type, CAST(snapshot_id AS varchar) FROM (SELECT name, type, snapshot_id, ` +
+		`row_number() OVER (ORDER BY CASE WHEN name = 'main' THEN 0 ELSE 1 END, name) AS rn FROM "glue_iceberg"."sales"."orders$refs") AS refs ` +
+		`WHERE rn <= 1000 ORDER BY rn`; got.Refs != want {
+		t.Errorf("refs = %q\nwant   %q", got.Refs, want)
+	}
+	if _, err := e.IcebergSnapshotStatements(nil, queryengine.IcebergSnapshotPage{Limit: 1, MaxRefs: 1}); err == nil {
 		t.Error("an empty table name was accepted")
 	}
-	if _, err := e.IcebergSnapshotStatements([]string{"lake", "x\x00y", "t"}, queryengine.IcebergSnapshotPage{Limit: 1}); err == nil {
+	if _, err := e.IcebergSnapshotStatements([]string{"lake", "x\x00y", "t"}, queryengine.IcebergSnapshotPage{Limit: 1, MaxRefs: 1}); err == nil {
 		t.Error("an unquotable name was accepted")
 	}
-	if _, err := e.IcebergSnapshotStatements(table, queryengine.IcebergSnapshotPage{}); err == nil {
+	if _, err := e.IcebergSnapshotStatements(table, queryengine.IcebergSnapshotPage{MaxRefs: 1}); err == nil {
 		t.Error("a page without a limit was accepted")
+	}
+	if _, err := e.IcebergSnapshotStatements(table, queryengine.IcebergSnapshotPage{Limit: 1}); err == nil {
+		t.Error("a page without a ref limit was accepted")
 	}
 }
 
