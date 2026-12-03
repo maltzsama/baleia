@@ -569,6 +569,7 @@
 			policy={editing}
 			table={editingTable}
 			{directory}
+			{dialect}
 			onsaved={(saved) => {
 				toasts.success(m.governance_policy_saved({ name: saved.name }));
 				void loadCatalog();

@@ -6,6 +6,7 @@ import {
 	effectsFor,
 	groupByTable,
 	maskExpression,
+	matchMaskTemplate,
 	policyApplies,
 	subjectFromKey,
 	subjectKey
@@ -111,6 +112,30 @@ describe('maskExpression', () => {
 		expect(maskExpression('null_value', 'c', { type: 'decimal(10, 2)' })).toBe(
 			'CAST(NULL AS DECIMAL(10, 2))'
 		);
+	});
+});
+
+// #1262: a saved mask follows its template only when it is what it makes.
+describe('matchMaskTemplate', () => {
+	it.each([
+		['null_value', 'email', { type: 'DECIMAL(10, 2)' }],
+		['constant', 'email', { value: "it's" }],
+		['partial', 'phone', { keep: 4, from: 'end' }],
+		['partial', 'phone', { keep: 2, from: 'start' }],
+		['sha256', 'Tax ID', {}]
+	] as const)('reads back what %s made for %s', (template, column, options) => {
+		const expression = maskExpression(template, column, options);
+		expect(matchMaskTemplate(template, column, expression)).toMatchObject(options);
+	});
+
+	it('says no to a look-alike, another column or another template', () => {
+		expect(matchMaskTemplate('sha256', 'email', 'to_hex(sha256(to_utf8("other")))')).toBeNull();
+		expect(matchMaskTemplate('constant', 'email', "'***' || 'x'")).toBeNull();
+		expect(
+			matchMaskTemplate('partial', 'phone', 'concat(\'***\', substr("email", -4))')
+		).toBeNull();
+		expect(matchMaskTemplate('null_value', 'c', 'CAST(NULL AS varchar) ')).toBeNull();
+		expect(matchMaskTemplate('constant', 'c', 'CAST(NULL AS VARCHAR)')).toBeNull();
 	});
 });
 

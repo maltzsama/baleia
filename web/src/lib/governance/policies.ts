@@ -257,3 +257,41 @@ export function combinedFilter(effect: Pick<TableEffect, 'permissive' | 'restric
 	for (const p of effect.restrictive) parts.push(`(${p.expression})`);
 	return parts.join(' AND ');
 }
+
+/**
+ * The options a saved mask expression was generated with, when it is exactly
+ * what `template` generates for `column`; null when it was written by hand or
+ * edited since. Regenerating and comparing is the test, so a look-alike never
+ * passes.
+ */
+export function matchMaskTemplate(
+	template: Exclude<DataPolicyTemplate, 'custom'>,
+	column: string,
+	expression: string
+): MaskOptions | null {
+	const text = expression.trim();
+	let options: MaskOptions | null = null;
+	switch (template) {
+		case 'sha256':
+			options = {};
+			break;
+		case 'null_value': {
+			const found = /^CAST\(NULL AS (.+)\)$/.exec(text);
+			if (found) options = { type: found[1] };
+			break;
+		}
+		case 'constant': {
+			const found = /^'((?:[^']|'')*)'$/.exec(text);
+			if (found) options = { value: found[1].replaceAll("''", "'") };
+			break;
+		}
+		case 'partial': {
+			const end = /^concat\('\*\*\*', substr\(.+, -(\d+)\)\)$/.exec(text);
+			const start = /^concat\(substr\(.+, 1, (\d+)\), '\*\*\*'\)$/.exec(text);
+			if (end) options = { keep: Number(end[1]), from: 'end' };
+			else if (start) options = { keep: Number(start[1]), from: 'start' };
+			break;
+		}
+	}
+	return options && maskExpression(template, column, options) === text ? options : null;
+}
