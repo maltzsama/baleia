@@ -47,6 +47,17 @@ const origins: Labels = {
 	source: () => m.catalogs_source(),
 	native: () => m.catalogs_native()
 };
+const executionOrigins: Labels = {
+	editor: () => m.enum_exec_origin_editor(),
+	agent: () => m.enum_exec_origin_agent(),
+	explore: () => m.enum_exec_origin_explore(),
+	retriever: () => m.enum_exec_origin_retriever(),
+	metadata: () => m.enum_exec_origin_metadata(),
+	maintenance: () => m.enum_exec_origin_maintenance(),
+	export: () => m.enum_exec_origin_export(),
+	download: () => m.enum_exec_origin_download(),
+	bi: () => m.enum_exec_origin_bi()
+};
 const bindingModes: Labels = {
 	managed: () => m.enum_mode_managed(),
 	adopted: () => m.enum_mode_adopted(),
@@ -86,6 +97,8 @@ export const userStatusLabel = (value: string | null | undefined) => label(userS
 export const authProviderLabel = (value: string | null | undefined) => label(authProviders, value);
 export const outcomeLabel = (value: string | null | undefined) => label(outcomes, value);
 export const originLabel = (value: string | null | undefined) => label(origins, value);
+export const executionOriginLabel = (value: string | null | undefined) =>
+	label(executionOrigins, value);
 export const bindingModeLabel = (value: string | null | undefined) => label(bindingModes, value);
 export const engineClassLabel = (value: string | null | undefined) => label(engineClasses, value);
 export const agentStatusLabel = (value: string | null | undefined) => label(agentStatuses, value);

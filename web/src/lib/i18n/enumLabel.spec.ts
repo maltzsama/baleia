@@ -5,6 +5,7 @@ import {
 	bindingModeLabel,
 	checkStatusLabel,
 	engineClassLabel,
+	executionOriginLabel,
 	healthStatusLabel,
 	importActionLabel,
 	originLabel,
@@ -35,6 +36,8 @@ const cases: [string, (value: string | null | undefined) => string, string, stri
 		'Abortado por segurança'
 	],
 	['catalog origin', originLabel, 'native', 'Native', 'Nativo'],
+	['execution origin', executionOriginLabel, 'maintenance', 'Maintenance', 'Manutenção'],
+	['execution origin (bi)', executionOriginLabel, 'bi', 'BI', 'BI'],
 	['binding mode', bindingModeLabel, 'adopted', 'Adopted', 'Adotado'],
 	['engine class', engineClassLabel, 'federated', 'Federated', 'Federado'],
 	['agent status', agentStatusLabel, 'disabled', 'Disabled', 'Desativado'],
