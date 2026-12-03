@@ -49,6 +49,11 @@ class ResultsHttpError extends Error {
 	}
 }
 
+/** Results that were removed from storage: reading them again cannot succeed. */
+function isGone(error: unknown): boolean {
+	return error instanceof ResultsHttpError && (error.status === 404 || error.status === 410);
+}
+
 function isAbort(error: unknown): boolean {
 	return error instanceof DOMException && error.name === 'AbortError';
 }
@@ -71,6 +76,8 @@ export class ResultsStore {
 	gone = $state(false);
 	/** A page fetched while scrolling failed; the grid offers a retry. */
 	pageError = $state('');
+	// The failed page is gone for good (HTTP 404/410), so trying again cannot help.
+	pageGone = $state(false);
 
 	// Internal, deliberately non-reactive caches: the `version` signal drives
 	// re-renders, and a SvelteMap here would make page loads re-enter the effect
@@ -95,6 +102,7 @@ export class ResultsStore {
 		this.error = '';
 		this.gone = false;
 		this.pageError = '';
+		this.pageGone = false;
 		this.pages.clear();
 		this.inflight.clear();
 		this.baseUrl = '';
@@ -120,8 +128,7 @@ export class ResultsStore {
 			this.done = true;
 		} catch (error) {
 			if (!isAbort(error)) {
-				this.gone =
-					error instanceof ResultsHttpError && (error.status === 404 || error.status === 410);
+				this.gone = isGone(error);
 				this.error = apiErrorMessage(error);
 			}
 		} finally {
@@ -141,10 +148,12 @@ export class ResultsStore {
 		const pending = this.fetchPage(page, isFirst)
 			.then(() => {
 				this.pageError = '';
+				this.pageGone = false;
 			})
 			.catch((err) => {
 				if (!isAbort(err)) {
 					this.pageError = apiErrorMessage(err);
+					this.pageGone = isGone(err);
 				}
 				// Re-throw so the initial load can surface it; callers that only
 				// want the retry banner pass `.catch(() => {})`.
