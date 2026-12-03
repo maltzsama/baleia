@@ -2509,6 +2509,9 @@ type ConnectionProvider struct {
 	// Description User-facing explanation of the connection type (ADR 0021 D.1)
 	Description *string `json:"description,omitempty"`
 
+	// DocsPath Where the docs site keeps this type's page, relative to the docs root (for example connections/postgresql). Absent for a type with no page.
+	DocsPath *string `json:"docs_path,omitempty"`
+
 	// EngineKind Query-engine kind when the connection can be an engine
 	EngineKind *string                   `json:"engine_kind,omitempty"`
 	Family     ConnectionProviderFamily  `json:"family"`

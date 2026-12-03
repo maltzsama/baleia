@@ -114,6 +114,16 @@ func hasPage(p connections.Provider) bool {
 	return true
 }
 
+// DocsPath is where the docs site keeps the provider's page, relative to the
+// docs root (connections/<kind>), or empty for a kind with no page. The same
+// rule writes the pages, so a path never points at a page that does not exist.
+func DocsPath(p connections.Provider) string {
+	if !hasPage(p) {
+		return ""
+	}
+	return "connections/" + string(p.Kind())
+}
+
 // Pages renders one docs page per documented provider, keyed by kind. They are
 // written to docs/connections/<kind>.md, a folder that holds only these files.
 // Every sentence comes from the registry (description, roles, access modes,
