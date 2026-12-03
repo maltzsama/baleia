@@ -778,7 +778,7 @@ export interface paths {
         put?: never;
         /**
          * Test an unsaved identity provider — admin only
-         * @description Validates and probes a configuration before it is saved. Nothing is written.
+         * @description Validates and probes a configuration before it is saved. Nothing is written. With `provider_id`, a secret left empty is the stored one.
          */
         post: operations["testIdentityProviderTransient"];
         delete?: never;
@@ -2534,6 +2534,28 @@ export interface paths {
         put?: never;
         /** Test catalog connectivity */
         post: operations["testCatalogConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog-connections/{id}/test-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test changes to a connection before saving them
+         * @description Applies the same partial update `PATCH /catalog-connections/{id}` takes to the stored connection, runs the checks and persists nothing. Stored secrets are combined with the draft on the server and never returned. When the draft changes the destination (a url, host, port or endpoint), a stored secret is not sent to it: the request must carry every stored credential again, or it is refused with a `required` field error for each one missing. Needs the permission to update the connection, and is rate limited per user.
+         */
+        post: operations["testCatalogConnectionChanges"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4674,6 +4696,11 @@ export interface components {
             ldap?: components["schemas"]["LDAPConfig"];
             /** @description Directory username to look up. The probe never binds as this user. */
             test_username?: string;
+            /**
+             * Format: uuid
+             * @description A stored provider the draft edits (#1261). Leave `client_secret` (OIDC) or `bind_password` (LDAP) empty to test with the stored one; it is never returned. When the draft moves the destination (the issuer or directory URL, or the private CA), the stored secret is not sent: the request is refused with a `required` field error until the secret is entered again.
+             */
+            provider_id?: string;
         };
         /** @description Groups and mapping rules evaluated exactly as login does. */
         IdentityMappingPreviewRequest: {
@@ -9559,6 +9586,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             422: components["responses"]["UnprocessableEntity"];
         };
     };
@@ -12635,6 +12663,45 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    testCatalogConnectionChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCatalogConnectionRequest"];
+            };
+        };
+        responses: {
+            /** @description Test result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestCatalogConnectionResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            /** @description Too many tests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listEngines: {

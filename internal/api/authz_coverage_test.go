@@ -446,6 +446,8 @@ var operationAccess = map[string]access{
 	"UpdateCatalogConnection": checked("mayManageConnections", "Connection"),
 	"DeleteCatalogConnection": checked("Connection"),
 	"TestCatalogConnection":   checked("Connection"),
+	// Dials a host the editor chose with the stored credentials: the gate of saving the edit.
+	"TestCatalogConnectionChanges": checked("mayManageConnections", "Connection"),
 	// Any signed-in user tests settings they hold; bind: intents go through the engine check.
 	"TestConnectionDraft": checked("PrincipalFromContext", "mayManageConnections", "planTest"),
 	"CreateEngine":        checked("PrincipalFromContext", "mayManageConnections"), // registers the engine-family connection and its engine together; the caller owns both

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -394,6 +395,71 @@ func (h *CatalogHandlers) TestCatalogConnection(ctx context.Context, request Tes
 	return TestCatalogConnection200JSONResponse(res), nil
 }
 
+// TestCatalogConnectionChanges — POST /catalog-connections/{id}/test-changes
+// (#1259): the checks on a stored connection with an edit applied, before the
+// edit is saved. Nothing is persisted and no secret is returned.
+func (h *CatalogHandlers) TestCatalogConnectionChanges(ctx context.Context, request TestCatalogConnectionChangesRequestObject) (TestCatalogConnectionChangesResponseObject, error) {
+	p, err := authz.PrincipalFromContext(ctx)
+	if err != nil {
+		return TestCatalogConnectionChanges401JSONResponse{UnauthorizedJSONResponse: UnauthorizedJSONResponse{Code: ErrorCodeUnauthorized, Message: "invalid user"}}, nil
+	}
+	connID := db.UUID{Bytes: request.Id, Valid: true}
+	ev := audit.Event{Action: audit.ConnectionTest, ResourceType: "connection", ResourceID: idString(connID)}
+	ctx = audit.WithAction(ctx, ev.Action)
+	// The draft dials a host the editor chose with the stored credentials, so
+	// it needs the same gate as saving the edit.
+	if !h.mayManageConnections(p) {
+		h.audited(ctx, ev.Denied(audit.ReasonForbidden))
+		return TestCatalogConnectionChanges403JSONResponse{ForbiddenJSONResponse: ForbiddenJSONResponse{Code: ErrorCodeForbidden, Message: "only admins may test connection changes"}}, nil
+	}
+	conn, err := h.authz().Connection(ctx, p, connID, authz.ActWrite)
+	if err != nil {
+		if errors.Is(err, authz.ErrNotFound) {
+			return TestCatalogConnectionChanges404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "catalog connection not found"}}, nil
+		}
+		return nil, err
+	}
+	if !h.connectionTests.allow(p.UserID.String(), time.Now()) {
+		return TestCatalogConnectionChanges429JSONResponse{Code: ErrorCodeRateLimited, Message: "too many connection tests; try again in a minute"}, nil
+	}
+	if request.Body == nil {
+		return TestCatalogConnectionChanges422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "missing body")}, nil
+	}
+	provider, cfg, err := h.draftConfig(conn, *request.Body)
+	var ce *configError
+	var cr *credentialsRequiredError
+	switch {
+	case errors.As(err, &cr):
+		h.audited(ctx, ev.Failed(audit.ReasonValidation))
+		return TestCatalogConnectionChanges422JSONResponse{UnprocessableEntityJSONResponse: cr.response()}, nil
+	case errors.As(err, &ce):
+		h.audited(ctx, ev.Failed(audit.ReasonValidation))
+		return TestCatalogConnectionChanges422JSONResponse{UnprocessableEntityJSONResponse: ce.response()}, nil
+	case errors.Is(err, catalogs.ErrCredentialsUnreadable):
+		h.logger.ErrorContext(ctx, "open connection credentials", "err", err)
+		return catalogConnectionEncryptionFailedJSONResponse{Code: ErrorCodeEncryptionFailed, Message: "could not open the stored connection credentials"}, nil
+	case err != nil:
+		return nil, err
+	}
+	name := conn.Name
+	if request.Body.Name != nil && strings.TrimSpace(*request.Body.Name) != "" {
+		name = strings.TrimSpace(*request.Body.Name)
+	}
+	t, _, err := h.planTest(ctx, p, provider, cfg, name, nil)
+	if err != nil {
+		return nil, err
+	}
+	if t.catalogConfig, err = h.firstCatalogConfig(ctx, provider, conn.ID); err != nil {
+		return nil, err
+	}
+	res := t.run(ctx)
+	if res.Success {
+		res.Version = &conn.Type
+	}
+	h.audited(ctx, testOutcome(ev, res.Success))
+	return TestCatalogConnectionChanges200JSONResponse(res), nil
+}
+
 // firstCatalogConfig is the configuration of the connection's first enabled
 // catalog, which a stored connection's bind check binds with when its type
 // declares a catalog schema; nil when it declares none or has no catalog.
@@ -601,6 +667,12 @@ func (r catalogConnectionEncryptionFailedJSONResponse) VisitCreateCatalogConnect
 }
 
 func (r catalogConnectionEncryptionFailedJSONResponse) VisitUpdateCatalogConnectionResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusInternalServerError)
+	return json.NewEncoder(w).Encode(r)
+}
+
+func (r catalogConnectionEncryptionFailedJSONResponse) VisitTestCatalogConnectionChangesResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusInternalServerError)
 	return json.NewEncoder(w).Encode(r)

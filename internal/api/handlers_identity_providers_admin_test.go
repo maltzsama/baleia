@@ -334,3 +334,114 @@ func isTransient403(v TestIdentityProviderTransientResponseObject) bool {
 	_, ok := v.(TestIdentityProviderTransient403JSONResponse)
 	return ok
 }
+
+// TestIdP_TransientTestOfAStoredProvider: a draft of a stored provider is
+// probed with the stored secret when it leaves the secret empty, never sends
+// that secret to a destination the draft moved to, and writes nothing (#1261).
+func TestIdP_TransientTestOfAStoredProvider(t *testing.T) {
+	t.Parallel()
+	h := idpTestHandlers(t)
+	var probed []providerConfig
+	h.prober = proberFunc(func(_ context.Context, cfg providerConfig, _ string) IdentityProviderTestResult {
+		probed = append(probed, cfg)
+		return idpTestResult(idpCheck{name: "fake", status: idpCheckOK})
+	})
+	oidcStored := createOIDCProvider(t, h)
+	ldapResp, err := h.CreateIdentityProvider(idpAdminCtx(), CreateIdentityProviderRequestObject{Body: &CreateIdentityProviderRequest{
+		Name: "corp", Type: IdentityProviderTypeLdap, Ldap: validLDAPConfig(),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ldapStored, ok := ldapResp.(CreateIdentityProvider201JSONResponse)
+	if !ok {
+		t.Fatalf("create ldap = %T", ldapResp)
+	}
+
+	run := func(body TestIdentityProviderRequest) TestIdentityProviderTransientResponseObject {
+		t.Helper()
+		got, err := h.TestIdentityProviderTransient(idpAdminCtx(), TestIdentityProviderTransientRequestObject{Body: &body})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	oidcDraft := func(issuer, secret string) *OIDCConfig {
+		return &OIDCConfig{IssuerUrl: issuer, ClientId: "baleia", ClientSecret: secret}
+	}
+	ldapDraft := func(mutate func(*LDAPConfig)) *LDAPConfig {
+		c := validLDAPConfig()
+		c.BindPassword = ""
+		mutate(c)
+		return c
+	}
+	id := oidcStored.Id
+	requiredField := func(got TestIdentityProviderTransientResponseObject, field string) {
+		t.Helper()
+		r, ok := got.(TestIdentityProviderTransient422JSONResponse)
+		if !ok || r.Fields == nil || len(*r.Fields) != 1 || (*r.Fields)[0].Field != field || (*r.Fields)[0].Code != FieldCodeRequired {
+			t.Fatalf("got %T %+v, want a required error on %s", got, got, field)
+		}
+	}
+
+	// OIDC, same issuer, no secret: the stored one is used.
+	if _, ok := run(TestIdentityProviderRequest{Type: IdentityProviderTypeOidc, ProviderId: &id, Oidc: oidcDraft("https://idp.example.test/", "")}).(TestIdentityProviderTransient200JSONResponse); !ok {
+		t.Fatal("a draft on the same issuer was refused")
+	}
+	if len(probed) != 1 || probed[0].oidc.ClientSecret != "oidc-client-secret" {
+		t.Fatalf("probed = %+v, want the stored secret", probed)
+	}
+
+	// OIDC, new issuer, no secret: refused, nothing probed.
+	requiredField(run(TestIdentityProviderRequest{Type: IdentityProviderTypeOidc, ProviderId: &id, Oidc: oidcDraft("https://elsewhere.example.test", "")}), "client_secret")
+	if len(probed) != 1 {
+		t.Fatalf("a moved issuer was probed with the stored secret: %d probes", len(probed))
+	}
+
+	// OIDC, new issuer, secret entered again: probed with that one only.
+	run(TestIdentityProviderRequest{Type: IdentityProviderTypeOidc, ProviderId: &id, Oidc: oidcDraft("https://elsewhere.example.test", "typed-again")})
+	if len(probed) != 2 || probed[1].oidc.ClientSecret != "typed-again" {
+		t.Fatalf("probed = %+v, want the typed secret", probed)
+	}
+
+	// A provider that does not exist, and a type that does not match.
+	missing := openapi_types.UUID(uuid.New())
+	if _, ok := run(TestIdentityProviderRequest{Type: IdentityProviderTypeOidc, ProviderId: &missing, Oidc: oidcDraft("https://idp.example.test", "")}).(TestIdentityProviderTransient404JSONResponse); !ok {
+		t.Fatal("an unknown provider was not a 404")
+	}
+	if _, ok := run(TestIdentityProviderRequest{Type: IdentityProviderTypeLdap, ProviderId: &id, Ldap: ldapDraft(func(*LDAPConfig) {})}).(TestIdentityProviderTransient422JSONResponse); !ok {
+		t.Fatal("a draft of another type was not refused")
+	}
+
+	// LDAP: the same directory keeps the stored password; a moved URL, a new
+	// CA or a downgraded transport asks for it again.
+	lid := ldapStored.Id
+	ldapRun := func(mutate func(*LDAPConfig)) TestIdentityProviderTransientResponseObject {
+		return run(TestIdentityProviderRequest{Type: IdentityProviderTypeLdap, ProviderId: &lid, Ldap: ldapDraft(mutate)})
+	}
+	before := len(probed)
+	if _, ok := ldapRun(func(c *LDAPConfig) { c.BaseDn = "dc=other,dc=test" }).(TestIdentityProviderTransient200JSONResponse); !ok {
+		t.Fatal("an LDAP draft on the same directory was refused")
+	}
+	if len(probed) != before+1 || probed[before].ldap.BindPassword != "ldap-bind-secret" {
+		t.Fatalf("probed = %+v, want the stored bind password", probed)
+	}
+	for name, mutate := range map[string]func(*LDAPConfig){
+		"url":       func(c *LDAPConfig) { c.Url = "ldaps://other.example.test" },
+		"ca":        func(c *LDAPConfig) { pem := "-----BEGIN CERTIFICATE-----"; c.CaPem = &pem },
+		"start_tls": func(c *LDAPConfig) { on := true; c.StartTls = &on },
+	} {
+		requiredField(ldapRun(mutate), "bind_password")
+		if len(probed) != before+1 {
+			t.Fatalf("%s: a moved directory was probed with the stored password", name)
+		}
+	}
+
+	var n int64
+	if err := h.store.Model(&model.AuthProvider{}).Count(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 {
+		t.Errorf("auth_providers rows = %d, want the 2 that were created", n)
+	}
+}

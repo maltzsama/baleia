@@ -216,6 +216,9 @@ type ServerInterface interface {
 	// Test catalog connectivity
 	// (POST /catalog-connections/{id}/test)
 	TestCatalogConnection(w http.ResponseWriter, r *http.Request, id PathId)
+	// Test changes to a connection before saving them
+	// (POST /catalog-connections/{id}/test-changes)
+	TestCatalogConnectionChanges(w http.ResponseWriter, r *http.Request, id PathId)
 	// Active grants and pending requests the caller manages
 	// (GET /catalog-grants)
 	ListCatalogGrantItems(w http.ResponseWriter, r *http.Request, params ListCatalogGrantItemsParams)
@@ -1272,6 +1275,12 @@ func (_ Unimplemented) GetCatalogConnectionImpact(w http.ResponseWriter, r *http
 // Test catalog connectivity
 // (POST /catalog-connections/{id}/test)
 func (_ Unimplemented) TestCatalogConnection(w http.ResponseWriter, r *http.Request, id PathId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Test changes to a connection before saving them
+// (POST /catalog-connections/{id}/test-changes)
+func (_ Unimplemented) TestCatalogConnectionChanges(w http.ResponseWriter, r *http.Request, id PathId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -4620,6 +4629,39 @@ func (siw *ServerInterfaceWrapper) TestCatalogConnection(w http.ResponseWriter, 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.TestCatalogConnection(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TestCatalogConnectionChanges operation middleware
+func (siw *ServerInterfaceWrapper) TestCatalogConnectionChanges(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TestCatalogConnectionChanges(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -14095,6 +14137,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/catalog-connections/{id}/test", wrapper.TestCatalogConnection)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/catalog-connections/{id}/test-changes", wrapper.TestCatalogConnectionChanges)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/catalog-grants", wrapper.ListCatalogGrantItems)
 	})
 	r.Group(func(r chi.Router) {
@@ -15200,6 +15245,15 @@ type TestIdentityProviderTransient403JSONResponse struct{ ForbiddenJSONResponse 
 func (response TestIdentityProviderTransient403JSONResponse) VisitTestIdentityProviderTransientResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type TestIdentityProviderTransient404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response TestIdentityProviderTransient404JSONResponse) VisitTestIdentityProviderTransientResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -17453,6 +17507,71 @@ type TestCatalogConnection404JSONResponse struct{ NotFoundJSONResponse }
 func (response TestCatalogConnection404JSONResponse) VisitTestCatalogConnectionResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type TestCatalogConnectionChangesRequestObject struct {
+	Id   PathId `json:"id"`
+	Body *TestCatalogConnectionChangesJSONRequestBody
+}
+
+type TestCatalogConnectionChangesResponseObject interface {
+	VisitTestCatalogConnectionChangesResponse(w http.ResponseWriter) error
+}
+
+type TestCatalogConnectionChanges200JSONResponse TestCatalogConnectionResult
+
+func (response TestCatalogConnectionChanges200JSONResponse) VisitTestCatalogConnectionChangesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type TestCatalogConnectionChanges401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response TestCatalogConnectionChanges401JSONResponse) VisitTestCatalogConnectionChangesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type TestCatalogConnectionChanges403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response TestCatalogConnectionChanges403JSONResponse) VisitTestCatalogConnectionChangesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type TestCatalogConnectionChanges404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response TestCatalogConnectionChanges404JSONResponse) VisitTestCatalogConnectionChangesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type TestCatalogConnectionChanges422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response TestCatalogConnectionChanges422JSONResponse) VisitTestCatalogConnectionChangesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type TestCatalogConnectionChanges429JSONResponse Error
+
+func (response TestCatalogConnectionChanges429JSONResponse) VisitTestCatalogConnectionChangesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -27649,6 +27768,9 @@ type StrictServerInterface interface {
 	// Test catalog connectivity
 	// (POST /catalog-connections/{id}/test)
 	TestCatalogConnection(ctx context.Context, request TestCatalogConnectionRequestObject) (TestCatalogConnectionResponseObject, error)
+	// Test changes to a connection before saving them
+	// (POST /catalog-connections/{id}/test-changes)
+	TestCatalogConnectionChanges(ctx context.Context, request TestCatalogConnectionChangesRequestObject) (TestCatalogConnectionChangesResponseObject, error)
 	// Active grants and pending requests the caller manages
 	// (GET /catalog-grants)
 	ListCatalogGrantItems(ctx context.Context, request ListCatalogGrantItemsRequestObject) (ListCatalogGrantItemsResponseObject, error)
@@ -30153,6 +30275,39 @@ func (sh *strictHandler) TestCatalogConnection(w http.ResponseWriter, r *http.Re
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(TestCatalogConnectionResponseObject); ok {
 		if err := validResponse.VisitTestCatalogConnectionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// TestCatalogConnectionChanges operation middleware
+func (sh *strictHandler) TestCatalogConnectionChanges(w http.ResponseWriter, r *http.Request, id PathId) {
+	var request TestCatalogConnectionChangesRequestObject
+
+	request.Id = id
+
+	var body TestCatalogConnectionChangesJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.TestCatalogConnectionChanges(ctx, request.(TestCatalogConnectionChangesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "TestCatalogConnectionChanges")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(TestCatalogConnectionChangesResponseObject); ok {
+		if err := validResponse.VisitTestCatalogConnectionChangesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

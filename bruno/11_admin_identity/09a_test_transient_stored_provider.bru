@@ -1,0 +1,43 @@
+meta {
+  name: Test Edited Identity Provider With Its Stored Secret
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{base_url}}/admin/identity-providers/test
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "type": "oidc",
+    "provider_id": "{{idp_id}}",
+    "oidc": {
+      "issuer_url": "https://idp.example.test",
+      "client_id": "baleia-bruno",
+      "client_secret": ""
+    }
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.ok: isBoolean
+}
+
+tests {
+  test("the stored secret is used and never echoed", function () {
+    expect(JSON.stringify(res.body)).to.not.contain("bruno-oidc-secret");
+  });
+}
+
+docs {
+  A draft of a stored provider leaves the secret empty to test with the stored one (#1261).
+  Moving the issuer asks for the secret again (422 with a required `client_secret` field error).
+}
