@@ -438,6 +438,9 @@ func providerToPublic(p connections.Provider) ConnectionProvider {
 		d := meta.Description
 		cp.Description = &d
 	}
+	if path := providers.DocsPath(p); path != "" {
+		cp.DocsPath = &path
+	}
 	if meta.Category != "" {
 		c := ConnectionProviderCategory(meta.Category)
 		cp.Category = &c

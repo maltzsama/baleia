@@ -262,7 +262,7 @@
 					</div>
 				</div>
 				<div class="rounded-xl border border-border bg-bg-panel p-5">
-					<ConnectionWizard ondone={() => goto(resolve('/setup/done'))} />
+					<ConnectionWizard nextActions={false} ondone={() => goto(resolve('/setup/done'))} />
 				</div>
 				<div class="mt-4 text-center">
 					<button

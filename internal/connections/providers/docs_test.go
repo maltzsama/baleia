@@ -39,3 +39,32 @@ func TestWriteCatalogFields(t *testing.T) {
 		t.Errorf("catalog fields section = %q", got)
 	}
 }
+
+func TestDocsPath(t *testing.T) {
+	t.Parallel()
+	reg := registry(t, connections.DialerOptions{})
+	for _, p := range reg.All() {
+		path := DocsPath(p)
+		if _, documented := Pages(reg)[p.Kind()]; documented {
+			if path != "connections/"+string(p.Kind()) {
+				t.Errorf("%s: DocsPath = %q, want its page", p.Kind(), path)
+			}
+			continue
+		}
+		if path != "" {
+			t.Errorf("%s has no page but DocsPath = %q", p.Kind(), path)
+		}
+	}
+	if DocsPath(mustGet(t, reg, connections.KindPostgreSQL)) == "" {
+		t.Error("a supported provider must have a docs path")
+	}
+}
+
+func mustGet(t *testing.T, reg *connections.Registry, kind connections.Kind) connections.Provider {
+	t.Helper()
+	p, err := reg.Get(kind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}

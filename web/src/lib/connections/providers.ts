@@ -239,3 +239,29 @@ export function catalogOutputsValid(outputs: CatalogOutput[]): boolean {
 export function databaseName(values: Record<string, string>): string {
 	return (values.database ?? '').trim();
 }
+
+/**
+ * Whether a provider answers a search typed by a person: every word must
+ * appear in its name, its kind, its description, its category or one of its
+ * roles (as the person reads them), in any case.
+ */
+export function matchesProvider(
+	provider: ConnectionProvider,
+	query: string,
+	categoryLabel?: string
+): boolean {
+	const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+	if (words.length === 0) return true;
+	const haystack = [
+		provider.label,
+		provider.kind,
+		provider.description ?? '',
+		// The label comes from the categories request; the key is always there.
+		categoryLabel ?? '',
+		(provider.category ?? '').replaceAll('_', ' '),
+		...provider.roles.map((role) => roleLabel(role))
+	]
+		.join(' ')
+		.toLowerCase();
+	return words.every((word) => haystack.includes(word));
+}

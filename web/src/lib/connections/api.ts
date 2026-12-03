@@ -279,9 +279,23 @@ export async function grantCatalogAccess(input: GrantInput): Promise<void> {
 	catalogAccessStore.changed();
 }
 
-/** Workspaces the caller can grant catalogs to (they carry manage_grants). */
-export async function listGrantableWorkspaces(): Promise<Workspace[]> {
+/** The ids of the catalogs a workspace can see, read fresh (a grant just changed them). */
+export async function listWorkspaceCatalogIds(workspaceId: string): Promise<string[]> {
+	const { data, error, response } = await client.GET('/workspaces/{id}/metadata/catalogs', {
+		params: { path: { id: workspaceId } }
+	});
+	if (error || !data) throw toError(error, response?.status, 'Could not load the catalogs');
+	return data.map((catalog) => catalog.id);
+}
+
+/** Every workspace the caller can open, with what they may do in it. */
+export async function listWorkspaces(): Promise<Workspace[]> {
 	const { data, error, response } = await client.GET('/workspaces');
 	if (error || !data) throw toError(error, response?.status, 'Could not load workspaces');
-	return data.filter((w) => w.allowed_actions.includes('manage_grants'));
+	return data;
+}
+
+/** Workspaces the caller can grant catalogs to (they carry manage_grants). */
+export async function listGrantableWorkspaces(): Promise<Workspace[]> {
+	return (await listWorkspaces()).filter((w) => w.allowed_actions.includes('manage_grants'));
 }

@@ -6938,6 +6938,8 @@ export interface components {
             label: string;
             /** @description User-facing explanation of the connection type (ADR 0021 D.1) */
             description?: string;
+            /** @description Where the docs site keeps this type's page, relative to the docs root (for example connections/postgresql). Absent for a type with no page. */
+            docs_path?: string;
             /** @enum {string} */
             family: "iceberg" | "metastore" | "database" | "engine";
             /**

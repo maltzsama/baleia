@@ -35,6 +35,9 @@ tests {
     }
     // sqlite is unsupported unless the server sets BALEIA_SQLITE_ROOT
     expect(by.sqlite).to.exist;
+    // a documented kind points at its page; a kind with none has no path
+    expect(by.postgresql.docs_path).to.equal("connections/postgresql");
+    expect(by.bigquery.docs_path).to.be.undefined;
     // secrets are flagged, never defaulted
     const pw = by.flightsql.config_schema.find(f => f.key === "token");
     expect(pw.secret).to.equal(true);

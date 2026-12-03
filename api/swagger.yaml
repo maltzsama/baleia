@@ -3482,6 +3482,9 @@ components:
         kind: { type: string }
         label: { type: string }
         description: { type: string, description: "User-facing explanation of the connection type (ADR 0021 D.1)" }
+        docs_path:
+          type: string
+          description: "Where the docs site keeps this type's page, relative to the docs root (for example connections/postgresql). Absent for a type with no page."
         family: { type: string, enum: [iceberg, metastore, database, engine] }
         category:
           type: string
