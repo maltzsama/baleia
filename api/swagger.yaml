@@ -3469,6 +3469,78 @@ components:
         review: { type: string, description: "Names this change; send it back to publish or roll back exactly it" }
         catalogs: { type: array, items: { $ref: "#/components/schemas/DataPolicyCatalogChanges" }, description: "Only the catalogs that change" }
 
+    DataPolicyPreviewRequest:
+      type: object
+      required: [subject]
+      properties:
+        subject:
+          $ref: "#/components/schemas/DataPolicySubject"
+        assumed_groups:
+          type: array
+          maxItems: 50
+          items: { type: string, maxLength: 255 }
+          description: "Identity-provider groups to treat the subject as a member of; the preview does not read their real membership"
+
+    DataPolicyPreviewMissing:
+      type: string
+      x-enum-varnames: [DataPolicyPreviewMissingGroups]
+      enum: [groups]
+      description: "groups: the subject's identity-provider groups are not read; only assumed_groups count"
+
+    DataPolicyPreviewIdentity:
+      type: object
+      required: [teams, assumed_groups, missing]
+      properties:
+        teams:
+          type: array
+          items: { type: string, format: uuid }
+          description: "The teams of a user subject, read from Baleia; the team itself for a team subject"
+        assumed_groups: { type: array, items: { type: string } }
+        missing: { type: array, items: { $ref: "#/components/schemas/DataPolicyPreviewMissing" } }
+
+    DataPolicyPreviewRows:
+      type: string
+      x-enum-varnames: [DataPolicyPreviewRowsUnfiltered, DataPolicyPreviewRowsFiltered, DataPolicyPreviewRowsNone]
+      enum: [unfiltered, filtered, none]
+      description: "unfiltered: no row policy; filtered: the subject sees the rows `filter` keeps; none: row policies exist and none grants the subject a row"
+
+    DataPolicyPreviewMask:
+      type: object
+      required: [column, expression, policy, shadowed]
+      properties:
+        column: { type: string }
+        expression: { type: string, description: "The compiled mask expression the engine applies" }
+        policy: { type: string, description: "The policy that wins" }
+        shadowed: { type: array, items: { type: string }, description: "Other matching masks a higher priority hides" }
+
+    DataPolicyPreviewTable:
+      type: object
+      required: [schema, table, rows, row_policies, masks]
+      properties:
+        schema: { type: string }
+        table: { type: string }
+        rows: { $ref: "#/components/schemas/DataPolicyPreviewRows" }
+        filter: { type: string, nullable: true, description: "The expression the engine receives, as the Rego builds it; absent when unfiltered" }
+        row_policies: { type: array, items: { type: string }, description: "Names of the row policies that apply" }
+        masks: { type: array, items: { $ref: "#/components/schemas/DataPolicyPreviewMask" } }
+
+    DataPolicyPreviewEffect:
+      type: object
+      required: [tables, excluded]
+      properties:
+        tables: { type: array, items: { $ref: "#/components/schemas/DataPolicyPreviewTable" }, description: "Only tables where something applies or that are filtered" }
+        excluded: { type: array, items: { type: string }, description: "Enabled policies a publish leaves out because they are not valid; empty for the published side" }
+
+    DataPolicyPreview:
+      type: object
+      required: [identity, referenced_groups, draft]
+      properties:
+        identity: { $ref: "#/components/schemas/DataPolicyPreviewIdentity" }
+        referenced_groups: { type: array, items: { type: string }, description: "Groups the draft or published policies name" }
+        draft: { $ref: "#/components/schemas/DataPolicyPreviewEffect" }
+        published: { allOf: [{ $ref: "#/components/schemas/DataPolicyPreviewEffect" }], nullable: true, description: "Null while nothing is published for this catalog" }
+        published_revision_id: { type: string, format: uuid, nullable: true }
+
     DataPolicyRevisionCatalog:
       type: object
       required: [catalog_id, names, policies]
@@ -11561,6 +11633,44 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/DataPolicyChanges" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+
+  /catalogs/{id}/data-policies/preview:
+    parameters:
+      - $ref: "#/components/parameters/PathId"
+    post:
+      tags: [DataPolicies]
+      operationId: previewCatalogDataPolicies
+      summary: "What the catalog's policies do for one subject, draft and published (owner of its connection or an admin)"
+      description: >
+        Evaluates the catalog's policies for a subject the way the enforcing
+        engine does (row filters combined as the engine receives them, the
+        highest-priority mask per column) and returns the draft and the
+        published result side by side. It reads no data and never runs a query
+        as the subject: it works on the policies alone, so it gives no row
+        counts and no values. A user's teams are resolved here; their
+        identity-provider groups are not read, so `missing` says `groups` and
+        `referenced_groups` lists the groups the policies name, which the
+        caller may assume with `assumed_groups`. Managing a catalog's policies
+        is what allows this; it grants no access to the data. Recorded in the
+        audit trail as data_policy.preview. 409 data_policies_disabled while
+        BALEIA_DATA_POLICIES is off; 422 for a subject that does not name
+        exactly one thing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DataPolicyPreviewRequest" }
+      responses:
+        "200":
+          description: "The effect, draft and published"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DataPolicyPreview" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }

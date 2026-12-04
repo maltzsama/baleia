@@ -1,0 +1,31 @@
+meta {
+  name: Data Policies - Preview with an invalid subject
+  type: http
+  seq: 16
+}
+
+post {
+  url: {{base_url}}/catalogs/{{explorer_catalog_id}}/data-policies/preview
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "subject": {}
+  }
+}
+
+assert {
+  res.status: in [409, 422]
+}
+
+docs {
+  A subject must name exactly one user, team, group, service account, or
+  everyone: 422 validation_error. With data policies off (the dev stack's
+  default) the answer is 409 first.
+}

@@ -472,6 +472,7 @@ var operationAccess = map[string]access{
 	"UpdateDataPolicy":            checked("policyAccess"),
 	"DeleteDataPolicy":            checked("policyAccess"),
 	"GetCatalogDataPolicyChanges": checked("dataPolicyCatalog"),
+	"PreviewCatalogDataPolicies":  checked("dataPolicyCatalog"),
 	"GetDataPolicyRevision":       checked("globalAdmin"),
 	"CompareDataPolicyRevisions":  checked("globalAdmin"),
 	"PreviewDataPolicyRollback":   checked("globalAdmin"),
