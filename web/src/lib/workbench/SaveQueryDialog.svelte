@@ -11,6 +11,7 @@
 	import Select from '$lib/ui/Select.svelte';
 	import type { Conflict } from './conflict';
 	import { SLUG_PATTERN, slugify } from './slug';
+	import { definitionsFor } from './queryParams';
 
 	let {
 		open = $bindable(false),
@@ -97,6 +98,7 @@
 				space_id: spaceId || null,
 				sql: tab.sql,
 				target,
+				parameters: definitionsFor(tab.sql, tab.params),
 				expected_version: tab.savedRef?.version
 			};
 			if (folderId) body.folder_id = folderId;
@@ -116,6 +118,7 @@
 								space_id: spaceId || null,
 								sql: tab.sql,
 								target,
+								parameters: definitionsFor(tab.sql, tab.params),
 								...(folderId ? { folder_id: folderId } : {})
 							}
 						});

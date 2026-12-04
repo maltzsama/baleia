@@ -50,6 +50,20 @@ One statement is completed: on Trino, a `CREATE VIEW` that names no security mod
 
 With [workload management](workload.md) on, a run may wait in its engine's queue before it starts. The run panel then shows *Queued*, its position and the expected wait, and the run can be cancelled while it waits.
 
+## Parameters
+
+Write `:name` where a value goes and the workbench shows an input for it: `WHERE d >= :start_date AND region = :region`. A name starts with a letter or `_`, then letters, digits and `_`, up to 63 characters, and may be used more than once. A parameter is a value: it cannot stand for a table, a column or any other identifier. A statement is a script's too: the inputs cover every parameter the run will send.
+
+- **What is not a parameter:** `:` inside a string, a quoted identifier or a comment, a cast such as `x::date`, a slice such as `a[1:2]`, a path such as `doc:field`, and a colon with a space after it. `:1` is not a name.
+- **Types:** text, number, boolean, date (`YYYY-MM-DD`) and timestamp (ISO 8601, with or without a zone; a zone is converted to UTC). A **NULL** switch on an input sends NULL. A text value may be empty; an empty number, date or timestamp is *required*.
+- **Lists:** a parameter holds one value. Write `IN (:a, :b, :c)` for a few; there is no list-valued parameter.
+- **How it runs:** the browser sends the names, types and values; the server checks each one against its type and writes it as a **typed literal for the target's dialect** (`DATE '2026-01-31'`, `CAST('2026-01-31' AS DATE)` on SQL Server, `toDate32(...)` on ClickHouse, and so on). Text is quoted by the dialect, so a quote, a backslash or a `;` stays inside the string; numbers, dates, timestamps and booleans must be well formed or the run stops. The browser never edits the SQL, and every engine is handled the same way: none needs bound parameters.
+- **Missing or invalid values** stop the run before anything starts, and each input shows its own error. SQL without parameters runs as before.
+- **Script, Explain, re-run:** one set of values serves every statement of a run, Explain included. A re-run repeats the statements of the earlier run, which already hold their values, so it needs none.
+- **Saving:** a saved query keeps each parameter's name, type and an optional **default**, and they are part of its versions, restores and bundles. A value you typed is saved only when you tick **Keep as default** on its input, and never for a sensitive parameter; it is never put in a link or kept in the browser's drafts.
+- **Sensitive:** mark a parameter *sensitive* and its input is masked and cannot have a default. This is about what Baleia keeps, not about the engine: the value is part of the SQL that runs, so the run's SQL in **History** shows it to whoever may see that run, exactly like a literal you typed yourself. Audit events never carry SQL or values. For a secret, keep it out of SQL and use a secret reference on the connection.
+- **Elsewhere:** an API or agent run sends `parameters` with the SQL, and a `:name` without one is a `422` with a field error. A retriever runs its SQL as written and fills nothing in.
+
 ## Results
 
 - **Paging:** results are stored, not held in the browser, so large results scroll page by page.

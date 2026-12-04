@@ -4107,5 +4107,18 @@
 	"assistant_panel_open_failed": "Não foi possível abrir o SQL no workbench.",
 	"assistant_header_open": "Assistente",
 	"assistant_drawer_title": "Assistente",
-	"assistant_context_failed_run": "Execução com falha de {name}"
+	"assistant_context_failed_run": "Execução com falha de {name}",
+	"params_title": "Parâmetros",
+	"params_type_text": "Texto",
+	"params_type_number": "Número",
+	"params_type_boolean": "Booleano",
+	"params_type_date": "Data",
+	"params_type_timestamp": "Timestamp",
+	"params_true": "verdadeiro",
+	"params_false": "falso",
+	"params_type_of": "Tipo de :{name}",
+	"params_value_of": "Valor de :{name}",
+	"params_null": "NULL",
+	"params_sensitive": "Sensível",
+	"params_keep_default": "Manter como padrão"
 }

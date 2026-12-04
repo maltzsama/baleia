@@ -22,6 +22,7 @@
 	import { autocompletion, closeCompletion, snippet } from '@codemirror/autocomplete';
 
 	import { apiErrorMessage, client } from '$lib/api/client';
+	import { fieldErrorMessage, type ApiErrorBody } from '$lib/api/errors';
 	import {
 		editor,
 		type EditorGenerate,
@@ -45,6 +46,13 @@
 	import { mayCreateRetriever, startRetriever } from '$lib/retrievers/start';
 	import SaveQueryDialog from '$lib/workbench/SaveQueryDialog.svelte';
 	import SplitHandle from '$lib/workbench/SplitHandle.svelte';
+	import ParametersPanel from '$lib/workbench/ParametersPanel.svelte';
+	import {
+		findParameterNames,
+		newState,
+		parameterOfField,
+		valuesFor
+	} from '$lib/workbench/queryParams';
 	import MenuButton from '$lib/ui/MenuButton.svelte';
 	import { SPLIT_DEFAULT, loadSplit } from '$lib/workbench/split';
 	import { DEFAULT_THEME, loadTheme, resolveTheme } from '$lib/workbench/theme';
@@ -120,6 +128,20 @@
 		)
 	);
 	const activeTab = $derived(editor.activeTab);
+
+	// `:name` parameters of the active tab (#1216): an input for each, created
+	// here so the panel only reads. A value typed is kept for the tab's life and
+	// never persisted.
+	const paramNames = $derived(findParameterNames(activeTab.sql));
+	$effect(() => {
+		const tab = activeTab;
+		const names = paramNames;
+		untrack(() => {
+			for (const name of names) {
+				if (!tab.params[name]) tab.params[name] = newState();
+			}
+		});
+	});
 
 	// Runs are per tab (#413): a run in one tab neither blocks Run nor shows
 	// its status in another, and each tab keeps its own event stream.
@@ -1123,6 +1145,9 @@
 			tab.statusText = m.components_queryeditor_no_target();
 			return;
 		}
+		// The values go with the run, never inside the SQL (#1216).
+		const parameters = valuesFor(text, tab.params);
+		tab.paramErrors = {};
 		executingTabs[tab.id] = true;
 		tab.errorMsg = '';
 		tab.results = [];
@@ -1148,10 +1173,12 @@
 					target: {
 						binding_id: tab.bindingId,
 						...(tab.schema ? { schema: tab.schema } : {})
-					}
+					},
+					...(parameters ? { parameters } : {})
 				}
 			});
 			if (error || !data) {
+				showParameterErrors(tab, error);
 				throw new Error(
 					apiErrorMessage(error, m.components_queryeditor_failed_to_start_execution())
 				);
@@ -1182,6 +1209,18 @@
 			tab.runStatus = 'failed';
 			tab.statusText = m.components_queryeditor_error();
 		}
+	}
+
+	/** A 422 names the parameters at fault as `parameters.<name>`; each input
+	 *  shows its own error. */
+	function showParameterErrors(tab: EditorTab, error: unknown) {
+		const fields = (error as ApiErrorBody | undefined)?.fields ?? [];
+		const errors: Record<string, string> = {};
+		for (const f of fields) {
+			const name = parameterOfField(f.field);
+			if (name) errors[name] = fieldErrorMessage(f) ?? f.code;
+		}
+		tab.paramErrors = errors;
 	}
 
 	async function runAll() {
@@ -2118,6 +2157,15 @@
 	{/if}
 
 	<div bind:this={editorEl} class="flex-1 overflow-auto min-h-0"></div>
+
+	{#if paramNames.length > 0}
+		<ParametersPanel
+			names={paramNames}
+			params={activeTab.params}
+			errors={activeTab.paramErrors}
+			readOnly={activeTab.readOnly}
+		/>
+	{/if}
 
 	<div
 		class="flex items-center gap-4 px-3.5 h-6 bg-bg-toolbar border-t border-b border-border text-[11px] text-text-muted shrink-0"

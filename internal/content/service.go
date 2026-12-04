@@ -89,6 +89,9 @@ type SavedQuerySnapshot struct {
 	SpaceID         uuid.UUID  `json:"space_id"`
 	TargetBindingID *uuid.UUID `json:"target_binding_id"`
 	TargetSchema    *string    `json:"target_schema"`
+	// Parameters are the definitions of the query's named parameters (#1216);
+	// versions from before them have none.
+	Parameters json.RawMessage `json:"parameters,omitempty"`
 }
 
 // SemanticMetricSnapshot is the on-disk shape of a metric version.
@@ -127,6 +130,9 @@ func savedQuerySnapshot(q db.SavedQuery) ([]byte, error) {
 	s := SavedQuerySnapshot{
 		Schema: SavedQueryV1, Slug: q.Slug, Name: q.Name, SQL: q.Sql,
 		SpaceID: uuid.UUID(q.SpaceID.Bytes), TargetSchema: q.TargetSchema,
+	}
+	if len(q.Parameters) > 0 && string(q.Parameters) != "[]" {
+		s.Parameters = json.RawMessage(q.Parameters)
 	}
 	if q.FolderID.Valid {
 		id := uuid.UUID(q.FolderID.Bytes)
@@ -255,6 +261,9 @@ func (s *Service) UpdateSavedQuery(ctx context.Context, actor db.UUID, in db.Upd
 				return &VersionConflict{Current: currentVersion, UpdatedBy: current.UpdatedBy, UpdatedAt: current.UpdatedAt.Time}
 			}
 		}
+		if in.Parameters == nil {
+			in.Parameters = current.Parameters
+		}
 		if !savedQueryDiffers(current, in) {
 			out = current
 			return nil
@@ -353,7 +362,7 @@ func (s *Service) RestoreSavedQuery(ctx context.Context, actor db.UUID, workspac
 			out, err = q.UpdateSavedQuery(ctx, db.UpdateSavedQueryParams{
 				WorkspaceID: workspaceID, ID: id, Name: name, Sql: snap.SQL, FolderID: folder,
 				SpaceID: targetSpace, Slug: snap.Slug, TargetBindingID: targetBinding,
-				TargetSchema: snap.TargetSchema, UpdatedBy: actor,
+				TargetSchema: snap.TargetSchema, Parameters: snap.Parameters, UpdatedBy: actor,
 			})
 			if err != nil {
 				return uniqueAsConflict(err)
@@ -366,7 +375,7 @@ func (s *Service) RestoreSavedQuery(ctx context.Context, actor db.UUID, workspac
 			out, err = q.RestoreSavedQuery(ctx, db.RestoreSavedQueryParams{
 				ID: id, WorkspaceID: workspaceID, SpaceID: targetSpace, FolderID: folder,
 				CreatedBy: createdBy, UpdatedBy: actor, Name: name, Slug: snap.Slug, Sql: snap.SQL,
-				TargetBindingID: targetBinding, TargetSchema: snap.TargetSchema,
+				TargetBindingID: targetBinding, TargetSchema: snap.TargetSchema, Parameters: snap.Parameters,
 			})
 			if err != nil {
 				return uniqueAsConflict(err)
@@ -832,7 +841,8 @@ func uuidValue(id *uuid.UUID) db.UUID {
 func savedQueryDiffers(cur db.SavedQuery, in db.UpdateSavedQueryParams) bool {
 	return cur.Name != in.Name || cur.Sql != in.Sql || cur.Slug != in.Slug ||
 		!sameUUID(cur.FolderID, in.FolderID) || !sameUUID(cur.SpaceID, in.SpaceID) ||
-		!sameUUID(cur.TargetBindingID, in.TargetBindingID) || !sameStringPtr(cur.TargetSchema, in.TargetSchema)
+		!sameUUID(cur.TargetBindingID, in.TargetBindingID) || !sameStringPtr(cur.TargetSchema, in.TargetSchema) ||
+		!reflect.DeepEqual(normalizeParameters(storedParameters(cur.Parameters)), normalizeParameters(storedParameters(in.Parameters)))
 }
 
 func metricDiffers(cur db.SemanticMetric, in db.UpdateSemanticMetricParams) bool {

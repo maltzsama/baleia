@@ -347,6 +347,13 @@ func AllMigrations() (*Registry, error) {
 				return createForeignKeys(db, added)
 			},
 		},
+		Migration{
+			// The definitions of a saved query's named parameters (#1216).
+			// Existing queries have none.
+			Version: 31,
+			Name:    "add saved query parameters",
+			Up:      addSavedQueryParameters,
+		},
 	)
 }
 
@@ -370,6 +377,18 @@ func markAPIKeysBeforeUsageTracking(db *gorm.DB) error {
 		Update("usage_unknown", true).Error
 	if err != nil {
 		return fmt.Errorf("mark api keys from before usage tracking: %w", err)
+	}
+	return nil
+}
+
+// addSavedQueryParameters adds saved_queries.parameters, an empty array for
+// the queries that exist. It is safe to run again.
+func addSavedQueryParameters(db *gorm.DB) error {
+	if db.Migrator().HasColumn(&model.SavedQuery{}, "Parameters") {
+		return nil
+	}
+	if err := db.Migrator().AddColumn(&model.SavedQuery{}, "Parameters"); err != nil {
+		return fmt.Errorf("add saved_queries.parameters: %w", err)
 	}
 	return nil
 }

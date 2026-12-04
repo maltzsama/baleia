@@ -390,14 +390,14 @@ const (
 
 // Defines values for ConnectionProviderFieldType.
 const (
-	Bool     ConnectionProviderFieldType = "bool"
-	FilePath ConnectionProviderFieldType = "file_path"
-	Int      ConnectionProviderFieldType = "int"
-	Secret   ConnectionProviderFieldType = "secret"
-	Select   ConnectionProviderFieldType = "select"
-	Text     ConnectionProviderFieldType = "text"
-	Textarea ConnectionProviderFieldType = "textarea"
-	Url      ConnectionProviderFieldType = "url"
+	ConnectionProviderFieldTypeBool     ConnectionProviderFieldType = "bool"
+	ConnectionProviderFieldTypeFilePath ConnectionProviderFieldType = "file_path"
+	ConnectionProviderFieldTypeInt      ConnectionProviderFieldType = "int"
+	ConnectionProviderFieldTypeSecret   ConnectionProviderFieldType = "secret"
+	ConnectionProviderFieldTypeSelect   ConnectionProviderFieldType = "select"
+	ConnectionProviderFieldTypeText     ConnectionProviderFieldType = "text"
+	ConnectionProviderFieldTypeTextarea ConnectionProviderFieldType = "textarea"
+	ConnectionProviderFieldTypeUrl      ConnectionProviderFieldType = "url"
 )
 
 // Defines values for ContentVersionChangeKind.
@@ -1121,6 +1121,15 @@ const (
 // Defines values for OIDCProviderType.
 const (
 	OIDCProviderTypeOidc OIDCProviderType = "oidc"
+)
+
+// Defines values for QueryParameterType.
+const (
+	QueryParameterTypeBoolean   QueryParameterType = "boolean"
+	QueryParameterTypeDate      QueryParameterType = "date"
+	QueryParameterTypeNumber    QueryParameterType = "number"
+	QueryParameterTypeText      QueryParameterType = "text"
+	QueryParameterTypeTimestamp QueryParameterType = "timestamp"
 )
 
 // Defines values for QueryStatementStatus.
@@ -2967,8 +2976,9 @@ type CreateRetrieverRequestRefreshType string
 
 // CreateSavedQueryRequest defines model for CreateSavedQueryRequest.
 type CreateSavedQueryRequest struct {
-	FolderId *openapi_types.UUID `json:"folder_id"`
-	Name     string              `json:"name"`
+	FolderId   *openapi_types.UUID `json:"folder_id"`
+	Name       string              `json:"name"`
+	Parameters *[]QueryParameter   `json:"parameters,omitempty"`
 
 	// Slug Omitted: derived from name
 	Slug *string `json:"slug"`
@@ -3751,6 +3761,9 @@ type ExecutionQueueClass string
 
 // ExecutionRequest defines model for ExecutionRequest.
 type ExecutionRequest struct {
+	// Parameters Values for the ":name" parameters of sql (#1216). Every name in the SQL needs one; a missing or invalid value is a 422 with a field error per parameter (field "parameters.<name>"). SQL without parameters is run as sent. A re-run copies the statements of the earlier execution, which already hold their values.
+	Parameters *[]QueryParameterValue `json:"parameters,omitempty"`
+
 	// Priority Ask for a lower workload class (#399). It can only lower the class a rule chose, never raise it; the default is one click, interactive.
 	Priority *ExecutionRequestPriority `json:"priority,omitempty"`
 
@@ -5041,6 +5054,27 @@ type QueryFolder struct {
 	WorkspaceId openapi_types.UUID  `json:"workspace_id"`
 }
 
+// QueryParameter A named parameter of a saved query (#1216): ":name" in its SQL. The definition keeps the type and an optional default; values are never stored with the query. A sensitive parameter cannot have a default.
+type QueryParameter struct {
+	// Default Text of the value used when none is typed; absent or null for no default. Dates are YYYY-MM-DD, timestamps ISO 8601, booleans true or false.
+	Default *string `json:"default"`
+	Name    string  `json:"name"`
+
+	// Sensitive The value is not remembered by the browser and the definition holds no default
+	Sensitive *bool              `json:"sensitive,omitempty"`
+	Type      QueryParameterType `json:"type"`
+}
+
+// QueryParameterType defines model for QueryParameterType.
+type QueryParameterType string
+
+// QueryParameterValue The value of one parameter for a run (#1216). The server renders it as a typed literal for the target's dialect, so it can never change the structure of the statement. A null value is NULL.
+type QueryParameterValue struct {
+	Name  string             `json:"name"`
+	Type  QueryParameterType `json:"type"`
+	Value *string            `json:"value"`
+}
+
 // QueryStatement defines model for QueryStatement.
 type QueryStatement struct {
 	DurationMs *int `json:"duration_ms"`
@@ -5252,17 +5286,18 @@ type ReviewedDataPolicyChanges struct {
 
 // SavedQuery defines model for SavedQuery.
 type SavedQuery struct {
-	CreatedAt time.Time           `json:"created_at"`
-	CreatedBy openapi_types.UUID  `json:"created_by"`
-	FolderId  *openapi_types.UUID `json:"folder_id"`
-	Id        openapi_types.UUID  `json:"id"`
-	Name      string              `json:"name"`
-	Slug      string              `json:"slug"`
-	SpaceId   openapi_types.UUID  `json:"space_id"`
-	Sql       string              `json:"sql"`
-	Target    *SavedQueryTarget   `json:"target,omitempty"`
-	UpdatedAt *time.Time          `json:"updated_at,omitempty"`
-	UpdatedBy *openapi_types.UUID `json:"updated_by"`
+	CreatedAt  time.Time           `json:"created_at"`
+	CreatedBy  openapi_types.UUID  `json:"created_by"`
+	FolderId   *openapi_types.UUID `json:"folder_id"`
+	Id         openapi_types.UUID  `json:"id"`
+	Name       string              `json:"name"`
+	Parameters *[]QueryParameter   `json:"parameters,omitempty"`
+	Slug       string              `json:"slug"`
+	SpaceId    openapi_types.UUID  `json:"space_id"`
+	Sql        string              `json:"sql"`
+	Target     *SavedQueryTarget   `json:"target,omitempty"`
+	UpdatedAt  *time.Time          `json:"updated_at,omitempty"`
+	UpdatedBy  *openapi_types.UUID `json:"updated_by"`
 
 	// Version Latest content version (#34); send it as expected_version on PATCH
 	Version     int                `json:"version"`
@@ -6294,8 +6329,11 @@ type UpdateSavedQueryRequest struct {
 	FolderId        *openapi_types.UUID `json:"folder_id"`
 
 	// MoveToRoot Explicitly move the query to the space root; folder_id wins when present
-	MoveToRoot *bool               `json:"move_to_root,omitempty"`
-	Name       *string             `json:"name,omitempty"`
+	MoveToRoot *bool   `json:"move_to_root,omitempty"`
+	Name       *string `json:"name,omitempty"`
+
+	// Parameters Replaces the definitions; omitted keeps them
+	Parameters *[]QueryParameter   `json:"parameters,omitempty"`
 	Slug       *string             `json:"slug"`
 	SpaceId    *openapi_types.UUID `json:"space_id"`
 	Sql        *string             `json:"sql,omitempty"`

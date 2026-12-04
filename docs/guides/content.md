@@ -36,6 +36,7 @@ A space exports to a **bundle**, a JSON document (`baleia.bundle`, version 1) wi
   - **Dry run** first: each item reports `CREATE`, `UPDATE`, `NO_CHANGES` or `ERROR` before anything is written.
   - **Apply** to write.
 - **Matching:** import matches items by kind and slug, so a re-import updates instead of duplicating.
+- **Parameters:** a saved query's parameter definitions (name, type, default; never a value) travel in the bundle and are validated on import.
 - **Nothing is deleted:** items that are in the space but not in the bundle are left unchanged.
 - **Validation:** metrics are validated when the import is applied.
 

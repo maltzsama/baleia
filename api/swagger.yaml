@@ -4163,6 +4163,40 @@ components:
           type: array
           items: { $ref: "#/components/schemas/Favorite" }
 
+    QueryParameterType:
+      type: string
+      enum: [text, number, boolean, date, timestamp]
+
+    QueryParameter:
+      type: object
+      description: >
+        A named parameter of a saved query (#1216): ":name" in its SQL. The
+        definition keeps the type and an optional default; values are never stored
+        with the query. A sensitive parameter cannot have a default.
+      required: [name, type]
+      properties:
+        name: { type: string, pattern: "^[A-Za-z_][A-Za-z0-9_]{0,62}$" }
+        type: { $ref: "#/components/schemas/QueryParameterType" }
+        default:
+          type: string
+          nullable: true
+          description: "Text of the value used when none is typed; absent or null for no default. Dates are YYYY-MM-DD, timestamps ISO 8601, booleans true or false."
+        sensitive:
+          type: boolean
+          description: "The value is not remembered by the browser and the definition holds no default"
+
+    QueryParameterValue:
+      type: object
+      description: >
+        The value of one parameter for a run (#1216). The server renders it as a
+        typed literal for the target's dialect, so it can never change the
+        structure of the statement. A null value is NULL.
+      required: [name, type]
+      properties:
+        name: { type: string, pattern: "^[A-Za-z_][A-Za-z0-9_]{0,62}$" }
+        type: { $ref: "#/components/schemas/QueryParameterType" }
+        value: { type: string, nullable: true }
+
     SavedQuery:
       type: object
       required: [id, name, workspace_id, space_id, slug, created_by, sql, created_at, version]
@@ -4177,6 +4211,10 @@ components:
         updated_by: { type: string, format: uuid, nullable: true }
         sql: { type: string }
         target: { $ref: "#/components/schemas/SavedQueryTarget" }
+        parameters:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/QueryParameter" }
         version: { type: integer, description: "Latest content version (#34); send it as expected_version on PATCH" }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
@@ -4191,6 +4229,10 @@ components:
         folder_id: { type: string, format: uuid, nullable: true }
         sql: { type: string }
         target: { $ref: "#/components/schemas/SavedQueryTarget" }
+        parameters:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/QueryParameter" }
 
     UpdateSavedQueryRequest:
       type: object
@@ -4202,6 +4244,11 @@ components:
         move_to_root: { type: boolean, description: "Explicitly move the query to the space root; folder_id wins when present" }
         sql: { type: string }
         target: { $ref: "#/components/schemas/SavedQueryTarget" }
+        parameters:
+          type: array
+          maxItems: 50
+          description: "Replaces the definitions; omitted keeps them"
+          items: { $ref: "#/components/schemas/QueryParameter" }
         expected_version: { type: integer, nullable: true, description: "Reject with 409 version_conflict when the latest content version differs" }
 
     # ── Executions ─────────────────────────────────────────────
@@ -4212,6 +4259,16 @@ components:
         workspace_id: { type: string, format: uuid }
         saved_query_id: { type: string, format: uuid, nullable: true }
         sql: { type: string }
+        parameters:
+          type: array
+          maxItems: 50
+          description: >
+            Values for the ":name" parameters of sql (#1216). Every name in the SQL
+            needs one; a missing or invalid value is a 422 with a field error per
+            parameter (field "parameters.<name>"). SQL without parameters is run as
+            sent. A re-run copies the statements of the earlier execution, which
+            already hold their values.
+          items: { $ref: "#/components/schemas/QueryParameterValue" }
         target: { $ref: "#/components/schemas/TargetRequest" }
         priority:
           type: string

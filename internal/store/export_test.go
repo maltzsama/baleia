@@ -51,3 +51,6 @@ var MarkAPIKeysBeforeUsageTracking = markAPIKeysBeforeUsageTracking
 
 // UsageTrackingBegan is the cutoff migration 29 uses.
 var UsageTrackingBegan = usageTrackingBegan
+
+// AddSavedQueryParameters runs migration 31 for the upgrade test.
+var AddSavedQueryParameters = addSavedQueryParameters
