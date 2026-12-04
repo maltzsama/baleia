@@ -42,6 +42,25 @@ describe('AssistantMessage', () => {
 		expect(screen.getAllByRole('button', { name: 'Open in workbench' })).toHaveLength(1);
 	});
 
+	it('gives SQL inside a quote or a list the same actions and keeps the structure', async () => {
+		const open = vi.fn();
+		const { container } = render(AssistantMessage, {
+			props: {
+				source:
+					'> Try this:\n>\n> ```sql\n> SELECT 1\n> ```\n\n1. Then\n\n   ```sql\n   SELECT 2\n   ```',
+				onopensql: open
+			}
+		});
+		expect(container.querySelector('blockquote')?.textContent).toContain('Try this:');
+		expect(container.querySelector('ol li')?.textContent).toContain('Then');
+
+		const buttons = screen.getAllByRole('button', { name: 'Open in workbench' });
+		expect(buttons).toHaveLength(2);
+		await fireEvent.click(buttons[0]);
+		await fireEvent.click(buttons[1]);
+		expect(open.mock.calls.map((call) => call[0])).toEqual(['SELECT 1', 'SELECT 2']);
+	});
+
 	it('copies the code', async () => {
 		const write = vi.fn().mockResolvedValue(undefined);
 		Object.defineProperty(navigator, 'clipboard', {
