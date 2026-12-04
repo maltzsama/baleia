@@ -205,11 +205,16 @@ func (h *QueryHandlers) CreateSavedQuery(ctx context.Context, request CreateSave
 		return CreateSavedQuery404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "space not found"}}, nil
 	}
 
+	defs, badParameters := parameterDefinitions(request.Body.Parameters)
+	if len(badParameters) > 0 {
+		return CreateSavedQuery422JSONResponse{UnprocessableEntityJSONResponse: unprocessableFields("invalid query parameters", badParameters...)}, nil
+	}
 	in := savedqueries.New{
-		SpaceID: space.ID,
-		Name:    request.Body.Name,
-		SQL:     request.Body.Sql,
-		Target:  h.savedQueryTargetFunc(ws, request.Body.Target),
+		SpaceID:    space.ID,
+		Name:       request.Body.Name,
+		SQL:        request.Body.Sql,
+		Target:     h.savedQueryTargetFunc(ws, request.Body.Target),
+		Parameters: parametersJSON(defs),
 	}
 	if request.Body.FolderId != nil {
 		in.FolderID = db.UUID{Bytes: *request.Body.FolderId, Valid: true}
@@ -322,12 +327,20 @@ func (h *QueryHandlers) UpdateSavedQuery(ctx context.Context, request UpdateSave
 	if err != nil {
 		return nil, err
 	}
+	defs, badParameters := parameterDefinitions(request.Body.Parameters)
+	if len(badParameters) > 0 {
+		return UpdateSavedQuery422JSONResponse{UnprocessableEntityJSONResponse: unprocessableFields("invalid query parameters", badParameters...)}, nil
+	}
 	change := savedqueries.Change{
 		Name:       request.Body.Name,
 		SQL:        request.Body.Sql,
 		Slug:       request.Body.Slug,
 		SpaceID:    &spaceID,
 		MoveToRoot: request.Body.MoveToRoot != nil && *request.Body.MoveToRoot,
+	}
+	if request.Body.Parameters != nil {
+		raw := parametersJSON(defs)
+		change.Parameters = &raw
 	}
 	if request.Body.FolderId != nil {
 		change.FolderID = &db.UUID{Bytes: *request.Body.FolderId, Valid: true}
@@ -707,6 +720,20 @@ func (h *QueryHandlers) RunQuery(ctx context.Context, request RunQueryRequestObj
 			message: "queries on " + target.EngineKind + " engines are not available yet",
 		}).unprocessable()}, nil
 	}
+	// The parameters of the SQL become typed literals for the target's dialect
+	// (#1216). A re-run copies statements that already hold theirs.
+	sql := request.Body.Sql
+	if request.Body.Rerun == nil {
+		bound, invalid, err := h.bindRunParameters(target.EngineKind, sql, request.Body.Parameters)
+		if err != nil {
+			return nil, err
+		}
+		if invalid != nil {
+			h.audited(ctx, ev.Failed(audit.ReasonValidation))
+			return RunQuery422JSONResponse{UnprocessableEntityJSONResponse: *invalid}, nil
+		}
+		sql = bound
+	}
 	var savedQueryID db.UUID
 	if request.Body.SavedQueryId != nil {
 		savedQueryID.Bytes = *request.Body.SavedQueryId
@@ -743,7 +770,7 @@ func (h *QueryHandlers) RunQuery(ctx context.Context, request RunQueryRequestObj
 		WorkspaceID:  workspaceIDFromRequest(request.Id),
 		UserID:       uid,
 		SavedQueryID: savedQueryID,
-		SQL:          request.Body.Sql,
+		SQL:          sql,
 		Target:       target,
 		Identity:     queryengine.Identity{UserID: trinoUser, AgentID: idString(agentID), Principal: idString(uid)},
 		AgentID:      agentID,
@@ -1310,6 +1337,7 @@ func dbSavedQueryToPublic(q db.SavedQuery, version int32) SavedQuery {
 		CreatedBy:   openapi_types.UUID(q.CreatedBy.Bytes),
 		Name:        q.Name,
 		Sql:         q.Sql,
+		Parameters:  ptr(publicParameters(q.Parameters)),
 		Version:     int(version),
 		CreatedAt:   pgTimestampToTime(q.CreatedAt),
 		UpdatedAt:   timePtr(q.UpdatedAt),
