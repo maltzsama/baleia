@@ -122,9 +122,22 @@ function readPath(tokens: Token[], i: number): { path: string[]; next: number } 
 	return { path, next: i };
 }
 
+/** A table reference with where it sits, for hover (#1217). */
+type TableRef = StatementTable & {
+	/** Offsets of the path as written; both 0 for a derived table. */
+	from: number;
+	to: number;
+	/** Where an explicit alias starts, or -1. */
+	aliasFrom: number;
+};
+
 /** The tables named in FROM/JOIN/UPDATE/INTO at any depth, with their alias. */
 function statementTables(tokens: Token[]): StatementTable[] {
-	const tables: StatementTable[] = [];
+	return tableRefs(tokens).map(({ path, alias }) => ({ path, alias }));
+}
+
+function tableRefs(tokens: Token[]): TableRef[] {
+	const tables: TableRef[] = [];
 	// Per parenthesis depth: whether a comma there starts another table.
 	const inFrom: boolean[] = [false];
 	let i = 0;
@@ -142,7 +155,8 @@ function statementTables(tokens: Token[]): StatementTable[] {
 			// A derived table: `FROM (...) alias`.
 			if (inFrom[inFrom.length - 1]) {
 				const { alias, next } = readAlias(tokens, i);
-				if (alias) tables.push({ path: [], alias });
+				if (alias)
+					tables.push({ path: [], alias, from: 0, to: 0, aliasFrom: tokens[next - 1].start });
 				i = next;
 			}
 			continue;
@@ -159,10 +173,17 @@ function statementTables(tokens: Token[]): StatementTable[] {
 			continue;
 		}
 		i++;
+		const first = i;
 		const { path, next } = readPath(tokens, i);
 		if (path.length === 0) continue;
 		const { alias, next: after } = readAlias(tokens, next);
-		tables.push({ path, alias: alias || path[path.length - 1] });
+		tables.push({
+			path,
+			alias: alias || path[path.length - 1],
+			from: tokens[first].start,
+			to: tokens[next - 1].end,
+			aliasFrom: alias ? tokens[after - 1].start : -1
+		});
 		i = after;
 	}
 	return tables;
@@ -352,4 +373,206 @@ export async function statementSpanAt(
 		[...spans].reverse().find((span) => span.end <= pos) ??
 		spans[0]
 	);
+}
+
+// ── What the identifier under the cursor refers to (#1217) ─────────────
+
+/** What a hover or the keyboard asks the metadata about. */
+export type SymbolRef =
+	| { kind: 'table'; table: StatementTable; from: number; to: number }
+	| {
+			kind: 'column';
+			name: string;
+			/** The tables the column may belong to. Qualified: one. Unqualified:
+			 *  every table of the statement; the column must be in exactly one. */
+			tables: StatementTable[];
+			qualified: boolean;
+			from: number;
+			to: number;
+	  };
+
+/** `"a""b"`, `` `a` `` and `[a]` as the name they spell. */
+export function unquoteIdentifier(value: string): string {
+	const open = value[0];
+	const close = open === '[' ? ']' : open;
+	if (
+		value.length >= 2 &&
+		(open === '"' || open === '`' || open === '[') &&
+		value.endsWith(close)
+	) {
+		return value
+			.slice(1, -1)
+			.split(close + close)
+			.join(close);
+	}
+	return value;
+}
+
+// Words that are never a column or a table in a hover.
+const NOT_A_NAME = new Set([
+	...Object.keys(CLAUSES),
+	...NOT_ALIAS,
+	'AS',
+	'NOT',
+	'NULL',
+	'IN',
+	'IS',
+	'LIKE',
+	'BETWEEN',
+	'CASE',
+	'END',
+	'DISTINCT',
+	'ASC',
+	'DESC',
+	'TRUE',
+	'FALSE',
+	'EXISTS',
+	'ALL',
+	'ANY',
+	'INTERVAL',
+	'CAST',
+	'OVER',
+	'PARTITION'
+]);
+
+/** Names a `WITH name AS (` defines in the statement. */
+function cteNames(tokens: Token[]): Set<string> {
+	const names = new Set<string>();
+	let depth = 0;
+	for (let i = 0; i < tokens.length; i++) {
+		const t = tokens[i];
+		if (t.kind === 'punct' && t.value === '(') depth++;
+		else if (t.kind === 'punct' && t.value === ')') depth = Math.max(0, depth - 1);
+		else if (
+			depth === 0 &&
+			isWord(t) &&
+			upper(tokens[i + 1]) === 'AS' &&
+			tokens[i + 2]?.kind === 'punct' &&
+			tokens[i + 2].value === '('
+		) {
+			names.add(unquoteIdentifier(t.value).toLowerCase());
+		}
+	}
+	return names;
+}
+
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+const samePathOf = (a: string[], b: string[]) =>
+	a.length === b.length && a.every((part, i) => sameName(part, b[i]));
+
+/**
+ * The table or column the identifier at `pos` names, or null. It resolves only
+ * what the statement says for certain: a quoted or qualified name, an alias, a
+ * column of the one table that has it. Anything a CTE, a subquery, a repeated
+ * alias or a select-list alias could change is left without an answer.
+ */
+export async function symbolAt(
+	name: string | null | undefined,
+	doc: string,
+	pos: number
+): Promise<SymbolRef | null> {
+	let tokens: Token[];
+	try {
+		tokens = await tokenize(name, doc);
+	} catch {
+		return null;
+	}
+	if (commentSpanAt(name, tokens, doc, pos)) return null;
+	const statement = statementAt(tokens, pos);
+	const at = statement.findIndex((t) => isWord(t) && t.start <= pos && pos < t.end);
+	if (at < 0) return null;
+	const hovered = statement[at];
+	if (hovered.kind === 'word' && NOT_A_NAME.has(hovered.value.toUpperCase())) return null;
+
+	// The chain `a.b.c` around the hovered part.
+	let first = at;
+	while (
+		first >= 2 &&
+		statement[first - 1].kind === 'punct' &&
+		statement[first - 1].value === '.' &&
+		isWord(statement[first - 2])
+	)
+		first -= 2;
+	let last = at;
+	while (
+		last + 2 < statement.length &&
+		statement[last + 1].kind === 'punct' &&
+		statement[last + 1].value === '.' &&
+		isWord(statement[last + 2])
+	)
+		last += 2;
+	const chain = [];
+	for (let i = first; i <= last; i += 2) chain.push(unquoteIdentifier(statement[i].value));
+	const k = (at - first) / 2;
+	const from = hovered.start;
+	const to = hovered.end;
+
+	const ctes = cteNames(statement);
+	// A reference to a CTE or a derived table is not a table of the catalog.
+	const refs = tableRefs(statement)
+		.map((r) => ({
+			...r,
+			path: r.path.map(unquoteIdentifier),
+			alias: unquoteIdentifier(r.alias)
+		}))
+		.map((r) => ({
+			...r,
+			cte: r.path.length === 1 && ctes.has(r.path[0].toLowerCase()),
+			derived: r.path.length === 0
+		}));
+
+	// Hovering the table name where it is written, or its alias.
+	for (const r of refs) {
+		const atName = r.from <= hovered.start && hovered.end === r.to && last === at;
+		if (atName || (r.aliasFrom >= 0 && r.aliasFrom === hovered.start)) {
+			if (r.cte || r.derived) return null;
+			return { kind: 'table', table: { path: r.path, alias: r.alias }, from, to };
+		}
+		if (r.from <= hovered.start && hovered.end <= r.to) return null; // a schema part
+	}
+	// The name after `AS` or before `(` is an alias or a function.
+	if (upper(statement[first - 1]) === 'AS') return null;
+	if (statement[last + 1]?.kind === 'punct' && statement[last + 1].value === '(') return null;
+	if (refs.some((r) => r.aliasFrom >= 0 && r.aliasFrom === statement[first].start)) return null;
+
+	const real = refs.filter((r) => !r.derived);
+	const plain = (r: (typeof refs)[number]): StatementTable => ({ path: r.path, alias: r.alias });
+
+	if (chain.length >= 2 && k <= chain.length - 1) {
+		const qualifier = chain.slice(0, k === chain.length - 1 ? -1 : k + 1);
+		if (k < chain.length - 1) {
+			// `alias.col` hovered on the alias, or `orders.id` on the table.
+			if (qualifier.length !== 1) return null;
+			const hits = refs.filter((r) => sameName(r.alias, qualifier[0]));
+			if (hits.length !== 1 || hits[0].cte || hits[0].derived) return null;
+			return { kind: 'table', table: plain(hits[0]), from, to };
+		}
+		let hits = qualifier.length === 1 ? refs.filter((r) => sameName(r.alias, qualifier[0])) : [];
+		if (hits.length === 0) hits = refs.filter((r) => samePathOf(r.path, qualifier));
+		if (hits.length === 0 && qualifier.length === 1 && ctes.has(qualifier[0].toLowerCase()))
+			return null;
+		// One table, however many times the statement names it by that path.
+		if (
+			hits.length === 0 ||
+			hits.some((r) => r.cte || r.derived) ||
+			!hits.every((r) => samePathOf(r.path, hits[0].path))
+		)
+			return null;
+		return { kind: 'column', name: chain[k], tables: [plain(hits[0])], qualified: true, from, to };
+	}
+
+	if (chain.length !== 1) return null;
+	// An unqualified column: only in a statement with one SELECT, no CTE and no
+	// derived table, where the names it could mean are all in the catalog.
+	const selects = statement.filter((t) => upper(t) === 'SELECT').length;
+	if (selects !== 1 || ctes.size > 0 || refs.some((r) => r.derived || r.cte) || real.length === 0)
+		return null;
+	return {
+		kind: 'column',
+		name: chain[0],
+		tables: real.map(plain),
+		qualified: false,
+		from,
+		to
+	};
 }
