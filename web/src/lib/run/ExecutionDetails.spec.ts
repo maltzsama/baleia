@@ -60,3 +60,40 @@ describe('ExecutionDetails affected rows (#1209)', () => {
 		expect(screen.getByText('5 linhas afetadas')).toBeTruthy();
 	});
 });
+
+// #1212: stage performance is offered where the engine can report it.
+describe('ExecutionDetails stage performance (#1212)', () => {
+	function serveKind(engineKind: string, statements: ReturnType<typeof statement>[]) {
+		server.use(
+			http.get('/workspaces/{id}/executions/{execution_id}/details', ({ response }) =>
+				response(200).json({
+					execution_id: EXECUTION,
+					engine_kind: engineKind,
+					duration_ms: 12,
+					timeline: { total_ms: 12 },
+					statements
+				})
+			)
+		);
+	}
+
+	it('offers it for a statement that ran on a Trino engine', async () => {
+		serveKind('trino', [statement(1, { engine_query_id: 'q1' })]);
+		render(ExecutionDetails, { props: { workspaceId: WS, executionId: EXECUTION } });
+		expect(await screen.findByRole('button', { name: 'Show stage performance' })).toBeTruthy();
+	});
+
+	it('does not offer it for a statement that never reached the engine', async () => {
+		serveKind('trino', [statement(1)]);
+		render(ExecutionDetails, { props: { workspaceId: WS, executionId: EXECUTION } });
+		await screen.findByText('#1');
+		expect(screen.queryByRole('button', { name: 'Show stage performance' })).toBeNull();
+	});
+
+	it('keeps the current view for an engine with no profile', async () => {
+		serveKind('postgresql', [statement(1, { engine_query_id: 'q1' })]);
+		render(ExecutionDetails, { props: { workspaceId: WS, executionId: EXECUTION } });
+		await screen.findByText('#1');
+		expect(screen.queryByRole('button', { name: 'Show stage performance' })).toBeNull();
+	});
+});

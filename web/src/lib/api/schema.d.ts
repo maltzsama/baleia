@@ -3525,6 +3525,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/workspaces/{id}/executions/{execution_id}/statements/{position}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+                execution_id: string;
+                position: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * The stages and operators the engine measured for one executed statement
+         * @description Where the time, rows, data and memory of an executed statement went, by stage and operator, so the bottleneck can be found (#1212). Every number is a measurement of that run (`basis` is `measured`); estimates are not part of it. It reads statistics the engine keeps and runs nothing: it never executes the statement and never returns a plan, a predicate or a literal. The same visibility rules as the execution apply. An engine that reports no stages, a statement the engine no longer retains and a statement that never reached the engine answer `unavailable` with a `reason`, not an error. A number the engine did not report is null, which is not zero. A very wide plan is bounded: `stages_truncated` and `operators_truncated` say so.
+         */
+        get: operations["getStatementPlan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workspaces/{id}/executions/{execution_id}/statements/{position}/results": {
         parameters: {
             query?: {
@@ -7627,6 +7651,67 @@ export interface components {
             table?: string;
             input_bytes?: number | null;
             input_rows?: number | null;
+        };
+        /** @description What the engine measured, stage by stage, for one executed statement (#1212). */
+        StatementPlan: {
+            /** @enum {string} */
+            availability: "available" | "unavailable";
+            /**
+             * @description Why there are no stages. `engine_unsupported`: the engine reports none. `not_retained`: the engine no longer keeps this run (a Trino coordinator forgets a finished query after query.min-expire-age or query.max-history). `no_engine_query`: the statement never reached the engine. `engine_error`: the engine could not be read.
+             * @enum {string|null}
+             */
+            reason?: "engine_unsupported" | "not_retained" | "no_engine_query" | "engine_error" | null;
+            /**
+             * @description Every number here was measured on this run. Estimated values are never mixed in.
+             * @enum {string}
+             */
+            basis: "measured";
+            /** @description The output stage first, then what feeds each stage */
+            stages: components["schemas"]["PlanStage"][];
+            /** @description The query has more stages than were returned */
+            stages_truncated: boolean;
+        };
+        PlanStage: {
+            id: string;
+            /** @description The stage this one feeds; null for the output stage */
+            parent_id?: string | null;
+            state: string;
+            tasks: number;
+            measured: components["schemas"]["PlanStageMeasures"];
+            /** @description The most expensive operators first */
+            operators: components["schemas"]["PlanOperator"][];
+            /** @description The stage has more operators than were returned */
+            operators_truncated: boolean;
+        };
+        /** @description A null value was not reported by the engine */
+        PlanStageMeasures: {
+            cpu_ms?: number | null;
+            scheduled_ms?: number | null;
+            blocked_ms?: number | null;
+            input_rows?: number | null;
+            input_bytes?: number | null;
+            output_rows?: number | null;
+            output_bytes?: number | null;
+            peak_memory_bytes?: number | null;
+            spilled_bytes?: number | null;
+            /** @description CPU time of the task that used the least; with the maximum it shows skew */
+            task_cpu_ms_min?: number | null;
+            /** @description CPU time of the task that used the most */
+            task_cpu_ms_max?: number | null;
+        };
+        PlanOperator: {
+            /** @description The operator's type, such as TableScanOperator */
+            type: string;
+            plan_node_id?: string | null;
+            cpu_ms?: number | null;
+            wall_ms?: number | null;
+            blocked_ms?: number | null;
+            input_rows?: number | null;
+            input_bytes?: number | null;
+            output_rows?: number | null;
+            output_bytes?: number | null;
+            peak_memory_bytes?: number | null;
+            spilled_bytes?: number | null;
         };
         EngineQueues: {
             /** Format: uuid */
@@ -14798,6 +14883,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QueryStatement"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getStatementPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+                execution_id: string;
+                position: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stage tree, or why there is none */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementPlan"];
                 };
             };
             401: components["responses"]["Unauthorized"];

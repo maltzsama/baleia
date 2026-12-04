@@ -827,6 +827,46 @@ describe('history execution address', () => {
 		expect(opened?.[1]).toMatchObject({ replaceState: false });
 	});
 
+	// #1212: the stages of a Trino run, read only when asked for.
+	it('offers the stages of a Trino statement and reads them only when asked', async () => {
+		let reads = 0;
+		server.use(
+			http.get(
+				'/workspaces/{id}/executions/{execution_id}/statements/{position}/plan',
+				({ response }) => {
+					reads++;
+					return response(200).json({
+						availability: 'available',
+						basis: 'measured',
+						reason: null,
+						stages_truncated: false,
+						stages: [
+							{
+								id: 'q.0',
+								state: 'FINISHED',
+								tasks: 1,
+								parent_id: null,
+								operators: [],
+								operators_truncated: false,
+								measured: { cpu_ms: 120 }
+							}
+						]
+					});
+				}
+			)
+		);
+		render(HistoryPage);
+		await fireEvent.click(await screen.findByText('SELECT * FROM orders'));
+		await screen.findByRole('dialog', { name: 'Execution details' });
+		const show = await screen.findByRole('button', { name: 'Show stage performance' });
+		expect(reads).toBe(0);
+
+		await fireEvent.click(show);
+
+		expect(await screen.findByText('Measured')).toBeTruthy();
+		expect(reads).toBe(1);
+	});
+
 	it('copies a link that carries the workspace and the run and nothing else', async () => {
 		const writeText = vi.fn(async () => {});
 		Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
