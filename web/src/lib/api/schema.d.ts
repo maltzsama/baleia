@@ -596,6 +596,27 @@ export interface paths {
         delete: operations["deleteAssistantConversation"];
         options?: never;
         head?: never;
+        /** Rename the caller's conversation */
+        patch: operations["renameAssistantConversation"];
+        trace?: never;
+    };
+    "/assistant/context/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What the assistant would be given for the chosen context
+         * @description Resolves each chosen item for the caller, with the same access checks as reading it elsewhere, and returns the exact text a message would carry. Nothing is stored or sent to the model.
+         */
+        post: operations["previewAssistantContext"];
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -5301,8 +5322,39 @@ export interface components {
             /** Format: uuid */
             workspace_id: string;
         };
+        RenameAssistantConversationRequest: {
+            title: string;
+        };
+        AssistantContextRef: {
+            /** @enum {string} */
+            kind: "table" | "query" | "model" | "execution";
+            /** Format: uuid */
+            id: string;
+        };
+        AssistantContextItem: {
+            /** @enum {string} */
+            kind: "table" | "query" | "model" | "execution";
+            /** Format: uuid */
+            id: string;
+            label: string;
+            /** @description What the model receives, as untrusted data */
+            text: string;
+            truncated: boolean;
+        };
+        PreviewAssistantContextRequest: {
+            /** Format: uuid */
+            workspace_id: string;
+            items: components["schemas"]["AssistantContextRef"][];
+        };
+        AssistantContextPreview: {
+            /** @enum {string} */
+            data_sharing: "metadata_only" | "metadata_and_samples";
+            items: components["schemas"]["AssistantContextItem"][];
+        };
         SendAssistantMessageRequest: {
             text: string;
+            /** @description Items the person chose to share; the server resolves them again for the caller */
+            context?: components["schemas"]["AssistantContextRef"][];
         };
         SendAssistantMessageResponse: {
             seq: number;
@@ -9848,6 +9900,62 @@ export interface operations {
             204: components["responses"]["NoContent"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    renameAssistantConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameAssistantConversationRequest"];
+            };
+        };
+        responses: {
+            /** @description Conversation renamed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantConversation"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    previewAssistantContext: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewAssistantContextRequest"];
+            };
+        };
+        responses: {
+            /** @description The context as the model would receive it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantContextPreview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
         };
     };
     sendAssistantMessage: {
