@@ -6,6 +6,7 @@ import { m } from '$lib/paraglide/messages';
 import type { components } from '$lib/api/schema';
 import { loadDrafts, saveDrafts, type PersistedTab } from '$lib/workbench/drafts';
 import type { DmlKind, GenerateTarget } from '$lib/workbench/sqlTemplates';
+import { statesFromDefinitions, type ParameterState } from '$lib/workbench/queryParams';
 
 export type SavedQuery = components['schemas']['SavedQuery'];
 export type ExecutionTarget = components['schemas']['ExecutionTarget'];
@@ -52,6 +53,11 @@ export type EditorTab = {
 	errorMsg: string;
 	statusText: string;
 	page: number;
+	/** The `:name` parameters of the SQL and the values typed for them (#1216).
+	 *  Not persisted: a typed value may be a secret. */
+	params: Record<string, ParameterState>;
+	/** Field errors of the last run, by parameter name. */
+	paramErrors: Record<string, string>;
 	/** A viewer opens saved content read-only (#112). */
 	readOnly: boolean;
 	/** The SQL or target differs from the saved snapshot. */
@@ -94,6 +100,8 @@ function emptyTab(id: string, overrides: Partial<EditorTab> = {}, taken: string[
 		errorMsg: '',
 		statusText: m.stores_editorsvelte_ready(),
 		page: 1,
+		params: {},
+		paramErrors: {},
 		readOnly: false,
 		dirty: false,
 		savedSql: sql,
@@ -232,6 +240,7 @@ function createEditorStore() {
 			bindingId: query.target?.binding_id ?? '',
 			schema: query.target?.schema ?? '',
 			readOnly,
+			params: statesFromDefinitions(query.parameters),
 			savedSql: query.sql,
 			savedBindingId: query.target?.binding_id ?? '',
 			savedSchema: query.target?.schema ?? ''

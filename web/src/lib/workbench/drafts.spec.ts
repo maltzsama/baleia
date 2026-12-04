@@ -33,6 +33,8 @@ function tab(id: string, sql = 'SELECT 1'): EditorTab {
 		errorMsg: '',
 		statusText: 'Ready',
 		page: 1,
+		params: {},
+		paramErrors: {},
 		readOnly: false,
 		dirty: false,
 		savedSql: sql,
@@ -60,6 +62,16 @@ describe('workbench drafts', () => {
 		const [, stored] = vi.mocked(set).mock.calls[0];
 		expect((stored as EditorTab[]).length).toBe(MAX_DRAFT_TABS);
 		expect((stored as EditorTab[]).some((item) => item.sql.length > MAX_DRAFT_SQL)).toBe(false);
+	});
+
+	it('never keeps a typed parameter value in a draft (#1216)', async () => {
+		const t = tab('a', 'SELECT :token');
+		t.params = {
+			token: { type: 'text', value: 'hunter2', isNull: false, sensitive: true, keepDefault: false }
+		};
+		await saveDrafts('u1', 'w1', [t]);
+		const [, stored] = vi.mocked(set).mock.calls[0];
+		expect(JSON.stringify(stored)).not.toContain('hunter2');
 	});
 
 	it('reads drafts and falls back to memory when IndexedDB is unavailable', async () => {

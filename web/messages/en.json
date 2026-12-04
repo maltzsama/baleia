@@ -4107,5 +4107,18 @@
 	"assistant_panel_open_failed": "Could not open the SQL in the workbench.",
 	"assistant_header_open": "Assistant",
 	"assistant_drawer_title": "Assistant",
-	"assistant_context_failed_run": "Failed run of {name}"
+	"assistant_context_failed_run": "Failed run of {name}",
+	"params_title": "Parameters",
+	"params_type_text": "Text",
+	"params_type_number": "Number",
+	"params_type_boolean": "Boolean",
+	"params_type_date": "Date",
+	"params_type_timestamp": "Timestamp",
+	"params_true": "true",
+	"params_false": "false",
+	"params_type_of": "Type of :{name}",
+	"params_value_of": "Value of :{name}",
+	"params_null": "NULL",
+	"params_sensitive": "Sensitive",
+	"params_keep_default": "Keep as default"
 }
