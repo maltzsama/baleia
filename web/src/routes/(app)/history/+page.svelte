@@ -36,6 +36,7 @@
 	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
 	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
 	import Duration from '$lib/ui/patterns/Duration.svelte';
+	import StatementPlan from '$lib/run/StatementPlan.svelte';
 	import EngineBadge from '$lib/ui/patterns/EngineBadge.svelte';
 	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
 	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
@@ -321,6 +322,11 @@
 
 	function profileFor(position: number) {
 		return details?.statements.find((s) => s.position === position)?.profile ?? null;
+	}
+
+	// The id of a statement on its engine: without one it never reached it.
+	function engineQueryFor(position: number): string | null {
+		return details?.statements.find((s) => s.position === position)?.engine_query_id ?? null;
 	}
 
 	function inputKey(input: { catalog?: string; schema?: string; table?: string }): string {
@@ -1119,6 +1125,13 @@
 											{/each}
 										</ul>
 									{/if}
+								{/if}
+								{#if details && hasQueryProfile(details.engine_kind) && engineQueryFor(statement.position)}
+									<StatementPlan
+										{workspaceId}
+										executionId={selected.id}
+										position={statement.position}
+									/>
 								{/if}
 								<p
 									class="mt-1 overflow-hidden text-ellipsis whitespace-nowrap font-mono text-[11px] text-text-muted"

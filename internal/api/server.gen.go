@@ -630,6 +630,9 @@ type ServerInterface interface {
 	// List individual statements in a multi-statement execution
 	// (GET /workspaces/{id}/executions/{execution_id}/statements)
 	ListStatements(w http.ResponseWriter, r *http.Request, id PathId, executionId openapi_types.UUID)
+	// The stages and operators the engine measured for one executed statement
+	// (GET /workspaces/{id}/executions/{execution_id}/statements/{position}/plan)
+	GetStatementPlan(w http.ResponseWriter, r *http.Request, id PathId, executionId openapi_types.UUID, position int)
 	// Single-statement result as Arrow IPC stream or an export
 	// (GET /workspaces/{id}/executions/{execution_id}/statements/{position}/results)
 	GetStatementResults(w http.ResponseWriter, r *http.Request, id PathId, executionId openapi_types.UUID, position int, params GetStatementResultsParams)
@@ -2124,6 +2127,12 @@ func (_ Unimplemented) GetResults(w http.ResponseWriter, r *http.Request, id Pat
 // List individual statements in a multi-statement execution
 // (GET /workspaces/{id}/executions/{execution_id}/statements)
 func (_ Unimplemented) ListStatements(w http.ResponseWriter, r *http.Request, id PathId, executionId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The stages and operators the engine measured for one executed statement
+// (GET /workspaces/{id}/executions/{execution_id}/statements/{position}/plan)
+func (_ Unimplemented) GetStatementPlan(w http.ResponseWriter, r *http.Request, id PathId, executionId openapi_types.UUID, position int) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -9872,6 +9881,57 @@ func (siw *ServerInterfaceWrapper) ListStatements(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// GetStatementPlan operation middleware
+func (siw *ServerInterfaceWrapper) GetStatementPlan(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "execution_id" -------------
+	var executionId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "execution_id", chi.URLParam(r, "execution_id"), &executionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "execution_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "position" -------------
+	var position int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "position", chi.URLParam(r, "position"), &position, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "position", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetStatementPlan(w, r, id, executionId, position)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetStatementResults operation middleware
 func (siw *ServerInterfaceWrapper) GetStatementResults(w http.ResponseWriter, r *http.Request) {
 
@@ -14985,6 +15045,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/workspaces/{id}/executions/{execution_id}/statements", wrapper.ListStatements)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/workspaces/{id}/executions/{execution_id}/statements/{position}/plan", wrapper.GetStatementPlan)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/workspaces/{id}/executions/{execution_id}/statements/{position}/results", wrapper.GetStatementResults)
@@ -24181,6 +24244,43 @@ func (response ListStatements404JSONResponse) VisitListStatementsResponse(w http
 	return json.NewEncoder(w).Encode(response)
 }
 
+type GetStatementPlanRequestObject struct {
+	Id          PathId             `json:"id"`
+	ExecutionId openapi_types.UUID `json:"execution_id"`
+	Position    int                `json:"position"`
+}
+
+type GetStatementPlanResponseObject interface {
+	VisitGetStatementPlanResponse(w http.ResponseWriter) error
+}
+
+type GetStatementPlan200JSONResponse StatementPlan
+
+func (response GetStatementPlan200JSONResponse) VisitGetStatementPlanResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetStatementPlan401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetStatementPlan401JSONResponse) VisitGetStatementPlanResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetStatementPlan404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetStatementPlan404JSONResponse) VisitGetStatementPlanResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type GetStatementResultsRequestObject struct {
 	Id          PathId             `json:"id"`
 	ExecutionId openapi_types.UUID `json:"execution_id"`
@@ -29041,6 +29141,9 @@ type StrictServerInterface interface {
 	// List individual statements in a multi-statement execution
 	// (GET /workspaces/{id}/executions/{execution_id}/statements)
 	ListStatements(ctx context.Context, request ListStatementsRequestObject) (ListStatementsResponseObject, error)
+	// The stages and operators the engine measured for one executed statement
+	// (GET /workspaces/{id}/executions/{execution_id}/statements/{position}/plan)
+	GetStatementPlan(ctx context.Context, request GetStatementPlanRequestObject) (GetStatementPlanResponseObject, error)
 	// Single-statement result as Arrow IPC stream or an export
 	// (GET /workspaces/{id}/executions/{execution_id}/statements/{position}/results)
 	GetStatementResults(ctx context.Context, request GetStatementResultsRequestObject) (GetStatementResultsResponseObject, error)
@@ -35026,6 +35129,34 @@ func (sh *strictHandler) ListStatements(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListStatementsResponseObject); ok {
 		if err := validResponse.VisitListStatementsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetStatementPlan operation middleware
+func (sh *strictHandler) GetStatementPlan(w http.ResponseWriter, r *http.Request, id PathId, executionId openapi_types.UUID, position int) {
+	var request GetStatementPlanRequestObject
+
+	request.Id = id
+	request.ExecutionId = executionId
+	request.Position = position
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetStatementPlan(ctx, request.(GetStatementPlanRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetStatementPlan")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetStatementPlanResponseObject); ok {
+		if err := validResponse.VisitGetStatementPlanResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

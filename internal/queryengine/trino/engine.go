@@ -432,6 +432,7 @@ func (e *Engine) ExpressionTypes(ctx context.Context, table []string, exprs []st
 }
 
 var _ queryengine.QueryResourcesReader = (*Engine)(nil)
+var _ queryengine.QueryPlanReader = (*Engine)(nil)
 var _ queryengine.IcebergSnapshotReader = (*Engine)(nil)
 
 // QueryResources reads the query's statistics from the coordinator as the
@@ -454,4 +455,42 @@ func (e *Engine) QueryResources(ctx context.Context, queryID string) (queryengin
 		QueuedMs:        r.QueuedMs,
 		PlanningMs:      r.PlanningMs,
 	}, nil
+}
+
+// QueryStages reads the stages and operators the coordinator measured for one
+// query, as the admin identity (#1212). The coordinator keeps a finished query
+// for a limited time (query.min-expire-age, query.max-history): after that the
+// answer is ErrQueryUnknown. Plans, predicates and operator info are not read.
+func (e *Engine) QueryStages(ctx context.Context, queryID string) (queryengine.QueryStages, error) {
+	tree, err := e.admin.GetQueryStages(ctx, queryID)
+	if errors.Is(err, trinoclient.ErrQueryGone) {
+		return queryengine.QueryStages{}, queryengine.ErrQueryUnknown
+	}
+	if err != nil {
+		return queryengine.QueryStages{}, err
+	}
+	out := queryengine.QueryStages{Truncated: tree.Truncated, Stages: make([]queryengine.QueryStage, 0, len(tree.Stages))}
+	for _, s := range tree.Stages {
+		stage := queryengine.QueryStage{
+			ID: s.ID, ParentID: s.ParentID, State: s.State, Tasks: s.Tasks,
+			CPUMs: s.CPUMs, ScheduledMs: s.ScheduledMs, BlockedMs: s.BlockedMs,
+			InputRows: s.InputRows, InputBytes: s.InputBytes,
+			OutputRows: s.OutputRows, OutputBytes: s.OutputBytes,
+			PeakMemoryBytes: s.PeakMemoryBytes, SpilledBytes: s.SpilledBytes,
+			TaskCPUMsMin: s.TaskCPUMsMin, TaskCPUMsMax: s.TaskCPUMsMax,
+			OperatorsTruncated: s.OperatorsTruncated,
+			Operators:          make([]queryengine.QueryOperator, 0, len(s.Operators)),
+		}
+		for _, o := range s.Operators {
+			stage.Operators = append(stage.Operators, queryengine.QueryOperator{
+				Type: o.Type, PlanNodeID: o.PlanNodeID,
+				CPUMs: o.CPUMs, WallMs: o.WallMs, BlockedMs: o.BlockedMs,
+				InputRows: o.InputRows, InputBytes: o.InputBytes,
+				OutputRows: o.OutputRows, OutputBytes: o.OutputBytes,
+				PeakMemoryBytes: o.PeakMemoryBytes, SpilledBytes: o.SpilledBytes,
+			})
+		}
+		out.Stages = append(out.Stages, stage)
+	}
+	return out, nil
 }

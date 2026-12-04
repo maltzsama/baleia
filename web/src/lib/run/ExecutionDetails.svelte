@@ -9,6 +9,7 @@
 	import ErrorState from '$lib/ui/ErrorState.svelte';
 	import Skeleton from '$lib/ui/Skeleton.svelte';
 	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
+	import StatementPlan from './StatementPlan.svelte';
 	import { hasQueryProfile } from '$lib/ui/patterns/kindIcon';
 
 	type Details = components['schemas']['ExecutionDetails'];
@@ -217,6 +218,9 @@
 							<p class="mt-1 text-[11px] text-text-muted">
 								{m.execution_details_no_profile()}
 							</p>
+						{/if}
+						{#if !direct && statement.engine_query_id}
+							<StatementPlan {workspaceId} {executionId} position={statement.position} />
 						{/if}
 					</article>
 				{/each}
