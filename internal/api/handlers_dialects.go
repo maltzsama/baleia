@@ -333,7 +333,7 @@ func (h *CatalogHandlers) GenerateViewSQL(ctx context.Context, request GenerateV
 	if body.Schema != nil {
 		schema = *body.Schema
 	}
-	object, err := d.Qualify(catalog, schema, body.Name)
+	object, err := d.QualifyView(catalog, schema, body.Name)
 	if err != nil {
 		return refuse(ErrorCodeValidationError, err.Error()), nil
 	}

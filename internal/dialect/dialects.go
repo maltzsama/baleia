@@ -248,7 +248,7 @@ FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = @p1 ORDER BY TABLE_NAME`,
 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = @p1 AND TABLE_NAME = @p2 ORDER BY ORDINAL_POSITION`,
 		},
 		formatter: "transactsql", codemirror: "MSSQL",
-		view: viewSpec{create: "CREATE VIEW %s AS\n%s", replace: "CREATE OR ALTER VIEW %s AS\n%s"},
+		view: viewSpec{create: "CREATE VIEW %s AS\n%s", replace: "CREATE OR ALTER VIEW %s AS\n%s", noCatalog: true},
 	}
 }
 

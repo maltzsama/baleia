@@ -51,6 +51,8 @@ func TestCreateView_refuses(t *testing.T) {
 		{"a delete", Trino, "DELETE FROM t", false, ErrInvalid},
 		{"an insert", MySQL, "INSERT INTO t VALUES (1)", false, ErrInvalid},
 		{"a drop", Trino, "DROP VIEW v", false, ErrInvalid},
+		{"a script where there are no views", FlightSQL, "SELECT 1; SELECT 2", false, ErrInvalid},
+		{"a script where nothing replaces", SQLite, "SELECT 1; SELECT 2", true, ErrInvalid},
 		{"no views at all", FlightSQL, "SELECT 1", false, ErrUnsupported},
 		{"no replace", SQLite, "SELECT 1", true, ErrUnsupported},
 	}

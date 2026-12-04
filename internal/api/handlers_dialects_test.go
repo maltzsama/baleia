@@ -363,6 +363,19 @@ func TestGenerateViewSQL(t *testing.T) {
 	if _, is422 := generate(testContext(), "trino", GenerateViewRequest{Sql: "SELECT 1", Name: "v", Schema: &[]string{"a", "b"}}).(GenerateViewSQL422JSONResponse); !is422 {
 		t.Error("a schema path deeper than the engine allows must be 422")
 	}
+	// SQL Server names a view [schema.]view, never with the database.
+	dbo := []string{"dbo"}
+	withDatabase, _ := generate(testContext(), "tsql", GenerateViewRequest{Sql: "SELECT 1", Catalog: &catalog, Schema: &dbo, Name: "v"}).(GenerateViewSQL200JSONResponse)
+	if withDatabase.Object == nil || *withDatabase.Object != "[dbo].[v]" {
+		t.Errorf("tsql with a catalog = %#v", withDatabase)
+	}
+	// What is not a query is refused whether or not the engine has views.
+	for _, d := range []string{"flightsql-generic", "sqlite"} {
+		resp := generate(testContext(), d, GenerateViewRequest{Sql: "SELECT 1; SELECT 2", Name: "v", Replace: &yes})
+		if got, is422 := resp.(GenerateViewSQL422JSONResponse); !is422 || got.Code != ErrorCodeInvalidSql {
+			t.Errorf("%s with a script = %#v", d, resp)
+		}
+	}
 	// An engine kind stands in for the dialect: SQL Server runs T-SQL.
 	byKind, _ := generate(testContext(), "sqlserver", GenerateViewRequest{Sql: "SELECT 1", Name: "v", Replace: &yes}).(GenerateViewSQL200JSONResponse)
 	if byKind.Sql == nil || !strings.HasPrefix(*byKind.Sql, "CREATE OR ALTER VIEW ") {
