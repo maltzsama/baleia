@@ -10,6 +10,7 @@
 	import LineageGraph from './LineageGraph.svelte';
 	import AssistantPanel from '$lib/assistant/Panel.svelte';
 	import { assistantStore } from '$lib/assistant/store.svelte';
+	import { assistantUi } from '$lib/assistant/ui.svelte';
 	import { editor } from '$lib/stores/editor.svelte';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import type { TableRef } from '$lib/metadata/client';
@@ -63,6 +64,17 @@
 		lineageTableId = table.tableId;
 		selectedTable = table;
 	}
+
+	// The header button asks for the assistant tab (#1271).
+	let seenFocusRequest = assistantUi.focusRequest;
+	$effect(() => {
+		const request = assistantUi.focusRequest;
+		if (request === seenFocusRequest) return;
+		seenFocusRequest = request;
+		if (!assistantStore.enabled) return;
+		collapsed = false;
+		tab = 'assistant';
+	});
 
 	onMount(() => {
 		void assistantStore.loadStatus();
