@@ -1,0 +1,27 @@
+meta {
+  name: Preview Cron Schedule
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{base_url}}/cron/preview
+  body: json
+  auth: bearer
+}
+
+body:json {
+  {
+    "expression": "0 */6 * * *"
+  }
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.valid: eq true
+  res.body.time_zone: isString
+}
