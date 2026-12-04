@@ -2741,7 +2741,7 @@ export interface paths {
         put?: never;
         /**
          * The dialect's CREATE VIEW statement for a query
-         * @description Returns the statement that creates a view over `sql` on this dialect, with the destination quoted by the dialect and, on Trino, `SECURITY INVOKER`. Nothing runs and no object is looked at: the client shows the statement, and runs it only when the person confirms. `sql` must be exactly one SELECT query (a trailing terminator is fine): a script, an empty input or a statement that is not a query answers 422. The statement never replaces an existing object unless `replace` is true. An engine without views, or without a way to replace one, answers `{supported: false}` with the reason.
+         * @description `name` is a dialect name or an engine kind, for callers that know only the kind of the target they run on. Returns the statement that creates a view over `sql` on this dialect, with the destination quoted by the dialect and, on Trino, `SECURITY INVOKER`. Nothing runs and no object is looked at: the client shows the statement, and runs it only when the person confirms. `sql` must be exactly one SELECT query (a trailing terminator is fine): a script, an empty input or a statement that is not a query answers 422. The statement never replaces an existing object unless `replace` is true. An engine without views, or without a way to replace one, answers `{supported: false}` with the reason.
          */
         post: operations["generateViewSQL"];
         delete?: never;

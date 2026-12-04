@@ -363,6 +363,11 @@ func TestGenerateViewSQL(t *testing.T) {
 	if _, is422 := generate(testContext(), "trino", GenerateViewRequest{Sql: "SELECT 1", Name: "v", Schema: &[]string{"a", "b"}}).(GenerateViewSQL422JSONResponse); !is422 {
 		t.Error("a schema path deeper than the engine allows must be 422")
 	}
+	// An engine kind stands in for the dialect: SQL Server runs T-SQL.
+	byKind, _ := generate(testContext(), "sqlserver", GenerateViewRequest{Sql: "SELECT 1", Name: "v", Replace: &yes}).(GenerateViewSQL200JSONResponse)
+	if byKind.Sql == nil || !strings.HasPrefix(*byKind.Sql, "CREATE OR ALTER VIEW ") {
+		t.Errorf("by engine kind = %#v", byKind)
+	}
 	if _, is404 := generate(testContext(), "cobol", GenerateViewRequest{Sql: "SELECT 1", Name: "v"}).(GenerateViewSQL404JSONResponse); !is404 {
 		t.Error("unknown dialect must be 404")
 	}

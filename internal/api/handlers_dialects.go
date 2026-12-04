@@ -303,7 +303,12 @@ func (h *CatalogHandlers) GenerateViewSQL(ctx context.Context, request GenerateV
 	if _, err := authz.PrincipalFromContext(ctx); err != nil {
 		return GenerateViewSQL401JSONResponse{UnauthorizedJSONResponse: UnauthorizedJSONResponse{Code: ErrorCodeUnauthorized, Message: "invalid user"}}, nil
 	}
+	// The name is a dialect, or an engine kind: a person who cannot list engines
+	// still knows the kind of the target they run on.
 	d, ok := h.dialects.Get(request.Name)
+	if !ok {
+		d, ok = h.dialects.ForEngineKind(request.Name)
+	}
 	if !ok {
 		return GenerateViewSQL404JSONResponse{NotFoundJSONResponse: dialectNotFound()}, nil
 	}

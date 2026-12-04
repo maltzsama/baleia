@@ -865,6 +865,36 @@ describe('QueryEditor', () => {
 		});
 	});
 
+	it('offers Save as view to a person who cannot list engines, by the target kind (#1214)', async () => {
+		mockWorkbench();
+		server.use(
+			http.get(
+				'/engines',
+				() => HttpResponse.json({ code: 'forbidden', message: 'no' }, { status: 403 }) as never
+			)
+		);
+		const asked: string[] = [];
+		server.use(
+			http.post('/dialects/{name}/create-view', async ({ params, response }) => {
+				asked.push(params.name as string);
+				return response(200).json({
+					supported: true,
+					sql: 'CREATE VIEW "v" AS\nSELECT 1',
+					object: '"v"'
+				});
+			})
+		);
+		editor.updateSql(editor.activeId, 'SELECT 1');
+		render(QueryEditor);
+		const button = await screen.findByRole('button', { name: 'Save as view' });
+		await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+		await fireEvent.click(button);
+		await fireEvent.input(await screen.findByLabelText(/View name/), { target: { value: 'v' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Review SQL' }));
+		await screen.findByLabelText('SQL that will run');
+		expect(asked).toEqual(['trino']);
+	});
+
 	it('explains a selection holding one statement (#1196)', async () => {
 		mockWorkbench();
 		const explained: string[] = [];

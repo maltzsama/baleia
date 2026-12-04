@@ -1722,8 +1722,12 @@
 		schema: ''
 	});
 
+	// The engine list is not readable by everyone, so the dialect falls back to the
+	// kind of the target, which the API accepts in its place.
+	const viewDialectName = $derived(selectedEngine?.dialect?.name ?? selectedTarget?.engine_kind);
+
 	async function saveAsView() {
-		const dialectName = selectedEngine?.dialect?.name;
+		const dialectName = viewDialectName;
 		const tab = activeTab;
 		if (!dialectName || !tab?.bindingId) return;
 		const target = await currentTarget();
@@ -1940,7 +1944,7 @@
 		</button>
 		<button
 			onclick={() => void saveAsView()}
-			disabled={!selectedEngine?.dialect?.name || !activeTab.bindingId}
+			disabled={!viewDialectName || !activeTab.bindingId}
 			title={m.saveview_action_hint()}
 			class="flex items-center gap-[5px] py-1 px-2 text-xs font-medium rounded-[5px] cursor-pointer text-text-muted border border-border bg-transparent hover:border-border-hover hover:bg-border hover:text-text-main whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
 			>{m.saveview_action()}</button
