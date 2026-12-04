@@ -1282,11 +1282,53 @@ components:
       required: [workspace_id]
       properties:
         workspace_id: { type: string, format: uuid }
+    RenameAssistantConversationRequest:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 120 }
+    AssistantContextRef:
+      type: object
+      required: [kind, id]
+      properties:
+        kind: { type: string, enum: [table, query, model, execution] }
+        id: { type: string, format: uuid }
+    AssistantContextItem:
+      type: object
+      required: [kind, id, label, text, truncated]
+      properties:
+        kind: { type: string, enum: [table, query, model, execution] }
+        id: { type: string, format: uuid }
+        label: { type: string }
+        text: { type: string, description: "What the model receives, as untrusted data" }
+        truncated: { type: boolean }
+    PreviewAssistantContextRequest:
+      type: object
+      required: [workspace_id, items]
+      properties:
+        workspace_id: { type: string, format: uuid }
+        items:
+          type: array
+          maxItems: 5
+          items: { $ref: "#/components/schemas/AssistantContextRef" }
+    AssistantContextPreview:
+      type: object
+      required: [items, data_sharing]
+      properties:
+        data_sharing: { type: string, enum: [metadata_only, metadata_and_samples] }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AssistantContextItem" }
     SendAssistantMessageRequest:
       type: object
       required: [text]
       properties:
         text: { type: string, minLength: 1, maxLength: 20000 }
+        context:
+          type: array
+          maxItems: 5
+          description: "Items the person chose to share; the server resolves them again for the caller"
+          items: { $ref: "#/components/schemas/AssistantContextRef" }
     SendAssistantMessageResponse:
       type: object
       required: [seq]
@@ -6025,6 +6067,24 @@ paths:
               schema: { $ref: "#/components/schemas/AssistantConversationDetail" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Assistant]
+      operationId: renameAssistantConversation
+      summary: "Rename the caller's conversation"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RenameAssistantConversationRequest" }
+      responses:
+        "200":
+          description: "Conversation renamed"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssistantConversation" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
     delete:
       tags: [Assistant]
       operationId: deleteAssistantConversation
@@ -6033,6 +6093,30 @@ paths:
         "204": { $ref: "#/components/responses/NoContent" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+
+  /assistant/context/preview:
+    post:
+      tags: [Assistant]
+      operationId: previewAssistantContext
+      summary: "What the assistant would be given for the chosen context"
+      description: >-
+        Resolves each chosen item for the caller, with the same access checks as
+        reading it elsewhere, and returns the exact text a message would carry.
+        Nothing is stored or sent to the model.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PreviewAssistantContextRequest" }
+      responses:
+        "200":
+          description: "The context as the model would receive it"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssistantContextPreview" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
 
   /assistant/conversations/{id}/messages:
     parameters:

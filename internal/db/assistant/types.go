@@ -78,6 +78,12 @@ type SetConversationTitleParams struct {
 	Title string  `json:"title"`
 }
 
+type RenameConversationParams struct {
+	ID     db.UUID `json:"id"`
+	UserID db.UUID `json:"user_id"`
+	Title  string  `json:"title"`
+}
+
 type UpdateAssistantSettingsParams struct {
 	Enabled                 bool    `json:"enabled"`
 	Provider                *string `json:"provider"`

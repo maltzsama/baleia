@@ -90,7 +90,7 @@ func TestTurnToolCallsGoThroughTheCaller(t *testing.T) {
 	tools := &fakeTools{result: map[string]any{"rows": []any{1, 2}, "row_count": 2}}
 	runner := assistant.NewRunner(slog.New(slog.DiscardHandler), svc, provider, tools)
 
-	seq, err := runner.Start(context.Background(), userID, conv.ID, "how many?")
+	seq, err := runner.Start(context.Background(), userID, conv.ID, "how many?", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestTurnBudgetStopsBeforeTheProvider(t *testing.T) {
 	}
 	provider := &llm.Fake{Responses: []llm.Response{{Text: "should not run"}}}
 	runner := assistant.NewRunner(slog.New(slog.DiscardHandler), svc, provider, &fakeTools{})
-	if _, err := runner.Start(context.Background(), userID, conv.ID, "hello"); err != nil {
+	if _, err := runner.Start(context.Background(), userID, conv.ID, "hello", nil); err != nil {
 		t.Fatal(err)
 	}
 	waitIdle(t, svc, userID, conv.ID)
@@ -301,7 +301,7 @@ func TestCancelStopsTheTurnDurably(t *testing.T) {
 	}
 	provider := &blockingProvider{started: make(chan struct{}, 1)}
 	runner := assistant.NewRunner(slog.New(slog.DiscardHandler), svc, provider, &fakeTools{})
-	if _, err := runner.Start(context.Background(), userID, conv.ID, "hello"); err != nil {
+	if _, err := runner.Start(context.Background(), userID, conv.ID, "hello", nil); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -325,7 +325,7 @@ func TestCancelIsIdempotent(t *testing.T) {
 	}
 	provider := &blockingProvider{started: make(chan struct{}, 1)}
 	runner := assistant.NewRunner(slog.New(slog.DiscardHandler), svc, provider, &fakeTools{})
-	if _, err := runner.Start(context.Background(), userID, conv.ID, "hello"); err != nil {
+	if _, err := runner.Start(context.Background(), userID, conv.ID, "hello", nil); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -351,7 +351,7 @@ func TestLateCancelAfterCompletionIsNoop(t *testing.T) {
 	}
 	provider := &gatedProvider{started: make(chan struct{}), release: make(chan struct{})}
 	runner := assistant.NewRunner(slog.New(slog.DiscardHandler), svc, provider, &fakeTools{})
-	if _, err := runner.Start(context.Background(), userID, conv.ID, "hello"); err != nil {
+	if _, err := runner.Start(context.Background(), userID, conv.ID, "hello", nil); err != nil {
 		t.Fatal(err)
 	}
 	<-provider.started

@@ -312,6 +312,7 @@ func NewAPI(d Deps) (*API, error) {
 		AgentHandlers:     newAgentHandlers(c, assistantService, d.Assistant, d.Engines.Dialer),
 		OpsHandlers:       newOpsHandlers(c, storeSchema{db: d.Data.Store}),
 	}
+	h.AgentHandlers.contexts = contextReaderSet{h.CatalogHandlers, h.QueryHandlers, h.SemanticHandlers}
 	h.DataPolicyHandlers = newDataPolicyHandlers(c, d.DataPolicySigningKey)
 	if d.Observability.Metrics != nil {
 		h.registerMetrics(d.Observability.Metrics)
