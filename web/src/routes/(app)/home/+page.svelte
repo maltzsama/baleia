@@ -254,7 +254,6 @@
 										<a
 											class="flex items-center gap-2 rounded-md border border-border bg-bg-panel px-3 py-1.5 hover:bg-bg-toolbar"
 											href={resolve(executionPath(workspaceId, run.id) as '/history')}
-											aria-label={m.home_open_run({ sql: firstLine(run.sql) })}
 										>
 											<StatusBadge kind="execution" status={run.status} />
 											<span class="min-w-0 flex-1 truncate font-mono text-[11px]"

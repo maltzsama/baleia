@@ -3911,7 +3911,6 @@
 	"home_failed_empty": "None of your runs has failed.",
 	"home_failed_failed_to_load": "Could not load your failed runs",
 	"home_view_history": "Open History",
-	"home_open_run": "Open run {sql}",
 	"home_started_title": "Getting started",
 	"home_started_connect": "Connect a data source",
 	"home_started_connect_description": "Add a connection and grant its catalogs to this workspace.",

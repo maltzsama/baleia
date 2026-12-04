@@ -3911,7 +3911,6 @@
 	"home_failed_empty": "Nenhuma das suas execuções falhou.",
 	"home_failed_failed_to_load": "Não foi possível carregar suas execuções com falha",
 	"home_view_history": "Abrir o Histórico",
-	"home_open_run": "Abrir a execução {sql}",
 	"home_started_title": "Primeiros passos",
 	"home_started_connect": "Conecte uma fonte de dados",
 	"home_started_connect_description": "Adicione uma conexão e conceda os catálogos dela a este workspace.",

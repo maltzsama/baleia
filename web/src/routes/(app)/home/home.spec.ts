@@ -94,8 +94,11 @@ describe('home page (#1213)', () => {
 		expect(tableUrl.searchParams.get('table')).toBe('orders');
 		expect(links[1].getAttribute('href')).toBe(`/sql/q/${query.resource_id}`);
 
-		expect(await screen.findByRole('link', { name: 'Open run SELECT 1' })).toBeTruthy();
-		expect(await screen.findByRole('link', { name: 'Open run SELECT boom' })).toBeTruthy();
+		expect(await screen.findByRole('link', { name: /SELECT 1/ })).toBeTruthy();
+		expect(await screen.findByRole('link', { name: /SELECT boom/ })).toBeTruthy();
+		// The link is named by what it shows (WCAG 2.5.3), never by a label of its own.
+		const run = screen.getByRole('link', { name: /SELECT 1/ });
+		expect(run.hasAttribute('aria-label')).toBe(false);
 		// Only the person's own runs, the failed list narrowed by status.
 		await waitFor(() => expect(asked.length).toBe(2));
 		expect(asked.every((q) => q.get('user_id') === ME)).toBe(true);
@@ -136,7 +139,7 @@ describe('home page (#1213)', () => {
 			'section'
 		)!;
 		await fireEvent.click(within(section).getByRole('button', { name: /try again/i }));
-		expect(await screen.findByRole('link', { name: 'Open run SELECT 7' })).toBeTruthy();
+		expect(await screen.findByRole('link', { name: /SELECT 7/ })).toBeTruthy();
 	});
 
 	it('says what each empty section is', async () => {
@@ -169,7 +172,7 @@ describe('home page (#1213)', () => {
 	it('leaves setup out once the workspace has data and the person has run something', async () => {
 		serve({ runs: [makeExecution()], catalogs: [makeMetadataCatalog()] });
 		mount();
-		await screen.findByRole('link', { name: /Open run/ });
+		await screen.findByRole('link', { name: /SELECT/ });
 		expect(screen.queryByRole('region', { name: 'Getting started' })).toBeNull();
 	});
 
@@ -180,7 +183,7 @@ describe('home page (#1213)', () => {
 		});
 		mount();
 		expect(await screen.findByText('Revenue by month')).toBeTruthy();
-		expect(await screen.findByRole('link', { name: 'Open run SELECT in_first' })).toBeTruthy();
+		expect(await screen.findByRole('link', { name: /SELECT in_first/ })).toBeTruthy();
 
 		server.use(
 			http.get('/workspaces/{id}/executions', ({ request, response }) =>
@@ -194,8 +197,8 @@ describe('home page (#1213)', () => {
 		);
 		workspaceStore.select(makeWorkspace({ id: W2, name: 'Finance', allowed_actions: ['run'] }));
 		expect(await screen.findByText('orders')).toBeTruthy();
-		expect(await screen.findByRole('link', { name: 'Open run SELECT in_second' })).toBeTruthy();
+		expect(await screen.findByRole('link', { name: /SELECT in_second/ })).toBeTruthy();
 		expect(screen.queryByText('Revenue by month')).toBeNull();
-		expect(screen.queryByRole('link', { name: 'Open run SELECT in_first' })).toBeNull();
+		expect(screen.queryByRole('link', { name: /SELECT in_first/ })).toBeNull();
 	});
 });
