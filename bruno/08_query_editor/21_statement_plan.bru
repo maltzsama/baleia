@@ -1,0 +1,31 @@
+meta {
+  name: Statement Plan
+  type: http
+  seq: 21
+}
+
+get {
+  url: {{base_url}}/workspaces/{{workspace_id}}/executions/{{execution_id}}/statements/1/plan
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.basis: eq measured
+  res.body.availability: isString
+  res.body.stages: isArray
+}
+
+docs {
+  The stages and operators the engine measured for one executed statement
+  (#1212). It reads statistics only and runs nothing. When the engine reports no
+  stages, no longer keeps the run, or the statement never reached it,
+  `availability` is `unavailable` with a `reason` (not an error). Every number
+  is a measurement (`basis: measured`); a number the engine did not report is
+  null.
+}

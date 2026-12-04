@@ -1185,6 +1185,25 @@ const (
 	SpaceMemberRoleViewer  SpaceMemberRole = "viewer"
 )
 
+// Defines values for StatementPlanAvailability.
+const (
+	Available   StatementPlanAvailability = "available"
+	Unavailable StatementPlanAvailability = "unavailable"
+)
+
+// Defines values for StatementPlanBasis.
+const (
+	Measured StatementPlanBasis = "measured"
+)
+
+// Defines values for StatementPlanReason.
+const (
+	EngineError       StatementPlanReason = "engine_error"
+	EngineUnsupported StatementPlanReason = "engine_unsupported"
+	NoEngineQuery     StatementPlanReason = "no_engine_query"
+	NotRetained       StatementPlanReason = "not_retained"
+)
+
 // Defines values for SuspendUserRequestReason.
 const (
 	SuspendUserRequestReasonAdmin  SuspendUserRequestReason = "admin"
@@ -4704,6 +4723,61 @@ type PasswordResetRequestBody struct {
 	Email openapi_types.Email `json:"email"`
 }
 
+// PlanOperator defines model for PlanOperator.
+type PlanOperator struct {
+	BlockedMs       *int    `json:"blocked_ms"`
+	CpuMs           *int    `json:"cpu_ms"`
+	InputBytes      *int    `json:"input_bytes"`
+	InputRows       *int    `json:"input_rows"`
+	OutputBytes     *int    `json:"output_bytes"`
+	OutputRows      *int    `json:"output_rows"`
+	PeakMemoryBytes *int    `json:"peak_memory_bytes"`
+	PlanNodeId      *string `json:"plan_node_id"`
+	SpilledBytes    *int    `json:"spilled_bytes"`
+
+	// Type The operator's type, such as TableScanOperator
+	Type   string `json:"type"`
+	WallMs *int   `json:"wall_ms"`
+}
+
+// PlanStage defines model for PlanStage.
+type PlanStage struct {
+	Id string `json:"id"`
+
+	// Measured A null value was not reported by the engine
+	Measured PlanStageMeasures `json:"measured"`
+
+	// Operators The most expensive operators first
+	Operators []PlanOperator `json:"operators"`
+
+	// OperatorsTruncated The stage has more operators than were returned
+	OperatorsTruncated bool `json:"operators_truncated"`
+
+	// ParentId The stage this one feeds; null for the output stage
+	ParentId *string `json:"parent_id"`
+	State    string  `json:"state"`
+	Tasks    int     `json:"tasks"`
+}
+
+// PlanStageMeasures A null value was not reported by the engine
+type PlanStageMeasures struct {
+	BlockedMs       *int `json:"blocked_ms"`
+	CpuMs           *int `json:"cpu_ms"`
+	InputBytes      *int `json:"input_bytes"`
+	InputRows       *int `json:"input_rows"`
+	OutputBytes     *int `json:"output_bytes"`
+	OutputRows      *int `json:"output_rows"`
+	PeakMemoryBytes *int `json:"peak_memory_bytes"`
+	ScheduledMs     *int `json:"scheduled_ms"`
+	SpilledBytes    *int `json:"spilled_bytes"`
+
+	// TaskCpuMsMax CPU time of the task that used the most
+	TaskCpuMsMax *int `json:"task_cpu_ms_max"`
+
+	// TaskCpuMsMin CPU time of the task that used the least; with the maximum it shows skew
+	TaskCpuMsMin *int `json:"task_cpu_ms_min"`
+}
+
 // PopularTable defines model for PopularTable.
 type PopularTable struct {
 	CatalogId openapi_types.UUID `json:"catalog_id"`
@@ -5363,6 +5437,32 @@ type SqlCredentials struct {
 	Password *string `json:"password,omitempty"`
 	Username *string `json:"username,omitempty"`
 }
+
+// StatementPlan What the engine measured, stage by stage, for one executed statement (#1212).
+type StatementPlan struct {
+	Availability StatementPlanAvailability `json:"availability"`
+
+	// Basis Every number here was measured on this run. Estimated values are never mixed in.
+	Basis StatementPlanBasis `json:"basis"`
+
+	// Reason Why there are no stages. `engine_unsupported`: the engine reports none. `not_retained`: the engine no longer keeps this run (a Trino coordinator forgets a finished query after query.min-expire-age or query.max-history). `no_engine_query`: the statement never reached the engine. `engine_error`: the engine could not be read.
+	Reason *StatementPlanReason `json:"reason"`
+
+	// Stages The output stage first, then what feeds each stage
+	Stages []PlanStage `json:"stages"`
+
+	// StagesTruncated The query has more stages than were returned
+	StagesTruncated bool `json:"stages_truncated"`
+}
+
+// StatementPlanAvailability defines model for StatementPlan.Availability.
+type StatementPlanAvailability string
+
+// StatementPlanBasis Every number here was measured on this run. Estimated values are never mixed in.
+type StatementPlanBasis string
+
+// StatementPlanReason Why there are no stages. `engine_unsupported`: the engine reports none. `not_retained`: the engine no longer keeps this run (a Trino coordinator forgets a finished query after query.min-expire-age or query.max-history). `no_engine_query`: the statement never reached the engine. `engine_error`: the engine could not be read.
+type StatementPlanReason string
 
 // StatementSpan One statement, as offsets into the submitted SQL in UTF-16 code units (JavaScript string indices), end exclusive
 type StatementSpan struct {
