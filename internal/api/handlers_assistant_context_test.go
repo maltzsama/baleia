@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -132,5 +133,30 @@ func TestRenameAssistantConversation(t *testing.T) {
 	})
 	if _, ok := res.(RenameAssistantConversation404JSONResponse); !ok {
 		t.Errorf("another user's conversation = %T", res)
+	}
+}
+
+// brokenReaders fails every read, as a storage outage would.
+type brokenReaders struct{ assistantContextReaders }
+
+func (brokenReaders) GetSavedQuery(context.Context, GetSavedQueryRequestObject) (GetSavedQueryResponseObject, error) {
+	return nil, errors.New("storage unavailable")
+}
+
+// A storage failure is a server error, not a validation answer or a missing item.
+func TestResolveAssistantContextErrors(t *testing.T) {
+	t.Parallel()
+	h := &AgentHandlers{contexts: brokenReaders{}}
+	ws := openapi_types.UUID{1}
+	ref := AssistantContextRef{Kind: AssistantContextRefKindQuery, Id: openapi_types.UUID{2}}
+
+	_, err := h.resolveContext(context.Background(), ws, []AssistantContextRef{ref})
+	if err == nil || errors.Is(err, errContextNotFound) || errors.Is(err, errContextTooMany) {
+		t.Errorf("a reader failure = %v, want the failure itself", err)
+	}
+
+	many := make([]AssistantContextRef, assistant.MaxContextItems+1)
+	if _, err := h.resolveContext(context.Background(), ws, many); !errors.Is(err, errContextTooMany) {
+		t.Errorf("too many items = %v, want errContextTooMany", err)
 	}
 }

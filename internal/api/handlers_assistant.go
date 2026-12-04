@@ -393,8 +393,11 @@ func (h *AgentHandlers) SendAssistantMessage(ctx context.Context, request SendAs
 		if errors.Is(err, errContextNotFound) {
 			return SendAssistantMessage404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "context item not found"}}, nil
 		}
+		if errors.Is(err, errContextTooMany) {
+			return SendAssistantMessage422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "too many context items")}, nil
+		}
 		if err != nil {
-			return SendAssistantMessage422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, err.Error())}, nil
+			return nil, err
 		}
 	}
 	seq, err := runner.Start(ctx, p.UserID, id, text, shared)

@@ -36,13 +36,16 @@ type contextReaderSet struct {
 	*SemanticHandlers
 }
 
-var errContextNotFound = errors.New("assistant context: item not found")
+var (
+	errContextNotFound = errors.New("assistant context: item not found")
+	errContextTooMany  = errors.New("assistant context: too many items")
+)
 
 // resolveContext reads each chosen item for the caller. An item the caller
 // cannot read, or that is not in the workspace, is the same not-found answer.
 func (h *AgentHandlers) resolveContext(ctx context.Context, workspaceID openapi_types.UUID, refs []AssistantContextRef) ([]assistant.ContextBlock, error) {
 	if len(refs) > assistant.MaxContextItems {
-		return nil, errors.New("too many context items")
+		return nil, errContextTooMany
 	}
 	if len(refs) > 0 && h.contexts == nil {
 		return nil, errContextNotFound
@@ -165,7 +168,10 @@ func (h *AgentHandlers) PreviewAssistantContext(ctx context.Context, request Pre
 		return PreviewAssistantContext422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "too many context items")}, nil
 	}
 	if err := requireWorkspaceAccess(ctx, h.access, request.Body.WorkspaceId); err != nil {
-		return PreviewAssistantContext404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "workspace not found"}}, nil
+		if errors.Is(err, ErrWorkspaceNotFound) {
+			return PreviewAssistantContext404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "workspace not found"}}, nil
+		}
+		return nil, err
 	}
 	svc, err := h.assistantService()
 	if err != nil {
