@@ -7098,10 +7098,10 @@ export interface components {
             assumed_groups?: string[];
         };
         /**
-         * @description groups: the subject's identity-provider groups are not read; only assumed_groups count
+         * @description groups: the subject's identity-provider groups are not read; only assumed_groups count. teams: the subject belongs to teams the caller cannot read, which the preview leaves out as the team routes would hide them
          * @enum {string}
          */
-        DataPolicyPreviewMissing: "groups";
+        DataPolicyPreviewMissing: "groups" | "teams";
         DataPolicyPreviewIdentity: {
             /** @description The teams of a user subject, read from Baleia; the team itself for a team subject */
             teams: string[];
@@ -7115,6 +7115,8 @@ export interface components {
         DataPolicyPreviewRows: "unfiltered" | "filtered" | "none";
         DataPolicyPreviewMask: {
             column: string;
+            /** @description Several masks match at the highest priority: the engine cannot choose and a publish is refused. expression is empty; policy and shadowed name the tied masks */
+            conflict: boolean;
             /** @description The compiled mask expression the engine applies */
             expression: string;
             /** @description The policy that wins */

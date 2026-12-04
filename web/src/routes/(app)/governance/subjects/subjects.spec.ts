@@ -40,7 +40,15 @@ const customers = {
 	rows: 'filtered' as const,
 	filter: "((region = 'EU'))",
 	row_policies: ['team-eu'],
-	masks: [{ column: 'email', expression: "'***'", policy: 'email-mask', shadowed: ['old-mask'] }]
+	masks: [
+		{
+			column: 'email',
+			expression: "'***'",
+			policy: 'email-mask',
+			shadowed: ['old-mask'],
+			conflict: false
+		}
+	]
 };
 const orders = {
 	schema: 'sales',
@@ -211,7 +219,8 @@ describe('governance by subject', () => {
 		renderPage(SubjectsPage, { me: makeMe() });
 		await choose(ana);
 		expect(await screen.findByText('Could not preview the policies')).toBeTruthy();
-		expect(screen.queryByRole('region', { name: 'governed' })).toBeNull();
+		expect(screen.queryByRole('region', { name: 'Draft of governed' })).toBeNull();
+		expect(screen.queryByRole('region', { name: 'Published for governed' })).toBeNull();
 		fail = false;
 		await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
 		expect(await screen.findByText('sales.customers')).toBeTruthy();
@@ -222,5 +231,82 @@ describe('governance by subject', () => {
 		renderPage(SubjectsPage, { me: makeMe() });
 		await choose(bo);
 		expect(await screen.findByText('No policy applies')).toBeTruthy();
+	});
+
+	it('keeps the group choices while it refreshes and after a refresh fails', async () => {
+		let fail = false;
+		mock(() =>
+			makeDataPolicyPreview({
+				referenced_groups: ['analysts'],
+				draft: { tables: [customers], excluded: [] }
+			})
+		);
+		server.use(
+			http.post('/catalogs/{id}/data-policies/preview', ({ response }) =>
+				fail
+					? response(404).json({ code: 'not_found', message: 'boom' })
+					: response(200).json(
+							makeDataPolicyPreview({
+								referenced_groups: ['analysts'],
+								draft: { tables: [customers], excluded: [] }
+							})
+						)
+			)
+		);
+		renderPage(SubjectsPage, { me: makeMe() });
+		await choose(ana);
+		const group = await screen.findByRole('checkbox', { name: 'analysts' });
+		fail = true;
+		await fireEvent.click(group);
+		expect(await screen.findByText('Could not preview the policies')).toBeTruthy();
+		// The assumption can still be taken back.
+		const again = screen.getByRole('checkbox', { name: 'analysts' }) as HTMLInputElement;
+		expect(again.checked).toBe(true);
+		fail = false;
+		await fireEvent.click(again);
+		expect(await screen.findByText('sales.customers')).toBeTruthy();
+	});
+
+	it('shows the draft policies that were left out even when nothing else applies', async () => {
+		mock(() => makeDataPolicyPreview({ draft: { tables: [], excluded: ['broken'] } }));
+		renderPage(SubjectsPage, { me: makeMe() });
+		await choose(ana);
+		expect(
+			await screen.findByText('Left out of the draft because they are not valid: broken')
+		).toBeTruthy();
+		expect(screen.queryByText('No policy applies')).toBeNull();
+	});
+
+	it('says when the subject is in teams the caller cannot read', async () => {
+		mock(() =>
+			makeDataPolicyPreview({
+				identity: { teams: [], assumed_groups: [], missing: ['groups', 'teams'] },
+				draft: { tables: [orders], excluded: [] }
+			})
+		);
+		renderPage(SubjectsPage, { me: makeMe() });
+		await choose(ana);
+		expect(await screen.findByText(/in teams you cannot read/)).toBeTruthy();
+	});
+
+	it('shows tied masks as a conflict instead of choosing one', async () => {
+		mock(() =>
+			makeDataPolicyPreview({
+				draft: {
+					tables: [
+						{
+							...customers,
+							masks: [
+								{ column: 'email', expression: '', policy: 'a', shadowed: ['b'], conflict: true }
+							]
+						}
+					],
+					excluded: []
+				}
+			})
+		);
+		renderPage(SubjectsPage, { me: makeMe() });
+		await choose(ana);
+		expect((await screen.findAllByRole('alert'))[0].textContent).toContain('a, b tie');
 	});
 });

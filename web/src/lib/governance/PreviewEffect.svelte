@@ -63,18 +63,26 @@
 									<li>
 										<span class="font-mono">{mask.column}</span>
 										→
-										<CodeBlock
-											code={mask.expression}
-											language="sql"
-											{dialect}
-											label={m.governance_mask_of({ column: mask.column, table: name(table) })}
-											maxHeight="80px"
-										/>
-										<span class="text-text-muted">({mask.policy})</span>
-										{#if mask.shadowed.length > 0}
-											<div class="text-text-muted">
-												{m.governance_shadowed({ names: mask.shadowed.join(', ') })}
-											</div>
+										{#if mask.conflict}
+											<span role="alert" class="text-red-700 dark:text-red-300">
+												{m.governance_preview_conflict({
+													names: [mask.policy, ...mask.shadowed].join(', ')
+												})}
+											</span>
+										{:else}
+											<CodeBlock
+												code={mask.expression}
+												language="sql"
+												{dialect}
+												label={m.governance_mask_of({ column: mask.column, table: name(table) })}
+												maxHeight="80px"
+											/>
+											<span class="text-text-muted">({mask.policy})</span>
+											{#if mask.shadowed.length > 0}
+												<div class="text-text-muted">
+													{m.governance_shadowed({ names: mask.shadowed.join(', ') })}
+												</div>
+											{/if}
 										{/if}
 									</li>
 								{/each}

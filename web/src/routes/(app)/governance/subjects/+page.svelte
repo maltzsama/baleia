@@ -57,16 +57,16 @@
 	// does not replace the current one.
 	let previewRequest = 0;
 
-	const referencedGroups = $derived(
-		[...new Set(previews.flatMap((p) => p.preview.referenced_groups))].sort()
-	);
-	const groupsUnknown = $derived(
-		subject?.group === undefined &&
-			previews.some((p) => p.preview.identity.missing.includes('groups'))
-	);
+	// The groups to offer, kept from the last preview of this subject so the
+	// controls stay (with their focus) while it refreshes or after it fails.
+	let groupChoices = $state.raw<string[]>([]);
+	const teamsHidden = $derived(previews.some((p) => p.preview.identity.missing.includes('teams')));
 	const nothingApplies = $derived(
 		previews.every(
-			(p) => p.preview.draft.tables.length === 0 && (p.preview.published?.tables.length ?? 0) === 0
+			(p) =>
+				p.preview.draft.tables.length === 0 &&
+				p.preview.draft.excluded.length === 0 &&
+				(p.preview.published?.tables.length ?? 0) === 0
 		)
 	);
 
@@ -112,6 +112,10 @@
 			);
 			if (request !== previewRequest) return;
 			previews = found;
+			groupChoices =
+				chosen.group === undefined
+					? [...new Set(found.flatMap((p) => p.preview.referenced_groups))].sort()
+					: [];
 		} catch (e) {
 			if (request !== previewRequest) return;
 			previewError = apiErrorMessage(e instanceof DataPolicyError ? e.body : e);
@@ -123,6 +127,7 @@
 	function choose(next: DataPolicySubject) {
 		subject = next;
 		assumed = [];
+		groupChoices = [];
 		const params = new SvelteURLSearchParams(page.url.searchParams);
 		params.set('subject', subjectKey(next));
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
@@ -187,12 +192,12 @@
 			{:else if subject?.user}
 				<p class="mt-2 text-[12px] text-text-muted">{m.governance_user_note()}</p>
 			{/if}
-			{#if groupsUnknown && referencedGroups.length > 0}
+			{#if groupChoices.length > 0}
 				<fieldset class="mt-3">
 					<legend class="text-[12px] font-medium">{m.governance_preview_groups_legend()}</legend>
 					<p class="mb-1 text-[12px] text-text-muted">{m.governance_preview_groups_note()}</p>
 					<div class="flex flex-wrap gap-x-4 gap-y-1">
-						{#each referencedGroups as group (group)}
+						{#each groupChoices as group (group)}
 							<Checkbox
 								label={group}
 								checked={assumed.includes(group)}
@@ -215,6 +220,11 @@
 				{m.governance_effects_for({ name: subjectLabel(subject, directory) })}
 			</h2>
 			<p class="mb-3 text-[12px] text-text-muted">{m.governance_effects_draft_note()}</p>
+			{#if teamsHidden}
+				<p class="mb-3 text-[12px] text-text-muted" role="status">
+					{m.governance_preview_teams_hidden()}
+				</p>
+			{/if}
 			{#if previewing}
 				<div class="flex flex-col gap-2" role="status" aria-label={m.governance_loading()}>
 					{#each [0, 1] as item (item)}

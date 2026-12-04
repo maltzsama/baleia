@@ -3967,5 +3967,7 @@
 	"governance_preview_groups_legend": "Assume this subject is in these groups",
 	"governance_preview_groups_note": "Identity-provider groups are read when someone signs in and are not shown here, so none are assumed unless you choose them.",
 	"governance_preview_side_empty": "No filter or mask applies.",
-	"governance_preview_failed": "Could not preview the policies"
+	"governance_preview_failed": "Could not preview the policies",
+	"governance_preview_conflict": "Masks {names} tie at the highest priority: the engine cannot choose one, and publishing is refused.",
+	"governance_preview_teams_hidden": "This subject is in teams you cannot read, so rules for those teams are not shown."
 }

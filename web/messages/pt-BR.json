@@ -3967,5 +3967,7 @@
 	"governance_preview_groups_legend": "Assumir que este sujeito está nestes grupos",
 	"governance_preview_groups_note": "Os grupos do provedor de identidade são lidos quando a pessoa entra e não aparecem aqui; por isso nenhum é assumido, a menos que você o escolha.",
 	"governance_preview_side_empty": "Nenhum filtro ou máscara se aplica.",
-	"governance_preview_failed": "Não foi possível pré-visualizar as políticas"
+	"governance_preview_failed": "Não foi possível pré-visualizar as políticas",
+	"governance_preview_conflict": "As máscaras {names} empatam na maior prioridade: o motor não consegue escolher uma e a publicação é recusada.",
+	"governance_preview_teams_hidden": "Este sujeito está em times que você não pode ler; por isso as regras desses times não aparecem."
 }
