@@ -38,14 +38,20 @@ function read(key: string): string | null {
 	}
 }
 
-function write(key: string, value: string | null): void {
+/** Whether storage took the value; when it did not, the choice applies until the page closes. */
+function write(key: string, value: string | null): boolean {
 	try {
 		if (value === null) localStorage.removeItem(key);
 		else localStorage.setItem(key, value);
+		return true;
 	} catch {
-		// Storage blocked (private window): the choice applies until the page closes.
+		return false;
 	}
 }
+
+// A landing choice storage refused, kept for this page only. A key that is missing
+// from storage that works is different: another tab reset it, and that means the default.
+let sessionLanding: LandingChoice | null = null;
 
 export function parseTheme(value: string | null): ThemeChoice {
 	return value === 'light' || value === 'dark' || value === 'system' ? value : DEFAULT_THEME;
@@ -63,7 +69,8 @@ export function parseLanding(value: string | null): LandingChoice {
  */
 export function readLanding(): LandingChoice {
 	try {
-		return parseLanding(localStorage.getItem(KEYS.landing));
+		const stored = localStorage.getItem(KEYS.landing);
+		return stored === null ? (sessionLanding ?? DEFAULT_LANDING) : parseLanding(stored);
 	} catch {
 		return preferences.landing;
 	}
@@ -154,7 +161,7 @@ class Preferences {
 
 	setLanding(choice: LandingChoice): void {
 		this.landing = parseLanding(choice);
-		write(KEYS.landing, this.landing);
+		sessionLanding = write(KEYS.landing, this.landing) ? null : this.landing;
 	}
 
 	/** Forgets every choice: the theme follows the system again. */
@@ -165,6 +172,7 @@ class Preferences {
 		this.tabSize = DEFAULT_TAB_SIZE;
 		this.wrap = DEFAULT_WRAP;
 		this.landing = DEFAULT_LANDING;
+		sessionLanding = null;
 	}
 }
 

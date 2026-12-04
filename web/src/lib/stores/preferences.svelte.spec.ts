@@ -244,4 +244,21 @@ describe('landing choice (#1213)', () => {
 		localStorage.removeItem('baleia.landing');
 		expect(readLanding()).toBe('home');
 	});
+
+	it('keeps the choice of this page when storage refuses to save it but still reads', () => {
+		const set = Storage.prototype.setItem;
+		Storage.prototype.setItem = () => {
+			throw new Error('full');
+		};
+		try {
+			preferences.setLanding('sql');
+		} finally {
+			Storage.prototype.setItem = set;
+		}
+		expect(readLanding()).toBe('sql');
+		// A choice that was stored and then reset elsewhere is the default again.
+		preferences.setLanding('sql');
+		localStorage.removeItem('baleia.landing');
+		expect(readLanding()).toBe('home');
+	});
 });
