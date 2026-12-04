@@ -1,0 +1,31 @@
+meta {
+  name: Create View Refuses A Script
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{base_url}}/dialects/trino/create-view
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "sql": "SELECT 1; DROP TABLE t",
+    "name": "v"
+  }
+}
+
+assert {
+  res.status: eq 422
+  res.body.code: eq invalid_sql
+}
+
+docs {
+  A view takes exactly one SELECT query; anything else is refused before any SQL is produced.
+}

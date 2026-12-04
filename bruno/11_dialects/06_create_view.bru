@@ -1,0 +1,41 @@
+meta {
+  name: Create View Statement
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{base_url}}/dialects/trino/create-view
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "sql": "SELECT 1 AS one;",
+    "catalog": "lake",
+    "schema": ["sales"],
+    "name": "one_view"
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.supported: eq true
+}
+
+tests {
+  test("the dialect writes a SECURITY INVOKER view and never replaces", function() {
+    const body = res.getBody();
+    expect(body.sql).to.equal('CREATE VIEW "lake"."sales"."one_view" SECURITY INVOKER AS\nSELECT 1 AS one');
+  });
+}
+
+docs {
+  Returns the CREATE VIEW statement for a query. Nothing runs: the client shows
+  the statement and runs it as an ordinary execution once the person confirms.
+}
