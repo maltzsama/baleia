@@ -183,7 +183,8 @@ describe('StatementPlan (#1212)', () => {
 		const nodes = within(graph).getAllByRole('button');
 		expect(nodes).toHaveLength(4);
 		for (const node of nodes) {
-			const drawn = [...node.querySelectorAll('text')].map((t) => t.textContent ?? '').join(' ');
+			// Axe reads the text nodes as they are, with nothing added between them.
+			const drawn = node.textContent ?? '';
 			expect(plain(node.getAttribute('aria-label') ?? '')).toContain(plain(drawn));
 		}
 	});

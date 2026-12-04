@@ -3,6 +3,7 @@
 	// stage to its right. Each stage is a focusable node; the arrow keys move
 	// along the tree and the table next to it lists the same stages. A stage called
 	// out for cost, skew or spill says so in words on the node, not by color alone.
+	import { stageStateLabel } from './stageState';
 	import { m } from '$lib/paraglide/messages';
 	import { formatDuration } from '$lib/util/time';
 	import { cpuFraction, layout, moveTo, stageNumber, type Highlight, type PlanStage } from './plan';
@@ -52,7 +53,7 @@
 	// sighted user reads on the node (WCAG 2.5.3).
 	function statusLine(stage: PlanStage): string {
 		const kinds = marks.get(stage.id) ?? [];
-		return kinds.length > 0 ? kinds.map(markLabel).join(', ') : stage.state.toLowerCase();
+		return kinds.length > 0 ? kinds.map(markLabel).join(', ') : stageStateLabel(stage.state);
 	}
 
 	function cpuText(stage: PlanStage): string {
@@ -146,8 +147,10 @@
 					height={NODE_H - 2}
 					rx="5"
 				/>
+				<!-- A space ends the first two texts: a reader that joins the drawn text (axe) must
+				     not fuse "Stage 0" and "CPU 1 ms" into one word. SVG drops it when drawing. -->
 				<text aria-hidden="true" x="8" y="16" class="fill-text-main text-[11px] font-semibold">
-					{m.plan_stage({ id: stageNumber(p.stage.id) })}
+					{`${m.plan_stage({ id: stageNumber(p.stage.id) })} `}
 				</text>
 				<text
 					aria-hidden="true"
@@ -156,7 +159,7 @@
 					text-anchor="end"
 					class="fill-text-muted font-mono text-[10px]"
 				>
-					{cpuText(p.stage)}
+					{`${cpuText(p.stage)} `}
 				</text>
 				<text aria-hidden="true" x="8" y="31" class="fill-text-muted text-[10px]">
 					{statusLine(p.stage)}
