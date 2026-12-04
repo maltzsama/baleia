@@ -19,6 +19,10 @@ WHERE t.table_schema <> 'information_schema'
 ORDER BY t.table_schema, t.table_name, c.ordinal_position`,
 }
 
+// ansiView is CREATE [OR REPLACE] VIEW, which PostgreSQL, MySQL, MariaDB, Oracle
+// and ClickHouse share.
+var ansiView = viewSpec{create: "CREATE VIEW %s AS\n%s", replace: "CREATE OR REPLACE VIEW %s AS\n%s"}
+
 func explainPrefix(prefix string) func(string) (string, bool) {
 	return func(sql string) (string, bool) { return prefix + sql, true }
 }
@@ -74,6 +78,7 @@ func newTrino() *spec {
 		metadata:      ansiInformationSchema,
 		functionQuery: "SHOW FUNCTIONS",
 		formatter:     "trino", codemirror: "Trino",
+		view: viewSpec{create: "CREATE VIEW %s SECURITY INVOKER AS\n%s", replace: "CREATE OR REPLACE VIEW %s SECURITY INVOKER AS\n%s"},
 	}
 }
 
@@ -122,6 +127,7 @@ FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
 WHERE n.nspname = 'pg_catalog' AND p.prokind IN ('f', 'a', 'w') AND p.proname !~ '^(_|pg_)'
 GROUP BY p.proname`,
 		formatter: "postgresql", codemirror: "PostgreSQL",
+		view: ansiView,
 	}
 }
 
@@ -182,6 +188,7 @@ FROM information_schema.columns WHERE table_schema = ? AND table_name = ? ORDER 
 		},
 		functionQuery: functionQuery,
 		formatter:     formatter, codemirror: codemirror,
+		view: ansiView,
 	}
 }
 
@@ -241,6 +248,7 @@ FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = @p1 ORDER BY TABLE_NAME`,
 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = @p1 AND TABLE_NAME = @p2 ORDER BY ORDINAL_POSITION`,
 		},
 		formatter: "transactsql", codemirror: "MSSQL",
+		view: viewSpec{create: "CREATE VIEW %s AS\n%s", replace: "CREATE OR ALTER VIEW %s AS\n%s"},
 	}
 }
 
@@ -290,6 +298,7 @@ FROM all_tab_columns WHERE owner = :1 AND table_name = :2 ORDER BY column_id`,
 		},
 		functionQuery: `SELECT DISTINCT name FROM v$sqlfn_metadata`,
 		formatter:     "plsql", codemirror: "Oracle",
+		view: ansiView,
 	}
 }
 
@@ -351,6 +360,7 @@ FROM pragma_table_info(?2, ?1) ORDER BY cid`,
 		},
 		functionQuery: `SELECT DISTINCT name FROM pragma_function_list`,
 		formatter:     "sqlite", codemirror: "SQLite",
+		view: viewSpec{create: "CREATE VIEW %s AS\n%s"}, // no OR REPLACE
 	}
 }
 
@@ -387,6 +397,7 @@ WHERE database = {p1:String} AND table = {p2:String} ORDER BY position`,
 		},
 		functionQuery: `SELECT name FROM system.functions`,
 		formatter:     "sql", codemirror: "ClickHouse", // backtick identifiers
+		view: ansiView,
 	}
 }
 
