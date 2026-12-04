@@ -92,7 +92,7 @@ func testAPI(f handlerFields) *API {
 		WorkspaceHandlers: newWorkspaceHandlers(c),
 		AuthHandlers:      newAuthHandlers(c),
 	}
-	h.AgentHandlers.contexts = contextReaderSet{h.CatalogHandlers, h.QueryHandlers, h.SemanticHandlers}
+	h.contexts = contextReaderSet{h.CatalogHandlers, h.QueryHandlers, h.SemanticHandlers}
 	h.DataPolicyHandlers = newDataPolicyHandlers(c, nil)
 	h.attentionCache = f.attentionCache
 	return h

@@ -14,7 +14,7 @@ import (
 func assistantFixture(t *testing.T) *metaFixture {
 	t.Helper()
 	f := newMetaFixture(t)
-	f.h.AgentHandlers.assistant = assistant.New(repo.New(f.gdb), nil)
+	f.h.assistant = assistant.New(repo.New(f.gdb), nil)
 	return f
 }
 
@@ -44,6 +44,7 @@ func TestPreviewAssistantContext(t *testing.T) {
 	query := created.(CreateSavedQuery201JSONResponse)
 
 	t.Run("reads a granted table and a saved query for a member", func(t *testing.T) {
+		t.Parallel()
 		res := previewContext(t, f, f.owner, f.ws,
 			AssistantContextRef{Kind: AssistantContextRefKindTable, Id: f.orders},
 			AssistantContextRef{Kind: AssistantContextRefKindQuery, Id: query.Id})
@@ -66,6 +67,7 @@ func TestPreviewAssistantContext(t *testing.T) {
 	})
 
 	t.Run("an object the caller cannot read is not found", func(t *testing.T) {
+		t.Parallel()
 		// A table of a catalog the workspace was not granted.
 		if _, ok := previewContext(t, f, f.owner, f.ws,
 			AssistantContextRef{Kind: AssistantContextRefKindTable, Id: f.otherTable}).(PreviewAssistantContext404JSONResponse); !ok {
@@ -84,6 +86,7 @@ func TestPreviewAssistantContext(t *testing.T) {
 	})
 
 	t.Run("limits the items and ignores a repeated one", func(t *testing.T) {
+		t.Parallel()
 		many := make([]AssistantContextRef, assistant.MaxContextItems+1)
 		for i := range many {
 			many[i] = AssistantContextRef{Kind: AssistantContextRefKindQuery, Id: query.Id}
@@ -101,7 +104,7 @@ func TestPreviewAssistantContext(t *testing.T) {
 func TestRenameAssistantConversation(t *testing.T) {
 	t.Parallel()
 	f := assistantFixture(t)
-	svc := f.h.AgentHandlers.assistant
+	svc := f.h.assistant
 	owner := repo.PGUUID(f.owner)
 	conv, err := svc.CreateConversation(context.Background(), owner, repo.PGUUID(f.ws.String()))
 	if err != nil {

@@ -45,7 +45,7 @@ func TestContextReachesTheModelAsDelimitedData(t *testing.T) {
 		if _, err := runner.Start(ctx, userID, conv.ID, "explain this", blocks); err != nil {
 			t.Fatal(err)
 		}
-		waitIdle(t, svc, userID, conv.ID)
+		waitIdle(ctx, t, svc, userID, conv.ID)
 		if len(provider.Requests) == 0 {
 			t.Fatal("the provider was not called")
 		}
