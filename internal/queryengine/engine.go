@@ -342,6 +342,51 @@ type QueryResources struct {
 	PlanningMs      *int64
 }
 
+// QueryPlanReader reads the stages an engine measured for one executed query,
+// by its engine-side id (#1212). It reads statistics only: it never runs the
+// statement, and it never returns a plan, a predicate or a literal. An id the
+// engine no longer knows is ErrQueryUnknown.
+type QueryPlanReader interface {
+	QueryStages(ctx context.Context, queryID string) (QueryStages, error)
+}
+
+// QueryStages is the stage tree of one executed query, the output stage first.
+// Every number is a measurement of that run; a nil one is unknown.
+type QueryStages struct {
+	Stages []QueryStage
+	// Truncated: the query has more stages than were read.
+	Truncated bool
+}
+
+// QueryStage is one stage and the stage it feeds (empty for the output stage).
+type QueryStage struct {
+	ID       string
+	ParentID string
+	State    string
+	Tasks    int
+
+	CPUMs, ScheduledMs, BlockedMs *int64
+	InputRows, InputBytes         *int64
+	OutputRows, OutputBytes       *int64
+	PeakMemoryBytes, SpilledBytes *int64
+	TaskCPUMsMin, TaskCPUMsMax    *int64
+	Operators                     []QueryOperator
+	// OperatorsTruncated: the stage has more operators than were kept; the most
+	// expensive ones are.
+	OperatorsTruncated bool
+}
+
+// QueryOperator is one operator of a stage.
+type QueryOperator struct {
+	Type       string
+	PlanNodeID string
+
+	CPUMs, WallMs, BlockedMs      *int64
+	InputRows, InputBytes         *int64
+	OutputRows, OutputBytes       *int64
+	PeakMemoryBytes, SpilledBytes *int64
+}
+
 // ErrQueryUnknown: the engine does not know the query (any more).
 var ErrQueryUnknown = errors.New("queryengine: query not known to the engine")
 
