@@ -27,6 +27,17 @@ In **Explore**:
 3. Add filters: dimension filters apply before aggregation (`WHERE`), metric filters after it (`HAVING`).
 4. Run it, or open the SQL tab to read the compiled query, or **Open SQL in editor** to continue in the workbench.
 
+### Filter values
+
+Each filter takes typed values: a date field takes a date, an integer field a whole number (exact beyond 2^53), a boolean a choice. A list (`in`, `not in`) holds one value per chip, so a value may contain commas, spaces or be the empty string. Values are never split on commas.
+
+**Suggest values** looks up the values a dimension has. It is a query like any other: it runs on the selected engine **with your own access** (row filters and column masks apply), follows the workload rules, appears in History and can be cancelled. Nothing runs until you click, and nothing is cached or shared between users.
+
+- It reads up to 50 distinct values in order. If the field has more, it says so; you can type any other value.
+- `NULL` is offered as its own choice and turns the filter into `is null` (or `is not null` for `not in` and `!=`).
+- If the lookup fails or is cancelled, you can still type values.
+- A timestamp without a time zone is sent as typed; a timestamp with a time zone is read as UTC.
+
 The question is kept in the URL (`/explore?q=…`), so the link reproduces it for anyone who can see the model. **Save as saved query** stores it in a space.
 
 ## Metrics
