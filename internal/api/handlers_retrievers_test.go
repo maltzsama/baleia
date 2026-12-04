@@ -155,8 +155,13 @@ func TestCreateRetriever_RejectsMultiStatementAndDDL(t *testing.T) {
 		if err != nil {
 			t.Fatalf("[%s] unexpected error: %v", name, err)
 		}
-		if _, ok := resp.(CreateRetriever422JSONResponse); !ok {
+		got, ok := resp.(CreateRetriever422JSONResponse)
+		if !ok {
 			t.Fatalf("[%s] want 422, got %T", name, resp)
+		}
+		// The form marks the SQL editor, not the whole page (#1269).
+		if got.Fields == nil || len(*got.Fields) != 1 || (*got.Fields)[0].Field != "definition_sql" {
+			t.Errorf("[%s] fields = %+v, want definition_sql", name, got.Fields)
 		}
 	}
 }

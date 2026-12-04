@@ -86,12 +86,14 @@ var (
 	ErrExplainNotSupported = errors.New("this engine cannot explain the definition")
 )
 
-// InvalidError is a rejected field, with the message the client sees.
-type InvalidError struct{ Msg string }
+// InvalidError is a rejected field, with the message the client sees. Field is
+// the request field to mark ("definition_sql", "dest_table", ...), empty when
+// the rejection is about the request as a whole.
+type InvalidError struct{ Msg, Field string }
 
 func (e *InvalidError) Error() string { return e.Msg }
 
-func invalid(err error) error { return &InvalidError{Msg: err.Error()} }
+func invalid(field string, err error) error { return &InvalidError{Msg: err.Error(), Field: field} }
 
 // FullRefresh is the only refresh type in v1.
 const FullRefresh = "full"
@@ -152,11 +154,11 @@ func (s *Service) Create(ctx context.Context, ws, createdBy db.UUID, in Draft) (
 		{in.DestTable, "dest_table"},
 	} {
 		if err := ValidateIdentifier(f.value, f.name); err != nil {
-			return db.Retriever{}, invalid(err)
+			return db.Retriever{}, invalid(f.name, err)
 		}
 	}
 	if err := s.ValidateDefinition(in.DefinitionSQL); err != nil {
-		return db.Retriever{}, invalid(err)
+		return db.Retriever{}, invalid("definition_sql", err)
 	}
 	refreshType := in.RefreshType
 	if refreshType == "" {
@@ -171,7 +173,7 @@ func (s *Service) Create(ctx context.Context, ws, createdBy db.UUID, in Draft) (
 	}
 	sched, loc, err := schedule.Parse(in.CronSchedule)
 	if err != nil {
-		return db.Retriever{}, invalid(err)
+		return db.Retriever{}, invalid("cron_schedule", err)
 	}
 	if !in.ConfirmReplace {
 		if err := s.requireNewTable(ctx, dest, in.DestNamespace, in.DestTable); err != nil {
@@ -236,13 +238,13 @@ func (s *Service) Update(ctx context.Context, ws, id db.UUID, change Change) (db
 		return db.Retriever{}, ErrRefreshNotSupported
 	}
 	if err := s.ValidateDefinition(next.DefinitionSql); err != nil {
-		return db.Retriever{}, invalid(err)
+		return db.Retriever{}, invalid("definition_sql", err)
 	}
 	if err := ValidateIdentifier(next.DestNamespace, "dest_namespace"); err != nil {
-		return db.Retriever{}, invalid(err)
+		return db.Retriever{}, invalid("dest_namespace", err)
 	}
 	if err := ValidateIdentifier(next.DestTable, "dest_table"); err != nil {
-		return db.Retriever{}, invalid(err)
+		return db.Retriever{}, invalid("dest_table", err)
 	}
 	// The current binding first, then the legacy catalog name.
 	var dest db.ListRetrieverDestinationsRow
@@ -256,7 +258,7 @@ func (s *Service) Update(ctx context.Context, ws, id db.UUID, change Change) (db
 	}
 	sched, loc, err := schedule.Parse(next.CronSchedule)
 	if err != nil {
-		return db.Retriever{}, invalid(err)
+		return db.Retriever{}, invalid("cron_schedule", err)
 	}
 	// Only a changed destination is a new table to replace: the retriever's own
 	// table, written by its earlier refreshes, is expected to be there.
@@ -407,7 +409,7 @@ func (s *Service) resolveDestination(ctx context.Context, ws db.UUID, bindingID 
 // principal (#118, #648). An engine rejection is an *InvalidError.
 func (s *Service) Validate(ctx context.Context, ws, bindingID db.UUID, definition string, identity queryengine.Identity) error {
 	if err := s.ValidateDefinition(definition); err != nil {
-		return invalid(err)
+		return invalid("definition_sql", err)
 	}
 	if _, err := s.resolveDestination(ctx, ws, &bindingID, ""); err != nil {
 		return err
@@ -440,7 +442,7 @@ func (s *Service) Validate(ctx context.Context, ws, bindingID db.UUID, definitio
 		// The workspace's catalog scope on the destination engine (ADR 0018 §5).
 		AllowedCatalogsSource: execscope.For(s.store, ws, binding.EngineID),
 	}, explained, 1); err != nil {
-		return invalid(err)
+		return invalid("definition_sql", err)
 	}
 	return nil
 }
