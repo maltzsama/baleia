@@ -1,6 +1,7 @@
 package trino
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -66,8 +67,10 @@ type stagesDoc struct {
 		OutputStageID string     `json:"outputStageId"`
 		Stages        []stageDoc `json:"stages"`
 	} `json:"stages"`
-	// OutputStage is the shape before Trino 478: stages nested in subStages.
-	OutputStage *stageDoc `json:"outputStage"`
+	// OutputStage is the shape before Trino 478: stages nested in subStages. It is
+	// kept raw and read as a stream (legacyReader), so each nested stage is decoded
+	// once instead of being copied again at every level of the tree.
+	OutputStage json.RawMessage `json:"outputStage"`
 }
 
 type stageDoc struct {
@@ -107,7 +110,7 @@ type stageDoc struct {
 			TotalCPUTime string `json:"totalCpuTime"`
 		} `json:"stats"`
 	} `json:"tasks"`
-	// SubStages holds stage ids, or whole stages before Trino 478.
+	// SubStages holds the ids of the stages this one is fed from (Trino 478 on).
 	SubStages []json.RawMessage `json:"subStages"`
 }
 
@@ -178,30 +181,155 @@ func ParseStages(r io.Reader) (*StageTree, error) {
 			}
 		}
 		walk(root, "")
-	case doc.OutputStage != nil:
-		var walk func(s *stageDoc, parent string)
-		walk = func(s *stageDoc, parent string) {
-			if len(tree.Stages) >= MaxStages {
-				tree.Truncated = true
-				return
+	case len(doc.OutputStage) > 0 && string(doc.OutputStage) != "null":
+		lr := &legacyReader{dec: json.NewDecoder(bytes.NewReader(doc.OutputStage))}
+		root, err := lr.value()
+		if err != nil {
+			return nil, err
+		}
+		tree.Truncated = lr.truncated
+		var flatten func(n *legacyNode, parent string)
+		flatten = func(n *legacyNode, parent string) {
+			ids := make([]string, 0, len(n.kids))
+			for _, k := range n.kids {
+				ids = append(ids, k.doc.StageID)
 			}
-			children := make([]*stageDoc, 0, len(s.SubStages))
-			ids := make([]string, 0, len(s.SubStages))
-			for _, raw := range s.SubStages {
-				var child stageDoc
-				if json.Unmarshal(raw, &child) == nil && child.StageID != "" {
-					children = append(children, &child)
-					ids = append(ids, child.StageID)
-				}
-			}
-			tree.Stages = append(tree.Stages, stageFrom(s, parent, ids))
-			for _, child := range children {
-				walk(child, s.StageID)
+			tree.Stages = append(tree.Stages, stageFrom(&n.doc, parent, ids))
+			for _, k := range n.kids {
+				flatten(k, n.doc.StageID)
 			}
 		}
-		walk(doc.OutputStage, "")
+		if root != nil {
+			flatten(root, "")
+		}
 	}
 	return tree, nil
+}
+
+// legacyNode is a stage of the nested shape (before Trino 478) with the stages it
+// is fed from.
+type legacyNode struct {
+	doc  stageDoc
+	kids []*legacyNode
+}
+
+// legacyReader reads the nested shape from a token stream. Only the fields
+// stageDoc names are decoded, each once; everything else (the stage's plan, its
+// tables, failure cause) is skipped as it is read and never kept. Stages beyond
+// MaxStages are skipped unread and flagged.
+type legacyReader struct {
+	dec       *json.Decoder
+	count     int
+	truncated bool
+}
+
+// value reads the next JSON value: a stage when it is an object, nil otherwise.
+func (l *legacyReader) value() (*legacyNode, error) {
+	tok, err := l.dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	d, ok := tok.(json.Delim)
+	if !ok {
+		return nil, nil
+	}
+	if d == '[' {
+		return nil, l.skipRest()
+	}
+	if d != '{' {
+		return nil, nil
+	}
+	if l.count >= MaxStages {
+		l.truncated = true
+		return nil, l.skipRest()
+	}
+	l.count++
+	n := &legacyNode{}
+	for l.dec.More() {
+		keyTok, err := l.dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		key, _ := keyTok.(string)
+		switch key {
+		case "stageId":
+			err = l.dec.Decode(&n.doc.StageID)
+		case "state":
+			err = l.dec.Decode(&n.doc.State)
+		case "stageStats":
+			err = l.dec.Decode(&n.doc.StageStats)
+		case "tasks":
+			err = l.dec.Decode(&n.doc.Tasks)
+		case "subStages":
+			err = l.subStages(n)
+		default:
+			_, err = l.skipValue()
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	if _, err := l.dec.Token(); err != nil { // the closing brace
+		return nil, err
+	}
+	if n.doc.StageID == "" {
+		return nil, nil
+	}
+	return n, nil
+}
+
+func (l *legacyReader) subStages(n *legacyNode) error {
+	tok, err := l.dec.Token()
+	if err != nil {
+		return err
+	}
+	if d, ok := tok.(json.Delim); !ok || d != '[' {
+		if ok {
+			return l.skipRest()
+		}
+		return nil
+	}
+	for l.dec.More() {
+		child, err := l.value()
+		if err != nil {
+			return err
+		}
+		if child != nil {
+			n.kids = append(n.kids, child)
+		}
+	}
+	_, err = l.dec.Token() // the closing bracket
+	return err
+}
+
+// skipValue reads one value and drops it.
+func (l *legacyReader) skipValue() (json.Token, error) {
+	tok, err := l.dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := tok.(json.Delim); ok {
+		return tok, l.skipRest()
+	}
+	return tok, nil
+}
+
+// skipRest drops the tokens up to the delimiter that closes the one just read.
+func (l *legacyReader) skipRest() error {
+	for depth := 1; depth > 0; {
+		tok, err := l.dec.Token()
+		if err != nil {
+			return err
+		}
+		if d, ok := tok.(json.Delim); ok {
+			if d == '{' || d == '[' {
+				depth++
+			} else {
+				depth--
+			}
+		}
+	}
+	return nil
 }
 
 // subStageIDs are the ids a stage lists as fed from: strings from Trino 478 on.

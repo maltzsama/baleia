@@ -3,6 +3,7 @@ package trino
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -174,6 +175,59 @@ func TestParseStagesBoundsAreReported(t *testing.T) {
 	}
 	if st.Operators[0].CPUMs == nil || *st.Operators[0].CPUMs != int64(MaxOperatorsPerStage+2) {
 		t.Errorf("the most expensive operators are the ones kept: %+v", st.Operators[0])
+	}
+}
+
+// The nested shape is read as a stream: a deep chain keeps its parents in order,
+// a stage's plan and every key that is not named are skipped (whatever they
+// hold), and stages beyond the bound are dropped and flagged.
+func TestParseStagesLegacyDeepChainIsReadOnce(t *testing.T) {
+	t.Parallel()
+	const depth = 250
+	filler := strings.Repeat(`{"plan":{"jsonRepresentation":"literal 'secret'","nested":[1,[2,{"a":null}]]}},`, 20)
+	var b strings.Builder
+	b.WriteString(`{"queryId":"q","outputStage":`)
+	for i := 0; i < depth; i++ {
+		fmt.Fprintf(&b, `{"stageId":"q.%d","state":"FINISHED","plan":{"jsonRepresentation":"secret"},"tables":{"x":[%s{}]},"stageStats":{"totalTasks":1,"totalCpuTime":"%d.00ms"},"tasks":[],"failureCause":null,"subStages":[`, i, filler, i+1)
+	}
+	b.WriteString(strings.Repeat(`]}`, depth))
+	b.WriteString(`}`)
+	tree, err := ParseStages(strings.NewReader(b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tree.Stages) != MaxStages || !tree.Truncated {
+		t.Fatalf("stages = %d truncated = %v", len(tree.Stages), tree.Truncated)
+	}
+	for i, st := range tree.Stages {
+		wantParent := ""
+		if i > 0 {
+			wantParent = fmt.Sprintf("q.%d", i-1)
+		}
+		if st.ID != fmt.Sprintf("q.%d", i) || st.ParentID != wantParent {
+			t.Fatalf("stage %d = %s (parent %q)", i, st.ID, st.ParentID)
+		}
+	}
+	if got := tree.Stages[7].CPUMs; got == nil || *got != 8 {
+		t.Errorf("cpu of stage 7 = %v", got)
+	}
+	if strings.Contains(fmt.Sprintf("%+v", tree), "secret") {
+		t.Error("a skipped value reached the result")
+	}
+}
+
+func TestParseStagesLegacyToleratesOddSubStages(t *testing.T) {
+	t.Parallel()
+	tree, err := ParseStages(strings.NewReader(`{"outputStage":{"stageId":"q.0","subStages":null,"tasks":[]}}`))
+	if err != nil || len(tree.Stages) != 1 {
+		t.Fatalf("null subStages: %v %+v", err, tree)
+	}
+	tree, err = ParseStages(strings.NewReader(`{"outputStage":{"stageId":"q.0","subStages":["q.1",{"stageId":"q.1"},[{"stageId":"x"}],7]}}`))
+	if err != nil || len(tree.Stages) != 2 || tree.Stages[1].ID != "q.1" {
+		t.Fatalf("mixed subStages: %v %+v", err, tree)
+	}
+	if _, err := ParseStages(strings.NewReader(`{"outputStage":{"stageId":"q.0","subStages":[{"stageId":`)); err == nil {
+		t.Error("a truncated document is an error")
 	}
 }
 
