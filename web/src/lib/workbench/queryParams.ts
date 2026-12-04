@@ -32,12 +32,14 @@ const isWord = (c: string) => /[A-Za-z0-9_]/.test(c);
  */
 export function findParameterNames(sql: string): string[] {
 	const found: string[] = [];
-	const seen: Record<string, true> = {};
+	const seen = new Set<string>();
 	const n = sql.length;
 	let i = 0;
 	while (i < n) {
 		const c = sql[i];
-		if (c === "'" || c === '"' || c === '`') {
+		if (c === '$') {
+			i = skipDollarQuoted(sql, i);
+		} else if (c === "'" || c === '"' || c === '`') {
 			i = skipQuoted(sql, i, c);
 		} else if (c === '-' && sql[i + 1] === '-') {
 			while (i < n && sql[i] !== '\n') i++;
@@ -54,8 +56,8 @@ export function findParameterNames(sql: string): string[] {
 				let j = i + 1;
 				while (j < n && isWord(sql[j])) j++;
 				const name = sql.slice(i + 1, j);
-				if (name.length <= 63 && !seen[name]) {
-					seen[name] = true;
+				if (name.length <= 63 && !seen.has(name)) {
+					seen.add(name);
 					found.push(name);
 				}
 				i = j;
@@ -67,6 +69,14 @@ export function findParameterNames(sql: string): string[] {
 		}
 	}
 	return found;
+}
+
+/** `$$ ... $$` and `$tag$ ... $tag$` are strings; `$1` and a lone `$` are not. */
+function skipDollarQuoted(sql: string, start: number): number {
+	const open = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(start, start + 66));
+	if (!open) return start + 1;
+	const end = sql.indexOf(open[0], start + open[0].length);
+	return end < 0 ? sql.length : end + open[0].length;
 }
 
 function skipQuoted(sql: string, start: number, quote: string): number {

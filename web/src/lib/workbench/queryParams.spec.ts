@@ -19,7 +19,12 @@ describe('findParameterNames', () => {
 		['SELECT :1, : a, :', []],
 		["SELECT 'it''s :a', :b", ['b']],
 		['SELECT :_x1 + :X', ['_x1', 'X']],
-		['WHERE a=:a AND(b=:b)', ['a', 'b']]
+		['WHERE a=:a AND(b=:b)', ['a', 'b']],
+		[
+			'SELECT :constructor, :toString, :__proto__, :constructor',
+			['constructor', 'toString', '__proto__']
+		],
+		['SELECT $$it\'s :a$$, $q$ " :b $q$, :c, $1', ['c']]
 	])('%s', (sql, names) => {
 		expect(findParameterNames(sql)).toEqual(names);
 	});
