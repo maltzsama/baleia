@@ -215,6 +215,12 @@ var (
 
 // literal renders one value; the second result is a problem code or "".
 func literal(d dialect.Dialect, p Param) (string, string) {
+	switch p.Type {
+	case Text, Number, Boolean, Date, Timestamp:
+	default:
+		// An unknown type is refused whatever the value, NULL included.
+		return "", CodeInvalidFormat
+	}
 	if p.Value == nil {
 		return "NULL", ""
 	}

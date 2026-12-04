@@ -291,3 +291,11 @@ func TestBindDatesAndBooleansPerDialect(t *testing.T) {
 		}
 	}
 }
+
+func TestBindRefusesUnknownTypeEvenForNull(t *testing.T) {
+	t.Parallel()
+	_, err := queryparams.Bind(dialect.NewRegistry().MustGet(dialect.Trino), "SELECT :a", []queryparams.Param{{Name: "a", Type: "uuid"}})
+	if err == nil {
+		t.Fatal("an unknown type with NULL was accepted")
+	}
+}
