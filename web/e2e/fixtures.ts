@@ -21,7 +21,10 @@ export const test = base.extend<Fixtures>({
 			const landing = options?.landing ?? 'sql';
 			await page.addInitScript((choice) => {
 				try {
-					localStorage.setItem('baleia.landing', choice);
+					// Only the first time: a later page load must not undo a choice made in the app.
+					if (localStorage.getItem('baleia.landing') === null) {
+						localStorage.setItem('baleia.landing', choice);
+					}
 				} catch {
 					// Storage blocked: the default start page applies.
 				}
