@@ -76,6 +76,15 @@ describe('symbolAt (#1217)', () => {
 		expect(await at('SELECT cou|nt(*) FROM t')).toBeNull();
 	});
 
+	it('leaves a CTE with a column list and a select-list alias alone', async () => {
+		expect(await at('WITH nation(id) AS (SELECT 1) SELECT * FROM na|tion')).toBeNull();
+		expect(await at('SELECT price AS amount FROM orders ORDER BY am|ount')).toBeNull();
+		expect(await at('SELECT pr|ice AS amount FROM orders ORDER BY amount')).toMatchObject({
+			kind: 'column',
+			name: 'price'
+		});
+	});
+
 	it('names the catalog-qualified column', async () => {
 		expect(await at('SELECT lake.sales.orders.i|d FROM lake.sales.orders')).toMatchObject({
 			kind: 'column',

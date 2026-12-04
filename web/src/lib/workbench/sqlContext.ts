@@ -435,22 +435,47 @@ const NOT_A_NAME = new Set([
 	'PARTITION'
 ]);
 
-/** Names a `WITH name AS (` defines in the statement. */
+/** Names a `WITH name [(columns)] AS (` defines in the statement. */
 function cteNames(tokens: Token[]): Set<string> {
 	const names = new Set<string>();
+	const punct = (t: Token | undefined, value: string) => t?.kind === 'punct' && t.value === value;
 	let depth = 0;
 	for (let i = 0; i < tokens.length; i++) {
 		const t = tokens[i];
-		if (t.kind === 'punct' && t.value === '(') depth++;
-		else if (t.kind === 'punct' && t.value === ')') depth = Math.max(0, depth - 1);
-		else if (
-			depth === 0 &&
-			isWord(t) &&
-			upper(tokens[i + 1]) === 'AS' &&
-			tokens[i + 2]?.kind === 'punct' &&
-			tokens[i + 2].value === '('
+		if (punct(t, '(')) depth++;
+		else if (punct(t, ')')) depth = Math.max(0, depth - 1);
+		else if (depth === 0 && isWord(t)) {
+			let after = i + 1;
+			// The optional column list: `name (a, b) AS (`.
+			if (punct(tokens[after], '(')) {
+				let level = 0;
+				for (; after < tokens.length; after++) {
+					if (punct(tokens[after], '(')) level++;
+					else if (punct(tokens[after], ')') && --level === 0) {
+						after++;
+						break;
+					}
+				}
+			}
+			if (upper(tokens[after]) === 'AS' && punct(tokens[after + 1], '(')) {
+				names.add(unquoteIdentifier(t.value).toLowerCase());
+			}
+		}
+	}
+	return names;
+}
+
+/** Names the statement gives with `AS`, other than a table's alias: select-list
+ *  aliases (and the type of a cast, which is just as unlikely to be a column). */
+function asNames(tokens: Token[], tableAliasStarts: Set<number>): Set<string> {
+	const names = new Set<string>();
+	for (let i = 1; i < tokens.length; i++) {
+		if (
+			upper(tokens[i - 1]) === 'AS' &&
+			isWord(tokens[i]) &&
+			!tableAliasStarts.has(tokens[i].start)
 		) {
-			names.add(unquoteIdentifier(t.value).toLowerCase());
+			names.add(unquoteIdentifier(tokens[i].value).toLowerCase());
 		}
 	}
 	return names;
@@ -562,6 +587,9 @@ export async function symbolAt(
 	}
 
 	if (chain.length !== 1) return null;
+	// A name the select list gave (`price AS amount ... ORDER BY amount`).
+	const tableAliasStarts = new Set(refs.filter((r) => r.aliasFrom >= 0).map((r) => r.aliasFrom));
+	if (asNames(statement, tableAliasStarts).has(chain[0].toLowerCase())) return null;
 	// An unqualified column: only in a statement with one SELECT, no CTE and no
 	// derived table, where the names it could mean are all in the catalog.
 	const selects = statement.filter((t) => upper(t) === 'SELECT').length;
