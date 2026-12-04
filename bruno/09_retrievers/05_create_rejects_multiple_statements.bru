@@ -1,0 +1,33 @@
+meta {
+  name: Create Retriever Rejects Multiple Statements
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{base_url}}/workspaces/{{workspace_id}}/retrievers
+  body: json
+  auth: bearer
+}
+
+body:json {
+  {
+    "name": "bruno_retriever_rejected",
+    "definition_sql": "SELECT 1; SELECT 2",
+    "dest_catalog": "bruno_explorer",
+    "dest_namespace": "analytics",
+    "dest_table": "bruno_retriever_rejected",
+    "cron_schedule": "0 */6 * * *",
+    "refresh_type": "full"
+  }
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 422
+  res.body.fields[0].field: eq definition_sql
+  res.body.fields[0].code: eq single_statement
+}

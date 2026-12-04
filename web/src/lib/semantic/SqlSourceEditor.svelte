@@ -20,6 +20,7 @@
 		dialect,
 		completions = [],
 		error,
+		readOnly = false,
 		oninput
 	}: {
 		value?: string;
@@ -27,6 +28,8 @@
 		dialect?: string | null;
 		completions?: EditorCompletion[];
 		error?: string;
+		/** Shows the text and lets it be selected and copied, but not edited. */
+		readOnly?: boolean;
 		oninput?: (value: string) => void;
 	} = $props();
 
@@ -34,6 +37,7 @@
 	const grammar = new Compartment();
 	const names = new Compartment();
 	const marks = new Compartment();
+	const editable = new Compartment();
 	let host: HTMLDivElement;
 	let view: EditorView | undefined;
 
@@ -55,6 +59,10 @@
 	};
 	const namesOf = (items: EditorCompletion[]) =>
 		EditorState.languageData.of(() => [{ autocomplete: nameSource(items) }]);
+	const lockOf = (locked: boolean) => [
+		EditorState.readOnly.of(locked),
+		EditorView.editable.of(!locked)
+	];
 	const marksOf = (message: string | undefined) =>
 		EditorView.contentAttributes.of(
 			message ? { 'aria-invalid': 'true', 'aria-describedby': `${uid}-error` } : {}
@@ -69,6 +77,7 @@
 					grammar.of(language(dialect)),
 					names.of(namesOf(completions)),
 					marks.of(marksOf(error)),
+					editable.of(lockOf(readOnly)),
 					accessibleHighlight,
 					EditorView.contentAttributes.of({ 'aria-labelledby': `${uid}-label` }),
 					EditorView.updateListener.of((update) => {
@@ -99,6 +108,11 @@
 	$effect(() => {
 		const message = error;
 		view?.dispatch({ effects: marks.reconfigure(marksOf(message)) });
+	});
+
+	$effect(() => {
+		const locked = readOnly;
+		view?.dispatch({ effects: editable.reconfigure(lockOf(locked)) });
 	});
 
 	$effect(() => {

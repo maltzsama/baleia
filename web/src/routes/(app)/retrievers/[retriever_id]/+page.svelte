@@ -6,6 +6,8 @@
 	import { can } from '$lib/authz/can';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import RetrieverForm from '$lib/retrievers/RetrieverForm.svelte';
+	import RefreshFailure from '$lib/retrievers/RefreshFailure.svelte';
+	import { describeError } from '$lib/errors/catalog';
 	import {
 		getRetriever,
 		listHistory,
@@ -32,6 +34,19 @@
 	let refreshing = $state(false);
 	// A failed refresh is said next to its button: the page and its form stay.
 	let refreshError = $state('');
+	// Failed runs whose reason is open (#1269); the latest one is always shown.
+	let openRuns = $state<string[]>([]);
+	let formHost = $state<HTMLElement>();
+	const latestFailure = $derived(history[0]?.status === 'failed' ? history[0] : null);
+
+	function editRetriever() {
+		formHost?.scrollIntoView?.({ block: 'start' });
+		formHost?.querySelector<HTMLElement>('input, select, [contenteditable]')?.focus();
+	}
+
+	function toggleRun(id: string) {
+		openRuns = openRuns.includes(id) ? openRuns.filter((item) => item !== id) : [...openRuns, id];
+	}
 
 	async function load() {
 		if (!workspaceId || !retrieverId) return;
@@ -153,22 +168,40 @@
 			<div
 				class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800 dark:border-[#4d1111] dark:bg-[#1f0f0f] dark:text-red-300"
 			>
-				<span class="font-mono">{retriever.error_code}</span>
+				<span class="font-semibold">
+					{describeError(retriever.error_code, 'retriever').title}
+				</span>
+				<span class="font-mono text-[11px]">{retriever.error_code}</span>
 				{#if retriever.status === 'error'}
 					{m.retrievers_detail_choose_a_new_destination_or_fix()}
 				{/if}
 			</div>
 		{/if}
 
+		{#if latestFailure}
+			<div class="mb-4">
+				<RefreshFailure
+					run={latestFailure}
+					canEdit={can(retriever, 'update')}
+					canRefresh={can(retriever, 'refresh')}
+					{refreshing}
+					onedit={editRetriever}
+					onrefresh={refresh}
+				/>
+			</div>
+		{/if}
+
 		<div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
-			<RetrieverForm
-				{retriever}
-				readOnly={!can(retriever, 'update')}
-				ondone={(saved) => {
-					retriever = saved;
-					void load();
-				}}
-			/>
+			<div bind:this={formHost} class="min-w-0">
+				<RetrieverForm
+					{retriever}
+					readOnly={!can(retriever, 'update')}
+					ondone={(saved) => {
+						retriever = saved;
+						void load();
+					}}
+				/>
+			</div>
 
 			<section class="min-w-0">
 				<h2 class="text-[13px] font-semibold">{m.retrievers_detail_refresh_history()}</h2>
@@ -193,6 +226,18 @@
 											status={refreshStatus(run.status)}
 											title={run.status}
 										/>
+										{#if run.status === 'failed' && run.id !== latestFailure?.id}
+											<button
+												type="button"
+												class="mt-0.5 block text-[10px] text-primary hover:underline"
+												aria-expanded={openRuns.includes(run.id)}
+												onclick={() => toggleRun(run.id)}
+											>
+												{openRuns.includes(run.id)
+													? m.retrievers_failure_hide()
+													: m.retrievers_failure_why()}
+											</button>
+										{/if}
 										{#if run.error_code}
 											<span class="block font-mono text-[10px] text-danger">{run.error_code}</span>
 										{/if}
@@ -203,6 +248,20 @@
 									</td>
 									<td class="px-2 py-1.5">{run.rows_processed ?? '—'}</td>
 								</tr>
+								{#if run.id !== latestFailure?.id && openRuns.includes(run.id)}
+									<tr class="border-b border-border/60 last:border-b-0">
+										<td class="px-2 py-2" colspan="4">
+											<RefreshFailure
+												{run}
+												canEdit={can(retriever, 'update')}
+												canRefresh={can(retriever, 'refresh')}
+												{refreshing}
+												onedit={editRetriever}
+												onrefresh={refresh}
+											/>
+										</td>
+									</tr>
+								{/if}
 							{:else}
 								<tr>
 									<td class="px-2 py-3 text-slate-600 dark:text-slate-300" colspan="4">

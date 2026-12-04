@@ -4553,11 +4553,11 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @enum {string} */
-        ErrorCode: "account_suspended" | "agent_token_not_allowed" | "assistant_disabled" | "bad_request" | "binding_busy" | "binding_disabled" | "binding_exists" | "binding_is_primary" | "binding_not_managed" | "binding_unsupported" | "cancel_failed" | "cancelled" | "catalog_not_managed" | "catalog_read_only" | "concurrent_change" | "conflict" | "connection_error" | "connection_in_use" | "credentials_unreadable" | "custom_sql_forbidden" | "custom_sql_requires_read_only" | "data_policies_disabled" | "data_policies_unenforced" | "data_policies_unsupported" | "data_policy_invalid" | "destination_not_eligible" | "drop_failed" | "encryption_failed" | "encryption_unavailable" | "engine_error" | "engine_in_use" | "engine_required" | "engine_unavailable" | "engine_unreachable" | "engine_unsupported" | "executions_running" | "folder_cycle" | "forbidden" | "grain_not_allowed" | "idp_unavailable" | "internal" | "internal_error" | "invalid_bundle" | "invalid_credentials" | "invalid_definition" | "invalid_identifier" | "invalid_sql" | "invalid_time_range" | "maintenance_external" | "name_conflict" | "name_in_use" | "not_direct" | "not_found" | "not_running" | "not_supported" | "permission_denied" | "property_not_overridable" | "provider_in_use" | "provider_unsupported" | "queue_full" | "queue_timeout" | "rate_limited" | "read_only_unsupported" | "refused" | "reserved_name" | "resource_exhausted" | "service_unavailable" | "slug_conflict" | "snapshot_expired" | "space_missing" | "space_not_found" | "sync_in_progress" | "syntax" | "target_not_granted" | "target_required" | "target_unavailable" | "timeout" | "turn_running" | "unauthorized" | "unsupported_bundle_version" | "unsupported_syntax" | "user_in_use" | "user_owns_workspace" | "validation_error" | "version_conflict" | "workspace_member_not_in_team" | "workspace_not_found" | "workspace_owner_role_fixed" | "workspace_personal";
+        ErrorCode: "account_suspended" | "agent_token_not_allowed" | "assistant_disabled" | "bad_request" | "binding_busy" | "binding_disabled" | "binding_exists" | "binding_is_primary" | "binding_not_managed" | "binding_unsupported" | "cancel_failed" | "cancelled" | "catalog_not_managed" | "catalog_read_only" | "concurrent_change" | "conflict" | "connection_error" | "connection_in_use" | "credentials_unreadable" | "custom_sql_forbidden" | "custom_sql_requires_read_only" | "data_policies_disabled" | "data_policies_unenforced" | "data_policies_unsupported" | "data_policy_invalid" | "destination_not_eligible" | "destination_table_exists" | "drop_failed" | "encryption_failed" | "encryption_unavailable" | "engine_error" | "engine_in_use" | "engine_required" | "engine_unavailable" | "engine_unreachable" | "engine_unsupported" | "executions_running" | "folder_cycle" | "forbidden" | "grain_not_allowed" | "idp_unavailable" | "internal" | "internal_error" | "invalid_bundle" | "invalid_credentials" | "invalid_definition" | "invalid_identifier" | "invalid_sql" | "invalid_time_range" | "maintenance_external" | "name_conflict" | "name_in_use" | "not_direct" | "not_found" | "not_running" | "not_supported" | "permission_denied" | "property_not_overridable" | "provider_in_use" | "provider_unsupported" | "queue_full" | "queue_timeout" | "rate_limited" | "read_only_unsupported" | "refused" | "reserved_name" | "resource_exhausted" | "service_unavailable" | "slug_conflict" | "snapshot_expired" | "space_missing" | "space_not_found" | "sync_in_progress" | "syntax" | "target_not_granted" | "target_required" | "target_unavailable" | "timeout" | "turn_running" | "unauthorized" | "unsupported_bundle_version" | "unsupported_syntax" | "user_in_use" | "user_owns_workspace" | "validation_error" | "version_conflict" | "workspace_member_not_in_team" | "workspace_not_found" | "workspace_owner_role_fixed" | "workspace_personal";
         /** @enum {string} */
         Locale: "en" | "pt-BR";
         /** @enum {string} */
-        FieldCode: "required" | "too_long" | "invalid_format" | "out_of_range" | "not_unique" | "not_allowed";
+        FieldCode: "required" | "too_long" | "invalid_format" | "out_of_range" | "not_unique" | "not_allowed" | "single_statement" | "select_only";
         FieldError: {
             field: string;
             code: components["schemas"]["FieldCode"];
@@ -8560,6 +8560,8 @@ export interface components {
              * @enum {string}
              */
             refresh_type: "incremental" | "full";
+            /** @description Confirms that the first refresh replaces the destination table when the catalog's stored metadata already lists it. Without it the request is refused with destination_table_exists. The check reads the last metadata sync, so a table created since is replaced all the same. */
+            confirm_replace?: boolean;
         };
         UpdateRetrieverRequest: {
             name?: string;
@@ -8574,6 +8576,8 @@ export interface components {
             refresh_type?: "incremental" | "full";
             /** @enum {string} */
             status?: "active" | "paused";
+            /** @description Needed when the destination binding, namespace or table changes to one the catalog's stored metadata already lists (destination_table_exists otherwise). */
+            confirm_replace?: boolean;
         };
         RetrieverDestination: {
             /** Format: uuid */
@@ -8605,6 +8609,11 @@ export interface components {
         };
         CronPreviewResult: {
             valid: boolean;
+            /**
+             * @description IANA zone the five fields are read in: the CRON_TZ prefix, UTC without one. The runs in next are instants, so a client shows them in this zone and in its own.
+             * @example America/Sao_Paulo
+             */
+            time_zone: string;
             error?: string | null;
             next: string[];
             min_interval_ok: boolean;

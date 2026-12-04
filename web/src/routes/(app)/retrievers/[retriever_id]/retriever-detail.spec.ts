@@ -41,7 +41,7 @@ function serve(allowed_actions: string[]) {
 		),
 		http.get('/workspaces/{id}/retrievers/destinations', ({ response }) => response(200).json([])),
 		http.post('/cron/preview', ({ response }) =>
-			response(200).json({ valid: true, next: [], min_interval_ok: true })
+			response(200).json({ valid: true, next: [], min_interval_ok: true, time_zone: 'UTC' })
 		)
 	);
 }

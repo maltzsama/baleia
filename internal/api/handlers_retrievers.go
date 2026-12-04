@@ -78,10 +78,11 @@ func (h *QueryHandlers) CreateRetriever(ctx context.Context, request CreateRetri
 	if request.Body.RefreshType != nil {
 		draft.RefreshType = string(*request.Body.RefreshType)
 	}
+	draft.ConfirmReplace = request.Body.ConfirmReplace != nil && *request.Body.ConfirmReplace
 	retriever, err := h.retrievers.Create(ctx, workspaceIDFromRequest(request.Id), uid, draft)
-	if code, msg, ok := retrieverRejection(err); ok {
+	if rejected, ok := retrieverRejection(err); ok {
 		h.audited(ctx, ev.Failed(audit.ReasonValidation))
-		return CreateRetriever422JSONResponse{UnprocessableEntityJSONResponse: UnprocessableEntityJSONResponse{Code: code, Message: msg}}, nil
+		return CreateRetriever422JSONResponse{UnprocessableEntityJSONResponse: rejected}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -150,6 +151,7 @@ func (h *QueryHandlers) UpdateRetriever(ctx context.Context, request UpdateRetri
 	if b.DestBindingId != nil {
 		change.DestBindingID = &db.UUID{Bytes: *b.DestBindingId, Valid: true}
 	}
+	change.ConfirmReplace = b.ConfirmReplace != nil && *b.ConfirmReplace
 	if b.RefreshType != nil {
 		v := string(*b.RefreshType)
 		change.RefreshType = &v
@@ -163,9 +165,9 @@ func (h *QueryHandlers) UpdateRetriever(ctx context.Context, request UpdateRetri
 		h.audited(ctx, ev.Failed(audit.ReasonNotFound))
 		return UpdateRetriever404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "retriever not found"}}, nil
 	}
-	if code, msg, ok := retrieverRejection(err); ok {
+	if rejected, ok := retrieverRejection(err); ok {
 		h.audited(ctx, ev.Failed(audit.ReasonValidation))
-		return UpdateRetriever422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(code, msg)}, nil
+		return UpdateRetriever422JSONResponse{UnprocessableEntityJSONResponse: rejected}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -302,8 +304,8 @@ func (h *QueryHandlers) ValidateRetriever(ctx context.Context, request ValidateR
 	case errors.Is(err, retrievers.ErrExplainNotSupported):
 		return ValidateRetriever422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeNotSupported, err.Error())}, nil
 	}
-	if code, msg, ok := retrieverRejection(err); ok {
-		return ValidateRetriever422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(code, msg)}, nil
+	if rejected, ok := retrieverRejection(err); ok {
+		return ValidateRetriever422JSONResponse{UnprocessableEntityJSONResponse: rejected}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -324,24 +326,33 @@ func (h *QueryHandlers) PreviewCron(ctx context.Context, request PreviewCronRequ
 	p := schedule.Next5(request.Body.Expression)
 	if !p.Valid {
 		msg := p.Error
-		return PreviewCron200JSONResponse{Valid: false, Error: &msg, Next: []time.Time{}, MinIntervalOk: false}, nil
+		return PreviewCron200JSONResponse{Valid: false, Error: &msg, Next: []time.Time{}, MinIntervalOk: false, TimeZone: p.TimeZone}, nil
 	}
-	return PreviewCron200JSONResponse{Valid: true, Next: p.Next, MinIntervalOk: p.MinIntervalOK}, nil
+	return PreviewCron200JSONResponse{Valid: true, Next: p.Next, MinIntervalOk: p.MinIntervalOK, TimeZone: p.TimeZone}, nil
 }
 
-// retrieverRejection maps a rejected retriever write to its 422 code and
-// message; ok is false for any other error.
-func retrieverRejection(err error) (code ErrorCode, msg string, ok bool) {
+// retrieverRejection maps a rejected retriever write to its 422 response; ok
+// is false for any other error. A rejected field is named, so the form marks it.
+func retrieverRejection(err error) (UnprocessableEntityJSONResponse, bool) {
 	var invalid *retrievers.InvalidError
 	switch {
 	case errors.As(err, &invalid):
-		return ErrorCodeValidationError, invalid.Msg, true
+		if invalid.Field == "" {
+			return unprocessable(ErrorCodeValidationError, invalid.Msg), true
+		}
+		code := FieldCode(invalid.Code)
+		if code == "" {
+			code = FieldCodeInvalidFormat
+		}
+		return unprocessableFields(invalid.Msg, FieldError{Field: invalid.Field, Code: code}), true
 	case errors.Is(err, retrievers.ErrRefreshNotSupported):
-		return ErrorCodeNotSupported, err.Error(), true
+		return unprocessable(ErrorCodeNotSupported, err.Error()), true
 	case errors.Is(err, retrievers.ErrDestinationNotEligible):
-		return ErrorCodeDestinationNotEligible, err.Error(), true
+		return unprocessable(ErrorCodeDestinationNotEligible, err.Error()), true
+	case errors.Is(err, retrievers.ErrDestinationTableExists):
+		return unprocessable(ErrorCodeDestinationTableExists, err.Error()), true
 	}
-	return "", "", false
+	return UnprocessableEntityJSONResponse{}, false
 }
 
 func (h *QueryHandlers) retrieverToPublic(ctx context.Context, r db.Retriever) Retriever {

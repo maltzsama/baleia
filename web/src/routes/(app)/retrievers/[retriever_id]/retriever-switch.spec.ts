@@ -62,7 +62,7 @@ describe('retriever detail after switching retrievers', () => {
 				response(200).json({ data: [] })
 			),
 			http.post('/cron/preview', ({ response }) =>
-				response(200).json({ valid: true, next: [], min_interval_ok: true })
+				response(200).json({ valid: true, next: [], min_interval_ok: true, time_zone: 'UTC' })
 			),
 			http.post('/workspaces/{id}/retrievers/{retriever_id}/refresh', () =>
 				HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 })

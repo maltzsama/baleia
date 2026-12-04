@@ -36,6 +36,7 @@
 	import Skeleton from '$lib/ui/Skeleton.svelte';
 	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
 	import FavoriteButton from '$lib/favorites/FavoriteButton.svelte';
+	import { mayCreateRetriever, startRetrieverFromQuery } from '$lib/retrievers/start';
 	import { plural } from '$lib/i18n/plural';
 	import { readUrlState, useUrlState, type UrlSpec } from '$lib/util/urlState.svelte';
 	import { sortRows } from '$lib/util/sort';
@@ -895,6 +896,15 @@
 												>
 													{m.content_spaces_detail_history()}
 												</button>
+												{#if mayCreateRetriever()}
+													<button
+														type="button"
+														class="ml-2 text-primary hover:underline"
+														onclick={() => void startRetrieverFromQuery(workspaceId, query)}
+													>
+														{m.retrievers_create_from_query()}
+													</button>
+												{/if}
 												{#if canEdit}
 													<button
 														type="button"

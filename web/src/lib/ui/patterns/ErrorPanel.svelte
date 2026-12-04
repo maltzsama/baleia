@@ -11,7 +11,7 @@
 		error,
 		open = false,
 		scope
-	}: { error: unknown; open?: boolean; scope?: 'statement' } = $props();
+	}: { error: unknown; open?: boolean; scope?: 'statement' | 'retriever' } = $props();
 
 	const described = $derived(describeError(error, scope));
 	let details = $state(untrack(() => open));
