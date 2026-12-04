@@ -68,6 +68,16 @@ A saved query lives in a [space](../concepts.md#spaces-and-content) and keeps it
 
 When someone else saved the same query since you opened it, Baleia shows the conflict instead of overwriting their change.
 
+### Save as view
+
+**Save as view** (next to **Save**, and in the command palette) turns the query at the cursor, or the selection, into a database view in the engine you are on. It is separate from **Save**: Save keeps the query in Baleia, this creates an object in the engine.
+
+1. Choose the schema and a name. Baleia writes the `CREATE VIEW` for the engine, quoting the names, and shows it to you. On Trino the view is `SECURITY INVOKER`, so it reads with the access of whoever queries it.
+2. Read the SQL, then **Create view**. Nothing runs before this. It runs as an ordinary query with your own access, so the engine and the catalog manager decide whether you may create it, and the run appears in [History](#history).
+3. When it finishes, the dialog says the view was created. It shows in the data explorer after the next metadata sync.
+
+Only one `SELECT` query is accepted; a script, or a statement that is not a query, is refused. An existing object is never replaced by default: if the name is taken, the engine refuses and nothing changes. To replace a view, tick **Replace the view if it already exists**; Baleia then asks for a separate confirmation that lists what it costs (the old definition is overwritten, everything that reads the view uses the new query, and Baleia does not keep the old definition). An engine that has no views, or cannot replace one, says so instead of offering the action.
+
 ### Favorites
 
 The star next to a saved query (in the sidebar, the editor toolbar, or a space's content list) and next to a table (in the data explorer's table header) marks it as a favorite. Favorites are yours: they belong to you and to the workspace you are in, are kept by the server (so they follow you across browsers), and show on the [home page](#home). A workspace keeps up to 100 favorites per person. A favorite points at the item, not at a copy: if the item is deleted, or you lose access to it, it quietly drops out of the list instead of showing a name you can no longer open.
