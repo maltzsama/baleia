@@ -384,6 +384,9 @@ func valueLiteral(d dialect.Dialect, v any) (string, error) {
 // timestampLiteral prefers a time-zone literal and falls back to a plain
 // timestamp on engines that have no time-zone type.
 func timestampLiteral(d dialect.Dialect, t time.Time) (string, error) {
+	// A time zone is never dropped silently: the time-zone literals are written in
+	// UTC, and so is the wall time of the fallback.
+	t = t.UTC()
 	lit, err := d.Literal(t, dialect.TypeTimestampTZ)
 	if errors.Is(err, dialect.ErrUnsupported) {
 		return d.Literal(t, dialect.TypeTimestamp)

@@ -535,3 +535,33 @@ func TestCompileValueSuggestionQuery(t *testing.T) {
 		}
 	}
 }
+
+// TestCompileTimestampTZFilterKeepsTheInstant: an offset is converted, never
+// dropped, on engines that only have a timestamp without a time zone.
+func TestCompileTimestampTZFilterKeepsTheInstant(t *testing.T) {
+	t.Parallel()
+	registry := dialect.NewRegistry()
+	for _, name := range []string{dialect.PostgreSQL, dialect.MySQL, dialect.SQLite} {
+		d, ok := registry.Get(name)
+		if !ok {
+			t.Fatalf("%s dialect missing", name)
+		}
+		utc := time.Date(2026, 1, 31, 8, 30, 0, 0, time.UTC)
+		want, err := d.Literal(utc, dialect.TypeTimestampTZ)
+		if errors.Is(err, dialect.ErrUnsupported) {
+			want, err = d.Literal(utc, dialect.TypeTimestamp)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := semantic.ExploreQuery{Model: "orders", Dimensions: []string{"status"},
+			Filters: []semantic.ExploreFilter{{Field: "paid_at", Op: semantic.OpGte, Values: []any{"2026-01-31T10:30:00+02:00"}}}}
+		got, err := Compile(q, modelsWithDates(), d, Options{})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !strings.Contains(got.SQL, `>= `+want) {
+			t.Errorf("%s: SQL missing the UTC instant %s:\n%s", name, want, got.SQL)
+		}
+	}
+}
