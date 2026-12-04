@@ -334,6 +334,19 @@ func AllMigrations() (*Registry, error) {
 			Name:    "mark api keys from before usage tracking",
 			Up:      markAPIKeysBeforeUsageTracking,
 		},
+		Migration{
+			// What each person marked as a favorite, per workspace (#1213).
+			// Nobody has any yet.
+			Version: 30,
+			Name:    "add favorites",
+			Up: func(db *gorm.DB) error {
+				added := []any{&model.Favorite{}}
+				if err := AutoMigrate(db, added...); err != nil {
+					return err
+				}
+				return createForeignKeys(db, added)
+			},
+		},
 	)
 }
 
