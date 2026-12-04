@@ -518,6 +518,7 @@ var operationAccess = map[string]access{
 	"RunQuery":                  checked("requireWorkspaceAccess", "requireSpace"),
 	"GetExecution":              checked("requireWorkspaceAccess", "canSeeExecution"), // owner/admin or self (#611)
 	"GetExecutionDetails":       checked("requireWorkspaceAccess", "canSeeExecution"),
+	"GetStatementPlan":          checked("requireWorkspaceAccess", "canSeeExecution"),
 	"CancelExecution":           checked("requireWorkspaceAccess", "canSeeExecution"),
 	"GetResults":                checked("requireWorkspaceAccess", "canSeeExecution"),
 	"ListStatements":            checked("requireWorkspaceAccess", "canSeeExecution"),
