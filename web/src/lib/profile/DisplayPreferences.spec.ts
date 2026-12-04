@@ -62,4 +62,13 @@ describe('DisplayPreferences (#1274)', () => {
 		expect(field('Editor font size').value).toBe('13');
 		expect(localStorage.getItem('theme')).toBeNull();
 	});
+
+	// #1213: where `/` opens is chosen here, for this browser.
+	it('chooses the start page', async () => {
+		render(DisplayPreferences);
+		expect(field('Start page').value).toBe('home');
+		await fireEvent.change(field('Start page'), { target: { value: 'sql' } });
+		expect(preferences.landing).toBe('sql');
+		expect(localStorage.getItem('baleia.landing')).toBe('sql');
+	});
 });

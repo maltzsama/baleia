@@ -7,6 +7,7 @@ describe('nav sections', () => {
 	afterEach(() => setAppLocale('en'));
 
 	it.each([
+		['/home', 'Home', 'Início'],
 		['/sql', 'SQL · Editor', 'SQL · Editor'],
 		['/sql/q/abc', 'SQL · Editor', 'SQL · Editor'],
 		['/history', 'SQL · History', 'SQL · Histórico'],

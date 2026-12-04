@@ -236,8 +236,11 @@ export async function logout(): Promise<void> {
 	}
 }
 
-/** Only same-origin relative paths are honoured after login (#263). */
-export function safeNext(next: string | null | undefined, fallback = '/sql'): string {
+/**
+ * Only same-origin relative paths are honoured after login (#263). Without one, the
+ * person goes to `/`, which opens the home page or the start page they chose (#1213).
+ */
+export function safeNext(next: string | null | undefined, fallback = '/'): string {
 	const hasUnsafeCharacter =
 		next?.split('').some((character) => {
 			const code = character.charCodeAt(0);
