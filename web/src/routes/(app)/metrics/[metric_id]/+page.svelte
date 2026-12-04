@@ -19,7 +19,8 @@
 		type MetricDefinition,
 		type SemanticMetric
 	} from '$lib/metrics/client';
-	import { describeDefinition } from '$lib/metrics/definition';
+	import { describeDefinition, describeFilters } from '$lib/metrics/definition';
+	import MetricPreview from '$lib/metrics/MetricPreview.svelte';
 	import { noNames, resolveNames, type Names } from '$lib/audit/names';
 	import { loadCatalogs } from '$lib/metadata/client';
 	import Badge from '$lib/ui/Badge.svelte';
@@ -293,44 +294,75 @@
 				</div>
 			</div>
 
-			<div class="rounded-lg border border-border bg-bg-panel p-4">
-				<div class="flex flex-wrap items-end gap-2">
-					<div class="min-w-40 flex-1">
-						<Select
-							label={m.metrics_detail_binding()}
-							bind:value={bindingId}
-							options={bindings.map((binding) => ({ value: binding.id, label: binding.label }))}
-							onchange={loadSQL}
-						/>
-					</div>
-					{#if (definition.time_grains ?? []).length > 0}
-						<div class="w-32">
+			<div class="flex flex-col gap-4">
+				<div class="rounded-lg border border-border bg-bg-panel p-4">
+					<div class="flex flex-wrap items-end gap-2">
+						<div class="min-w-40 flex-1">
 							<Select
-								label={m.metrics_detail_grain()}
-								bind:value={grain}
-								options={[
-									{ value: '', label: m.metrics_no_grouping() },
-									...(definition.time_grains ?? []).map((g) => ({ value: g, label: g }))
-								]}
+								label={m.metrics_detail_binding()}
+								bind:value={bindingId}
+								options={bindings.map((binding) => ({ value: binding.id, label: binding.label }))}
 								onchange={loadSQL}
 							/>
 						</div>
+						{#if (definition.time_grains ?? []).length > 0}
+							<div class="w-32">
+								<Select
+									label={m.metrics_detail_grain()}
+									bind:value={grain}
+									options={[
+										{ value: '', label: m.metrics_no_grouping() },
+										...(definition.time_grains ?? []).map((g) => ({ value: g, label: g }))
+									]}
+									onchange={loadSQL}
+								/>
+							</div>
+						{/if}
+					</div>
+					{#if sqlLoading}
+						<Skeleton class="mt-2 h-20 w-full" />
+					{:else if sqlError}
+						<div class="mt-2">
+							<ErrorPanel error={sqlError} />
+						</div>
+					{:else}
+						<pre
+							class="mt-2 overflow-x-auto rounded bg-bg-toolbar p-2 font-mono text-[11px]">{sql}</pre>
+						<div class="mt-2 flex justify-end gap-2">
+							<CopyButton value={sql} label="SQL" />
+							<Button size="sm" onclick={openInEditor}>{m.metrics_detail_open_in_editor()}</Button>
+						</div>
 					{/if}
 				</div>
-				{#if sqlLoading}
-					<Skeleton class="mt-2 h-20 w-full" />
-				{:else if sqlError}
-					<div class="mt-2">
-						<ErrorPanel error={sqlError} />
-					</div>
-				{:else}
-					<pre
-						class="mt-2 overflow-x-auto rounded bg-bg-toolbar p-2 font-mono text-[11px]">{sql}</pre>
-					<div class="mt-2 flex justify-end gap-2">
-						<CopyButton value={sql} label="SQL" />
-						<Button size="sm" onclick={openInEditor}>{m.metrics_detail_open_in_editor()}</Button>
-					</div>
-				{/if}
+				<MetricPreview
+					target={bindingId ? { binding_id: bindingId } : { catalog_id: metric.catalog_id }}
+					engine={bindings.find((binding) => binding.id === bindingId)?.label ?? ''}
+					definitionKey={`${metric.id}:${metric.version}`}
+					filters={describeFilters(definition)}
+					grains={definition.time_grains ?? []}
+					bind:grain
+					showGrain={false}
+					disabled={!!sqlError}
+					render={async (options) =>
+						(
+							await metricSQL(workspaceId, metric?.id ?? metricId, {
+								binding_id: bindingId || undefined,
+								grain: (options.grain || undefined) as
+									| 'day'
+									| 'hour'
+									| 'minute'
+									| 'month'
+									| 'second'
+									| 'year'
+									| 'quarter'
+									| 'week'
+									| undefined,
+								from: options.from,
+								to: options.to,
+								limit: options.limit
+							})
+						).sql}
+				/>
 			</div>
 		</div>
 	{/if}

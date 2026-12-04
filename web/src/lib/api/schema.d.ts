@@ -6492,6 +6492,18 @@ export interface components {
             /** Format: uuid */
             binding_id?: string | null;
             grain?: string | null;
+            /**
+             * Format: date-time
+             * @description Render only: keeps the rows of the time column at or after this moment; needs a grain
+             */
+            from?: string | null;
+            /**
+             * Format: date-time
+             * @description Render only: keeps the rows of the time column before this moment; needs a grain
+             */
+            to?: string | null;
+            /** @description Render only: caps the rows of the query, in the dialect's own syntax, for a preview */
+            limit?: number | null;
         };
         SemanticMetricRenderResult: {
             sql: string;
@@ -11601,6 +11613,8 @@ export interface operations {
                 grain?: "second" | "minute" | "hour" | "day" | "week" | "month" | "quarter" | "year";
                 from?: string;
                 to?: string;
+                /** @description Caps the rows of the query, in the dialect's own syntax, for a preview */
+                limit?: number;
             };
             header?: never;
             path: {

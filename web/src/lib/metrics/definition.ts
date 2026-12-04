@@ -14,6 +14,19 @@ function quote(value: unknown): string {
 	return typeof value === 'string' ? value : JSON.stringify(value);
 }
 
+/** The filters of a definition, one phrase each, for the provenance of a result. */
+export function describeFilters(def: MetricDefinition): string[] {
+	return (def.filters ?? []).map((filter) => {
+		const values = filter.values ?? [];
+		if (filter.op === 'is_null') return `\`${filter.column}\` is null`;
+		if (filter.op === 'is_not_null') return `\`${filter.column}\` is not null`;
+		if (filter.op === 'in') return `\`${filter.column}\` is one of ${values.map(quote).join(', ')}`;
+		if (filter.op === 'not_in')
+			return `\`${filter.column}\` is not one of ${values.map(quote).join(', ')}`;
+		return `\`${filter.column}\` ${filter.op} ${values.map(quote).join(', ')}`;
+	});
+}
+
 export function describeDefinition(
 	def: MetricDefinition,
 	ref: { catalog: string; namespace: string[]; table: string },
@@ -31,20 +44,8 @@ export function describeDefinition(
 				? `\`${def.column}\``
 				: 'all rows';
 	let out = `${aggregation} of ${measure} from ${table}`;
-	const filters = def.filters ?? [];
-	if (filters.length > 0) {
-		const parts = filters.map((filter) => {
-			const values = filter.values ?? [];
-			if (filter.op === 'is_null') return `\`${filter.column}\` is null`;
-			if (filter.op === 'is_not_null') return `\`${filter.column}\` is not null`;
-			if (filter.op === 'in')
-				return `\`${filter.column}\` is one of ${values.map(quote).join(', ')}`;
-			if (filter.op === 'not_in')
-				return `\`${filter.column}\` is not one of ${values.map(quote).join(', ')}`;
-			return `\`${filter.column}\` ${filter.op} ${values.map(quote).join(', ')}`;
-		});
-		out += `, where ${parts.join(' and ')}`;
-	}
+	const filters = describeFilters(def);
+	if (filters.length > 0) out += `, where ${filters.join(' and ')}`;
 	if (def.time_column) {
 		const grains = (def.time_grains ?? []).join(', ');
 		out += `; time column \`${def.time_column}\`${grains ? ` (${grains})` : ''}`;

@@ -23,7 +23,8 @@
 		type SemanticMetric,
 		type TableDetail
 	} from '$lib/metrics/client';
-	import { describeDefinition, slugify } from '$lib/metrics/definition';
+	import { describeDefinition, describeFilters, slugify } from '$lib/metrics/definition';
+	import MetricPreview from '$lib/metrics/MetricPreview.svelte';
 	import Badge from '$lib/ui/Badge.svelte';
 	import Button from '$lib/ui/Button.svelte';
 	import Input from '$lib/ui/Input.svelte';
@@ -132,6 +133,17 @@
 	}));
 	const validationKey = $derived(JSON.stringify([table?.id ?? '', bindingId, definition]));
 	const validationCurrent = $derived(validatedKey === validationKey);
+
+	// The preview runs the metric as it is on screen, on the engine picked here.
+	let previewGrain = $state('');
+	const previewTarget = $derived(
+		bindingId ? { binding_id: bindingId } : table ? { catalog_id: table.catalog_id } : null
+	);
+	const previewGrains = $derived(timeColumn ? grains : []);
+	// A grain the definition no longer offers cannot stay selected.
+	$effect(() => {
+		if (previewGrain && !previewGrains.includes(previewGrain)) previewGrain = '';
+	});
 
 	let renderTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -590,6 +602,29 @@
 				</div>
 			{/if}
 		</div>
+		<MetricPreview
+			target={previewTarget}
+			engine={bindings.find((binding) => binding.id === bindingId)?.label ?? ''}
+			definitionKey={validationKey}
+			filters={describeFilters(definition)}
+			grains={previewGrains}
+			bind:grain={previewGrain}
+			disabled={!table}
+			render={async (options) => {
+				if (!table) throw new Error(m.metrics_preview_choose_table());
+				return renderMetric(workspaceId, {
+					catalog_id: table.catalog_id,
+					namespace: table.namespace,
+					table: table.name,
+					definition,
+					binding_id: bindingId || null,
+					grain: options.grain || null,
+					from: options.from ?? null,
+					to: options.to ?? null,
+					limit: options.limit
+				});
+			}}
+		/>
 	</div>
 </div>
 

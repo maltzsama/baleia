@@ -118,6 +118,10 @@ export type RenderBody = {
 	definition: MetricDefinition;
 	binding_id?: string | null;
 	grain?: string | null;
+	/** Render only (a preview): a time range for the grain and a cap on the rows. */
+	from?: string | null;
+	to?: string | null;
+	limit?: number | null;
 };
 
 export async function renderMetric(workspaceId: string, body: RenderBody): Promise<string> {
@@ -143,6 +147,9 @@ export async function metricSQL(
 	params: {
 		binding_id?: string;
 		grain?: 'day' | 'hour' | 'minute' | 'month' | 'second' | 'year' | 'quarter' | 'week';
+		from?: string;
+		to?: string;
+		limit?: number;
 	}
 ): Promise<{ sql: string; portable: boolean }> {
 	const { data, error, response } = await client.GET(
