@@ -3956,5 +3956,6 @@
 	"saveview_metadata_notice": "Ela aparece no explorador de dados após a próxima sincronização de metadados.",
 	"saveview_open_history": "Ver esta execução no Histórico",
 	"saveview_try_again": "Voltar ao SQL",
-	"saveview_no_query": "Posicione o cursor em uma query, ou selecione-a, para salvá-la como view."
+	"saveview_no_query": "Posicione o cursor em uma query, ou selecione-a, para salvá-la como view.",
+	"saveview_unread": "A execução terminou, mas não foi possível ler o resultado. Confira no Histórico antes de tentar de novo."
 }

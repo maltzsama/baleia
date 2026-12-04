@@ -189,13 +189,12 @@ describe('SaveViewDialog (#1214)', () => {
 
 	it('shows the server refusal of a script or a statement that is not a query', async () => {
 		server.use(
-			http.post(
-				'/dialects/{name}/create-view',
-				() =>
-					HttpResponse.json(
-						{ code: 'invalid_sql', message: 'a view takes exactly one query, got 2 statements' },
-						{ status: 422 }
-					) as never
+			http.post('/dialects/{name}/create-view', ({ response }) =>
+				response(422).json({
+					code: 'invalid_sql',
+					message: 'a view takes exactly one query, got 2 statements',
+					errors: []
+				})
 			)
 		);
 		mount();
@@ -203,5 +202,75 @@ describe('SaveViewDialog (#1214)', () => {
 		await fireEvent.click(screen.getByRole('button', { name: 'Review SQL' }));
 		expect(await screen.findByRole('alert')).toBeTruthy();
 		expect(screen.queryByLabelText('SQL that will run')).toBeNull();
+	});
+
+	it('does not offer to run it again when the run ended but its outcome cannot be read', async () => {
+		const { started } = serve();
+		server.use(
+			http.get(
+				'/workspaces/{id}/executions/{execution_id}/statements',
+				() => HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 }) as never
+			)
+		);
+		mount();
+		await reachReview();
+		await fireEvent.click(screen.getByRole('button', { name: 'Create view' }));
+		expect(await screen.findByText(/could not be read/)).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Back to the SQL' })).toBeNull();
+		expect(screen.getByRole('link', { name: 'See this run in History' })).toBeTruthy();
+		expect(started).toHaveLength(1);
+	});
+
+	it('keeps Cancel run off until the run exists, so the click is never lost', async () => {
+		serve();
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		server.use(
+			http.post('/workspaces/{id}/executions', async ({ response }) => {
+				await gate;
+				return response(202).json({
+					id: EXEC,
+					workspace_id: WS,
+					status: 'queued',
+					sql: 'x'
+				} as never);
+			}),
+			http.get('/workspaces/{id}/executions/{execution_id}', ({ response }) =>
+				response(200).json({ id: EXEC, workspace_id: WS, status: 'running', sql: 'x' } as never)
+			)
+		);
+		mount();
+		await reachReview();
+		await fireEvent.click(screen.getByRole('button', { name: 'Create view' }));
+		const cancel = await screen.findByRole('button', { name: 'Cancel run' });
+		expect((cancel as HTMLButtonElement).disabled).toBe(true);
+		release();
+		await waitFor(() => expect((cancel as HTMLButtonElement).disabled).toBe(false));
+	});
+
+	it('opens again with Review SQL usable after closing while it was preparing the SQL', async () => {
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		serve();
+		server.use(
+			http.post('/dialects/{name}/create-view', async ({ response }) => {
+				await gate;
+				return response(200).json({
+					supported: true,
+					sql: 'CREATE VIEW v AS\nSELECT 1',
+					object: 'v'
+				});
+			})
+		);
+		const { rerender } = render(SaveViewDialog, {
+			props: { open: true, workspaceId: WS, bindingId: BINDING, dialect: 'trino', sql: 'SELECT 1' }
+		});
+		await fireEvent.input(screen.getByLabelText(/View name/), { target: { value: 'v' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Review SQL' }));
+		await rerender({ open: false });
+		release();
+		await rerender({ open: true });
+		const review = await screen.findByRole('button', { name: 'Review SQL' });
+		await waitFor(() => expect((review as HTMLButtonElement).disabled).toBe(false));
 	});
 });

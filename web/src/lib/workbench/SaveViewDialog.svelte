@@ -49,7 +49,7 @@
 	} = $props();
 
 	type Step = 'form' | 'review' | 'run';
-	type Phase = 'queued' | 'running' | 'finished' | 'failed' | 'cancelled' | 'timeout';
+	type Phase = 'queued' | 'running' | 'finished' | 'failed' | 'cancelled' | 'timeout' | 'unread';
 
 	let step = $state<Step>('form');
 	let schema = $state('');
@@ -79,6 +79,8 @@
 			replace = false;
 			nameError = '';
 			error = '';
+			// A request the last close made stale never clears it.
+			busy = false;
 			generated = null;
 			failure = null;
 			executionId = '';
@@ -146,6 +148,8 @@
 		phase = 'queued';
 		failure = null;
 		error = '';
+		// A retry starts with no run: Cancel waits for this one's id.
+		executionId = '';
 		createdName = generated.object;
 		try {
 			const id = await startViewRun(ws, bindingId, defaultSchema, statement);
@@ -187,6 +191,12 @@
 			}
 		} catch (e) {
 			if (!current()) return;
+			if (executionId) {
+				// The run exists and ended, but what happened to it could not be read: that is
+				// not the run failing, and running it again could do it twice.
+				phase = 'unread';
+				return;
+			}
 			failure = {
 				code: (e as { code?: string }).code ?? 'internal',
 				error_native: apiErrorMessage(e)
@@ -274,6 +284,8 @@
 				<p class="text-[13px]" role="status">{m.saveview_cancelled()}</p>
 			{:else if phase === 'timeout'}
 				<p class="text-[13px]" role="status">{m.saveview_timeout()}</p>
+			{:else if phase === 'unread'}
+				<p class="text-[13px]" role="status">{m.saveview_unread()}</p>
 			{:else if failure}
 				<ErrorPanel error={failure} scope="statement" open />
 			{/if}
@@ -307,7 +319,9 @@
 					{/if}
 				{/if}
 			{:else if active}
-				<Button onclick={() => void cancel()}>{m.saveview_cancel_run()}</Button>
+				<Button disabled={!executionId} onclick={() => void cancel()}
+					>{m.saveview_cancel_run()}</Button
+				>
 			{:else}
 				{#if phase === 'failed' || phase === 'cancelled'}
 					<Button onclick={() => (step = 'review')}>{m.saveview_try_again()}</Button>

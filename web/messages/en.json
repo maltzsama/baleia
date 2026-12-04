@@ -3956,5 +3956,6 @@
 	"saveview_metadata_notice": "It appears in the data explorer after the next metadata sync.",
 	"saveview_open_history": "See this run in History",
 	"saveview_try_again": "Back to the SQL",
-	"saveview_no_query": "Place the cursor in a query, or select it, to save it as a view."
+	"saveview_no_query": "Place the cursor in a query, or select it, to save it as a view.",
+	"saveview_unread": "The run ended, but its outcome could not be read. Check it in History before trying again."
 }
