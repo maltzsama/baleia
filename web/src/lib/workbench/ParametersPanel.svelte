@@ -57,7 +57,7 @@
 </script>
 
 <section
-	class="shrink-0 border-t border-border bg-bg-toolbar px-3.5 py-2"
+	class="max-h-60 shrink-0 overflow-y-auto border-t border-border bg-bg-toolbar px-3.5 py-2"
 	aria-label={m.params_title()}
 	data-testid="parameters-panel"
 >
@@ -80,7 +80,7 @@
 						/>
 					</div>
 					<div class="min-w-48 flex-1">
-						{#if state.type === 'boolean'}
+						{#if state.type === 'boolean' && !state.sensitive}
 							<Select
 								ariaLabel={m.params_value_of({ name })}
 								bind:value={state.value}
