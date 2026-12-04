@@ -27,17 +27,23 @@
 	// Renaming the open conversation: Enter saves, Esc leaves it as it was.
 	let renaming = $state(false);
 	let renameValue = $state('');
+	// The title is for the conversation it was started on, whatever is open later.
+	let renamingId = '';
 	function startRename() {
 		const active = assistantStore.active;
 		if (!active) return;
 		renameValue = active.title;
+		renamingId = active.id;
 		renaming = true;
 	}
 	async function saveRename() {
-		const active = assistantStore.active;
-		if (!active || !renameValue.trim()) return;
-		if (await assistantStore.rename(active.id, renameValue)) renaming = false;
+		if (!renamingId || !renameValue.trim()) return;
+		if (await assistantStore.rename(renamingId, renameValue)) renaming = false;
 	}
+	// Opening or starting another conversation ends a rename.
+	$effect(() => {
+		if (assistantStore.active?.id !== renamingId) renaming = false;
+	});
 	function focusAndSelect(el: HTMLInputElement) {
 		el.focus();
 		el.select();
@@ -61,8 +67,19 @@
 		unseen = false;
 	}
 	let seenSize = 0;
+	let seenConversation = '';
 	$effect(() => {
+		const conversation = assistantStore.active?.id ?? '';
 		const size = assistantStore.messages.length * 1_000_000 + assistantStore.streamingText.length;
+		// Another conversation starts at its latest message, even with as many messages.
+		if (conversation !== seenConversation) {
+			seenConversation = conversation;
+			seenSize = size;
+			following = true;
+			unseen = false;
+			if (scroller) scroller.scrollTop = scroller.scrollHeight;
+			return;
+		}
 		if (size === seenSize) return;
 		seenSize = size;
 		if (following) {
@@ -70,12 +87,6 @@
 		} else {
 			unseen = true;
 		}
-	});
-	// Another conversation starts at its latest message.
-	$effect(() => {
-		void assistantStore.active?.id;
-		following = true;
-		unseen = false;
 	});
 
 	// Context the person chooses; nothing is added from the page by itself.
@@ -134,9 +145,14 @@
 	}
 	// The panel mounts when the user opens the assistant tab, so moving focus to
 	// the composer answers that action instead of surprising a page load (#637).
-	function focusComposer(el: HTMLTextAreaElement) {
-		el.focus();
-	}
+	let composer = $state<HTMLTextAreaElement>();
+	// Also when the assistant is already open: the header button and Mod-I ask again.
+	// Deferred, so a drawer that is opening does not take the focus back.
+	$effect(() => {
+		void assistantUi.focusRequest;
+		const timer = setTimeout(() => composer?.focus(), 0);
+		return () => clearTimeout(timer);
+	});
 	let lastWorkspace = '';
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 
@@ -480,7 +496,7 @@
 				rows="2"
 				placeholder={m.assistant_panel_ask_about_your_data()}
 				aria-label={m.assistant_panel_message_the_assistant()}
-				{@attach focusComposer}
+				bind:this={composer}
 				class="w-full resize-none rounded-md border border-border bg-bg-toolbar px-2 py-1.5 text-[12px] text-text-main outline-none focus:border-primary"
 			></textarea>
 			{#if assistantStore.error}

@@ -4091,7 +4091,7 @@
 	"assistant_context_remove": "Remove {label} from the context",
 	"assistant_context_summary": "What will be shared",
 	"assistant_context_loading": "Reading what would be shared…",
-	"assistant_context_notice": "Shared as data for this message only. Row values are never included.",
+	"assistant_context_notice": "Shared as data with this message and kept in the conversation. Row values are never included.",
 	"assistant_context_truncated": "Cut to fit",
 	"assistant_context_kind_table": "Table",
 	"assistant_context_kind_query": "Saved query",

@@ -4091,7 +4091,7 @@
 	"assistant_context_remove": "Remover {label} do contexto",
 	"assistant_context_summary": "O que será compartilhado",
 	"assistant_context_loading": "Lendo o que seria compartilhado…",
-	"assistant_context_notice": "Compartilhado como dado só nesta mensagem. Valores de linhas nunca são incluídos.",
+	"assistant_context_notice": "Compartilhado como dado com esta mensagem e mantido na conversa. Valores de linhas nunca são incluídos.",
 	"assistant_context_truncated": "Cortado para caber",
 	"assistant_context_kind_table": "Tabela",
 	"assistant_context_kind_query": "Query salva",

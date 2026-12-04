@@ -176,8 +176,14 @@ export class AssistantStore {
 				}
 				return false;
 			}
-			// The message carries them now: the next one starts without.
-			if (this.workspaceId === workspaceId) this.clearContext();
+			// The message carries them now: the next one starts without. Anything added
+			// while it was going out is the next message's.
+			if (this.workspaceId === workspaceId) {
+				this.context = this.context.filter(
+					(item) => !shared.some((sent) => sent.kind === item.kind && sent.id === item.id)
+				);
+				void this.refreshPreview();
+			}
 			return true;
 		} catch (error) {
 			if (this.active?.id === conversationId && this.openRun === openRun) {
@@ -193,10 +199,17 @@ export class AssistantStore {
 	async rename(id: string, title: string): Promise<boolean> {
 		const next = title.trim();
 		if (!next) return false;
-		const { data, error } = await client.PATCH('/assistant/conversations/{id}', {
-			params: { path: { id } },
-			body: { title: next }
-		});
+		let result;
+		try {
+			result = await client.PATCH('/assistant/conversations/{id}', {
+				params: { path: { id } },
+				body: { title: next }
+			});
+		} catch (e) {
+			this.error = apiErrorMessage(e, m.assistant_storesvelte_could_not_rename_the_conversation());
+			return false;
+		}
+		const { data, error } = result;
 		if (error || !data) {
 			this.error = apiErrorMessage(
 				error,

@@ -207,6 +207,49 @@ describe('assistant panel context, rename and SQL (#1271)', () => {
 		expect(assistantStore.active?.title).toBe('Weekly revenue');
 	});
 
+	it('ends a rename when another conversation opens, so the title never lands on it', async () => {
+		const bodies: string[] = [];
+		server.use(
+			http.patch('/assistant/conversations/{id}', async ({ request, response }) => {
+				bodies.push(((await request.json()) as { title: string }).title);
+				return response(200).json(CONVERSATION);
+			})
+		);
+		render(Panel);
+		await fireEvent.click(screen.getByRole('button', { name: 'Rename conversation' }));
+		expect(screen.getByRole('textbox', { name: 'Conversation name' })).toBeTruthy();
+
+		assistantStore.active = { ...CONVERSATION, id: '00000000-0000-0000-0000-0000000000f2' };
+		await waitFor(() =>
+			expect(screen.queryByRole('textbox', { name: 'Conversation name' })).toBeNull()
+		);
+		expect(bodies).toEqual([]);
+	});
+
+	it('focuses the composer again when the assistant is asked for while open', async () => {
+		render(Panel);
+		const composer = screen.getByRole('textbox', { name: /message/i });
+		(document.activeElement as HTMLElement | null)?.blur();
+		assistantUi.open(true);
+		await waitFor(() => expect(document.activeElement).toBe(composer));
+	});
+
+	it('says the targets could not be read instead of opening a tab without one', async () => {
+		server.use(
+			http.get('/workspaces/{id}/targets', () =>
+				HttpResponse.json({ code: 'internal_error', message: 'x' }, { status: 500 })
+			)
+		);
+		assistantStore.messages = [sqlAnswer];
+		const before = editor.tabs.length;
+		render(Panel);
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Open in workbench' }));
+		expect(await screen.findByText('Could not open the SQL in the workbench.')).toBeTruthy();
+		expect(editor.tabs).toHaveLength(before);
+		expect(nav.goto).not.toHaveBeenCalled();
+	});
+
 	const sqlAnswer = {
 		seq: 2,
 		role: 'assistant' as const,

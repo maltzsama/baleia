@@ -3,6 +3,7 @@
 // default or its only one; with several and no default the person picks.
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
+import { apiErrorMessage } from '$lib/api/errors';
 import { client } from '$lib/api/client';
 import type { components } from '$lib/api/schema';
 import { editor } from '$lib/stores/editor.svelte';
@@ -10,10 +11,12 @@ import { editor } from '$lib/stores/editor.svelte';
 export type SqlTarget = components['schemas']['WorkspaceTarget'];
 
 export async function loadSqlTargets(workspaceId: string): Promise<SqlTarget[]> {
-	const { data } = await client.GET('/workspaces/{id}/targets', {
+	const { data, error } = await client.GET('/workspaces/{id}/targets', {
 		params: { path: { id: workspaceId } }
 	});
-	return data ?? [];
+	// A failed lookup is not a workspace without targets.
+	if (error || !data) throw new Error(apiErrorMessage(error));
+	return data;
 }
 
 /** The target that needs no question, or null when the person has to choose. */

@@ -125,6 +125,35 @@ describe('assistant context', () => {
 		expect(bodies[1]).toEqual({ text: 'and now?' });
 	});
 
+	it('keeps an item added while the message was going out', async () => {
+		servePreview();
+		let release: () => void = () => {};
+		let requested = false;
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		server.use(
+			http.post('/assistant/conversations/{id}/messages', async ({ response }) => {
+				requested = true;
+				await gate;
+				return response(202).json({ seq: 1 });
+			})
+		);
+		const store = await storeIn(WS);
+		store.active = CONV;
+		vi.spyOn(
+			store as unknown as { ensureConnected: () => Promise<boolean> },
+			'ensureConnected'
+		).mockResolvedValue(true);
+		store.addContext(query(1));
+
+		const sending = store.send('why?');
+		await vi.waitFor(() => expect(requested).toBe(true));
+		store.addContext(query(2));
+		release();
+		await sending;
+
+		expect(store.context.map((item) => item.label)).toEqual(['Query 2']);
+	});
+
 	it('keeps the chosen items when the send fails', async () => {
 		servePreview();
 		server.use(
@@ -192,6 +221,16 @@ describe('assistant rename', () => {
 		expect(await store.rename(CONV.id, '  Weekly revenue ')).toBe(true);
 		expect(store.active?.title).toBe('Weekly revenue');
 		expect(store.conversations[0].title).toBe('Weekly revenue');
+	});
+
+	it('says so when the request cannot be made', async () => {
+		server.use(http.patch('/assistant/conversations/{id}', () => HttpResponse.error()));
+		const store = await storeIn(WS);
+		store.conversations = [CONV];
+		store.active = CONV;
+
+		expect(await store.rename(CONV.id, 'New name')).toBe(false);
+		expect(store.error).not.toBe('');
 	});
 
 	it('says so and keeps the name when the server refuses', async () => {

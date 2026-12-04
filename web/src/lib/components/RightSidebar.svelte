@@ -86,8 +86,7 @@
 			if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'i') {
 				if (isTextTarget(event.target) || !assistantStore.enabled) return;
 				event.preventDefault();
-				collapsed = false;
-				tab = 'assistant';
+				assistantUi.open(true);
 			}
 		};
 		window.addEventListener('keydown', onKey);

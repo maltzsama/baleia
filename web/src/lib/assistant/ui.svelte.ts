@@ -30,8 +30,9 @@ export class AssistantUi {
 
 	/** Opens the assistant where this page has it. */
 	open(inWorkbench: boolean) {
-		if (inWorkbench) this.focusRequest += 1;
-		else this.drawerOpen = true;
+		// Always asked, so an assistant that is already open takes the focus too.
+		this.focusRequest += 1;
+		if (!inWorkbench) this.drawerOpen = true;
 	}
 
 	/** Offers items while the caller is on screen; returns what takes them back. */
