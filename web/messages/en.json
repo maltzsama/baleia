@@ -3835,5 +3835,8 @@
 	"explore_suggest_none_match": "No suggestion matches.",
 	"explore_suggest_null": "NULL (no value)",
 	"explore_suggest_incomplete_one": "Only the first {count} value is shown; the field has more. Type any other value to add it.",
-	"explore_suggest_incomplete_other": "Only the first {count} values are shown; the field has more. Type any other value to add it."
+	"explore_suggest_incomplete_other": "Only the first {count} values are shown; the field has more. Type any other value to add it.",
+	"explore_suggest_cancel_failed": "The lookup could not be stopped on the engine and may still be running.",
+	"explore_suggest_cancel_retry": "Try to stop it again",
+	"explore_suggest_stopping": "Stopping the lookup…"
 }

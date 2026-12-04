@@ -99,9 +99,22 @@ export function parseEntry(kind: ValueKind, raw: string): Parsed {
 	}
 }
 
+const OFFSET = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d+)?([+-]\d{2}:?\d{2})$/;
+
+/** A timestamp with an offset, as the same instant in UTC (a link may carry one). */
+function toUtc(value: string): string {
+	const match = OFFSET.exec(value);
+	if (!match) return value;
+	const offset = match[3].includes(':') ? match[3] : `${match[3].slice(0, 3)}:${match[3].slice(3)}`;
+	const ms = Date.parse(`${match[1]}${offset}`);
+	if (Number.isNaN(ms)) return value;
+	return `${new Date(ms).toISOString().slice(0, 19)}${match[2] ?? ''}Z`;
+}
+
 /** What an input shows for a value that is in the query (a link, a suggestion). */
 export function entryText(kind: ValueKind, value: unknown): string {
 	if (value === null || value === undefined) return '';
+	if (kind === 'timestamptz' && typeof value === 'string') value = toUtc(value);
 	if ((kind === 'timestamp' || kind === 'timestamptz') && typeof value === 'string') {
 		// The input holds the wall time; the wire holds timestamptz with a Z.
 		return value

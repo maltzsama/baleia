@@ -68,7 +68,14 @@ export function wireValue(kind: ValueKind, value: unknown, column: ColumnMeta): 
 	}
 }
 
-export type Lookup = { done: Promise<Suggestions>; cancel: () => void };
+export type Lookup = {
+	done: Promise<Suggestions>;
+	/**
+	 * Stops the lookup, and the run on the engine. It rejects when the engine could
+	 * not be asked, and may be called again.
+	 */
+	cancel: () => Promise<void>;
+};
 
 /**
  * Starts a lookup of a dimension's values. The caller shows it as loading until
@@ -83,6 +90,10 @@ export function suggestValues(args: {
 	let cancelled = false;
 	let runId = '';
 	let poller: PollController<ExecutionStatus> | undefined;
+	// Settles once the run has been started or has failed to start: a cancel that
+	// comes in while it starts waits for the id it has to stop.
+	let startSettled!: () => void;
+	const started = new Promise<void>((resolve) => (startSettled = resolve));
 	const { workspaceId: ws, field } = args;
 	const kind = kindOf(field);
 
@@ -102,10 +113,8 @@ export function suggestValues(args: {
 		});
 		if (cancelled) throw new SuggestError('cancelled', 'cancelled');
 		runId = await startRun(ws, compiled.sql, { binding_id: args.bindingId });
-		if (cancelled) {
-			void cancelRun(ws, runId).catch(() => undefined);
-			throw new SuggestError('cancelled', 'cancelled');
-		}
+		// Cancelled while it started: cancel() stops the run now that it has an id.
+		if (cancelled) throw new SuggestError('cancelled', 'cancelled');
 		const id = runId;
 		poller = poll(() => runStatus(ws, id), { until: (status) => TERMINAL.has(status) });
 		const final = (await poller.done) as ExecutionStatus | 'timeout' | 'stopped';
@@ -138,12 +147,12 @@ export function suggestValues(args: {
 	}
 
 	return {
-		done: run(),
-		cancel() {
-			if (cancelled) return;
+		done: run().finally(startSettled),
+		async cancel() {
 			cancelled = true;
 			poller?.stop();
-			if (runId) void cancelRun(ws, runId).catch(() => undefined);
+			await started;
+			if (runId) await cancelRun(ws, runId);
 		}
 	};
 }

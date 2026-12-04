@@ -3835,5 +3835,8 @@
 	"explore_suggest_none_match": "Nenhuma sugestão corresponde.",
 	"explore_suggest_null": "NULL (sem valor)",
 	"explore_suggest_incomplete_one": "Só o primeiro {count} valor aparece; o campo tem mais. Digite qualquer outro valor para adicioná-lo.",
-	"explore_suggest_incomplete_other": "Só os primeiros {count} valores aparecem; o campo tem mais. Digite qualquer outro valor para adicioná-lo."
+	"explore_suggest_incomplete_other": "Só os primeiros {count} valores aparecem; o campo tem mais. Digite qualquer outro valor para adicioná-lo.",
+	"explore_suggest_cancel_failed": "Não foi possível parar a busca no motor; ela pode ainda estar rodando.",
+	"explore_suggest_cancel_retry": "Tentar parar de novo",
+	"explore_suggest_stopping": "Parando a busca…"
 }

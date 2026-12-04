@@ -144,7 +144,7 @@
 	}
 
 	// ── suggestions ─────────────────────────────────────────────────────────────
-	type Phase = 'idle' | 'loading' | 'ready' | 'failed' | 'cancelled';
+	type Phase = 'idle' | 'loading' | 'ready' | 'failed' | 'stopping' | 'cancelled' | 'cancel_failed';
 	let phase = $state<Phase>('idle');
 	let found = $state<Suggestions | null>(null);
 	let failure = $state<{ code: string } | null>(null);
@@ -156,12 +156,12 @@
 	// lookup never outlives what it was asked about; leaving stops a run in flight.
 	$effect(() => () => {
 		seq++;
-		lookup?.cancel();
+		void lookup?.cancel().catch(() => undefined);
 	});
 
 	async function suggest() {
 		if (!field || !bindingId) return;
-		lookup?.cancel();
+		void lookup?.cancel().catch(() => undefined);
 		const mine = ++seq;
 		phase = 'loading';
 		found = null;
@@ -184,12 +184,25 @@
 		}
 	}
 
-	function cancelLookup() {
+	// The run is stopped on the engine too. If that fails, the run may still be
+	// going, so the lookup is kept to try again instead of being reported stopped.
+	async function cancelLookup() {
 		if (phase !== 'loading') return;
 		seq++;
-		lookup?.cancel();
-		lookup = undefined;
-		phase = 'cancelled';
+		await stopLookup();
+	}
+
+	async function stopLookup() {
+		const handle = lookup;
+		if (!handle) return;
+		phase = 'stopping';
+		try {
+			await handle.cancel();
+			lookup = undefined;
+			phase = 'cancelled';
+		} catch {
+			phase = 'cancel_failed';
+		}
 	}
 
 	const shownSuggestions = $derived.by(() => {
@@ -224,7 +237,7 @@
 	{:else}
 		{#if list && values.length > 0}
 			<ul class="flex flex-wrap gap-1" aria-label={m.explore_value_chosen()}>
-				{#each values as value (valueKey(value))}
+				{#each values as value, index (`${index}:${valueKey(value)}`)}
 					{@const label = labelOf(value)}
 					<li
 						class="inline-flex items-center gap-1 rounded-full border border-border bg-bg-toolbar py-0.5 pr-1 pl-2 text-[11px]"
@@ -298,7 +311,14 @@
 				{/if}
 			</div>
 
-			{#if phase === 'cancelled'}
+			{#if phase === 'stopping'}
+				<p role="status" class="text-[11px] text-text-muted">{m.explore_suggest_stopping()}</p>
+			{:else if phase === 'cancel_failed'}
+				<p role="alert" class="flex items-center gap-1.5 text-[11px] text-danger">
+					{m.explore_suggest_cancel_failed()}
+					<Button size="sm" onclick={stopLookup}>{m.explore_suggest_cancel_retry()}</Button>
+				</p>
+			{:else if phase === 'cancelled'}
 				<p role="status" class="text-[11px] text-text-muted">{m.explore_suggest_cancelled()}</p>
 			{:else if phase === 'failed'}
 				<p role="alert" class="text-[11px] text-danger">

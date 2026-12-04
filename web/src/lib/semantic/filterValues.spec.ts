@@ -79,6 +79,12 @@ describe('entryText', () => {
 		expect(entryText('text', null)).toBe('');
 		expect(entryText('timestamptz', '2026-01-31T10:30:00Z')).toBe('2026-01-31T10:30');
 		expect(entryText('timestamp', '2026-01-31 10:30:15')).toBe('2026-01-31T10:30:15');
+		// A link may carry an offset: the input shows the same instant in UTC, which
+		// is what typing it back reads.
+		expect(entryText('timestamptz', '2026-01-31T10:30:00+02:00')).toBe('2026-01-31T08:30');
+		expect(entryText('timestamptz', '2026-01-31T10:30:15.250-0300')).toBe(
+			'2026-01-31T13:30:15.250'
+		);
 	});
 });
 

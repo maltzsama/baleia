@@ -21,11 +21,21 @@ type Serve = {
 	failure?: { code: string; message: string };
 	compiled?: (body: unknown) => void;
 	cancelled?: () => void;
+	/** The first this many cancel requests fail. */
+	cancelFailures?: number;
 	/** The run stays running until the test ends. */
 	hang?: boolean;
 };
 
-function serve({ values = ['a', 'b'], failure, compiled, cancelled, hang }: Serve = {}) {
+function serve({
+	values = ['a', 'b'],
+	failure,
+	compiled,
+	cancelled,
+	cancelFailures = 0,
+	hang
+}: Serve = {}) {
+	let cancelAsked = 0;
 	const ipc = tableToIPC(tableFromArrays({ status: values }), 'stream');
 	const body = new Uint8Array(ipc.byteLength);
 	body.set(ipc);
@@ -41,6 +51,9 @@ function serve({ values = ['a', 'b'], failure, compiled, cancelled, hang }: Serv
 			response(200).json(run(hang ? 'running' : failure ? 'failed' : 'finished'))
 		),
 		http.post('/workspaces/{id}/executions/{execution_id}/cancel', () => {
+			if (cancelAsked++ < cancelFailures) {
+				return HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 }) as never;
+			}
 			cancelled?.();
 			return HttpResponse.json(run('cancelled')) as never;
 		}),
@@ -116,6 +129,11 @@ describe('FilterValueEditor (#1272)', () => {
 			expect(screen.getByLabelText('Value').getAttribute('placeholder')).toBe('empty string');
 			await fireEvent.click(screen.getByRole('button', { name: 'Empty string' }));
 			expect((p as { onchange: ReturnType<typeof vi.fn> }).onchange).toHaveBeenCalledWith(['']);
+		});
+
+		it('renders a link that repeats a value without breaking', async () => {
+			render(FilterValueEditor, { props: props({ values: ['paid', 'paid'] }) });
+			expect(screen.getAllByRole('button', { name: 'Remove paid' })).toHaveLength(2);
 		});
 
 		it('shows each chip, with the empty string and removal by name', async () => {
@@ -292,6 +310,23 @@ describe('FilterValueEditor (#1272)', () => {
 			await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 			expect(await screen.findByText('Lookup cancelled. You can still type values.')).toBeTruthy();
 			await waitFor(() => expect(cancelled).toBe(1));
+		});
+
+		it('does not say a lookup was stopped when the engine could not be asked, and lets it try again', async () => {
+			let cancelled = 0;
+			serve({ hang: true, cancelFailures: 1, cancelled: () => cancelled++ });
+			render(FilterValueEditor, { props: props() });
+			await fireEvent.click(screen.getByRole('button', { name: 'Suggest values' }));
+			await screen.findByText('Looking up values…');
+			await new Promise((resolve) => setTimeout(resolve, 100));
+			await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+			const alert = await screen.findByRole('alert');
+			expect(alert.textContent).toContain('could not be stopped on the engine');
+			expect(screen.queryByText('Lookup cancelled. You can still type values.')).toBeNull();
+
+			await fireEvent.click(screen.getByRole('button', { name: 'Try to stop it again' }));
+			expect(await screen.findByText('Lookup cancelled. You can still type values.')).toBeTruthy();
+			expect(cancelled).toBe(1);
 		});
 
 		it('offers no lookup for a boolean, a measure or without an engine', async () => {
