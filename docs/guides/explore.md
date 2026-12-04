@@ -33,4 +33,12 @@ The question is kept in the URL (`/explore?q=…`), so the link reproduces it fo
 
 **Content → Metrics** lists metrics: named aggregations over one table, rendered for whichever engine you run on. These are the first version of metrics; models supersede them. The model editor can migrate them: each table they use becomes a model, each metric keeps its slug, and nothing is deleted.
 
+**Run preview** in the metric builder and on a metric's page runs the metric and shows the result, so a wrong column, filter or period shows up before you save. Nothing runs until you click.
+
+- **It is an ordinary run.** It uses your own access, follows the [workload rules](workload.md), can be cancelled while it is prepared, queued or running, and appears in **History**.
+- **It is limited.** It reads at most 100 rows. Without a grain you get one value; with a grain you get the first 100 periods as a table or a [chart](workbench.md#results), optionally between a start date and an end date (UTC, the end excluded).
+- **It says what it ran.** Each result shows the engine, the filters, the grain and the time range it used.
+- **It is not refreshed behind your back.** Changing the definition, the engine, the grain or the range marks the result **Out of date**; it keeps showing what ran until you run the preview again. A run still in flight when you edit finishes and is marked out of date too.
+- **It tells the cases apart.** A value (including `0`), `NULL`, no rows, a cancelled run and a failed query each look different, and integers and decimals keep every digit.
+
 Agents reach the same layer through the [MCP server](../mcp.md) (`list_models`, `describe_model`, `query_semantic`, `list_metrics`, `render_metric`).
