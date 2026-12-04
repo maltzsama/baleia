@@ -236,6 +236,30 @@ describe('editor store', () => {
 		expect(await editor.hydrate('u1', 'w2')).toBe(true);
 	});
 
+	it('keeps a tab opened before the drafts arrived and shows it', async () => {
+		vi.mocked(loadDrafts).mockResolvedValueOnce([
+			{
+				id: '1',
+				name: 'Draft',
+				sql: 'SELECT 9',
+				savedRef: null,
+				bindingId: 'b1',
+				schema: '',
+				readOnly: false,
+				savedSql: 'SELECT 9',
+				savedBindingId: '',
+				savedSchema: ''
+			}
+		]);
+		editor.addTab({ name: 'From the assistant', sql: 'SELECT 1' });
+
+		expect(await editor.hydrate('u1', 'w1')).toBe(true);
+		expect(editor.tabs.map((tab) => tab.name)).toEqual(['Draft', 'From the assistant']);
+		expect(editor.activeTab.sql).toBe('SELECT 1');
+		// Ids stay unique even when a draft used the one the opened tab had.
+		expect(new Set(editor.tabs.map((tab) => tab.id)).size).toBe(2);
+	});
+
 	it('hydrates the drafts of a user and workspace', async () => {
 		vi.mocked(loadDrafts).mockResolvedValueOnce([
 			{

@@ -401,7 +401,7 @@ function createEditorStore() {
 	 * Replaces the tabs with the user's drafts for a workspace, once. Coming back to
 	 * the workbench keeps the tabs in memory: they are newer than the saved drafts
 	 * and may include one another page just opened (#1271). It reports whether it
-	 * ran, so the caller restores runs only for tabs it loaded.
+	 * ran. A tab opened before the drafts arrived stays, after them.
 	 */
 	async function hydrate(userId: string, workspaceId: string): Promise<boolean> {
 		const key = `${userId}.${workspaceId}`;
@@ -409,9 +409,14 @@ function createEditorStore() {
 		hydratedKey = key;
 		const drafts = await loadDrafts(userId, workspaceId);
 		if (drafts.length === 0) return true;
+		// A tab opened before the drafts arrived (the assistant's SQL on a fresh load)
+		// stays, after the drafts, and is the one in front.
+		const opened = tabs.filter((tab) => tab.sql.trim() !== '' || tab.savedId || tab.executionId);
+		const kept = opened.map((tab) => ({ ...tab }));
 		tabs.splice(0, tabs.length, ...drafts.map(fromPersisted));
-		activeId = tabs[0].id;
 		counter = Math.max(counter, ...tabs.map((tab) => Number(tab.id) || 0));
+		for (const tab of kept) tabs.push({ ...tab, id: String(++counter) });
+		activeId = tabs[kept.length > 0 ? tabs.length - 1 : 0].id;
 		generation++;
 		return true;
 	}
