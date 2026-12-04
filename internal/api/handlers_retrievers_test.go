@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/maltzsama/baleia/internal/db"
@@ -33,6 +34,8 @@ func TestRetrieverActionsFollowWorkspaceRole(t *testing.T) {
 type fakeRetrieverQuerier struct {
 	db.Querier
 	created *db.CreateRetrieverParams
+	// tableExists makes the stored metadata list every destination table.
+	tableExists bool
 	// role is the caller's workspace role (#653); empty means admin.
 	// Retriever mutations need an editor (#613, #653).
 	role string
@@ -78,6 +81,13 @@ func (f *fakeRetrieverQuerier) ListRetrieverDestinations(context.Context, db.UUI
 		EngineName:        "trino",
 		EngineKind:        "trino",
 	}}, nil
+}
+
+func (f *fakeRetrieverQuerier) GetMetadataTableByName(context.Context, db.GetMetadataTableByNameParams) (db.UUID, error) {
+	if f.tableExists {
+		return db.UUID{Bytes: [16]byte{9}, Valid: true}, nil
+	}
+	return db.UUID{}, db.ErrNoRows
 }
 
 func (f *fakeRetrieverQuerier) LatestRetrieverRefresh(context.Context, db.UUID) (db.LatestRetrieverRefreshRow, error) {
@@ -253,5 +263,68 @@ func TestDeleteRetriever(t *testing.T) {
 	}
 	if _, ok := resp.(DeleteRetriever404JSONResponse); !ok {
 		t.Fatalf("missing retriever: want 404, got %T", resp)
+	}
+}
+
+// #1269: a destination table the metadata already lists is replaced by the
+// first refresh, so the server asks for a confirmation and checks it again here,
+// whatever the form showed.
+func TestCreateRetriever_ExistingTableNeedsConfirmation(t *testing.T) {
+	t.Parallel()
+	api := testAPI(handlerFields{dialects: dialect.NewRegistry(), queries: &fakeRetrieverQuerier{tableExists: true}})
+
+	resp, err := api.CreateRetriever(testContext(), retrieverRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := resp.(CreateRetriever422JSONResponse)
+	if !ok || got.Code != ErrorCodeDestinationTableExists {
+		t.Fatalf("without confirmation = %#v, want 422 destination_table_exists", resp)
+	}
+
+	confirmed := retrieverRequest()
+	yes := true
+	confirmed.Body.ConfirmReplace = &yes
+	resp, err = api.CreateRetriever(testContext(), confirmed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := resp.(CreateRetriever201JSONResponse); !ok {
+		t.Fatalf("confirmed = %T, want 201", resp)
+	}
+}
+
+func TestCreateRetriever_NewTableNeedsNoConfirmation(t *testing.T) {
+	t.Parallel()
+	api := testAPI(handlerFields{dialects: dialect.NewRegistry(), queries: &fakeRetrieverQuerier{}})
+	resp, err := api.CreateRetriever(testContext(), retrieverRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := resp.(CreateRetriever201JSONResponse); !ok {
+		t.Fatalf("new table = %T, want 201", resp)
+	}
+}
+
+func TestPreviewCron_NamesTheTimeZone(t *testing.T) {
+	t.Parallel()
+	api := testAPI(handlerFields{dialects: dialect.NewRegistry()})
+	for expr, zone := range map[string]string{
+		"0 3 * * *":                           "UTC",
+		"CRON_TZ=America/Sao_Paulo 0 3 * * *": "America/Sao_Paulo",
+	} {
+		resp, err := api.PreviewCron(testContext(), PreviewCronRequestObject{Body: &CronPreviewRequest{Expression: expr}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, ok := resp.(PreviewCron200JSONResponse)
+		if !ok || !got.Valid || got.TimeZone != zone {
+			t.Errorf("%q = %#v, want zone %s", expr, resp, zone)
+		}
+	}
+	resp, _ := api.PreviewCron(testContext(), PreviewCronRequestObject{Body: &CronPreviewRequest{Expression: "CRON_TZ=Mars/Olympus 0 3 * * *"}})
+	got, ok := resp.(PreviewCron200JSONResponse)
+	if !ok || got.Valid || got.Error == nil || !strings.Contains(*got.Error, "unknown time zone") {
+		t.Errorf("unknown zone = %#v", resp)
 	}
 }

@@ -78,6 +78,7 @@ func (h *QueryHandlers) CreateRetriever(ctx context.Context, request CreateRetri
 	if request.Body.RefreshType != nil {
 		draft.RefreshType = string(*request.Body.RefreshType)
 	}
+	draft.ConfirmReplace = request.Body.ConfirmReplace != nil && *request.Body.ConfirmReplace
 	retriever, err := h.retrievers.Create(ctx, workspaceIDFromRequest(request.Id), uid, draft)
 	if code, msg, ok := retrieverRejection(err); ok {
 		h.audited(ctx, ev.Failed(audit.ReasonValidation))
@@ -150,6 +151,7 @@ func (h *QueryHandlers) UpdateRetriever(ctx context.Context, request UpdateRetri
 	if b.DestBindingId != nil {
 		change.DestBindingID = &db.UUID{Bytes: *b.DestBindingId, Valid: true}
 	}
+	change.ConfirmReplace = b.ConfirmReplace != nil && *b.ConfirmReplace
 	if b.RefreshType != nil {
 		v := string(*b.RefreshType)
 		change.RefreshType = &v
@@ -324,9 +326,9 @@ func (h *QueryHandlers) PreviewCron(ctx context.Context, request PreviewCronRequ
 	p := schedule.Next5(request.Body.Expression)
 	if !p.Valid {
 		msg := p.Error
-		return PreviewCron200JSONResponse{Valid: false, Error: &msg, Next: []time.Time{}, MinIntervalOk: false}, nil
+		return PreviewCron200JSONResponse{Valid: false, Error: &msg, Next: []time.Time{}, MinIntervalOk: false, TimeZone: p.TimeZone}, nil
 	}
-	return PreviewCron200JSONResponse{Valid: true, Next: p.Next, MinIntervalOk: p.MinIntervalOK}, nil
+	return PreviewCron200JSONResponse{Valid: true, Next: p.Next, MinIntervalOk: p.MinIntervalOK, TimeZone: p.TimeZone}, nil
 }
 
 // retrieverRejection maps a rejected retriever write to its 422 code and
@@ -340,6 +342,8 @@ func retrieverRejection(err error) (code ErrorCode, msg string, ok bool) {
 		return ErrorCodeNotSupported, err.Error(), true
 	case errors.Is(err, retrievers.ErrDestinationNotEligible):
 		return ErrorCodeDestinationNotEligible, err.Error(), true
+	case errors.Is(err, retrievers.ErrDestinationTableExists):
+		return ErrorCodeDestinationTableExists, err.Error(), true
 	}
 	return "", "", false
 }

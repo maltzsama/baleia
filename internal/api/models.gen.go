@@ -652,6 +652,7 @@ const (
 	ErrorCodeDataPoliciesUnsupported   ErrorCode = "data_policies_unsupported"
 	ErrorCodeDataPolicyInvalid         ErrorCode = "data_policy_invalid"
 	ErrorCodeDestinationNotEligible    ErrorCode = "destination_not_eligible"
+	ErrorCodeDestinationTableExists    ErrorCode = "destination_table_exists"
 	ErrorCodeDropFailed                ErrorCode = "drop_failed"
 	ErrorCodeEncryptionFailed          ErrorCode = "encryption_failed"
 	ErrorCodeEncryptionUnavailable     ErrorCode = "encryption_unavailable"
@@ -2881,6 +2882,9 @@ type CreateMigrationRequestSourceType string
 
 // CreateRetrieverRequest defines model for CreateRetrieverRequest.
 type CreateRetrieverRequest struct {
+	// ConfirmReplace Confirms that the first refresh replaces the destination table when the catalog's stored metadata already lists it. Without it the request is refused with destination_table_exists. The check reads the last metadata sync, so a table created since is replaced all the same.
+	ConfirmReplace *bool `json:"confirm_replace,omitempty"`
+
 	// CronSchedule Standard five-field cron: minute hour day-of-month month day-of-week (UTC), optionally prefixed with CRON_TZ=<IANA>. The minimum interval is 5 minutes.
 	CronSchedule string `json:"cron_schedule"`
 
@@ -3016,7 +3020,10 @@ type CronPreviewResult struct {
 	Error         *string     `json:"error"`
 	MinIntervalOk bool        `json:"min_interval_ok"`
 	Next          []time.Time `json:"next"`
-	Valid         bool        `json:"valid"`
+
+	// TimeZone IANA zone the five fields are read in: the CRON_TZ prefix, UTC without one. The runs in next are instants, so a client shows them in this zone and in its own.
+	TimeZone string `json:"time_zone"`
+	Valid    bool   `json:"valid"`
 }
 
 // DataPolicy defines model for DataPolicy.
@@ -6191,6 +6198,9 @@ type UpdateProfileRequest struct {
 
 // UpdateRetrieverRequest defines model for UpdateRetrieverRequest.
 type UpdateRetrieverRequest struct {
+	// ConfirmReplace Needed when the destination binding, namespace or table changes to one the catalog's stored metadata already lists (destination_table_exists otherwise).
+	ConfirmReplace *bool `json:"confirm_replace,omitempty"`
+
 	// CronSchedule Standard five-field cron, optionally prefixed with CRON_TZ=<IANA>. The minimum interval is 5 minutes.
 	CronSchedule  *string                            `json:"cron_schedule,omitempty"`
 	DefinitionSql *string                            `json:"definition_sql,omitempty"`

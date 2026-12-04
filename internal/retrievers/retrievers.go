@@ -45,6 +45,9 @@ type Destinations interface {
 	GetBinding(ctx context.Context, id db.UUID) (db.CatalogBinding, error)
 	GetCatalogByID(ctx context.Context, id db.UUID) (db.Catalog, error)
 	GetEngineByID(ctx context.Context, id db.UUID) (db.Engine, error)
+	// GetMetadataTableByName finds a live table of the stored metadata by its
+	// natural key; db.ErrNoRows when there is none.
+	GetMetadataTableByName(ctx context.Context, arg db.GetMetadataTableByNameParams) (db.UUID, error)
 }
 
 // Store is every read and write the service needs.
@@ -72,6 +75,9 @@ var (
 	// ErrDestinationNotEligible: the destination is not an active Iceberg
 	// binding on a federated engine that the workspace may write to.
 	ErrDestinationNotEligible = errors.New("the destination must be an active Iceberg binding, granted to the workspace, on a federated engine")
+	// ErrDestinationTableExists: the destination table is already listed in the
+	// catalog's metadata and the request did not confirm replacing it.
+	ErrDestinationTableExists = errors.New("the destination table already exists: the first refresh replaces it, so confirm that to continue")
 	// ErrBindingNotFound: the destination binding is gone.
 	ErrBindingNotFound = errors.New("retrievers: binding not found")
 	// ErrEngineUnavailable: the destination engine cannot be reached.
@@ -133,6 +139,9 @@ type Draft struct {
 	CronSchedule  string
 	// RefreshType defaults to FullRefresh.
 	RefreshType string
+	// ConfirmReplace accepts that the first refresh replaces a destination
+	// table the metadata already lists (#1269).
+	ConfirmReplace bool
 }
 
 // Create validates and stores a retriever created by createdBy, scheduled
@@ -164,6 +173,11 @@ func (s *Service) Create(ctx context.Context, ws, createdBy db.UUID, in Draft) (
 	if err != nil {
 		return db.Retriever{}, invalid(err)
 	}
+	if !in.ConfirmReplace {
+		if err := s.requireNewTable(ctx, dest, in.DestNamespace, in.DestTable); err != nil {
+			return db.Retriever{}, err
+		}
+	}
 	return s.store.CreateRetriever(ctx, db.CreateRetrieverParams{
 		WorkspaceID:   ws,
 		CreatedBy:     createdBy,
@@ -189,6 +203,9 @@ type Change struct {
 	CronSchedule  *string
 	RefreshType   *string
 	Status        *string
+	// ConfirmReplace is needed when the destination moves to a table the
+	// metadata already lists.
+	ConfirmReplace bool
 }
 
 // Update applies change to a retriever of the workspace. An edit with a
@@ -241,6 +258,15 @@ func (s *Service) Update(ctx context.Context, ws, id db.UUID, change Change) (db
 	if err != nil {
 		return db.Retriever{}, invalid(err)
 	}
+	// Only a changed destination is a new table to replace: the retriever's own
+	// table, written by its earlier refreshes, is expected to be there.
+	moved := next.DestBindingID != current.DestBindingID ||
+		next.DestNamespace != current.DestNamespace || next.DestTable != current.DestTable
+	if moved && !change.ConfirmReplace {
+		if err := s.requireNewTable(ctx, dest, next.DestNamespace, next.DestTable); err != nil {
+			return db.Retriever{}, err
+		}
+	}
 	if next.Status == "error" {
 		next.Status = "active"
 	}
@@ -259,6 +285,22 @@ func (s *Service) Update(ctx context.Context, ws, id db.UUID, change Change) (db
 		ErrorCode:     nil,
 		NextRefreshAt: db.Timestamptz{Time: sched.Next(time.Now().In(loc)), Valid: true},
 	})
+}
+
+// requireNewTable refuses a destination the catalog's stored metadata already
+// lists as a live table: a refresh replaces it. The metadata is the last sync,
+// so this is a guard against the common mistake, not a lock.
+func (s *Service) requireNewTable(ctx context.Context, dest db.ListRetrieverDestinationsRow, namespace, table string) error {
+	_, err := s.store.GetMetadataTableByName(ctx, db.GetMetadataTableByNameParams{
+		CatalogID: dest.CatalogID, Namespace: []string{namespace}, Name: table,
+	})
+	switch {
+	case errors.Is(err, db.ErrNoRows):
+		return nil
+	case err != nil:
+		return err
+	}
+	return ErrDestinationTableExists
 }
 
 // Delete removes a retriever of the workspace.

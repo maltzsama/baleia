@@ -4014,5 +4014,6 @@
 	"content_select_all_note_one": "Select all picks the {count} query shown.",
 	"content_select_all_note_other": "Select all picks the {count} queries shown.",
 	"content_select_all_note_hidden_one": "Select all picks only the {count} query shown; other queries in this space, in other folders or filtered out, are not included.",
-	"content_select_all_note_hidden_other": "Select all picks only the {count} queries shown; other queries in this space, in other folders or filtered out, are not included."
+	"content_select_all_note_hidden_other": "Select all picks only the {count} queries shown; other queries in this space, in other folders or filtered out, are not included.",
+	"error_destination_table_exists": "The destination table already exists."
 }

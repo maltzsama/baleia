@@ -16,6 +16,15 @@ func newID() db.UUID { return db.UUID{Bytes: uuid.New(), Valid: true} }
 type fakeStore struct {
 	retrievers map[[16]byte]db.Retriever
 	dests      []db.ListRetrieverDestinationsRow
+	// tables are the live tables of the stored metadata, as "namespace.name".
+	tables map[string]bool
+}
+
+func (f *fakeStore) GetMetadataTableByName(_ context.Context, arg db.GetMetadataTableByNameParams) (db.UUID, error) {
+	if f.tables[arg.Namespace[0]+"."+arg.Name] {
+		return newID(), nil
+	}
+	return db.UUID{}, db.ErrNoRows
 }
 
 func (f *fakeStore) ListRetrieversByWorkspace(context.Context, db.UUID) ([]db.Retriever, error) {
@@ -223,5 +232,43 @@ func TestValidateDefinition_AnyWhitespaceAfterTheKeyword(t *testing.T) {
 		if err := f.s.ValidateDefinition(def); err == nil {
 			t.Errorf("ValidateDefinition(%q) accepted", def)
 		}
+	}
+}
+
+// #1269: a destination the metadata already lists needs a confirmation; the
+// retriever's own table, edited without moving it, does not.
+func TestExistingDestinationTable(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := setup(t)
+	f.st.tables = map[string]bool{"mart.daily": true, "mart.other": true}
+
+	if _, err := f.s.Create(ctx, f.ws, newID(), f.draft()); !errors.Is(err, ErrDestinationTableExists) {
+		t.Fatalf("create over an existing table = %v, want ErrDestinationTableExists", err)
+	}
+	d := f.draft()
+	d.ConfirmReplace = true
+	r, err := f.s.Create(ctx, f.ws, newID(), d)
+	if err != nil {
+		t.Fatalf("confirmed create = %v", err)
+	}
+
+	// Its own table, unchanged: no new question.
+	name := "renamed"
+	if _, err := f.s.Update(ctx, f.ws, r.ID, Change{Name: &name}); err != nil {
+		t.Fatalf("rename = %v", err)
+	}
+	// Moved to another listed table: asked, and the confirmation answers it.
+	other := "other"
+	if _, err := f.s.Update(ctx, f.ws, r.ID, Change{DestTable: &other}); !errors.Is(err, ErrDestinationTableExists) {
+		t.Fatalf("move over a listed table = %v, want ErrDestinationTableExists", err)
+	}
+	if _, err := f.s.Update(ctx, f.ws, r.ID, Change{DestTable: &other, ConfirmReplace: true}); err != nil {
+		t.Fatalf("confirmed move = %v", err)
+	}
+	// A table the metadata does not list is never asked about.
+	fresh := "brand_new"
+	if _, err := f.s.Update(ctx, f.ws, r.ID, Change{DestTable: &fresh}); err != nil {
+		t.Fatalf("move to a new table = %v", err)
 	}
 }

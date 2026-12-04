@@ -4014,5 +4014,6 @@
 	"content_select_all_note_one": "Selecionar tudo escolhe a {count} query exibida.",
 	"content_select_all_note_other": "Selecionar tudo escolhe as {count} queries exibidas.",
 	"content_select_all_note_hidden_one": "Selecionar tudo escolhe só a {count} query exibida; as outras queries deste espaço, em outras pastas ou filtradas, não entram.",
-	"content_select_all_note_hidden_other": "Selecionar tudo escolhe só as {count} queries exibidas; as outras queries deste espaço, em outras pastas ou filtradas, não entram."
+	"content_select_all_note_hidden_other": "Selecionar tudo escolhe só as {count} queries exibidas; as outras queries deste espaço, em outras pastas ou filtradas, não entram.",
+	"error_destination_table_exists": "A tabela de destino já existe."
 }
