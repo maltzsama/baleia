@@ -1,13 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { makeDataPolicy } from '../../test/factories';
 import {
-	combinedFilter,
 	combineWrites,
-	effectsFor,
 	groupByTable,
 	maskExpression,
 	matchMaskTemplate,
-	policyApplies,
 	subjectFromKey,
 	subjectKey
 } from './policies';
@@ -33,20 +30,6 @@ describe('subject keys', () => {
 		expect(subjectFromKey('')).toBeNull();
 		expect(subjectFromKey('user:')).toBeNull();
 		expect(subjectFromKey('role:x')).toBeNull();
-	});
-});
-
-describe('policyApplies', () => {
-	it('matches a named subject, or a team the user belongs to', () => {
-		const policy = makeDataPolicy({ subjects: [{ team }] });
-		expect(policyApplies(policy, new Set([`user:${ana}`]))).toBe(false);
-		expect(policyApplies(policy, new Set([`user:${ana}`, `team:${team}`]))).toBe(true);
-	});
-
-	it('matches everyone except the exceptions, through a team too', () => {
-		const policy = makeDataPolicy({ subjects: [{ everyone: true, except: [{ team }] }] });
-		expect(policyApplies(policy, new Set([`user:${bo}`]))).toBe(true);
-		expect(policyApplies(policy, new Set([`user:${ana}`, `team:${team}`]))).toBe(false);
 	});
 });
 
@@ -159,71 +142,5 @@ describe('matchMaskTemplate', () => {
 		).toBeNull();
 		expect(matchMaskTemplate('null_value', 'c', 'CAST(NULL AS varchar) ')).toBeNull();
 		expect(matchMaskTemplate('constant', 'c', 'CAST(NULL AS VARCHAR)')).toBeNull();
-	});
-});
-
-describe('effectsFor', () => {
-	const refs = new Set([`user:${ana}`]);
-
-	it('is default-deny once a table has a row filter', () => {
-		const [effect] = effectsFor([makeDataPolicy({ subjects: [{ user: bo }] })], refs);
-		expect(effect.noRows).toBe(true);
-		expect(effect.permissive).toEqual([]);
-	});
-
-	it('combines permissive and restrictive filters that match', () => {
-		const [effect] = effectsFor(
-			[
-				makeDataPolicy({ id: 'p', subjects: [{ user: ana }] }),
-				makeDataPolicy({ id: 'r', mode: 'restrictive', subjects: [{ everyone: true }] }),
-				makeDataPolicy({ id: 'off', state: 'disabled', subjects: [{ user: ana }] })
-			],
-			refs
-		);
-		expect(effect.noRows).toBe(false);
-		expect(effect.permissive.map((p) => p.id)).toEqual(['p']);
-		expect(effect.restrictive.map((p) => p.id)).toEqual(['r']);
-	});
-
-	it('applies the highest-priority matching mask of a column', () => {
-		const mask = (id: string, priority: number) =>
-			makeDataPolicy({
-				id,
-				kind: 'column_mask',
-				column: 'email',
-				priority,
-				subjects: [{ everyone: true }]
-			});
-		const [effect] = effectsFor([mask('low', 1), mask('high', 9)], refs);
-		expect(effect.filtered).toBe(false);
-		expect(effect.masks[0].applied.id).toBe('high');
-		expect(effect.masks[0].shadowed.map((p) => p.id)).toEqual(['low']);
-	});
-
-	it('leaves out tables where nothing applies', () => {
-		const masked = makeDataPolicy({
-			kind: 'column_mask',
-			column: 'email',
-			subjects: [{ user: bo }]
-		});
-		expect(effectsFor([masked], refs)).toEqual([]);
-	});
-});
-
-describe('combinedFilter', () => {
-	const p = (expression: string) => makeDataPolicy({ expression });
-
-	it('narrows the whole permissive union with each restrictive filter', () => {
-		expect(
-			combinedFilter({ permissive: [p('a = 1'), p('b = 2')], restrictive: [p('c = 3')] })
-		).toBe('((a = 1) OR (b = 2)) AND (c = 3)');
-	});
-
-	it('keeps a single filter as it was', () => {
-		expect(combinedFilter({ permissive: [p('a = 1')], restrictive: [] })).toBe('(a = 1)');
-		expect(combinedFilter({ permissive: [p('a = 1')], restrictive: [p('c = 3')] })).toBe(
-			'(a = 1) AND (c = 3)'
-		);
-		expect(combinedFilter({ permissive: [], restrictive: [p('c = 3')] })).toBe('(c = 3)');
 	});
 });

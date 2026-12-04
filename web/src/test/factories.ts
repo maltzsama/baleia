@@ -39,6 +39,7 @@ type MaintenancePlan = components['schemas']['MaintenancePlan'];
 type TableMaintenance = components['schemas']['TableMaintenance'];
 type DataPolicy = components['schemas']['DataPolicy'];
 type DataPolicyRevision = components['schemas']['DataPolicyRevision'];
+type DataPolicyPreview = components['schemas']['DataPolicyPreview'];
 type DataPolicyPublished = components['schemas']['DataPolicyPublished'];
 type DataPolicyChanges = components['schemas']['DataPolicyChanges'];
 type DataPolicyChange = components['schemas']['DataPolicyChange'];
@@ -809,6 +810,19 @@ export function makeDataPolicy(overrides: Partial<DataPolicy> = {}): DataPolicy 
 		created_at: '2026-01-01T00:00:00Z',
 		updated_at: '2026-01-01T00:00:00Z',
 		allowed_actions: ['update', 'delete'],
+		...overrides
+	};
+}
+
+export function makeDataPolicyPreview(
+	overrides: Partial<DataPolicyPreview> = {}
+): DataPolicyPreview {
+	return {
+		identity: { teams: [], assumed_groups: [], missing: ['groups'] },
+		referenced_groups: [],
+		draft: { tables: [], excluded: [] },
+		published: null,
+		published_revision_id: null,
 		...overrides
 	};
 }

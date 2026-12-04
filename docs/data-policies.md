@@ -148,11 +148,23 @@ to whoever can create connections:
   - Mask templates (null, constant, partial, `sha256`) only fill in the
     expression. An unsalted `sha256` of low-cardinality values can be
     reversed.
-- **By subject** shows what is filtered and masked for one user, team,
-  identity-provider group, service account or everyone.
-  - It reads the saved, enabled policies of the catalogs you manage.
-  - For a user, it includes their teams. Policies on the user's identity-provider
-    groups are not included: choose the group to see them.
+- **By subject** previews what is filtered and masked for one user, team,
+  identity-provider group, service account or everyone, per catalog you manage
+  ([ADR 0031](adr/0031-data-policy-preview.md)).
+  - It shows the **draft** (what publishing now would put in force) beside what is
+    **published**, and says whether they differ. Enabled policies a publish would
+    leave out because they are not valid are listed as left out.
+  - It is computed from the policies alone, the way the engine applies them
+    (permissive filters OR-ed, restrictive ones AND-ed, default deny, the highest
+    priority mask): the same cases run against the real Rego in CI. **It reads no
+    data**: no rows, counts or values, and nothing runs as the subject. Managing a
+    policy does not give access to the data it protects, so there is no data preview.
+  - For a user, it includes their teams. Their identity-provider groups are not
+    read, so none is assumed; tick the groups the policies name to see the result
+    "as if" they were members.
+  - Each preview is recorded in the audit trail as `data_policy.preview`, with the
+    subject and the assumed groups.
+  - The API is `POST /catalogs/{id}/data-policies/preview`.
 - **Revisions** (global admins) lists published revisions with who made them
   (re-issues and subject updates are made by Baleia itself), their lease, and
   each engine's health and active revision.

@@ -315,6 +315,9 @@ type ServerInterface interface {
 	// SECURITY DEFINER views over the catalog's policied tables, and whose policies they apply
 	// (GET /catalogs/{id}/data-policies/definer-views)
 	ListCatalogDefinerViews(w http.ResponseWriter, r *http.Request, id PathId)
+	// What the catalog's policies do for one subject, draft and published (owner of its connection or an admin)
+	// (POST /catalogs/{id}/data-policies/preview)
+	PreviewCatalogDataPolicies(w http.ResponseWriter, r *http.Request, id PathId)
 	// Publish the catalog's current policies in a new signed revision
 	// (POST /catalogs/{id}/data-policies/publish)
 	PublishCatalogDataPolicies(w http.ResponseWriter, r *http.Request, id PathId)
@@ -1509,6 +1512,12 @@ func (_ Unimplemented) GetCatalogDataPolicyChanges(w http.ResponseWriter, r *htt
 // SECURITY DEFINER views over the catalog's policied tables, and whose policies they apply
 // (GET /catalogs/{id}/data-policies/definer-views)
 func (_ Unimplemented) ListCatalogDefinerViews(w http.ResponseWriter, r *http.Request, id PathId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// What the catalog's policies do for one subject, draft and published (owner of its connection or an admin)
+// (POST /catalogs/{id}/data-policies/preview)
+func (_ Unimplemented) PreviewCatalogDataPolicies(w http.ResponseWriter, r *http.Request, id PathId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -6178,6 +6187,39 @@ func (siw *ServerInterfaceWrapper) ListCatalogDefinerViews(w http.ResponseWriter
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListCatalogDefinerViews(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PreviewCatalogDataPolicies operation middleware
+func (siw *ServerInterfaceWrapper) PreviewCatalogDataPolicies(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewCatalogDataPolicies(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -14936,6 +14978,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/catalogs/{id}/data-policies/definer-views", wrapper.ListCatalogDefinerViews)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/catalogs/{id}/data-policies/preview", wrapper.PreviewCatalogDataPolicies)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/catalogs/{id}/data-policies/publish", wrapper.PublishCatalogDataPolicies)
 	})
 	r.Group(func(r chi.Router) {
@@ -19854,6 +19899,71 @@ type ListCatalogDefinerViews503JSONResponse struct{ ServiceUnavailableJSONRespon
 func (response ListCatalogDefinerViews503JSONResponse) VisitListCatalogDefinerViewsResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(503)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewCatalogDataPoliciesRequestObject struct {
+	Id   PathId `json:"id"`
+	Body *PreviewCatalogDataPoliciesJSONRequestBody
+}
+
+type PreviewCatalogDataPoliciesResponseObject interface {
+	VisitPreviewCatalogDataPoliciesResponse(w http.ResponseWriter) error
+}
+
+type PreviewCatalogDataPolicies200JSONResponse DataPolicyPreview
+
+func (response PreviewCatalogDataPolicies200JSONResponse) VisitPreviewCatalogDataPoliciesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewCatalogDataPolicies401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response PreviewCatalogDataPolicies401JSONResponse) VisitPreviewCatalogDataPoliciesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewCatalogDataPolicies403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response PreviewCatalogDataPolicies403JSONResponse) VisitPreviewCatalogDataPoliciesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewCatalogDataPolicies404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response PreviewCatalogDataPolicies404JSONResponse) VisitPreviewCatalogDataPoliciesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewCatalogDataPolicies409JSONResponse struct{ ConflictJSONResponse }
+
+func (response PreviewCatalogDataPolicies409JSONResponse) VisitPreviewCatalogDataPoliciesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewCatalogDataPolicies422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response PreviewCatalogDataPolicies422JSONResponse) VisitPreviewCatalogDataPoliciesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -29207,6 +29317,9 @@ type StrictServerInterface interface {
 	// SECURITY DEFINER views over the catalog's policied tables, and whose policies they apply
 	// (GET /catalogs/{id}/data-policies/definer-views)
 	ListCatalogDefinerViews(ctx context.Context, request ListCatalogDefinerViewsRequestObject) (ListCatalogDefinerViewsResponseObject, error)
+	// What the catalog's policies do for one subject, draft and published (owner of its connection or an admin)
+	// (POST /catalogs/{id}/data-policies/preview)
+	PreviewCatalogDataPolicies(ctx context.Context, request PreviewCatalogDataPoliciesRequestObject) (PreviewCatalogDataPoliciesResponseObject, error)
 	// Publish the catalog's current policies in a new signed revision
 	// (POST /catalogs/{id}/data-policies/publish)
 	PublishCatalogDataPolicies(ctx context.Context, request PublishCatalogDataPoliciesRequestObject) (PublishCatalogDataPoliciesResponseObject, error)
@@ -32588,6 +32701,39 @@ func (sh *strictHandler) ListCatalogDefinerViews(w http.ResponseWriter, r *http.
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListCatalogDefinerViewsResponseObject); ok {
 		if err := validResponse.VisitListCatalogDefinerViewsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PreviewCatalogDataPolicies operation middleware
+func (sh *strictHandler) PreviewCatalogDataPolicies(w http.ResponseWriter, r *http.Request, id PathId) {
+	var request PreviewCatalogDataPoliciesRequestObject
+
+	request.Id = id
+
+	var body PreviewCatalogDataPoliciesJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PreviewCatalogDataPolicies(ctx, request.(PreviewCatalogDataPoliciesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewCatalogDataPolicies")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreviewCatalogDataPoliciesResponseObject); ok {
+		if err := validResponse.VisitPreviewCatalogDataPoliciesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

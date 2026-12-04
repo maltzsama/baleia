@@ -493,6 +493,19 @@ const (
 	DataPolicyModeRestrictive DataPolicyMode = "restrictive"
 )
 
+// Defines values for DataPolicyPreviewMissing.
+const (
+	DataPolicyPreviewMissingGroups DataPolicyPreviewMissing = "groups"
+	DataPolicyPreviewMissingTeams  DataPolicyPreviewMissing = "teams"
+)
+
+// Defines values for DataPolicyPreviewRows.
+const (
+	DataPolicyPreviewRowsFiltered   DataPolicyPreviewRows = "filtered"
+	DataPolicyPreviewRowsNone       DataPolicyPreviewRows = "none"
+	DataPolicyPreviewRowsUnfiltered DataPolicyPreviewRows = "unfiltered"
+)
+
 // Defines values for DataPolicyProblemCode.
 const (
 	DataPolicyProblemCatalogNameConflict DataPolicyProblemCode = "catalog_name_conflict"
@@ -3136,6 +3149,84 @@ type DataPolicyKind string
 
 // DataPolicyMode defines model for DataPolicyMode.
 type DataPolicyMode string
+
+// DataPolicyPreview defines model for DataPolicyPreview.
+type DataPolicyPreview struct {
+	Draft    DataPolicyPreviewEffect   `json:"draft"`
+	Identity DataPolicyPreviewIdentity `json:"identity"`
+
+	// Published Null while nothing is published for this catalog
+	Published           *DataPolicyPreviewEffect `json:"published"`
+	PublishedRevisionId *openapi_types.UUID      `json:"published_revision_id"`
+
+	// ReferencedGroups Groups the draft or published policies name
+	ReferencedGroups []string `json:"referenced_groups"`
+}
+
+// DataPolicyPreviewEffect defines model for DataPolicyPreviewEffect.
+type DataPolicyPreviewEffect struct {
+	// Excluded Enabled policies a publish leaves out because they are not valid; empty for the published side
+	Excluded []string `json:"excluded"`
+
+	// Tables Only tables where something applies or that are filtered
+	Tables []DataPolicyPreviewTable `json:"tables"`
+}
+
+// DataPolicyPreviewIdentity defines model for DataPolicyPreviewIdentity.
+type DataPolicyPreviewIdentity struct {
+	AssumedGroups []string                   `json:"assumed_groups"`
+	Missing       []DataPolicyPreviewMissing `json:"missing"`
+
+	// Teams The teams of a user subject, read from Baleia; the team itself for a team subject
+	Teams []openapi_types.UUID `json:"teams"`
+}
+
+// DataPolicyPreviewMask defines model for DataPolicyPreviewMask.
+type DataPolicyPreviewMask struct {
+	Column string `json:"column"`
+
+	// Conflict Several masks match at the highest priority: the engine cannot choose and a publish is refused. expression is empty; policy and shadowed name the tied masks
+	Conflict bool `json:"conflict"`
+
+	// Expression The compiled mask expression the engine applies
+	Expression string `json:"expression"`
+
+	// Policy The policy that wins
+	Policy string `json:"policy"`
+
+	// Shadowed Other matching masks a higher priority hides
+	Shadowed []string `json:"shadowed"`
+}
+
+// DataPolicyPreviewMissing groups: the subject's identity-provider groups are not read; only assumed_groups count. teams: the subject belongs to teams the caller cannot read, which the preview leaves out as the team routes would hide them
+type DataPolicyPreviewMissing string
+
+// DataPolicyPreviewRequest defines model for DataPolicyPreviewRequest.
+type DataPolicyPreviewRequest struct {
+	// AssumedGroups Identity-provider groups to treat the subject as a member of; the preview does not read their real membership
+	AssumedGroups *[]string `json:"assumed_groups,omitempty"`
+
+	// Subject One reference a policy applies to: exactly one of user, team, group (identity-provider group name), service_account or everyone. everyone may carry except, a list of named references.
+	Subject DataPolicySubject `json:"subject"`
+}
+
+// DataPolicyPreviewRows unfiltered: no row policy; filtered: the subject sees the rows `filter` keeps; none: row policies exist and none grants the subject a row
+type DataPolicyPreviewRows string
+
+// DataPolicyPreviewTable defines model for DataPolicyPreviewTable.
+type DataPolicyPreviewTable struct {
+	// Filter The expression the engine receives, as the Rego builds it; absent when unfiltered
+	Filter *string                 `json:"filter"`
+	Masks  []DataPolicyPreviewMask `json:"masks"`
+
+	// RowPolicies Names of the row policies that apply
+	RowPolicies []string `json:"row_policies"`
+
+	// Rows unfiltered: no row policy; filtered: the subject sees the rows `filter` keeps; none: row policies exist and none grants the subject a row
+	Rows   DataPolicyPreviewRows `json:"rows"`
+	Schema string                `json:"schema"`
+	Table  string                `json:"table"`
+}
 
 // DataPolicyProblem defines model for DataPolicyProblem.
 type DataPolicyProblem struct {
@@ -7240,6 +7331,9 @@ type CreateCatalogBindingJSONRequestBody = CreateBindingRequest
 
 // CreateDataPolicyJSONRequestBody defines body for CreateDataPolicy for application/json ContentType.
 type CreateDataPolicyJSONRequestBody = CreateDataPolicyRequest
+
+// PreviewCatalogDataPoliciesJSONRequestBody defines body for PreviewCatalogDataPolicies for application/json ContentType.
+type PreviewCatalogDataPoliciesJSONRequestBody = DataPolicyPreviewRequest
 
 // PublishCatalogDataPoliciesJSONRequestBody defines body for PublishCatalogDataPolicies for application/json ContentType.
 type PublishCatalogDataPoliciesJSONRequestBody = ReviewedDataPolicyChanges

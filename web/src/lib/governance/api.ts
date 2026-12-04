@@ -24,6 +24,8 @@ export type DataPolicyPublished = components['schemas']['DataPolicyPublished'];
 export type DataPolicyRevisionDetail = components['schemas']['DataPolicyRevisionDetail'];
 export type DataPolicyStatus = components['schemas']['DataPolicyStatus'];
 export type DataPolicyEngineState = components['schemas']['DataPolicyEngineState'];
+export type DataPolicyPreview = components['schemas']['DataPolicyPreview'];
+export type DataPolicyPreviewEffect = components['schemas']['DataPolicyPreviewEffect'];
 
 type Result<T> = { data?: T; error?: unknown; response?: Response };
 
@@ -67,6 +69,24 @@ function done(result: Result<unknown>): void {
 export async function listCatalogPolicies(catalogId: string): Promise<CatalogDataPolicies> {
 	return ok(
 		await client.GET('/catalogs/{id}/data-policies', { params: { path: { id: catalogId } } })
+	);
+}
+
+/**
+ * What the catalog's policies do for one subject, draft and published. It reads
+ * no data (ADR 0031). `assumedGroups` are identity-provider groups to treat the
+ * subject as a member of: their real membership is not read.
+ */
+export async function previewPolicies(
+	catalogId: string,
+	subject: DataPolicySubject,
+	assumedGroups: readonly string[]
+): Promise<DataPolicyPreview> {
+	return ok(
+		await client.POST('/catalogs/{id}/data-policies/preview', {
+			params: { path: { id: catalogId } },
+			body: { subject, assumed_groups: [...assumedGroups] }
+		})
 	);
 }
 
