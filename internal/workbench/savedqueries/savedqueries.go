@@ -230,7 +230,10 @@ func (s *Service) Update(ctx context.Context, actor db.UUID, current db.SavedQue
 			return db.SavedQuery{}, ErrInvalidSlug
 		}
 	}
-	parameters := current.Parameters
+	// Left nil when the change names none: the content service then keeps the
+	// definitions it reads under the row lock, so a concurrent edit of them is
+	// not overwritten by this snapshot.
+	var parameters []byte
 	if change.Parameters != nil {
 		parameters = *change.Parameters
 	}

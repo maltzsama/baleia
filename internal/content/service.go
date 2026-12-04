@@ -261,6 +261,9 @@ func (s *Service) UpdateSavedQuery(ctx context.Context, actor db.UUID, in db.Upd
 				return &VersionConflict{Current: currentVersion, UpdatedBy: current.UpdatedBy, UpdatedAt: current.UpdatedAt.Time}
 			}
 		}
+		if in.Parameters == nil {
+			in.Parameters = current.Parameters
+		}
 		if !savedQueryDiffers(current, in) {
 			out = current
 			return nil

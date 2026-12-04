@@ -180,3 +180,28 @@ func TestBundleRejectsInvalidParameters(t *testing.T) {
 		}
 	}
 }
+
+// An update that names no parameters keeps what the row holds under its lock,
+// not what the caller read earlier.
+func TestUpdateWithoutParametersKeepsStored(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	q, err := f.s.CreateSavedQuery(ctx, f.user, db.CreateSavedQueryParams{
+		WorkspaceID: f.ws, SpaceID: f.space, CreatedBy: f.user, UpdatedBy: f.user,
+		Name: "Orders", Slug: "orders", Sql: "SELECT :region", Parameters: rawParameters(t, sampleParameters),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, changed, err := f.s.UpdateSavedQuery(ctx, f.user, db.UpdateSavedQueryParams{
+		WorkspaceID: f.ws, ID: q.ID, Name: "Orders 2", Sql: q.Sql, SpaceID: q.SpaceID, Slug: q.Slug, UpdatedBy: f.user,
+	}, nil)
+	if err != nil || !changed {
+		t.Fatalf("update = %v, %v", changed, err)
+	}
+	var got []queryparams.Definition
+	if err := json.Unmarshal(out.Parameters, &got); err != nil || !reflect.DeepEqual(got, sampleParameters) {
+		t.Fatalf("parameters = %s, %v", out.Parameters, err)
+	}
+}
