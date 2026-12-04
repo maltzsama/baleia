@@ -167,6 +167,26 @@ describe('StatementPlan (#1212)', () => {
 		await waitFor(() => expect(nodes[2].getAttribute('aria-pressed')).toBe('true'));
 	});
 
+	it('leaves the browser shortcuts alone when a modifier key is held', async () => {
+		serve(available(tree));
+		mount();
+		await fireEvent.click(screen.getByRole('button', { name: 'Show stage performance' }));
+		const graph = await screen.findByRole('group', { name: /Use the arrow keys/ });
+		const nodes = within(graph).getAllByRole('button');
+		await fireEvent.keyDown(nodes[0], { key: 'ArrowDown' });
+		await waitFor(() => expect(nodes[1].getAttribute('aria-pressed')).toBe('true'));
+		// Alt+Left is Back: it neither moves to the parent nor is cancelled.
+		const back = new KeyboardEvent('keydown', {
+			key: 'ArrowLeft',
+			altKey: true,
+			bubbles: true,
+			cancelable: true
+		});
+		nodes[1].dispatchEvent(back);
+		expect(back.defaultPrevented).toBe(false);
+		expect(nodes[1].getAttribute('aria-pressed')).toBe('true');
+	});
+
 	it('names each node with its stage, CPU and what it is called out for', async () => {
 		serve(available(tree));
 		mount();
@@ -175,6 +195,28 @@ describe('StatementPlan (#1212)', () => {
 			name: /^Stage 1, CPU 9\.0 s, Expensive, Skew, Spill$/
 		});
 		expect(node).toBeTruthy();
+	});
+
+	it('does not call a stage expensive when the plan was cut, and says so', async () => {
+		serve(
+			available([tree[0], tree[2], stage('9', { parent_id: 'q.0' }, { cpu_ms: 1500 })], {
+				stages_truncated: true
+			})
+		);
+		mount();
+		await fireEvent.click(screen.getByRole('button', { name: 'Show stage performance' }));
+		expect(await screen.findByText('The query has more stages than are shown.')).toBeTruthy();
+		expect(screen.queryByText(/of the CPU time/)).toBeNull();
+	});
+
+	it('gives each node an accessible name that contains the text it shows', async () => {
+		serve(available(tree));
+		mount();
+		await fireEvent.click(screen.getByRole('button', { name: 'Show stage performance' }));
+		// Stage 0 shows "finished" under its name; the name says it too (WCAG 2.5.3).
+		expect(
+			await screen.findByRole('button', { name: 'Stage 0, CPU 500 ms, finished' })
+		).toBeTruthy();
 	});
 
 	it('says no stage stands out when none does', async () => {
@@ -195,6 +237,7 @@ describe('StatementPlan (#1212)', () => {
 		['engine_unsupported', /does not report stages/],
 		['not_retained', /no longer keeps this run/],
 		['no_engine_query', /never reached the engine/],
+		['no_stages', /reports no stages for it/],
 		['engine_error', /could not be read just now/]
 	] as const)('explains why there are no stages: %s', async (reason, message) => {
 		serve(unavailable(reason));

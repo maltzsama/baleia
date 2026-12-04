@@ -45,6 +45,17 @@ describe('highlightsOf', () => {
 		expect(highlightsOf(stages)).toHaveLength(1);
 	});
 
+	it('does not call a stage expensive against a total that is missing the stages cut', () => {
+		const stages = [
+			stage('q.0', {}, { cpu_ms: 500 }),
+			stage('q.1', { parent_id: 'q.0' }, { cpu_ms: 9000 }),
+			stage('q.2', { parent_id: 'q.0', tasks: 4 }, { cpu_ms: 9000, task_cpu_ms_max: 7000 })
+		];
+		expect(highlightsOf(stages).map((h) => h.kind)).toContain('expensive');
+		// What depends on one stage alone still shows.
+		expect(highlightsOf(stages, true).map((h) => h.kind)).toEqual(['skew']);
+	});
+
 	it('does not call a short or lone stage expensive', () => {
 		expect(highlightsOf([stage('q.0', {}, { cpu_ms: 50_000 })])).toEqual([]);
 		expect(

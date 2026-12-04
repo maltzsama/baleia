@@ -3848,6 +3848,7 @@
 	"plan_unavailable_engine_unsupported": "This engine does not report stages. The details above are all it provides.",
 	"plan_unavailable_not_retained": "The engine no longer keeps this run, so its stages cannot be shown. A Trino coordinator forgets a finished query after a while.",
 	"plan_unavailable_no_engine_query": "This statement never reached the engine, so it has no stages.",
+	"plan_unavailable_no_stages": "The engine keeps this run but reports no stages for it, as for a metadata statement.",
 	"plan_unavailable_engine_error": "The engine could not be read just now. Try again in a moment.",
 	"plan_highlights": "Highlights",
 	"plan_no_highlights": "No stage stands out: none used most of the CPU, ran unevenly across tasks or spilled to disk.",

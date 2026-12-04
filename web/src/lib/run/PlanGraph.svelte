@@ -47,20 +47,29 @@
 		}
 	}
 
-	function nodeLabel(stage: PlanStage): string {
+	// The line under the stage: what it is called out for, else its state. The
+	// accessible name repeats it word for word, so it always contains the text a
+	// sighted user reads on the node (WCAG 2.5.3).
+	function statusLine(stage: PlanStage): string {
 		const kinds = marks.get(stage.id) ?? [];
+		return kinds.length > 0 ? kinds.map(markLabel).join(', ') : stage.state.toLowerCase();
+	}
+
+	function nodeLabel(stage: PlanStage): string {
 		return [
 			m.plan_stage({ id: stageNumber(stage.id) }),
 			stage.measured.cpu_ms == null
 				? m.plan_cpu_unknown()
 				: m.plan_cpu_value({ value: formatDuration(stage.measured.cpu_ms) }),
-			...kinds.map(markLabel)
+			statusLine(stage)
 		].join(', ');
 	}
 
 	let svg = $state<SVGSVGElement>();
 
 	function onkeydown(event: KeyboardEvent, index: number) {
+		// Alt+Left is the browser's Back, Ctrl/Cmd+Home and End scroll the page.
+		if (event.altKey || event.ctrlKey || event.metaKey) return;
 		const next = moveTo(placed, index, event.key);
 		if (event.key === 'Enter' || event.key === ' ') {
 			event.preventDefault();
@@ -146,7 +155,7 @@
 					{p.stage.measured.cpu_ms == null ? '—' : formatDuration(p.stage.measured.cpu_ms)}
 				</text>
 				<text aria-hidden="true" x="8" y="31" class="fill-text-muted text-[10px]">
-					{kinds.length > 0 ? kinds.map(markLabel).join(' · ') : p.stage.state.toLowerCase()}
+					{statusLine(p.stage)}
 				</text>
 			</g>
 		{/each}

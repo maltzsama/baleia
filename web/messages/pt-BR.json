@@ -3848,6 +3848,7 @@
 	"plan_unavailable_engine_unsupported": "Este motor não informa estágios. Os detalhes acima são tudo o que ele fornece.",
 	"plan_unavailable_not_retained": "O motor não guarda mais esta execução, então os estágios não podem ser mostrados. O coordenador do Trino esquece uma query concluída depois de um tempo.",
 	"plan_unavailable_no_engine_query": "Este statement nunca chegou ao motor, então não tem estágios.",
+	"plan_unavailable_no_stages": "O motor guarda esta execução, mas não informa estágios para ela, como acontece com um statement de metadados.",
 	"plan_unavailable_engine_error": "Não foi possível ler o motor agora. Tente de novo em instantes.",
 	"plan_highlights": "Destaques",
 	"plan_no_highlights": "Nenhum estágio se destaca: nenhum usou a maior parte da CPU, rodou de forma desigual entre as tarefas ou fez spill em disco.",

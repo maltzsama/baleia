@@ -77,7 +77,7 @@
 	});
 
 	const stages = $derived(plan?.stages ?? []);
-	const highlights = $derived(highlightsOf(stages));
+	const highlights = $derived(highlightsOf(stages, plan?.stages_truncated ?? false));
 	const marks = $derived(highlightsByStage(highlights));
 	const placed = $derived(layout(stages));
 	const current = $derived(stages.find((s) => s.id === selected));
@@ -134,6 +134,8 @@
 				return m.plan_unavailable_not_retained();
 			case 'no_engine_query':
 				return m.plan_unavailable_no_engine_query();
+			case 'no_stages':
+				return m.plan_unavailable_no_stages();
 			default:
 				return m.plan_unavailable_engine_error();
 		}
