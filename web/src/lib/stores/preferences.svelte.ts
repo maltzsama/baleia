@@ -57,11 +57,16 @@ export function parseLanding(value: string | null): LandingChoice {
 
 /**
  * The landing choice, for the route that decides where `/` goes before anything
- * mounts: the stored one, else the one made in this session when storage is blocked.
+ * mounts: the stored one, and the one made in this session only when storage cannot
+ * be read at all. A key that is simply missing (another tab reset the preferences)
+ * means the default.
  */
 export function readLanding(): LandingChoice {
-	const stored = read(KEYS.landing);
-	return stored === null ? preferences.landing : parseLanding(stored);
+	try {
+		return parseLanding(localStorage.getItem(KEYS.landing));
+	} catch {
+		return preferences.landing;
+	}
 }
 
 function parseChoice(value: string | null, allowed: readonly number[], fallback: number): number {

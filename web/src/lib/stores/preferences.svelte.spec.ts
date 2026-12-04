@@ -238,4 +238,10 @@ describe('landing choice (#1213)', () => {
 			Storage.prototype.getItem = get;
 		}
 	});
+
+	it('goes back to the home page when another tab reset the preferences', () => {
+		preferences.setLanding('sql');
+		localStorage.removeItem('baleia.landing');
+		expect(readLanding()).toBe('home');
+	});
 });
