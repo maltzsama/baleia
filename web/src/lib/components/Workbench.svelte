@@ -41,7 +41,12 @@
 	<div
 		class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--radius)] border border-border bg-bg-panel shadow-sm"
 	>
-		<QueryEditor />
+		<QueryEditor
+			onopentable={(table) => {
+				selectedTable = table;
+				rightCollapsed = false;
+			}}
+		/>
 	</div>
 	{#if !rightCollapsed}
 		<PanelResizer

@@ -4120,5 +4120,16 @@
 	"params_value_of": "Valor de :{name}",
 	"params_null": "NULL",
 	"params_sensitive": "Sensível",
-	"params_keep_default": "Manter como padrão"
+	"params_keep_default": "Manter como padrão",
+	"workbench_hover_open_inspector": "Abrir no Inspector",
+	"workbench_hover_certified": "Certificada",
+	"workbench_hover_kind_table": "Tabela",
+	"workbench_hover_kind_view": "View",
+	"workbench_hover_kind_materialized_view": "View materializada",
+	"workbench_hover_changed": "Alterada",
+	"workbench_hover_synced": "Metadados sincronizados",
+	"workbench_hover_nullable": "Aceita nulo",
+	"workbench_hover_not_null": "Não nulo",
+	"workbench_hover_column_of": "Coluna de {table}",
+	"components_queryeditor_show_details": "Mostrar detalhes da tabela ou coluna"
 }

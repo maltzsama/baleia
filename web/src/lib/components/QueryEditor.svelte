@@ -72,6 +72,8 @@
 	import { sqlCompletionSources, type CompletionScope } from '$lib/workbench/sqlCompletion';
 	import { generateDml, stripSnippet } from '$lib/workbench/sqlTemplates';
 	import { signatureHelp } from '$lib/workbench/signatureHelp';
+	import { hoverDetails } from '$lib/workbench/hoverInfo';
+	import type { TableRef } from '$lib/metadata/client';
 	import { statementSpanAt } from '$lib/workbench/sqlContext';
 	import { TABLE_DRAG_TYPE } from '$lib/workbench/tableDrag';
 	import {
@@ -127,6 +129,8 @@
 			editor.tabs.findIndex((tab) => tab.id === editor.activeId)
 		)
 	);
+	let { onopentable }: { onopentable?: (table: TableRef) => void } = $props();
+
 	const activeTab = $derived(editor.activeTab);
 
 	// `:name` parameters of the active tab (#1216): an input for each, created
@@ -943,6 +947,10 @@
 				}
 			}),
 			signatureHelp(() => completionScope),
+			hoverDetails(() => completionScope, {
+				tabKey: () => activeTab.id,
+				openTable: (table) => onopentable?.(table)
+			}),
 			EditorView.contentAttributes.of({ 'aria-label': m.components_queryeditor_sql_editor() }),
 			themeCompartment.of(resolveTheme(themeId, dark)),
 			settingsCompartment.of(
@@ -2354,7 +2362,7 @@
 
 	<Modal bind:open={shortcutsOpen} title={m.components_queryeditor_keyboard_shortcuts()}>
 		<ul class="grid gap-1 text-[12px] text-slate-600 dark:text-slate-300">
-			{#each [[m.components_queryeditor_run_current_statement(), 'Mod-Enter'], [m.components_queryeditor_run_all(), 'Shift-Mod-Enter'], [m.components_queryeditor_save(), 'Mod-S'], [m.components_queryeditor_save_as_a_copy(), 'Shift-Mod-S'], [m.components_queryeditor_quick_open(), 'Mod-P'], [m.components_queryeditor_command_palette(), 'Mod-K'], [m.components_queryeditor_format(), 'Shift-Alt-F'], [m.components_queryeditor_explain(), 'Mod-E'], [m.components_queryeditor_new_tab(), 'Alt-N'], [m.components_queryeditor_close_tab(), 'Alt-W']] as [label, keys] (label)}
+			{#each [[m.components_queryeditor_run_current_statement(), 'Mod-Enter'], [m.components_queryeditor_run_all(), 'Shift-Mod-Enter'], [m.components_queryeditor_save(), 'Mod-S'], [m.components_queryeditor_save_as_a_copy(), 'Shift-Mod-S'], [m.components_queryeditor_quick_open(), 'Mod-P'], [m.components_queryeditor_command_palette(), 'Mod-K'], [m.components_queryeditor_format(), 'Shift-Alt-F'], [m.components_queryeditor_explain(), 'Mod-E'], [m.components_queryeditor_show_details(), 'Alt-I'], [m.components_queryeditor_new_tab(), 'Alt-N'], [m.components_queryeditor_close_tab(), 'Alt-W']] as [label, keys] (label)}
 				<li class="flex justify-between gap-4">
 					<span>{label}</span>
 					<kbd class="font-mono text-[11px]">{formatKeys(keys)}</kbd>

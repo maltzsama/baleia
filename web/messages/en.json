@@ -4120,5 +4120,16 @@
 	"params_value_of": "Value of :{name}",
 	"params_null": "NULL",
 	"params_sensitive": "Sensitive",
-	"params_keep_default": "Keep as default"
+	"params_keep_default": "Keep as default",
+	"workbench_hover_open_inspector": "Open in Inspector",
+	"workbench_hover_certified": "Certified",
+	"workbench_hover_kind_table": "Table",
+	"workbench_hover_kind_view": "View",
+	"workbench_hover_kind_materialized_view": "Materialized view",
+	"workbench_hover_changed": "Changed",
+	"workbench_hover_synced": "Metadata synced",
+	"workbench_hover_nullable": "Nullable",
+	"workbench_hover_not_null": "Not null",
+	"workbench_hover_column_of": "Column of {table}",
+	"components_queryeditor_show_details": "Show table or column details"
 }
