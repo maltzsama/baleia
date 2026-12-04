@@ -29,6 +29,14 @@ Workspace administrators can open **Workspace catalogs** from the data-source si
 - **Display:** avatar → **Profile** → **Appearance and editor display** sets the color theme (**System**, **Light** or **Dark**), the editor's font size and tab size, and whether long lines wrap. **System** follows your operating system and changes with it, and the header and login switches change the same choice. These are kept in your browser, not your account, so another device keeps its own; changes apply at once without touching your text or undo history, and **Reset to defaults** forgets them.
 - **Tabs** keep their SQL and target; open as many as you need.
 
+### Details on hover
+
+Hover a table or a column name in the editor, or put the cursor on it and press **Alt + I**, to see what the catalog stores about it: for a table its qualified name, kind, description, certification and when it last changed and was synced; for a column its table, type, nullability and description. **Open in Inspector** (or **Enter** while the details are open from the keyboard) shows the table in the Inspector; **Escape** closes them. Descriptions are Markdown, sanitized like everywhere else.
+
+- **Stored metadata only:** nothing is sent to the engine. Details come from the catalog's last metadata sync, through the same cache as autocomplete, per workspace, catalog and engine binding. The hover waits a moment before it asks, and an answer that arrives after you moved on, edited the text or switched tab or target is dropped.
+- **Names it resolves:** tables written plainly, quoted or qualified (with or without the catalog), an alias, `alias.column` and `table.column`, and a column with no qualifier when the statement has one `SELECT` and exactly one of its tables has that column.
+- **Names it leaves alone:** anything a CTE, a subquery or a derived table, a repeated alias or a select-list alias could change; a column found in more than one table, or when a table of the statement is unknown to the catalog; functions, keywords, strings and comments.
+
 ## Run
 
 | Action | Shortcut |
@@ -36,6 +44,7 @@ Workspace administrators can open **Workspace catalogs** from the data-source si
 | Run the statement at the cursor, or the selection | ⌘/Ctrl + Enter |
 | Run the whole tab as a script | ⌘/Ctrl + Shift + Enter |
 | Explain | ⌘/Ctrl + E |
+| Show table or column details | Alt + I |
 | Format | Shift + Alt + F |
 | Save / save as a copy | ⌘/Ctrl + S / ⌘/Ctrl + Shift + S |
 | Quick open a saved query | ⌘/Ctrl + P |
