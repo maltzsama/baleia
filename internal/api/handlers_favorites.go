@@ -17,7 +17,7 @@ import (
 // favoriteStore keeps what a person marked; *repo.Repo implements it (#1213).
 type favoriteStore interface {
 	FavoritesOf(ctx context.Context, user, workspace db.UUID) ([]repo.Favorite, error)
-	MarkFavorite(ctx context.Context, user, workspace db.UUID, kind string, resource db.UUID, now time.Time) error
+	MarkFavorite(ctx context.Context, user, workspace db.UUID, kind string, resource db.UUID, now time.Time) (time.Time, error)
 	UnmarkFavorite(ctx context.Context, user, workspace db.UUID, kind string, resource db.UUID) error
 }
 
@@ -28,8 +28,8 @@ func (noFavorites) FavoritesOf(context.Context, db.UUID, db.UUID) ([]repo.Favori
 	return nil, nil
 }
 
-func (noFavorites) MarkFavorite(context.Context, db.UUID, db.UUID, string, db.UUID, time.Time) error {
-	return errors.New("favorites are not available without a store")
+func (noFavorites) MarkFavorite(context.Context, db.UUID, db.UUID, string, db.UUID, time.Time) (time.Time, error) {
+	return time.Time{}, errors.New("favorites are not available without a store")
 }
 
 func (noFavorites) UnmarkFavorite(context.Context, db.UUID, db.UUID, string, db.UUID) error {
@@ -70,6 +70,30 @@ func (h *QueryHandlers) favoriteItem(ctx context.Context, ws db.UUID, kind Favor
 		return item, true, nil
 	}
 	return item, false, nil
+}
+
+// dropUnreachableFavorites unmarks what the person's favorites point at but that
+// they can no longer open, and says how many it freed.
+func (h *QueryHandlers) dropUnreachableFavorites(ctx context.Context, user, ws db.UUID) (int, error) {
+	rows, err := h.favorites.FavoritesOf(ctx, user, ws)
+	if err != nil {
+		return 0, err
+	}
+	freed := 0
+	for _, row := range rows {
+		_, visible, err := h.favoriteItem(ctx, ws, FavoriteKind(row.Kind), row.ResourceID)
+		if err != nil {
+			return freed, err
+		}
+		if visible {
+			continue
+		}
+		if err := h.favorites.UnmarkFavorite(ctx, user, ws, row.Kind, row.ResourceID); err != nil {
+			return freed, err
+		}
+		freed++
+	}
+	return freed, nil
 }
 
 // ListFavorites — GET /workspaces/{id}/favorites
@@ -126,14 +150,25 @@ func (h *QueryHandlers) AddFavorite(ctx context.Context, request AddFavoriteRequ
 		return AddFavorite404JSONResponse{NotFoundJSONResponse: metadataNotFound("item not found")}, nil
 	}
 	now := time.Now().UTC()
-	err = h.favorites.MarkFavorite(ctx, user, ws, string(request.Kind), resource, now)
+	markedAt, err := h.favorites.MarkFavorite(ctx, user, ws, string(request.Kind), resource, now)
+	if errors.Is(err, repo.ErrFavoritesFull) {
+		// Slots held by items the person can no longer see would otherwise stay
+		// taken for good: nothing lists them, so nothing can remove them.
+		freed, dropErr := h.dropUnreachableFavorites(ctx, user, ws)
+		if dropErr != nil {
+			return nil, dropErr
+		}
+		if freed > 0 {
+			markedAt, err = h.favorites.MarkFavorite(ctx, user, ws, string(request.Kind), resource, now)
+		}
+	}
 	if errors.Is(err, repo.ErrFavoritesFull) {
 		return AddFavorite422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeResourceExhausted, "too many favorites in this workspace")}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	item.CreatedAt = now
+	item.CreatedAt = markedAt
 	return AddFavorite200JSONResponse(item), nil
 }
 

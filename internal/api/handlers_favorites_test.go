@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -119,7 +120,7 @@ func TestFavorites_NeverDiscloseWhatIsGoneOrHidden(t *testing.T) {
 	// out of the list and its name is never read.
 	user, _ := uuidFromString(f.owner)
 	ws := db.UUID{Bytes: f.ws, Valid: true}
-	if err := f.h.favorites.MarkFavorite(context.Background(), user, ws, "table", db.UUID{Bytes: f.otherTable, Valid: true}, time.Now()); err != nil {
+	if _, err := f.h.favorites.MarkFavorite(context.Background(), user, ws, "table", db.UUID{Bytes: f.otherTable, Valid: true}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if got := favoriteList(ctx, t, f); len(got) != 2 {
@@ -189,11 +190,17 @@ func TestFavorites_AreLimited(t *testing.T) {
 	t.Parallel()
 	f := newMetaFixture(t)
 	ctx := f.as(f.owner)
-	user, _ := uuidFromString(f.owner)
-	ws := db.UUID{Bytes: f.ws, Valid: true}
-	for range repo.MaxFavorites {
-		if err := f.h.favorites.MarkFavorite(context.Background(), user, ws, "table", repo.PGUUID(uuid.NewString()), time.Now()); err != nil {
+	for i := range repo.MaxFavorites {
+		created, err := f.h.CreateSavedQuery(ctx, CreateSavedQueryRequestObject{
+			Id: f.ws, Body: &CreateSavedQueryRequest{Name: fmt.Sprintf("q%03d", i), Sql: "SELECT 1"},
+		})
+		if err != nil {
 			t.Fatal(err)
+		}
+		if r, err := addFavorite(ctx, f, FavoriteKindSavedQuery, created.(CreateSavedQuery201JSONResponse).Id); err != nil {
+			t.Fatal(err)
+		} else if _, ok := r.(AddFavorite200JSONResponse); !ok {
+			t.Fatalf("favorite %d = %#v", i, r)
 		}
 	}
 	r, err := addFavorite(ctx, f, FavoriteKindTable, f.orders)
@@ -202,5 +209,54 @@ func TestFavorites_AreLimited(t *testing.T) {
 	}
 	if got, ok := r.(AddFavorite422JSONResponse); !ok || got.Code != ErrorCodeResourceExhausted {
 		t.Fatalf("beyond the limit = %#v", r)
+	}
+}
+
+func TestFavorites_GoneItemsDoNotHoldSlots(t *testing.T) {
+	t.Parallel()
+	f := newMetaFixture(t)
+	ctx := f.as(f.owner)
+	user, _ := uuidFromString(f.owner)
+	ws := db.UUID{Bytes: f.ws, Valid: true}
+	// A full list of items that no longer exist: nothing lists them, so only
+	// adding another can free their slots.
+	for range repo.MaxFavorites {
+		if _, err := f.h.favorites.MarkFavorite(context.Background(), user, ws, "table", repo.PGUUID(uuid.NewString()), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := addFavorite(ctx, f, FavoriteKindTable, f.orders)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := r.(AddFavorite200JSONResponse); !ok {
+		t.Fatalf("add after the gone ones = %#v", r)
+	}
+	if got := favoriteList(ctx, t, f); len(got) != 1 || got[0].Name != "orders" {
+		t.Fatalf("list = %#v", got)
+	}
+	rows, err := f.h.favorites.FavoritesOf(context.Background(), user, ws)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("stored = %v, %v", len(rows), err)
+	}
+}
+
+func TestFavorites_RepeatedAddKeepsTheFirstTime(t *testing.T) {
+	t.Parallel()
+	f := newMetaFixture(t)
+	ctx := f.as(f.owner)
+	first, err := addFavorite(ctx, f, FavoriteKindTable, f.orders)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(5 * time.Millisecond)
+	again, err := addFavorite(ctx, f, FavoriteKindTable, f.orders)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := first.(AddFavorite200JSONResponse), again.(AddFavorite200JSONResponse)
+	listed := favoriteList(ctx, t, f)
+	if !a.CreatedAt.Equal(b.CreatedAt) || len(listed) != 1 || !listed[0].CreatedAt.Equal(b.CreatedAt) {
+		t.Fatalf("created_at: first %v, again %v, listed %v", a.CreatedAt, b.CreatedAt, listed)
 	}
 }

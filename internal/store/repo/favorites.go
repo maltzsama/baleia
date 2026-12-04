@@ -8,7 +8,6 @@ import (
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/store/model"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // ErrFavoritesFull is returned when a person already holds the most favorites a
@@ -42,13 +41,28 @@ func (r *Repo) FavoritesOf(ctx context.Context, user, workspace db.UUID) ([]Favo
 	return out, nil
 }
 
-// MarkFavorite marks an item; marking one that is marked already changes nothing.
-// It reports ErrFavoritesFull rather than pass MaxFavorites.
-func (r *Repo) MarkFavorite(ctx context.Context, user, workspace db.UUID, kind string, resource db.UUID, now time.Time) error {
-	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+// MarkFavorite marks an item and returns when it was first marked; marking one that
+// is marked already changes nothing. It reports ErrFavoritesFull rather than pass
+// MaxFavorites. The person's row is locked for the count and the insert, so two
+// adds at once cannot both pass the check.
+func (r *Repo) MarkFavorite(ctx context.Context, user, workspace db.UUID, kind string, resource db.UUID, now time.Time) (time.Time, error) {
+	var markedAt time.Time
+	err := r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		row := model.Favorite{
 			UserID: model.UUID(UUIDString(user)), WorkspaceID: model.UUID(UUIDString(workspace)),
-			Kind: model.Text(kind), ResourceID: model.UUID(UUIDString(resource)), CreatedAt: now.UTC(),
+			Kind: model.Text(kind), ResourceID: model.UUID(UUIDString(resource)), CreatedAt: now.UTC().Truncate(time.Microsecond),
+		}
+		if _, err := lockUser(tx, string(row.UserID)); err != nil {
+			return err
+		}
+		var existing []model.Favorite
+		if err := tx.Where("user_id = ? AND workspace_id = ? AND kind = ? AND resource_id = ?",
+			row.UserID, row.WorkspaceID, row.Kind, row.ResourceID).Limit(1).Find(&existing).Error; err != nil {
+			return err
+		}
+		if len(existing) > 0 {
+			markedAt = existing[0].CreatedAt
+			return nil
 		}
 		var held int64
 		if err := tx.Model(&model.Favorite{}).
@@ -56,17 +70,13 @@ func (r *Repo) MarkFavorite(ctx context.Context, user, workspace db.UUID, kind s
 			Count(&held).Error; err != nil {
 			return err
 		}
-		var already int64
-		if err := tx.Model(&model.Favorite{}).
-			Where("user_id = ? AND workspace_id = ? AND kind = ? AND resource_id = ?", row.UserID, row.WorkspaceID, row.Kind, row.ResourceID).
-			Count(&already).Error; err != nil {
-			return err
-		}
-		if already == 0 && held >= MaxFavorites {
+		if held >= MaxFavorites {
 			return ErrFavoritesFull
 		}
-		return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error
+		markedAt = row.CreatedAt
+		return tx.Create(&row).Error
 	})
+	return markedAt, err
 }
 
 // UnmarkFavorite unmarks an item; one that was not marked is not an error.
