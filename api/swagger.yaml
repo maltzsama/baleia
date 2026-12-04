@@ -297,8 +297,8 @@ components:
 
     FieldCode:
       type: string
-      x-enum-varnames: [FieldCodeRequired, FieldCodeTooLong, FieldCodeInvalidFormat, FieldCodeOutOfRange, FieldCodeNotUnique, FieldCodeNotAllowed]
-      enum: [required, too_long, invalid_format, out_of_range, not_unique, not_allowed]
+      x-enum-varnames: [FieldCodeRequired, FieldCodeTooLong, FieldCodeInvalidFormat, FieldCodeOutOfRange, FieldCodeNotUnique, FieldCodeNotAllowed, FieldCodeSingleStatement, FieldCodeSelectOnly]
+      enum: [required, too_long, invalid_format, out_of_range, not_unique, not_allowed, single_statement, select_only]
 
     FieldError:
       type: object
@@ -5081,7 +5081,6 @@ components:
         confirm_replace:
           {
             type: boolean,
-            default: false,
             description: "Confirms that the first refresh replaces the destination table when the catalog's stored metadata already lists it. Without it the request is refused with destination_table_exists. The check reads the last metadata sync, so a table created since is replaced all the same.",
           }
 
@@ -5099,7 +5098,6 @@ components:
         confirm_replace:
           {
             type: boolean,
-            default: false,
             description: "Needed when the destination binding, namespace or table changes to one the catalog's stored metadata already lists (destination_table_exists otherwise).",
           }
 

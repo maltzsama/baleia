@@ -160,8 +160,9 @@ func TestCreateRetriever_RejectsMultiStatementAndDDL(t *testing.T) {
 			t.Fatalf("[%s] want 422, got %T", name, resp)
 		}
 		// The form marks the SQL editor, not the whole page (#1269).
-		if got.Fields == nil || len(*got.Fields) != 1 || (*got.Fields)[0].Field != "definition_sql" {
-			t.Errorf("[%s] fields = %+v, want definition_sql", name, got.Fields)
+		want := map[string]FieldCode{"multi": FieldCodeSingleStatement, "catalog_ddl": FieldCodeSelectOnly, "not_select": FieldCodeSelectOnly}[name]
+		if got.Fields == nil || len(*got.Fields) != 1 || (*got.Fields)[0].Field != "definition_sql" || (*got.Fields)[0].Code != want {
+			t.Errorf("[%s] fields = %+v, want definition_sql / %s", name, got.Fields, want)
 		}
 	}
 }

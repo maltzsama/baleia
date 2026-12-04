@@ -340,7 +340,11 @@ func retrieverRejection(err error) (UnprocessableEntityJSONResponse, bool) {
 		if invalid.Field == "" {
 			return unprocessable(ErrorCodeValidationError, invalid.Msg), true
 		}
-		return unprocessableFields(invalid.Msg, FieldError{Field: invalid.Field, Code: FieldCodeInvalidFormat}), true
+		code := FieldCode(invalid.Code)
+		if code == "" {
+			code = FieldCodeInvalidFormat
+		}
+		return unprocessableFields(invalid.Msg, FieldError{Field: invalid.Field, Code: code}), true
 	case errors.Is(err, retrievers.ErrRefreshNotSupported):
 		return unprocessable(ErrorCodeNotSupported, err.Error()), true
 	case errors.Is(err, retrievers.ErrDestinationNotEligible):

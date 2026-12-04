@@ -89,11 +89,28 @@ var (
 // InvalidError is a rejected field, with the message the client sees. Field is
 // the request field to mark ("definition_sql", "dest_table", ...), empty when
 // the rejection is about the request as a whole.
-type InvalidError struct{ Msg, Field string }
+type InvalidError struct{ Msg, Field, Code string }
 
 func (e *InvalidError) Error() string { return e.Msg }
 
-func invalid(field string, err error) error { return &InvalidError{Msg: err.Error(), Field: field} }
+func invalid(field string, err error) error {
+	code := "invalid_format"
+	switch {
+	case errors.Is(err, errNotSingleStatement):
+		code = "single_statement"
+	case errors.Is(err, errNotSelect), errors.Is(err, errCatalogDDL):
+		code = "select_only"
+	}
+	return &InvalidError{Msg: err.Error(), Field: field, Code: code}
+}
+
+// What is wrong with a definition, told apart so the form can say it in the
+// person's language (#1269).
+var (
+	errNotSingleStatement = errors.New("definition_sql must be exactly one statement")
+	errNotSelect          = errors.New("definition_sql must start with SELECT or WITH")
+	errCatalogDDL         = errors.New("catalog management is not allowed in a retriever definition")
+)
 
 // FullRefresh is the only refresh type in v1.
 const FullRefresh = "full"
@@ -469,16 +486,16 @@ func (s *Service) ValidateDefinition(def string) error {
 		return fmt.Errorf("definition_sql: %w", err)
 	}
 	if len(stmts) != 1 {
-		return errors.New("definition_sql must be exactly one statement")
+		return errNotSingleStatement
 	}
 	if policy.IsCatalogDDL(stmts[0]) {
-		return errors.New("catalog management is not allowed in a retriever definition")
+		return errCatalogDDL
 	}
 	// The first word, whatever whitespace follows it: editors break the line
 	// after SELECT.
 	if first := strings.Fields(stmts[0]); len(first) == 0 ||
 		!strings.EqualFold(first[0], "select") && !strings.EqualFold(first[0], "with") {
-		return errors.New("definition_sql must start with SELECT or WITH")
+		return errNotSelect
 	}
 	return nil
 }

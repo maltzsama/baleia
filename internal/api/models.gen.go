@@ -771,12 +771,14 @@ const (
 
 // Defines values for FieldCode.
 const (
-	FieldCodeInvalidFormat FieldCode = "invalid_format"
-	FieldCodeNotAllowed    FieldCode = "not_allowed"
-	FieldCodeNotUnique     FieldCode = "not_unique"
-	FieldCodeOutOfRange    FieldCode = "out_of_range"
-	FieldCodeRequired      FieldCode = "required"
-	FieldCodeTooLong       FieldCode = "too_long"
+	FieldCodeInvalidFormat   FieldCode = "invalid_format"
+	FieldCodeNotAllowed      FieldCode = "not_allowed"
+	FieldCodeNotUnique       FieldCode = "not_unique"
+	FieldCodeOutOfRange      FieldCode = "out_of_range"
+	FieldCodeRequired        FieldCode = "required"
+	FieldCodeSelectOnly      FieldCode = "select_only"
+	FieldCodeSingleStatement FieldCode = "single_statement"
+	FieldCodeTooLong         FieldCode = "too_long"
 )
 
 // Defines values for GenerateViewResultReason.
