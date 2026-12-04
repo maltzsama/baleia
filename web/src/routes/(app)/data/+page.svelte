@@ -16,8 +16,25 @@
 	import { findTable, loadCatalogs, type TableRef } from '$lib/metadata/client';
 	import { parseSearchFilters } from '$lib/metadata/searchFilters';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
+	import { assistantUi } from '$lib/assistant/ui.svelte';
 
 	let selectedTable = $state<TableRef | null>(null);
+	// The open table can be shared with the assistant, if the person chooses (#1271).
+	$effect(() => {
+		const table = selectedTable;
+		return assistantUi.provide(
+			'data',
+			table
+				? [
+						{
+							kind: 'table',
+							id: table.tableId,
+							label: [table.catalogName, ...table.namespace, table.tableName].join('.')
+						}
+					]
+				: []
+		);
+	});
 	// The catalog tree can be widened for long names (#468).
 	const TREE = { min: 240, max: 640, initial: 320 };
 	let treeWidth = $state(browser ? loadWidth('data-tree', TREE) : TREE.initial);

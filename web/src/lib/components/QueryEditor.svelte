@@ -41,6 +41,7 @@
 	import CommandPalette from '$lib/workbench/CommandPalette.svelte';
 	import SaveConflictDialog from '$lib/workbench/SaveConflictDialog.svelte';
 	import SaveViewDialog from '$lib/workbench/SaveViewDialog.svelte';
+	import { assistantUi, type ContextOffer } from '$lib/assistant/ui.svelte';
 	import { mayCreateRetriever, startRetriever } from '$lib/retrievers/start';
 	import SaveQueryDialog from '$lib/workbench/SaveQueryDialog.svelte';
 	import SplitHandle from '$lib/workbench/SplitHandle.svelte';
@@ -1753,6 +1754,22 @@
 		viewQuery = { sql: text, bindingId, ...origin };
 		viewOpen = true;
 	}
+
+	// What the open tab can share with the assistant if the person chooses (#1271):
+	// the saved query behind it, and its last run when that failed.
+	$effect(() => {
+		const tab = activeTab;
+		const offers: ContextOffer[] = [];
+		if (tab?.savedId) offers.push({ kind: 'query', id: tab.savedId, label: tab.name });
+		if (tab?.executionId && tab.runStatus === 'failed') {
+			offers.push({
+				kind: 'execution',
+				id: tab.executionId,
+				label: m.assistant_context_failed_run({ name: tab.name })
+			});
+		}
+		return assistantUi.provide('workbench', offers);
+	});
 
 	// Create retriever (#1269): the statement under the cursor is copied into the
 	// form, with the engine, catalog and schema it was written for. Everything is read
