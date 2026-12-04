@@ -105,6 +105,54 @@ describe('explore page', () => {
 		expect(JSON.stringify(bodies)).not.toMatch(/"sql"/);
 	});
 
+	it('opens a link made before values were entered one by one, sending them unchanged', async () => {
+		const bodies: ExploreQuery[] = [];
+		useBackend((body) => {
+			bodies.push(body.query);
+			return ok('SELECT 1');
+		});
+		const query: ExploreQuery = {
+			model: 'orders',
+			dimensions: ['status'],
+			filters: [
+				{ field: 'status', op: 'in', values: ['paid', 'Doe, Jane'] },
+				{ field: 'id', op: '>', values: [10] }
+			]
+		};
+		nav.url = new URL(`http://localhost/explore?q=${encodeShare(query)}`);
+
+		render(ExplorePage);
+
+		// Each value is a chip: the comma stays inside "Doe, Jane".
+		const chips = await screen.findByRole('list', { name: 'Chosen values' });
+		expect(chips.textContent).toContain('paid');
+		expect(chips.textContent).toContain('Doe, Jane');
+		await waitFor(() => expect(bodies.length).toBeGreaterThan(0));
+		expect(bodies[0].filters).toEqual(query.filters);
+	});
+
+	it('keeps a typed value with a comma as one value in the query and the link', async () => {
+		const bodies: ExploreQuery[] = [];
+		useBackend((body) => {
+			bodies.push(body.query);
+			return ok('SELECT 1');
+		});
+		nav.url = new URL(
+			`http://localhost/explore?q=${encodeShare({ model: 'orders', dimensions: ['status'] })}`
+		);
+
+		render(ExplorePage);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Add filter' }));
+		await fireEvent.change(await screen.findByLabelText('Field'), { target: { value: 'status' } });
+		await fireEvent.change(screen.getByLabelText('Operator'), { target: { value: 'in' } });
+		await fireEvent.input(screen.getByLabelText('Value'), { target: { value: 'Doe, Jane' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Add value' }));
+
+		await waitFor(() =>
+			expect(bodies.at(-1)?.filters).toEqual([{ field: 'status', op: 'in', values: ['Doe, Jane'] }])
+		);
+	});
+
 	it('highlights the field a compiler error names', async () => {
 		useBackend(() =>
 			Response.json(

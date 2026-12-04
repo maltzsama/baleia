@@ -25,6 +25,8 @@
 	import ResultsPanel from '$lib/components/ResultsPanel.svelte';
 	import SaveQueryDialog from '$lib/workbench/SaveQueryDialog.svelte';
 	import ExploreFieldTree from '$lib/semantic/ExploreFieldTree.svelte';
+	import FilterValueEditor from '$lib/semantic/FilterValueEditor.svelte';
+	import { reconcileValues } from '$lib/semantic/filterValues';
 	import {
 		MAX_EXPLORE_LIMIT,
 		SemanticRequestError,
@@ -39,7 +41,6 @@
 		listModels,
 		offendingFields,
 		operatorsFor,
-		parseFilterValues,
 		withExploreComment,
 		type BindingOption,
 		type ExploreCompileResult,
@@ -67,8 +68,6 @@
 	let loading = $state(true);
 	let loadError = $state('');
 	let query = $state<ExploreQuery>({ model: '' });
-	// Raw text of each filter's value input; the query holds the typed values.
-	let filterText = $state<string[]>([]);
 	let search = $state('');
 	let bindings = $state<BindingOption[]>([]);
 	let bindingId = $state('');
@@ -140,7 +139,6 @@
 	}
 
 	function selectModel(slug: string) {
-		filterText = [];
 		compiled = null;
 		compileError = null;
 		resetRun();
@@ -189,7 +187,6 @@
 	function addFilter() {
 		const first = [...fields.values()][0];
 		if (!first) return;
-		filterText = [...filterText, ''];
 		commit({
 			...query,
 			filters: [
@@ -199,25 +196,22 @@
 		});
 	}
 
-	function updateFilter(index: number, patch: { field?: string; op?: FilterOp; text?: string }) {
+	function updateFilter(
+		index: number,
+		patch: { field?: string; op?: FilterOp; values?: unknown[] }
+	) {
 		const filters = [...(query.filters ?? [])];
 		const current = filters[index];
 		const field = fields.get(patch.field ?? current.field);
 		let op = patch.op ?? current.op;
 		if (patch.field && !operatorsFor(field).includes(op)) op = operatorsFor(field)[0];
-		const text = patch.text ?? filterText[index] ?? '';
-		if (patch.field) filterText[index] = '';
-		else if (patch.text !== undefined) filterText[index] = patch.text;
-		filters[index] = {
-			field: patch.field ?? current.field,
-			op,
-			values: parseFilterValues(field, op, patch.field ? '' : text)
-		};
+		// A new field starts without values; a new operator keeps what still fits it.
+		const values = patch.field ? [] : (patch.values ?? reconcileValues(current.values ?? [], op));
+		filters[index] = { field: patch.field ?? current.field, op, values };
 		commit({ ...query, filters });
 	}
 
 	function removeFilter(index: number) {
-		filterText = filterText.filter((_, i) => i !== index);
 		commit({ ...query, filters: (query.filters ?? []).filter((_, i) => i !== index) });
 	}
 
@@ -411,7 +405,6 @@
 			shareLinkPending = false;
 			if (shared && models.some((model) => model.slug === shared.model)) {
 				query = shared;
-				filterText = (shared.filters ?? []).map((f) => (f.values ?? []).join(', '));
 				await loadBindings();
 				await doCompile();
 			} else if (shared) {
@@ -438,7 +431,6 @@
 			resetRun();
 			models = [];
 			query = { model: '' };
-			filterText = [];
 			search = '';
 			bindings = [];
 			bindingId = '';
@@ -624,12 +616,17 @@
 							{#if filter.op === 'is_null' || filter.op === 'is_not_null'}
 								<div></div>
 							{:else}
-								<Input
-									label={m.explore_filter_value()}
-									value={filterText[index] ?? ''}
-									oninput={(e) =>
-										updateFilter(index, { text: (e.target as HTMLInputElement).value })}
-								/>
+								{#key `${workspaceId}|${query.model}|${bindingId}|${filter.field}`}
+									<FilterValueEditor
+										{field}
+										op={filter.op}
+										values={filter.values ?? []}
+										{workspaceId}
+										model={query.model}
+										{bindingId}
+										onchange={(values, op) => updateFilter(index, { values, op })}
+									/>
+								{/key}
 							{/if}
 							<Button size="sm" onclick={() => removeFilter(index)}>{m.common_remove()}</Button>
 						</div>
