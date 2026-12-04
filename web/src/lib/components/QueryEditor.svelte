@@ -1727,23 +1727,27 @@
 	const viewDialectName = $derived(selectedEngine?.dialect?.name ?? selectedTarget?.engine_kind);
 
 	async function saveAsView() {
-		const dialectName = viewDialectName;
 		const tab = activeTab;
-		if (!dialectName || !tab?.bindingId) return;
-		const target = await currentTarget();
-		const text = target?.text.trim();
-		if (!text) {
-			if (tab) tab.errorMsg = m.saveview_no_query();
-			return;
-		}
-		viewQuery = {
-			sql: text,
-			bindingId: tab.bindingId,
+		// Everything the statement depends on is read together, before the await: the
+		// person can switch tabs while the statement under the cursor is found.
+		const dialectName = viewDialectName;
+		const bindingId = tab?.bindingId;
+		if (!dialectName || !tab || !bindingId) return;
+		const origin = {
 			dialect: dialectName,
 			codemirrorBase: selectedEngine?.dialect?.codemirror_base ?? null,
 			catalog: selectedTarget?.engine_catalog_name ?? '',
 			schema: tab.schema ?? ''
 		};
+		const target = await currentTarget();
+		// A different tab is current now: its target is not the one the text came from.
+		if (activeTab !== tab || tab.bindingId !== bindingId) return;
+		const text = target?.text.trim();
+		if (!text) {
+			tab.errorMsg = m.saveview_no_query();
+			return;
+		}
+		viewQuery = { sql: text, bindingId, ...origin };
 		viewOpen = true;
 	}
 
