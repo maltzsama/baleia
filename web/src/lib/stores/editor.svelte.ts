@@ -394,14 +394,26 @@ function createEditorStore() {
 		return tab;
 	}
 
-	/** Replaces the tabs with the user's drafts for a workspace. */
-	async function hydrate(userId: string, workspaceId: string) {
+	// The user × workspace the tabs in memory came from (or were started for).
+	let hydratedKey = '';
+
+	/**
+	 * Replaces the tabs with the user's drafts for a workspace, once. Coming back to
+	 * the workbench keeps the tabs in memory: they are newer than the saved drafts
+	 * and may include one another page just opened (#1271). It reports whether it
+	 * ran, so the caller restores runs only for tabs it loaded.
+	 */
+	async function hydrate(userId: string, workspaceId: string): Promise<boolean> {
+		const key = `${userId}.${workspaceId}`;
+		if (hydratedKey === key) return false;
+		hydratedKey = key;
 		const drafts = await loadDrafts(userId, workspaceId);
-		if (drafts.length === 0) return;
+		if (drafts.length === 0) return true;
 		tabs.splice(0, tabs.length, ...drafts.map(fromPersisted));
 		activeId = tabs[0].id;
 		counter = Math.max(counter, ...tabs.map((tab) => Number(tab.id) || 0));
 		generation++;
+		return true;
 	}
 
 	/** Persists the current tabs for a user and workspace. Never throws. */
@@ -410,6 +422,7 @@ function createEditorStore() {
 	}
 
 	function resetTabs() {
+		hydratedKey = '';
 		tabs.splice(0, tabs.length, emptyTab('1'));
 		activeId = '1';
 		counter = 1;

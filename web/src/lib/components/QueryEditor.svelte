@@ -323,7 +323,9 @@
 		const key = `${uid}.${wid}`;
 		if (hydratedFor === key) return;
 		hydratedFor = key;
-		void editor.hydrate(uid, wid).then(() => restoreRuns(wid, editor.generation));
+		void editor.hydrate(uid, wid).then((loaded) => {
+			if (loaded) restoreRuns(wid, editor.generation);
+		});
 	});
 
 	// Debounced persistence. Reading the fields makes edits reschedule it.
