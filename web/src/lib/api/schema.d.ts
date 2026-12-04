@@ -7657,10 +7657,10 @@ export interface components {
             /** @enum {string} */
             availability: "available" | "unavailable";
             /**
-             * @description Why there are no stages. `engine_unsupported`: the engine reports none. `not_retained`: the engine no longer keeps this run (a Trino coordinator forgets a finished query after query.min-expire-age or query.max-history). `no_engine_query`: the statement never reached the engine. `engine_error`: the engine could not be read.
+             * @description Why there are no stages. `engine_unsupported`: the engine reports none. `not_retained`: the engine no longer keeps this run (a Trino coordinator forgets a finished query after query.min-expire-age or query.max-history). `no_engine_query`: the statement never reached the engine. `no_stages`: the engine keeps the run but reports no stages for it (a statement that is not executed in stages, such as a metadata statement). `engine_error`: the engine could not be read.
              * @enum {string|null}
              */
-            reason?: "engine_unsupported" | "not_retained" | "no_engine_query" | "engine_error" | null;
+            reason?: "engine_unsupported" | "not_retained" | "no_engine_query" | "no_stages" | "engine_error" | null;
             /**
              * @description Every number here was measured on this run. Estimated values are never mixed in.
              * @enum {string}

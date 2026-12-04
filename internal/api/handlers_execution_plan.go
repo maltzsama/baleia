@@ -74,6 +74,9 @@ func (h *QueryHandlers) GetStatementPlan(ctx context.Context, request GetStateme
 		h.logger.WarnContext(ctx, "statement plan not read", "engine_id", execution.EngineID.String(), "err", err)
 		return GetStatementPlan200JSONResponse(unavailablePlan(EngineError)), nil
 	}
+	if len(stages.Stages) == 0 {
+		return GetStatementPlan200JSONResponse(unavailablePlan(NoStages)), nil
+	}
 	return GetStatementPlan200JSONResponse(statementPlan(stages)), nil
 }
 

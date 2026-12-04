@@ -69,7 +69,8 @@ func TestStatementPlan_Available(t *testing.T) {
 	if scan.Measured.CpuMs == nil || *scan.Measured.CpuMs != 9000 || scan.Measured.SpilledBytes == nil || *scan.Measured.SpilledBytes != 2<<30 {
 		t.Errorf("measures = %+v", scan.Measured)
 	}
-	if scan.Measured.TaskCpuMsMin == nil || *scan.Measured.TaskCpuMsMax != 7000 || !scan.OperatorsTruncated {
+	if scan.Measured.TaskCpuMsMin == nil || *scan.Measured.TaskCpuMsMin != 1000 ||
+		scan.Measured.TaskCpuMsMax == nil || *scan.Measured.TaskCpuMsMax != 7000 || !scan.OperatorsTruncated {
 		t.Errorf("skew inputs = %+v", scan)
 	}
 	// What the engine did not report stays null: it is not zero.
@@ -92,6 +93,7 @@ func TestStatementPlan_Unavailable(t *testing.T) {
 		{"the engine reports no stages", fake.New(fake.Options{}), "q1", EngineUnsupported},
 		{"the statement never reached the engine", planEngine{Engine: fake.New(fake.Options{})}, "", NoEngineQuery},
 		{"the engine no longer keeps the run", planEngine{Engine: fake.New(fake.Options{}), err: queryengine.ErrQueryUnknown}, "q1", NotRetained},
+		{"the engine keeps the run but reports no stages", planEngine{Engine: fake.New(fake.Options{})}, "q1", NoStages},
 		{"the engine cannot be read", planEngine{Engine: fake.New(fake.Options{}), err: errors.New("down")}, "q1", EngineError},
 	}
 	for _, tt := range cases {

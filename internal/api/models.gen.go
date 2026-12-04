@@ -1201,6 +1201,7 @@ const (
 	EngineError       StatementPlanReason = "engine_error"
 	EngineUnsupported StatementPlanReason = "engine_unsupported"
 	NoEngineQuery     StatementPlanReason = "no_engine_query"
+	NoStages          StatementPlanReason = "no_stages"
 	NotRetained       StatementPlanReason = "not_retained"
 )
 
@@ -5445,7 +5446,7 @@ type StatementPlan struct {
 	// Basis Every number here was measured on this run. Estimated values are never mixed in.
 	Basis StatementPlanBasis `json:"basis"`
 
-	// Reason Why there are no stages. `engine_unsupported`: the engine reports none. `not_retained`: the engine no longer keeps this run (a Trino coordinator forgets a finished query after query.min-expire-age or query.max-history). `no_engine_query`: the statement never reached the engine. `engine_error`: the engine could not be read.
+	// Reason Why there are no stages. `engine_unsupported`: the engine reports none. `not_retained`: the engine no longer keeps this run (a Trino coordinator forgets a finished query after query.min-expire-age or query.max-history). `no_engine_query`: the statement never reached the engine. `no_stages`: the engine keeps the run but reports no stages for it (a statement that is not executed in stages, such as a metadata statement). `engine_error`: the engine could not be read.
 	Reason *StatementPlanReason `json:"reason"`
 
 	// Stages The output stage first, then what feeds each stage
@@ -5461,7 +5462,7 @@ type StatementPlanAvailability string
 // StatementPlanBasis Every number here was measured on this run. Estimated values are never mixed in.
 type StatementPlanBasis string
 
-// StatementPlanReason Why there are no stages. `engine_unsupported`: the engine reports none. `not_retained`: the engine no longer keeps this run (a Trino coordinator forgets a finished query after query.min-expire-age or query.max-history). `no_engine_query`: the statement never reached the engine. `engine_error`: the engine could not be read.
+// StatementPlanReason Why there are no stages. `engine_unsupported`: the engine reports none. `not_retained`: the engine no longer keeps this run (a Trino coordinator forgets a finished query after query.min-expire-age or query.max-history). `no_engine_query`: the statement never reached the engine. `no_stages`: the engine keeps the run but reports no stages for it (a statement that is not executed in stages, such as a metadata statement). `engine_error`: the engine could not be read.
 type StatementPlanReason string
 
 // StatementSpan One statement, as offsets into the submitted SQL in UTF-16 code units (JavaScript string indices), end exclusive
