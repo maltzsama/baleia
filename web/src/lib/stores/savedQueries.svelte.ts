@@ -224,10 +224,11 @@ function createSavedQueriesStore() {
 	}
 
 	async function deleteQuery(query: SavedQuery): Promise<Result> {
-		const { error: err } = await client.DELETE('/workspaces/{id}/queries/{query_id}', {
+		const { error: err, response } = await client.DELETE('/workspaces/{id}/queries/{query_id}', {
 			params: { path: { id: workspaceId, query_id: query.id } }
 		});
-		if (err)
+		// Gone already (a retry after a lost answer, or another tab): the aim is met.
+		if (err && response.status !== 404)
 			return {
 				error: apiErrorMessage(err, m.stores_savedqueriessvelte_failed_to_delete_the_query())
 			};
