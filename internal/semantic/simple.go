@@ -348,6 +348,12 @@ func valueLiteral(d dialect.Dialect, v any) (string, error) {
 	switch x := v.(type) {
 	case nil:
 		return "NULL", nil
+	case typedValue:
+		if x.t == dialect.TypeTimestampTZ {
+			ts, _ := x.v.(time.Time)
+			return timestampLiteral(d, ts)
+		}
+		return d.Literal(x.v, x.t)
 	case bool:
 		return d.Literal(x, dialect.TypeBoolean)
 	case string:
