@@ -220,4 +220,22 @@ describe('landing choice (#1213)', () => {
 			Storage.prototype.getItem = original;
 		}
 	});
+
+	it('answers with the choice made in this session when storage is blocked', () => {
+		const set = Storage.prototype.setItem;
+		const get = Storage.prototype.getItem;
+		Storage.prototype.setItem = () => {
+			throw new Error('blocked');
+		};
+		Storage.prototype.getItem = () => {
+			throw new Error('blocked');
+		};
+		try {
+			preferences.setLanding('sql');
+			expect(readLanding()).toBe('sql');
+		} finally {
+			Storage.prototype.setItem = set;
+			Storage.prototype.getItem = get;
+		}
+	});
 });

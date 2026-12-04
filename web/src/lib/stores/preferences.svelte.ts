@@ -55,9 +55,13 @@ export function parseLanding(value: string | null): LandingChoice {
 	return value === 'sql' || value === 'home' ? value : DEFAULT_LANDING;
 }
 
-/** The stored landing choice, for the route that decides where `/` goes before anything mounts. */
+/**
+ * The landing choice, for the route that decides where `/` goes before anything
+ * mounts: the stored one, else the one made in this session when storage is blocked.
+ */
 export function readLanding(): LandingChoice {
-	return parseLanding(read(KEYS.landing));
+	const stored = read(KEYS.landing);
+	return stored === null ? preferences.landing : parseLanding(stored);
 }
 
 function parseChoice(value: string | null, allowed: readonly number[], fallback: number): number {
