@@ -514,19 +514,24 @@ var operationAccess = map[string]access{
 	"SetCatalogDiscoverable":     checked("PrincipalFromContext", "catalogOwner"),
 
 	// ── workspace members (query editor, retrievers)
-	"ListExecutions":            {kind: kindChecked, calls: wsMember},
-	"RunQuery":                  checked("requireWorkspaceAccess", "requireSpace"),
-	"GetExecution":              checked("requireWorkspaceAccess", "canSeeExecution"), // owner/admin or self (#611)
-	"GetExecutionDetails":       checked("requireWorkspaceAccess", "canSeeExecution"),
-	"GetStatementPlan":          checked("requireWorkspaceAccess", "canSeeExecution"),
-	"CancelExecution":           checked("requireWorkspaceAccess", "canSeeExecution"),
-	"GetResults":                checked("requireWorkspaceAccess", "canSeeExecution"),
-	"ListStatements":            checked("requireWorkspaceAccess", "canSeeExecution"),
-	"GetStatementResults":       checked("requireWorkspaceAccess", "canSeeExecution"),
-	"ListFolders":               {kind: kindChecked, calls: wsMember},
-	"CreateFolder":              checked("requireWorkspaceAccess", "spaceForWrite"),
-	"DeleteFolder":              checked("requireWorkspaceAccess", "requireSpace"),
-	"ListSavedQueries":          {kind: kindChecked, calls: wsMember},
+	"ListExecutions":      {kind: kindChecked, calls: wsMember},
+	"RunQuery":            checked("requireWorkspaceAccess", "requireSpace"),
+	"GetExecution":        checked("requireWorkspaceAccess", "canSeeExecution"), // owner/admin or self (#611)
+	"GetExecutionDetails": checked("requireWorkspaceAccess", "canSeeExecution"),
+	"GetStatementPlan":    checked("requireWorkspaceAccess", "canSeeExecution"),
+	"CancelExecution":     checked("requireWorkspaceAccess", "canSeeExecution"),
+	"GetResults":          checked("requireWorkspaceAccess", "canSeeExecution"),
+	"ListStatements":      checked("requireWorkspaceAccess", "canSeeExecution"),
+	"GetStatementResults": checked("requireWorkspaceAccess", "canSeeExecution"),
+	"ListFolders":         {kind: kindChecked, calls: wsMember},
+	"CreateFolder":        checked("requireWorkspaceAccess", "spaceForWrite"),
+	"DeleteFolder":        checked("requireWorkspaceAccess", "requireSpace"),
+	"ListSavedQueries":    {kind: kindChecked, calls: wsMember},
+	// A favorite is the caller's own row; what it names is resolved with the same
+	// space and catalog-grant checks as opening the item, and left out when they fail.
+	"ListFavorites":             checked("metadataWorkspace"),
+	"AddFavorite":               checked("metadataWorkspace"),
+	"RemoveFavorite":            checked("metadataWorkspace"),
 	"CreateSavedQuery":          checked("requireWorkspaceAccess", "spaceForWrite", "savedQueryTargetFunc"),
 	"DeleteSavedQuery":          checked("requireWorkspaceAccess", "requireSpace"),
 	"GetSavedQuery":             checked("requireWorkspaceAccess", "requireSpace"),

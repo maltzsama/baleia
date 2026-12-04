@@ -3416,6 +3416,56 @@ export interface paths {
         patch: operations["updateSavedQuery"];
         trace?: never;
     };
+    "/workspaces/{id}/favorites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The caller's favorites in this workspace, newest first
+         * @description Favorites are stored per person and workspace, so they follow the person between browsers. An item the caller can no longer see (deleted, moved to a space they cannot read, its catalog no longer granted) is left out, with no name or detail. At most 100 are kept.
+         */
+        get: operations["listFavorites"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{id}/favorites/{kind}/{resource_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+                kind: components["schemas"]["FavoriteKind"];
+                resource_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mark an item as a favorite
+         * @description Idempotent. An item that does not exist, or that the caller cannot see, is a 404 either way, so the answer never says which.
+         */
+        put: operations["addFavorite"];
+        post?: never;
+        /**
+         * Remove a favorite
+         * @description Idempotent: an item that was not a favorite, or is gone, is a 204 too.
+         */
+        delete: operations["removeFavorite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workspaces/{id}/executions": {
         parameters: {
             query?: never;
@@ -7437,6 +7487,35 @@ export interface components {
             mode: "dry_run" | "apply";
             ok: boolean;
             items: components["schemas"]["ImportItem"][];
+        };
+        /**
+         * @description What can be a favorite. More kinds of content are added here.
+         * @enum {string}
+         */
+        FavoriteKind: "saved_query" | "table";
+        Favorite: {
+            kind: components["schemas"]["FavoriteKind"];
+            /** Format: uuid */
+            resource_id: string;
+            /** @description The item's own name */
+            name: string;
+            /**
+             * Format: uuid
+             * @description The space of a saved query
+             */
+            space_id?: string;
+            /**
+             * Format: uuid
+             * @description The catalog of a table
+             */
+            catalog_id?: string;
+            /** @description The namespace of a table, one entry per level */
+            namespace?: string[];
+            /** Format: date-time */
+            created_at: string;
+        };
+        FavoriteList: {
+            data: components["schemas"]["Favorite"][];
         };
         SavedQuery: {
             /** Format: uuid */
@@ -14710,6 +14789,75 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    listFavorites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Favorites */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavoriteList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    addFavorite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+                kind: components["schemas"]["FavoriteKind"];
+                resource_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The favorite */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Favorite"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    removeFavorite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+                kind: components["schemas"]["FavoriteKind"];
+                resource_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: components["responses"]["NoContent"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     listExecutions: {
