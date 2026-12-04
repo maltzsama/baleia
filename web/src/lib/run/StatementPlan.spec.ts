@@ -167,6 +167,27 @@ describe('StatementPlan (#1212)', () => {
 		await waitFor(() => expect(nodes[2].getAttribute('aria-pressed')).toBe('true'));
 	});
 
+	it('names every stage node with the text drawn on it, known CPU or not', async () => {
+		serve(available([...tree, stage('3', { parent_id: 'q.0' }, {})]));
+		mount();
+		await fireEvent.click(screen.getByRole('button', { name: 'Show stage performance' }));
+		const graph = await screen.findByRole('group', { name: /Use the arrow keys/ });
+		// What axe's label-content-name-mismatch compares: the visible text, with
+		// punctuation dropped, must be contained in the accessible name.
+		const plain = (text: string) =>
+			text
+				.replace(/[^\p{L}\p{N}\s.]/gu, ' ')
+				.replace(/\s+/g, ' ')
+				.trim()
+				.toLowerCase();
+		const nodes = within(graph).getAllByRole('button');
+		expect(nodes).toHaveLength(4);
+		for (const node of nodes) {
+			const drawn = [...node.querySelectorAll('text')].map((t) => t.textContent ?? '').join(' ');
+			expect(plain(node.getAttribute('aria-label') ?? '')).toContain(plain(drawn));
+		}
+	});
+
 	it('leaves the browser shortcuts alone when a modifier key is held', async () => {
 		serve(available(tree));
 		mount();

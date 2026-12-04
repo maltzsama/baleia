@@ -55,14 +55,18 @@
 		return kinds.length > 0 ? kinds.map(markLabel).join(', ') : stage.state.toLowerCase();
 	}
 
+	function cpuText(stage: PlanStage): string {
+		return stage.measured.cpu_ms == null
+			? m.plan_cpu_unknown()
+			: m.plan_cpu_value({ value: formatDuration(stage.measured.cpu_ms) });
+	}
+
+	// The name is the three lines of the node in the order they are drawn, so the
+	// text a sighted user reads is contained in it, contiguously (WCAG 2.5.3).
 	function nodeLabel(stage: PlanStage): string {
-		return [
-			m.plan_stage({ id: stageNumber(stage.id) }),
-			stage.measured.cpu_ms == null
-				? m.plan_cpu_unknown()
-				: m.plan_cpu_value({ value: formatDuration(stage.measured.cpu_ms) }),
-			statusLine(stage)
-		].join(', ');
+		return [m.plan_stage({ id: stageNumber(stage.id) }), cpuText(stage), statusLine(stage)].join(
+			', '
+		);
 	}
 
 	let svg = $state<SVGSVGElement>();
@@ -152,7 +156,7 @@
 					text-anchor="end"
 					class="fill-text-muted font-mono text-[10px]"
 				>
-					{p.stage.measured.cpu_ms == null ? '—' : formatDuration(p.stage.measured.cpu_ms)}
+					{cpuText(p.stage)}
 				</text>
 				<text aria-hidden="true" x="8" y="31" class="fill-text-muted text-[10px]">
 					{statusLine(p.stage)}
