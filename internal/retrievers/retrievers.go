@@ -280,7 +280,8 @@ func (s *Service) Update(ctx context.Context, ws, id db.UUID, change Change) (db
 	// Only a changed destination is a new table to replace: the retriever's own
 	// table, written by its earlier refreshes, is expected to be there.
 	moved := next.DestBindingID != current.DestBindingID ||
-		next.DestNamespace != current.DestNamespace || next.DestTable != current.DestTable
+		!strings.EqualFold(next.DestNamespace, current.DestNamespace) ||
+		!strings.EqualFold(next.DestTable, current.DestTable)
 	if moved && !change.ConfirmReplace {
 		if err := s.requireNewTable(ctx, dest, next.DestNamespace, next.DestTable); err != nil {
 			return db.Retriever{}, err
@@ -308,18 +309,27 @@ func (s *Service) Update(ctx context.Context, ws, id db.UUID, change Change) (db
 
 // requireNewTable refuses a destination the catalog's stored metadata already
 // lists as a live table: a refresh replaces it. The metadata is the last sync,
-// so this is a guard against the common mistake, not a lock.
+// so this is a guard against the common mistake, not a lock. The engines that
+// run a refresh fold unquoted names to lower case, so DAILY and daily are one
+// table: both spellings are looked up.
 func (s *Service) requireNewTable(ctx context.Context, dest db.ListRetrieverDestinationsRow, namespace, table string) error {
-	_, err := s.store.GetMetadataTableByName(ctx, db.GetMetadataTableByNameParams{
-		CatalogID: dest.CatalogID, Namespace: []string{namespace}, Name: table,
-	})
-	switch {
-	case errors.Is(err, db.ErrNoRows):
-		return nil
-	case err != nil:
-		return err
+	spellings := [][2]string{{namespace, table}}
+	if folded := [2]string{strings.ToLower(namespace), strings.ToLower(table)}; folded != spellings[0] {
+		spellings = append(spellings, folded)
 	}
-	return ErrDestinationTableExists
+	for _, spelling := range spellings {
+		_, err := s.store.GetMetadataTableByName(ctx, db.GetMetadataTableByNameParams{
+			CatalogID: dest.CatalogID, Namespace: []string{spelling[0]}, Name: spelling[1],
+		})
+		switch {
+		case errors.Is(err, db.ErrNoRows):
+			continue
+		case err != nil:
+			return err
+		}
+		return ErrDestinationTableExists
+	}
+	return nil
 }
 
 // Delete removes a retriever of the workspace.

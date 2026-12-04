@@ -266,6 +266,21 @@ func TestExistingDestinationTable(t *testing.T) {
 	if _, err := f.s.Update(ctx, f.ws, r.ID, Change{DestTable: &other, ConfirmReplace: true}); err != nil {
 		t.Fatalf("confirmed move = %v", err)
 	}
+	// The engine folds names to lower case: OTHER is the listed other. Its own
+	// table in another case is not a move at all.
+	shouting := "OTHER"
+	if _, err := f.s.Update(ctx, f.ws, r.ID, Change{DestTable: &shouting}); !errors.Is(err, ErrDestinationTableExists) {
+		t.Fatalf("move over a listed table in other case = %v, want ErrDestinationTableExists", err)
+	}
+	same := "DAILY"
+	if _, err := f.s.Update(ctx, f.ws, r.ID, Change{DestTable: &same}); err != nil {
+		t.Fatalf("its own table in other case = %v", err)
+	}
+	loud := f.draft()
+	loud.DestTable = "DAILY"
+	if _, err := f.s.Create(ctx, f.ws, newID(), loud); !errors.Is(err, ErrDestinationTableExists) {
+		t.Fatalf("create over a listed table in other case = %v, want ErrDestinationTableExists", err)
+	}
 	// A table the metadata does not list is never asked about.
 	fresh := "brand_new"
 	if _, err := f.s.Update(ctx, f.ws, r.ID, Change{DestTable: &fresh}); err != nil {
