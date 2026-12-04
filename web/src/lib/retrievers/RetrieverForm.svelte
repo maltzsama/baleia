@@ -96,7 +96,9 @@
 	// for, so the warning stands only while that destination is on the form.
 	let serverSaysExists = $state('');
 	// The server's word on a field, kept while the field still holds what it refused.
-	let rejected = $state<{ field: string; value: string; message: string; detail?: string }[]>([]);
+	let rejected = $state<
+		{ field: string; value: string; binding: string; message: string; detail?: string }[]
+	>([]);
 	let codemirrorBase = $state<string | null>(null);
 
 	// A failed read is an error with a retry, never the empty state: an empty list
@@ -112,9 +114,15 @@
 			destinations = await listDestinations(workspaceId);
 			if (!retriever && !bindingId && destinations.length > 0) {
 				// A copied query goes where it was written when that place can be written to.
-				const origin = draft?.origin?.catalog;
+				const origin = draft?.origin;
 				bindingId = (
-					destinations.find((item) => origin && item.engine_catalog_name === origin) ??
+					destinations.find(
+						(item) =>
+							origin &&
+							item.engine_catalog_name === origin.catalog &&
+							item.engine.name === origin.engine
+					) ??
+					destinations.find((item) => origin && item.engine_catalog_name === origin.catalog) ??
 					destinations[0]
 				).binding_id;
 			}
@@ -280,7 +288,10 @@
 			namespace.trim() === retriever.dest_namespace &&
 			table.trim() === retriever.dest_table
 	);
-	const tableListed = $derived(tablesState === 'ready' && tableNames.includes(table.trim()));
+	const tableListed = $derived(
+		tablesState === 'ready' &&
+			tableNames.some((listed) => listed.toLowerCase() === table.trim().toLowerCase())
+	);
 	const needsConfirm = $derived(
 		!isOwnDestination && (tableListed || serverSaysExists === destinationKey)
 	);
@@ -330,15 +341,29 @@
 		cron_schedule: () => cron.trim()
 	};
 
-	// A refusal that names fields marks them; one that does not stays a panel.
-	function takeRefusal(e: RetrieverRequestError): RetrieverRequestError | null {
+	/** What a request carries, taken before it is sent: the answer is about these values. */
+	type Sent = { values: Record<string, string>; binding: string };
+	function sentNow(): Sent {
+		return {
+			values: Object.fromEntries(
+				Object.entries(FIELD_VALUE).map(([field, read]) => [field, read()])
+			),
+			binding: bindingId
+		};
+	}
+
+	// A refusal that names fields marks them; one that does not stays a panel. It is
+	// about what was sent, so it shows only while the field and the destination still
+	// hold that (an edit made while the request ran does not inherit it).
+	function takeRefusal(e: RetrieverRequestError, sent: Sent): RetrieverRequestError | null {
 		const marked = e.fields.filter((item) => item.field in FIELD_VALUE);
 		if (marked.length === 0) return e;
 		rejected = [
 			...rejected.filter((item) => !marked.some((hit) => hit.field === item.field)),
 			...marked.map((item) => ({
 				field: item.field,
-				value: FIELD_VALUE[item.field](),
+				value: sent.values[item.field],
+				binding: sent.binding,
 				// The headline is the localized field code; the server's words follow it.
 				message: fieldErrorMessage(item) ?? e.message,
 				detail: e.detail
@@ -349,13 +374,15 @@
 
 	function rejectedFor(field: string): string | undefined {
 		const hit = rejected.find((item) => item.field === field);
-		return hit && FIELD_VALUE[field]() === hit.value ? hit.message : undefined;
+		return hit && FIELD_VALUE[field]() === hit.value && bindingId === hit.binding
+			? hit.message
+			: undefined;
 	}
 
 	/** What the server said about the SQL, under the editor, while the text is the one it refused. */
 	const definitionDetail = $derived.by(() => {
 		const hit = rejected.find((item) => item.field === 'definition_sql');
-		return hit && definition === hit.value ? hit.detail : undefined;
+		return hit && definition === hit.value && bindingId === hit.binding ? hit.detail : undefined;
 	});
 
 	async function validate() {
@@ -364,13 +391,14 @@
 		error = null;
 		errorFromValidation = false;
 		validatedKey = validationKey;
+		const sent = sentNow();
 		rejected = rejected.filter((item) => item.field !== 'definition_sql');
 		try {
 			await validateRetriever(workspaceId, bindingId, definition);
 			validation = 'valid';
 		} catch (e) {
 			validation = 'invalid';
-			error = takeRefusal(requestError(e));
+			error = takeRefusal(requestError(e), sent);
 			errorFromValidation = true;
 		} finally {
 			testing = false;
@@ -431,6 +459,7 @@
 		error = null;
 		errorFromValidation = false;
 		const key = destinationKey;
+		const sent = sentNow();
 		try {
 			const body = {
 				name: name.trim(),
@@ -455,7 +484,7 @@
 				serverSaysExists = key;
 				void focusFirstInvalid();
 			} else {
-				error = takeRefusal(failure);
+				error = takeRefusal(failure, sent);
 				if (!error) void focusFirstInvalid();
 			}
 		} finally {
@@ -613,6 +642,7 @@
 				bind:value={definition}
 				label={m.retrievers_retrieverform_definition_one_select()}
 				dialect={codemirrorBase}
+				{readOnly}
 				error={fieldErrors.definition}
 			/>
 			{#if definitionDetail}

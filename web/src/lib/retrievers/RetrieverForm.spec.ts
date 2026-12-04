@@ -517,7 +517,7 @@ describe('RetrieverForm from a query', () => {
 				response(422).json({
 					code: 'validation_error',
 					message: 'definition_sql must be exactly one statement',
-					fields: [{ field: 'definition_sql', code: 'invalid_format' }],
+					fields: [{ field: 'definition_sql', code: 'single_statement' }],
 					errors: []
 				})
 			)
@@ -527,14 +527,86 @@ describe('RetrieverForm from a query', () => {
 		typeSql('SELECT 1; SELECT 2');
 		await fireEvent.click(screen.getByRole('button', { name: 'Validate on the destination' }));
 
-		expect(await screen.findByText('definition_sql must be exactly one statement')).toBeTruthy();
+		// The headline is in the person's language; the server's words are the detail.
+		expect(await screen.findByText('Use exactly one statement.')).toBeTruthy();
+		expect(screen.getByText('definition_sql must be exactly one statement')).toBeTruthy();
 		const content = document.querySelector('.cm-content') as HTMLElement;
 		expect(content.getAttribute('aria-invalid')).toBe('true');
 		// Editing the text takes the mark away: it was about the text that was refused.
 		typeSql('SELECT 1');
-		await waitFor(() =>
-			expect(screen.queryByText('definition_sql must be exactly one statement')).toBeNull()
+		await waitFor(() => expect(screen.queryByText('Use exactly one statement.')).toBeNull());
+		expect(screen.queryByText('definition_sql must be exactly one statement')).toBeNull();
+	});
+
+	it('drops the mark of a refusal when the destination changes', async () => {
+		const other = {
+			...destination(),
+			binding_id: '00000000-0000-0000-0000-0000000000b2',
+			engine: { id: '00000000-0000-0000-0000-0000000000e2', name: 'spark', kind: 'spark' }
+		};
+		server.use(
+			http.get('/workspaces/{id}/retrievers/destinations', ({ response }) =>
+				response(200).json([destination(), other])
+			),
+			http.post('/workspaces/{id}/retrievers/validate', ({ response }) =>
+				response(422).json({
+					code: 'validation_error',
+					message: 'definition_sql must be exactly one statement',
+					fields: [{ field: 'definition_sql', code: 'single_statement' }],
+					errors: []
+				})
+			)
 		);
+		render(RetrieverForm, { props: { ondone: vi.fn() } });
+		await screen.findByText(/trino · lake/);
+		typeSql('SELECT 1; SELECT 2');
+		await fireEvent.click(screen.getByRole('button', { name: 'Validate on the destination' }));
+		expect(await screen.findByText('Use exactly one statement.')).toBeTruthy();
+
+		await fireEvent.change(screen.getByLabelText('Destination *'), {
+			target: { value: other.binding_id }
+		});
+		await waitFor(() => expect(screen.queryByText('Use exactly one statement.')).toBeNull());
+	});
+
+	it('goes to the engine the query was written for when two engines share a catalog name', async () => {
+		const spark = {
+			...destination(),
+			binding_id: '00000000-0000-0000-0000-0000000000b2',
+			engine: { id: '00000000-0000-0000-0000-0000000000e2', name: 'spark', kind: 'spark' }
+		};
+		server.use(
+			http.get('/workspaces/{id}/retrievers/destinations', ({ response }) =>
+				response(200).json([destination(), spark])
+			)
+		);
+		render(RetrieverForm, {
+			props: {
+				draft: {
+					sql: 'SELECT 1',
+					name: 'q',
+					origin: { engine: 'spark', catalog: 'lake', schema: '' }
+				},
+				ondone: vi.fn()
+			}
+		});
+		await waitFor(() =>
+			expect((screen.getByLabelText('Destination *') as HTMLSelectElement).value).toBe(
+				spark.binding_id
+			)
+		);
+	});
+
+	it('treats a table in another letter case as the listed one', async () => {
+		render(RetrieverForm, { props: { ondone: vi.fn() } });
+		await fill('ORDERS', 'sales');
+		expect(await screen.findByText('ORDERS already exists')).toBeTruthy();
+	});
+
+	it('does not let a read-only viewer edit the SQL', async () => {
+		render(RetrieverForm, { props: { readOnly: true, ondone: vi.fn() } });
+		await waitFor(() => expect(document.querySelector('.cm-content')).toBeTruthy());
+		expect(document.querySelector('.cm-content')?.getAttribute('contenteditable')).toBe('false');
 	});
 
 	it('names the zone that controls the schedule and shows each run there and in the viewer zone', async () => {
