@@ -131,11 +131,12 @@
 			}
 		].filter((step) => step.show)
 	);
+	// Known once the catalogs are read. A failed read of the recent runs only leaves
+	// "ran a query" unknown, so the steps stay: connecting is still to do.
 	const settingUp = $derived(
 		steps.length > 0 &&
 			catalogs.status === 'ready' &&
-			recent.status === 'ready' &&
-			(!hasCatalogs || !hasRuns)
+			(!hasCatalogs || recent.status === 'error' || (recent.status === 'ready' && !hasRuns))
 	);
 </script>
 
@@ -159,6 +160,10 @@
 					message={catalogs.error}
 					onretry={() => void loadCatalogs(workspaceId)}
 				/>
+			{:else if catalogs.status === 'loading' && steps.length > 0}
+				<div class="space-y-2" role="status" aria-label={m.home_started_title()}>
+					<Skeleton class="h-16 w-full" />
+				</div>
 			{:else if settingUp}
 				<section aria-labelledby="home-started">
 					<h2 id="home-started" class="mb-2 text-sm font-semibold">{m.home_started_title()}</h2>

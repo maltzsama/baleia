@@ -201,4 +201,12 @@ describe('home page (#1213)', () => {
 		expect(screen.queryByText('Revenue by month')).toBeNull();
 		expect(screen.queryByRole('link', { name: /SELECT in_first/ })).toBeNull();
 	});
+
+	it('keeps the setup steps when only the recent runs fail to load', async () => {
+		serve({ catalogs: [], runsFail: true, failed: [] });
+		mount(['run']);
+		const steps = await screen.findByRole('region', { name: 'Getting started' });
+		expect(within(steps).getByRole('link', { name: 'Connect a data source' })).toBeTruthy();
+		expect(await screen.findByText('Could not load your recent queries')).toBeTruthy();
+	});
 });
