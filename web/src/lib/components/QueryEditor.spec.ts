@@ -20,6 +20,7 @@ import {
 import { formatKeys } from '$lib/util/keys';
 import { toasts } from '$lib/ui/toast.svelte';
 import { formatSQL, SqlToolLoadError, statementSpans } from '$lib/workbench/sqlingo';
+import { assistantUi } from '$lib/assistant/ui.svelte';
 import QueryEditor from './QueryEditor.svelte';
 import RightSidebar from './RightSidebar.svelte';
 
@@ -1386,6 +1387,24 @@ describe('QueryEditor error position (#1204)', () => {
 		expect(view().hasFocus).toBe(true);
 	});
 
+	// #1271: the failed run offered to the assistant is a run that happened.
+	it('offers the failed execution to the assistant, but not one that never started', async () => {
+		await runAndFail(failedAt('SELECT regionn\nFROM t', 1, 8));
+		await waitFor(() =>
+			expect(assistantUi.offers.some((o) => o.kind === 'execution' && o.id === EXECUTION)).toBe(
+				true
+			)
+		);
+
+		server.use(
+			http.post('/workspaces/{id}/executions', () =>
+				HttpResponse.json({ code: 'internal_error', message: 'x' }, { status: 500 })
+			)
+		);
+		await runWholeScript();
+		await waitFor(() => expect(assistantUi.offers.some((o) => o.kind === 'execution')).toBe(false));
+	});
+
 	it('marks the statement run alone when only the one at the cursor is sent', async () => {
 		mockWorkbench();
 		server.use(
@@ -1789,6 +1808,22 @@ describe('QueryEditor restored runs and tab strip (#1205, #1206)', () => {
 		expect(await screen.findByText('3 rows')).toBeTruthy();
 		expect(asked).toEqual([RUN_A]);
 		expect(submitted).toHaveLength(0);
+	});
+
+	// #1271: leaving the workbench closes the streams; coming back reconnects the
+	// runs that are still going even though the drafts are not read again.
+	it('reconnects a running run when the workbench mounts again in the same session', async () => {
+		serve({ [RUN_A]: 'running' });
+		vi.mocked(loadDrafts).mockResolvedValue([
+			draft('1', { executionId: RUN_A, runSqlHash: hashText('SELECT 1') })
+		]);
+		const first = render(QueryEditor);
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1), { timeout: 5000 });
+		first.unmount();
+
+		render(QueryEditor);
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2), { timeout: 5000 });
+		expect(FakeWebSocket.instances[1].url).toContain(RUN_A);
 	});
 
 	it('keeps an Explain run as an Explain after a reload', async () => {

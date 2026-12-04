@@ -1,0 +1,19 @@
+meta {
+  name: Delete Assistant Conversation
+  type: http
+  seq: 6
+}
+
+delete {
+  url: {{base_url}}/assistant/conversations/{{assistant_conversation_id}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 204
+}

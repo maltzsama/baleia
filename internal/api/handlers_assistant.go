@@ -379,7 +379,28 @@ func (h *AgentHandlers) SendAssistantMessage(ctx context.Context, request SendAs
 		return nil, assistant.ErrRunnerUnavailable
 	}
 	id := db.UUID{Bytes: [16]byte(request.Id), Valid: true}
-	seq, err := runner.Start(ctx, p.UserID, id, text)
+	var shared []assistant.ContextBlock
+	if refs := request.Body.Context; refs != nil && len(*refs) > 0 {
+		conv, err := h.assistant.GetConversation(ctx, p.UserID, id)
+		if errors.Is(err, assistant.ErrNotFound) {
+			return SendAssistantMessage404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "conversation not found"}}, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		// Read again for the caller: what the client previewed is not trusted.
+		shared, err = h.resolveContext(ctx, conv.WorkspaceID.Bytes, *refs)
+		if errors.Is(err, errContextNotFound) {
+			return SendAssistantMessage404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "context item not found"}}, nil
+		}
+		if errors.Is(err, errContextTooMany) {
+			return SendAssistantMessage422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "too many context items")}, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	seq, err := runner.Start(ctx, p.UserID, id, text, shared)
 	switch {
 	case errors.Is(err, assistant.ErrNotFound):
 		return SendAssistantMessage404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "conversation not found"}}, nil

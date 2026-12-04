@@ -108,6 +108,9 @@ type ServerInterface interface {
 	// Remove an API key
 	// (DELETE /api-keys/{id})
 	DeleteApiKey(w http.ResponseWriter, r *http.Request, id PathId)
+	// What the assistant would be given for the chosen context
+	// (POST /assistant/context/preview)
+	PreviewAssistantContext(w http.ResponseWriter, r *http.Request)
 	// The caller's conversations in a workspace
 	// (GET /assistant/conversations)
 	ListAssistantConversations(w http.ResponseWriter, r *http.Request, params ListAssistantConversationsParams)
@@ -120,6 +123,9 @@ type ServerInterface interface {
 	// A conversation and its persisted messages
 	// (GET /assistant/conversations/{id})
 	GetAssistantConversation(w http.ResponseWriter, r *http.Request, id PathId)
+	// Rename the caller's conversation
+	// (PATCH /assistant/conversations/{id})
+	RenameAssistantConversation(w http.ResponseWriter, r *http.Request, id PathId)
 	// Stop the running turn
 	// (POST /assistant/conversations/{id}/cancel)
 	CancelAssistantTurn(w http.ResponseWriter, r *http.Request, id PathId)
@@ -1101,6 +1107,12 @@ func (_ Unimplemented) DeleteApiKey(w http.ResponseWriter, r *http.Request, id P
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// What the assistant would be given for the chosen context
+// (POST /assistant/context/preview)
+func (_ Unimplemented) PreviewAssistantContext(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // The caller's conversations in a workspace
 // (GET /assistant/conversations)
 func (_ Unimplemented) ListAssistantConversations(w http.ResponseWriter, r *http.Request, params ListAssistantConversationsParams) {
@@ -1122,6 +1134,12 @@ func (_ Unimplemented) DeleteAssistantConversation(w http.ResponseWriter, r *htt
 // A conversation and its persisted messages
 // (GET /assistant/conversations/{id})
 func (_ Unimplemented) GetAssistantConversation(w http.ResponseWriter, r *http.Request, id PathId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Rename the caller's conversation
+// (PATCH /assistant/conversations/{id})
+func (_ Unimplemented) RenameAssistantConversation(w http.ResponseWriter, r *http.Request, id PathId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3603,6 +3621,28 @@ func (siw *ServerInterfaceWrapper) DeleteApiKey(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// PreviewAssistantContext operation middleware
+func (siw *ServerInterfaceWrapper) PreviewAssistantContext(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewAssistantContext(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListAssistantConversations operation middleware
 func (siw *ServerInterfaceWrapper) ListAssistantConversations(w http.ResponseWriter, r *http.Request) {
 
@@ -3724,6 +3764,39 @@ func (siw *ServerInterfaceWrapper) GetAssistantConversation(w http.ResponseWrite
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetAssistantConversation(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RenameAssistantConversation operation middleware
+func (siw *ServerInterfaceWrapper) RenameAssistantConversation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RenameAssistantConversation(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -14771,6 +14844,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Delete(options.BaseURL+"/api-keys/{id}", wrapper.DeleteApiKey)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/assistant/context/preview", wrapper.PreviewAssistantContext)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/assistant/conversations", wrapper.ListAssistantConversations)
 	})
 	r.Group(func(r chi.Router) {
@@ -14781,6 +14857,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/assistant/conversations/{id}", wrapper.GetAssistantConversation)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/assistant/conversations/{id}", wrapper.RenameAssistantConversation)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/assistant/conversations/{id}/cancel", wrapper.CancelAssistantTurn)
@@ -16875,6 +16954,52 @@ func (response DeleteApiKey404JSONResponse) VisitDeleteApiKeyResponse(w http.Res
 	return json.NewEncoder(w).Encode(response)
 }
 
+type PreviewAssistantContextRequestObject struct {
+	Body *PreviewAssistantContextJSONRequestBody
+}
+
+type PreviewAssistantContextResponseObject interface {
+	VisitPreviewAssistantContextResponse(w http.ResponseWriter) error
+}
+
+type PreviewAssistantContext200JSONResponse AssistantContextPreview
+
+func (response PreviewAssistantContext200JSONResponse) VisitPreviewAssistantContextResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewAssistantContext401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response PreviewAssistantContext401JSONResponse) VisitPreviewAssistantContextResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewAssistantContext404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response PreviewAssistantContext404JSONResponse) VisitPreviewAssistantContextResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewAssistantContext422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response PreviewAssistantContext422JSONResponse) VisitPreviewAssistantContextResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type ListAssistantConversationsRequestObject struct {
 	Params ListAssistantConversationsParams
 }
@@ -17020,6 +17145,53 @@ type GetAssistantConversation404JSONResponse struct{ NotFoundJSONResponse }
 func (response GetAssistantConversation404JSONResponse) VisitGetAssistantConversationResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type RenameAssistantConversationRequestObject struct {
+	Id   PathId `json:"id"`
+	Body *RenameAssistantConversationJSONRequestBody
+}
+
+type RenameAssistantConversationResponseObject interface {
+	VisitRenameAssistantConversationResponse(w http.ResponseWriter) error
+}
+
+type RenameAssistantConversation200JSONResponse AssistantConversation
+
+func (response RenameAssistantConversation200JSONResponse) VisitRenameAssistantConversationResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type RenameAssistantConversation401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response RenameAssistantConversation401JSONResponse) VisitRenameAssistantConversationResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type RenameAssistantConversation404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response RenameAssistantConversation404JSONResponse) VisitRenameAssistantConversationResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type RenameAssistantConversation422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response RenameAssistantConversation422JSONResponse) VisitRenameAssistantConversationResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -29110,6 +29282,9 @@ type StrictServerInterface interface {
 	// Remove an API key
 	// (DELETE /api-keys/{id})
 	DeleteApiKey(ctx context.Context, request DeleteApiKeyRequestObject) (DeleteApiKeyResponseObject, error)
+	// What the assistant would be given for the chosen context
+	// (POST /assistant/context/preview)
+	PreviewAssistantContext(ctx context.Context, request PreviewAssistantContextRequestObject) (PreviewAssistantContextResponseObject, error)
 	// The caller's conversations in a workspace
 	// (GET /assistant/conversations)
 	ListAssistantConversations(ctx context.Context, request ListAssistantConversationsRequestObject) (ListAssistantConversationsResponseObject, error)
@@ -29122,6 +29297,9 @@ type StrictServerInterface interface {
 	// A conversation and its persisted messages
 	// (GET /assistant/conversations/{id})
 	GetAssistantConversation(ctx context.Context, request GetAssistantConversationRequestObject) (GetAssistantConversationResponseObject, error)
+	// Rename the caller's conversation
+	// (PATCH /assistant/conversations/{id})
+	RenameAssistantConversation(ctx context.Context, request RenameAssistantConversationRequestObject) (RenameAssistantConversationResponseObject, error)
 	// Stop the running turn
 	// (POST /assistant/conversations/{id}/cancel)
 	CancelAssistantTurn(ctx context.Context, request CancelAssistantTurnRequestObject) (CancelAssistantTurnResponseObject, error)
@@ -30780,6 +30958,37 @@ func (sh *strictHandler) DeleteApiKey(w http.ResponseWriter, r *http.Request, id
 	}
 }
 
+// PreviewAssistantContext operation middleware
+func (sh *strictHandler) PreviewAssistantContext(w http.ResponseWriter, r *http.Request) {
+	var request PreviewAssistantContextRequestObject
+
+	var body PreviewAssistantContextJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PreviewAssistantContext(ctx, request.(PreviewAssistantContextRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewAssistantContext")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreviewAssistantContextResponseObject); ok {
+		if err := validResponse.VisitPreviewAssistantContextResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListAssistantConversations operation middleware
 func (sh *strictHandler) ListAssistantConversations(w http.ResponseWriter, r *http.Request, params ListAssistantConversationsParams) {
 	var request ListAssistantConversationsRequestObject
@@ -30882,6 +31091,39 @@ func (sh *strictHandler) GetAssistantConversation(w http.ResponseWriter, r *http
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetAssistantConversationResponseObject); ok {
 		if err := validResponse.VisitGetAssistantConversationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RenameAssistantConversation operation middleware
+func (sh *strictHandler) RenameAssistantConversation(w http.ResponseWriter, r *http.Request, id PathId) {
+	var request RenameAssistantConversationRequestObject
+
+	request.Id = id
+
+	var body RenameAssistantConversationJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RenameAssistantConversation(ctx, request.(RenameAssistantConversationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RenameAssistantConversation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RenameAssistantConversationResponseObject); ok {
+		if err := validResponse.VisitRenameAssistantConversationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -204,8 +204,60 @@ describe('editor store', () => {
 				savedSchema: ''
 			}
 		]);
+		editor.resetTabs();
 		await editor.hydrate('u1', 'ws1');
 		expect(editor.tabs.find((item) => item.id === '8')?.dirty).toBe(false);
+	});
+
+	// #1271: a tab another page opened (History, the assistant) must survive the
+	// workbench mounting, which hydrates the drafts.
+	it('keeps the tabs in memory when the workbench hydrates the same workspace again', async () => {
+		vi.mocked(loadDrafts).mockResolvedValue([
+			{
+				id: '7',
+				name: 'Draft',
+				sql: 'SELECT 9',
+				savedRef: null,
+				bindingId: 'b1',
+				schema: '',
+				readOnly: false,
+				savedSql: 'SELECT 9',
+				savedBindingId: '',
+				savedSchema: ''
+			}
+		]);
+		expect(await editor.hydrate('u1', 'w1')).toBe(true);
+		editor.addTab({ name: 'From the assistant', sql: 'SELECT 1' });
+
+		expect(await editor.hydrate('u1', 'w1')).toBe(false);
+		expect(editor.tabs.map((tab) => tab.name)).toEqual(['Draft', 'From the assistant']);
+
+		// Another workspace loads its own drafts.
+		expect(await editor.hydrate('u1', 'w2')).toBe(true);
+	});
+
+	it('keeps a tab opened before the drafts arrived and shows it', async () => {
+		vi.mocked(loadDrafts).mockResolvedValueOnce([
+			{
+				id: '1',
+				name: 'Draft',
+				sql: 'SELECT 9',
+				savedRef: null,
+				bindingId: 'b1',
+				schema: '',
+				readOnly: false,
+				savedSql: 'SELECT 9',
+				savedBindingId: '',
+				savedSchema: ''
+			}
+		]);
+		editor.addTab({ name: 'From the assistant', sql: 'SELECT 1' });
+
+		expect(await editor.hydrate('u1', 'w1')).toBe(true);
+		expect(editor.tabs.map((tab) => tab.name)).toEqual(['Draft', 'From the assistant']);
+		expect(editor.activeTab.sql).toBe('SELECT 1');
+		// Ids stay unique even when a draft used the one the opened tab had.
+		expect(new Set(editor.tabs.map((tab) => tab.id)).size).toBe(2);
 	});
 
 	it('hydrates the drafts of a user and workspace', async () => {

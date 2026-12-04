@@ -35,5 +35,6 @@ type Querier interface {
 	ReleaseConversation(ctx context.Context, id db.UUID) error
 	SetConversationInterrupted(ctx context.Context, id db.UUID) error
 	SetConversationTitle(ctx context.Context, arg SetConversationTitleParams) error
+	RenameConversation(ctx context.Context, arg RenameConversationParams) (int64, error)
 	UpdateAssistantSettings(ctx context.Context, arg UpdateAssistantSettingsParams) (AssistantSetting, error)
 }

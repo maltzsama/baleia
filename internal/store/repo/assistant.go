@@ -447,6 +447,21 @@ func (r *Repo) SetConversationTitle(ctx context.Context, arg adb.SetConversation
 		}).Error
 }
 
+// RenameConversation sets the title of the user's own conversation, whatever it
+// was before.
+func (r *Repo) RenameConversation(ctx context.Context, arg adb.RenameConversationParams) (int64, error) {
+	if !arg.ID.Valid || !arg.UserID.Valid {
+		return 0, nil
+	}
+	res := r.Users.db.WithContext(ctx).Model(&model.AssistantConversation{}).
+		Where("id = ? AND user_id = ?", UUIDString(arg.ID), UUIDString(arg.UserID)).
+		Updates(map[string]any{
+			"title":      arg.Title,
+			"updated_at": time.Now().UTC(),
+		})
+	return res.RowsAffected, res.Error
+}
+
 // ── messages ──────────────────────────────────────────────────────────────────
 
 // AppendMessage bumps last_seq and inserts the message in one transaction, so

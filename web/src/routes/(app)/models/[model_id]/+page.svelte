@@ -2,6 +2,7 @@
 	import { apiErrorMessage } from '$lib/api/errors';
 	import { m } from '$lib/paraglide/messages';
 	import { onMount } from 'svelte';
+	import { assistantUi } from '$lib/assistant/ui.svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -31,6 +32,14 @@
 	const modelId = $derived(page.params.model_id ?? '');
 
 	let model = $state<SemanticModel | null>(null);
+	// The open model can be shared with the assistant, if the person chooses (#1271).
+	$effect(() => {
+		const current = model;
+		return assistantUi.provide(
+			'model',
+			current ? [{ kind: 'model', id: current.id, label: current.label }] : []
+		);
+	});
 	let loading = $state(true);
 	let error = $state('');
 	let historyOpen = $state(false);

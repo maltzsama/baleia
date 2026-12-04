@@ -48,6 +48,28 @@ const (
 	N1 AgentPolicyVersion = 1
 )
 
+// Defines values for AssistantContextItemKind.
+const (
+	AssistantContextItemKindExecution AssistantContextItemKind = "execution"
+	AssistantContextItemKindModel     AssistantContextItemKind = "model"
+	AssistantContextItemKindQuery     AssistantContextItemKind = "query"
+	AssistantContextItemKindTable     AssistantContextItemKind = "table"
+)
+
+// Defines values for AssistantContextPreviewDataSharing.
+const (
+	AssistantContextPreviewDataSharingMetadataAndSamples AssistantContextPreviewDataSharing = "metadata_and_samples"
+	AssistantContextPreviewDataSharingMetadataOnly       AssistantContextPreviewDataSharing = "metadata_only"
+)
+
+// Defines values for AssistantContextRefKind.
+const (
+	AssistantContextRefKindExecution AssistantContextRefKind = "execution"
+	AssistantContextRefKindModel     AssistantContextRefKind = "model"
+	AssistantContextRefKindQuery     AssistantContextRefKind = "query"
+	AssistantContextRefKindTable     AssistantContextRefKind = "table"
+)
+
 // Defines values for AssistantConversationState.
 const (
 	AssistantConversationStateIdle        AssistantConversationState = "idle"
@@ -1316,8 +1338,8 @@ const (
 
 // Defines values for UpdateAssistantSettingsRequestDataSharing.
 const (
-	MetadataAndSamples UpdateAssistantSettingsRequestDataSharing = "metadata_and_samples"
-	MetadataOnly       UpdateAssistantSettingsRequestDataSharing = "metadata_only"
+	UpdateAssistantSettingsRequestDataSharingMetadataAndSamples UpdateAssistantSettingsRequestDataSharing = "metadata_and_samples"
+	UpdateAssistantSettingsRequestDataSharingMetadataOnly       UpdateAssistantSettingsRequestDataSharing = "metadata_only"
 )
 
 // Defines values for UpdateAssistantSettingsRequestProvider.
@@ -1832,6 +1854,38 @@ type ApiKeyCreated struct {
 	// UsageTracked False for a credential created before uses were recorded, that has not been used since: its use before then is unknown, so a null `last_used_at` does not mean "never used".
 	UsageTracked bool `json:"usage_tracked"`
 }
+
+// AssistantContextItem defines model for AssistantContextItem.
+type AssistantContextItem struct {
+	Id    openapi_types.UUID       `json:"id"`
+	Kind  AssistantContextItemKind `json:"kind"`
+	Label string                   `json:"label"`
+
+	// Text What the model receives, as untrusted data
+	Text      string `json:"text"`
+	Truncated bool   `json:"truncated"`
+}
+
+// AssistantContextItemKind defines model for AssistantContextItem.Kind.
+type AssistantContextItemKind string
+
+// AssistantContextPreview defines model for AssistantContextPreview.
+type AssistantContextPreview struct {
+	DataSharing AssistantContextPreviewDataSharing `json:"data_sharing"`
+	Items       []AssistantContextItem             `json:"items"`
+}
+
+// AssistantContextPreviewDataSharing defines model for AssistantContextPreview.DataSharing.
+type AssistantContextPreviewDataSharing string
+
+// AssistantContextRef defines model for AssistantContextRef.
+type AssistantContextRef struct {
+	Id   openapi_types.UUID      `json:"id"`
+	Kind AssistantContextRefKind `json:"kind"`
+}
+
+// AssistantContextRefKind defines model for AssistantContextRef.Kind.
+type AssistantContextRefKind string
 
 // AssistantConversation defines model for AssistantConversation.
 type AssistantConversation struct {
@@ -4970,6 +5024,12 @@ type PopularTable struct {
 	Uses int `json:"uses"`
 }
 
+// PreviewAssistantContextRequest defines model for PreviewAssistantContextRequest.
+type PreviewAssistantContextRequest struct {
+	Items       []AssistantContextRef `json:"items"`
+	WorkspaceId openapi_types.UUID    `json:"workspace_id"`
+}
+
 // QueryFolder defines model for QueryFolder.
 type QueryFolder struct {
 	CreatedAt   time.Time           `json:"created_at"`
@@ -5079,6 +5139,11 @@ type RefreshResponse struct {
 	// RefreshToken Only returned to API clients that send `X-Baleia-Client: api`. Browsers receive the rotated refresh token in the HttpOnly `baleia_refresh` cookie.
 	RefreshToken *string `json:"refresh_token,omitempty"`
 	Token        string  `json:"token"`
+}
+
+// RenameAssistantConversationRequest defines model for RenameAssistantConversationRequest.
+type RenameAssistantConversationRequest struct {
+	Title string `json:"title"`
 }
 
 // RequestableCatalog defines model for RequestableCatalog.
@@ -5494,7 +5559,9 @@ type SemanticTag struct {
 
 // SendAssistantMessageRequest defines model for SendAssistantMessageRequest.
 type SendAssistantMessageRequest struct {
-	Text string `json:"text"`
+	// Context Items the person chose to share; the server resolves them again for the caller
+	Context *[]AssistantContextRef `json:"context,omitempty"`
+	Text    string                 `json:"text"`
 }
 
 // SendAssistantMessageResponse defines model for SendAssistantMessageResponse.
@@ -7281,8 +7348,14 @@ type CreateAgentTokenJSONRequestBody = CreateAgentTokenRequest
 // CreateApiKeyJSONRequestBody defines body for CreateApiKey for application/json ContentType.
 type CreateApiKeyJSONRequestBody = CreateApiKeyRequest
 
+// PreviewAssistantContextJSONRequestBody defines body for PreviewAssistantContext for application/json ContentType.
+type PreviewAssistantContextJSONRequestBody = PreviewAssistantContextRequest
+
 // CreateAssistantConversationJSONRequestBody defines body for CreateAssistantConversation for application/json ContentType.
 type CreateAssistantConversationJSONRequestBody = CreateAssistantConversationRequest
+
+// RenameAssistantConversationJSONRequestBody defines body for RenameAssistantConversation for application/json ContentType.
+type RenameAssistantConversationJSONRequestBody = RenameAssistantConversationRequest
 
 // SendAssistantMessageJSONRequestBody defines body for SendAssistantMessage for application/json ContentType.
 type SendAssistantMessageJSONRequestBody = SendAssistantMessageRequest

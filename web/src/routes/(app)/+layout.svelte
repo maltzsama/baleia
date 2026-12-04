@@ -4,6 +4,10 @@
 	import Header from '$lib/components/Header.svelte';
 	import SessionExpired from '$lib/components/SessionExpired.svelte';
 	import GlobalSearch from '$lib/search/GlobalSearch.svelte';
+	import AssistantPanel from '$lib/assistant/Panel.svelte';
+	import { assistantStore } from '$lib/assistant/store.svelte';
+	import { assistantUi } from '$lib/assistant/ui.svelte';
+	import Drawer from '$lib/ui/Drawer.svelte';
 	import Toaster from '$lib/ui/Toaster.svelte';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
@@ -16,6 +20,8 @@
 	let { children } = $props();
 	let expired = $state(false);
 	let searchOpen = $state(false);
+	// The workbench has the assistant in its sidebar; every other page, a drawer (#1271).
+	const onWorkbench = $derived(page.url.pathname.startsWith('/sql'));
 
 	function signInAgain() {
 		const next = `${window.location.pathname}${window.location.search}`;
@@ -27,7 +33,23 @@
 		// persisted per user and workspace (#112, #290).
 		configureAuth({ onSessionExpired: () => (expired = true) });
 		authStore.load();
+		void assistantStore.loadStatus();
 		await workspaceStore.load();
+	});
+
+	// Mod-I opens the assistant outside the Workbench, whose sidebar has its own
+	// handler. A focused text field keeps the key.
+	onMount(() => {
+		function onKey(event: KeyboardEvent) {
+			if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'i') return;
+			if (onWorkbench || !assistantStore.enabled) return;
+			const target = event.target as HTMLElement | null;
+			if (target?.closest('input, textarea, select, [contenteditable="true"], .cm-editor')) return;
+			event.preventDefault();
+			assistantUi.open(false);
+		}
+		window.addEventListener('keydown', onKey);
+		return () => window.removeEventListener('keydown', onKey);
 	});
 
 	// The global search shortcut (#1061): Mod-K outside the Workbench, which
@@ -69,6 +91,7 @@
 			onToggleDark={() => preferences.toggleDark()}
 			dark={preferences.dark}
 			onsearch={() => (searchOpen = true)}
+			onassistant={assistantStore.enabled ? () => assistantUi.open(onWorkbench) : undefined}
 		/>
 		<!-- The one main landmark of every app page. -->
 		<main
@@ -81,6 +104,13 @@
 	</div>
 </div>
 
+{#if assistantStore.enabled && !onWorkbench}
+	<Drawer bind:open={assistantUi.drawerOpen} title={m.assistant_drawer_title()}>
+		<div class="-m-5 h-[calc(100%+2.5rem)]">
+			<AssistantPanel />
+		</div>
+	</Drawer>
+{/if}
 <GlobalSearch
 	bind:open={searchOpen}
 	workspaceId={workspaceStore.current?.id ?? ''}

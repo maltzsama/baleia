@@ -400,6 +400,8 @@ var operationAccess = map[string]access{
 	"CreateAssistantConversation": checked("PrincipalFromContext", "requireWorkspaceAccess"),
 	"GetAssistantConversation":    {kind: kindSelf, calls: selfPrincipal}, // service scopes to the caller
 	"DeleteAssistantConversation": {kind: kindSelf, calls: selfPrincipal}, // service scopes to the caller
+	"RenameAssistantConversation": {kind: kindSelf, calls: selfPrincipal}, // service scopes to the caller
+	"PreviewAssistantContext":     checked("PrincipalFromContext", "requireWorkspaceAccess"),
 	"GetAssistantSettings":        {kind: kindAdmin, calls: adminRole},
 	"PutAssistantSettings":        {kind: kindAdmin, calls: adminRole},
 	"TestAssistant":               {kind: kindAdmin, calls: adminRole},

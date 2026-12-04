@@ -20,6 +20,9 @@ type AgentHandlers struct {
 	// assistantRunner holds the runner of MCP-backed turns (and its SSE hub),
 	// stored after the handlers are built; empty when not provisioned.
 	assistantRunner *assistant.RunnerSlot
+	// contexts reads the items a person shares with the assistant (#1271); set
+	// once the other groups exist.
+	contexts assistantContextReaders
 	// agents stores external agents and their tokens (#59).
 	agents *agentmanage.Service
 }
