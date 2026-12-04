@@ -749,6 +749,12 @@ const (
 	NotIn            ExploreQueryFiltersOp = "not_in"
 )
 
+// Defines values for FavoriteKind.
+const (
+	FavoriteKindSavedQuery FavoriteKind = "saved_query"
+	FavoriteKindTable      FavoriteKind = "table"
+)
+
 // Defines values for FieldCode.
 const (
 	FieldCodeInvalidFormat FieldCode = "invalid_format"
@@ -1134,10 +1140,10 @@ const (
 
 // Defines values for ServiceAccountAllowedActions.
 const (
-	Delete       ServiceAccountAllowedActions = "delete"
-	ManageTokens ServiceAccountAllowedActions = "manage_tokens"
-	Update       ServiceAccountAllowedActions = "update"
-	View         ServiceAccountAllowedActions = "view"
+	ServiceAccountAllowedActionsDelete       ServiceAccountAllowedActions = "delete"
+	ServiceAccountAllowedActionsManageTokens ServiceAccountAllowedActions = "manage_tokens"
+	ServiceAccountAllowedActionsUpdate       ServiceAccountAllowedActions = "update"
+	ServiceAccountAllowedActionsView         ServiceAccountAllowedActions = "view"
 )
 
 // Defines values for ServiceAccountStatus.
@@ -3701,6 +3707,34 @@ type ExploreQuery struct {
 
 // ExploreQueryFiltersOp defines model for ExploreQuery.Filters.Op.
 type ExploreQueryFiltersOp string
+
+// Favorite defines model for Favorite.
+type Favorite struct {
+	// CatalogId The catalog of a table
+	CatalogId *openapi_types.UUID `json:"catalog_id,omitempty"`
+	CreatedAt time.Time           `json:"created_at"`
+
+	// Kind What can be a favorite. More kinds of content are added here.
+	Kind FavoriteKind `json:"kind"`
+
+	// Name The item's own name
+	Name string `json:"name"`
+
+	// Namespace The namespace of a table, one entry per level
+	Namespace  *[]string          `json:"namespace,omitempty"`
+	ResourceId openapi_types.UUID `json:"resource_id"`
+
+	// SpaceId The space of a saved query
+	SpaceId *openapi_types.UUID `json:"space_id,omitempty"`
+}
+
+// FavoriteKind What can be a favorite. More kinds of content are added here.
+type FavoriteKind string
+
+// FavoriteList defines model for FavoriteList.
+type FavoriteList struct {
+	Data []Favorite `json:"data"`
+}
 
 // Features defines model for Features.
 type Features struct {

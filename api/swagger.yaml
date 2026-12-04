@@ -59,6 +59,8 @@ tags:
     description: "Folders, saved queries, and executions"
   - name: Executions
     description: "Execution lifecycle — submit, status, cancel, streaming"
+  - name: Favorites
+    description: "Items a person marks to find again"
   - name: Retrievers
     description: "Scheduled Iceberg materialized views"
   - name: Migrant
@@ -3984,6 +3986,40 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/ImportItem" }
+
+    FavoriteKind:
+      type: string
+      enum: [saved_query, table]
+      description: "What can be a favorite. More kinds of content are added here."
+
+    Favorite:
+      type: object
+      required: [kind, resource_id, name, created_at]
+      properties:
+        kind: { $ref: "#/components/schemas/FavoriteKind" }
+        resource_id: { type: string, format: uuid }
+        name: { type: string, description: "The item's own name" }
+        space_id:
+          type: string
+          format: uuid
+          description: "The space of a saved query"
+        catalog_id:
+          type: string
+          format: uuid
+          description: "The catalog of a table"
+        namespace:
+          type: array
+          items: { type: string }
+          description: "The namespace of a table, one entry per level"
+        created_at: { type: string, format: date-time }
+
+    FavoriteList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/Favorite" }
 
     SavedQuery:
       type: object
@@ -10127,6 +10163,65 @@ paths:
         "204": { $ref: "#/components/responses/NoContent" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ── Favorites ─────────────────────────────────────────────────
+  /workspaces/{id}/favorites:
+    parameters:
+      - $ref: "#/components/parameters/PathId"
+    get:
+      tags: [Favorites]
+      operationId: listFavorites
+      summary: "The caller's favorites in this workspace, newest first"
+      description: >
+        Favorites are stored per person and workspace, so they follow the person
+        between browsers. An item the caller can no longer see (deleted, moved to
+        a space they cannot read, its catalog no longer granted) is left out, with
+        no name or detail. At most 100 are kept.
+      responses:
+        "200":
+          description: "Favorites"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FavoriteList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /workspaces/{id}/favorites/{kind}/{resource_id}:
+    parameters:
+      - $ref: "#/components/parameters/PathId"
+      - name: kind
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/FavoriteKind" }
+      - name: resource_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      tags: [Favorites]
+      operationId: addFavorite
+      summary: "Mark an item as a favorite"
+      description: >
+        Idempotent. An item that does not exist, or that the caller cannot see, is
+        a 404 either way, so the answer never says which.
+      responses:
+        "200":
+          description: "The favorite"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Favorite" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+    delete:
+      tags: [Favorites]
+      operationId: removeFavorite
+      summary: "Remove a favorite"
+      description: "Idempotent: an item that was not a favorite, or is gone, is a 204 too."
+      responses:
+        "204": { $ref: "#/components/responses/NoContent" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
 
   # ── Executions ────────────────────────────────────────────────

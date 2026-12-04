@@ -11,6 +11,7 @@
 	import Button from '$lib/ui/Button.svelte';
 	import ErrorState from '$lib/ui/ErrorState.svelte';
 	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
+	import FavoriteButton from '$lib/favorites/FavoriteButton.svelte';
 	import MoveToSpaceDialog from './MoveToSpaceDialog.svelte';
 	import SpaceAccessDialog from './SpaceAccessDialog.svelte';
 	import SpaceDialog from './SpaceDialog.svelte';
@@ -266,7 +267,7 @@
 									{@const canEdit = savedQueries.canEdit(space.id)}
 									<div class="group relative">
 										<button
-											class="mb-px flex w-full items-center gap-2 rounded-md border-none bg-none px-2 py-1.5 pl-6 text-left text-inherit hover:bg-slate-100 dark:hover:bg-[#1c2128]"
+											class="mb-px flex w-full items-center gap-2 rounded-md border-none bg-none px-2 py-1.5 pl-6 pr-12 text-left text-inherit hover:bg-slate-100 dark:hover:bg-[#1c2128]"
 											onclick={() => openQuery(q)}
 										>
 											<FileIcon class="h-3.5 w-3.5 shrink-0 text-text-muted" />
@@ -299,6 +300,13 @@
 												/>
 											{/if}
 										</button>
+										<FavoriteButton
+											{workspaceId}
+											kind="saved_query"
+											id={q.id}
+											name={q.name}
+											class="absolute top-1 h-5 w-5 {canEdit ? 'right-6' : 'right-0'}"
+										/>
 										{#if canEdit}
 											<button
 												class="absolute right-0 top-1 flex h-5 w-5 items-center justify-center rounded border-none bg-none text-text-muted opacity-0 group-hover:opacity-100 hover:bg-border hover:text-text-main"

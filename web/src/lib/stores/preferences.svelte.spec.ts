@@ -3,8 +3,10 @@ import {
 	DEFAULT_FONT_SIZE,
 	DEFAULT_TAB_SIZE,
 	applyMode,
+	parseLanding,
 	parseTheme,
-	preferences
+	preferences,
+	readLanding
 } from './preferences.svelte';
 
 // A controllable `prefers-color-scheme: dark`.
@@ -182,5 +184,58 @@ describe('preferences (#1274)', () => {
 		applyMode(false);
 		expect(document.body.classList.contains('dark')).toBe(false);
 		expect(document.documentElement.style.colorScheme).toBe('light');
+	});
+});
+
+// #1213: where `/` opens is this browser's choice, like the rest.
+describe('landing choice (#1213)', () => {
+	beforeEach(() => localStorage.clear());
+	afterEach(() => preferences.reset());
+
+	it('opens the home page unless the browser chose the SQL editor', () => {
+		expect(readLanding()).toBe('home');
+		preferences.setLanding('sql');
+		expect(readLanding()).toBe('sql');
+		expect(localStorage.getItem('baleia.landing')).toBe('sql');
+		expect(preferences.changed).toBe(true);
+	});
+
+	it('takes any other stored value as the home page, and reset forgets the choice', () => {
+		expect(parseLanding('dashboard')).toBe('home');
+		expect(parseLanding(null)).toBe('home');
+		preferences.setLanding('sql');
+		preferences.reset();
+		expect(preferences.landing).toBe('home');
+		expect(readLanding()).toBe('home');
+	});
+
+	it('survives a blocked store: the choice applies until the page closes', () => {
+		const original = Storage.prototype.getItem;
+		Storage.prototype.getItem = () => {
+			throw new Error('blocked');
+		};
+		try {
+			expect(readLanding()).toBe('home');
+		} finally {
+			Storage.prototype.getItem = original;
+		}
+	});
+
+	it('answers with the choice made in this session when storage is blocked', () => {
+		const set = Storage.prototype.setItem;
+		const get = Storage.prototype.getItem;
+		Storage.prototype.setItem = () => {
+			throw new Error('blocked');
+		};
+		Storage.prototype.getItem = () => {
+			throw new Error('blocked');
+		};
+		try {
+			preferences.setLanding('sql');
+			expect(readLanding()).toBe('sql');
+		} finally {
+			Storage.prototype.setItem = set;
+			Storage.prototype.getItem = get;
+		}
 	});
 });

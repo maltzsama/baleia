@@ -35,6 +35,7 @@
 	import Select from '$lib/ui/Select.svelte';
 	import Skeleton from '$lib/ui/Skeleton.svelte';
 	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	import FavoriteButton from '$lib/favorites/FavoriteButton.svelte';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const spaceId = $derived(page.params.space_id ?? '');
@@ -635,6 +636,13 @@
 											>
 												{query.name}
 											</button>
+											<FavoriteButton
+												{workspaceId}
+												kind="saved_query"
+												id={query.id}
+												name={query.name}
+												class="ml-1 align-middle"
+											/>
 										</td>
 										<td class="px-3 py-1.5 font-mono">{query.slug}</td>
 										<td class="px-3 py-1.5"

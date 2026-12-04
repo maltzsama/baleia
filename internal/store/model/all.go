@@ -28,6 +28,7 @@ func All() []any {
 		&DirectoryReconcileRun{},
 		&EngineCatalogObservation{},
 		&EngineQueueCapacity{},
+		&Favorite{},
 		&Engine{},
 		&MaintenanceRun{},
 		&MetadataColumn{},

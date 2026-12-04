@@ -16,6 +16,7 @@
 	import MarkdownView from '$lib/ui/patterns/MarkdownView.svelte';
 	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
 	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
+	import FavoriteButton from '$lib/favorites/FavoriteButton.svelte';
 	import DocEditor from '$lib/semantic/DocEditor.svelte';
 	import DocumentColumns from '$lib/semantic/DocumentColumns.svelte';
 	import LineageGraph from './LineageGraph.svelte';
@@ -212,6 +213,10 @@
 		<div class="shrink-0 border-b border-border px-4 py-3">
 			<div class="flex flex-wrap items-center gap-2">
 				<span class="font-mono text-[15px] font-bold">{detail.name}</span>
+				<!-- A table the source dropped is gone for favorites too (#1213). -->
+				{#if !detail.removed_at}
+					<FavoriteButton {workspaceId} kind="table" id={detail.id} name={detail.name} />
+				{/if}
 				<Badge tone="neutral">{detail.kind.replace('_', ' ')}</Badge>
 				{#if detail.removed_at}
 					<Badge tone="warning">{m.components_tabledetail_removed_from_the_source()}</Badge>

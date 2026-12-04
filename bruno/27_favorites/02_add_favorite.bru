@@ -1,0 +1,28 @@
+meta {
+  name: Add Favorite
+  type: http
+  seq: 2
+}
+
+put {
+  url: {{base_url}}/workspaces/{{workspace_id}}/favorites/saved_query/{{favorite_query_id}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.kind: eq saved_query
+  res.body.resource_id: eq {{favorite_query_id}}
+  res.body.name: isString
+}
+
+docs {
+  Marks a saved query as a favorite for the caller in this workspace (#1213).
+  Idempotent. An item that does not exist or that the caller cannot see is a
+  404 either way. `kind` is `saved_query` or `table`.
+}

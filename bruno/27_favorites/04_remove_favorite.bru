@@ -1,0 +1,24 @@
+meta {
+  name: Remove Favorite
+  type: http
+  seq: 4
+}
+
+delete {
+  url: {{base_url}}/workspaces/{{workspace_id}}/favorites/saved_query/{{favorite_query_id}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 204
+}
+
+docs {
+  Removes a favorite (#1213). Idempotent: removing one that was not marked, or
+  whose item is gone, is a 204 too.
+}

@@ -2,8 +2,10 @@
 	import { m } from '$lib/paraglide/messages';
 	import {
 		FONT_SIZES,
+		LANDING_CHOICES,
 		TAB_SIZES,
 		THEME_CHOICES,
+		parseLanding,
 		parseTheme,
 		preferences
 	} from '$lib/stores/preferences.svelte';
@@ -20,6 +22,13 @@
 	};
 	const themeOptions = $derived(
 		THEME_CHOICES.map((choice) => ({ value: choice, label: themeLabels[choice]() }))
+	);
+	const landingLabels = {
+		home: () => m.settings_profile_landing_home(),
+		sql: () => m.settings_profile_landing_sql()
+	};
+	const landingOptions = $derived(
+		LANDING_CHOICES.map((choice) => ({ value: choice, label: landingLabels[choice]() }))
 	);
 	const fontOptions = $derived(
 		FONT_SIZES.map((size) => ({
@@ -56,6 +65,15 @@
 		value={String(preferences.tabSize)}
 		onchange={(event) =>
 			preferences.setTabSize(Number((event.currentTarget as HTMLSelectElement).value))}
+	/>
+</div>
+<div class="mt-3 sm:max-w-xl">
+	<Select
+		label={m.settings_profile_landing()}
+		options={landingOptions}
+		value={preferences.landing}
+		onchange={(event) =>
+			preferences.setLanding(parseLanding((event.currentTarget as HTMLSelectElement).value))}
 	/>
 </div>
 <label class="mt-3 flex items-center gap-2 text-[12px]">

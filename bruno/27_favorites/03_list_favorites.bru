@@ -1,0 +1,25 @@
+meta {
+  name: List Favorites
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{base_url}}/workspaces/{{workspace_id}}/favorites
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.data: isArray
+}
+
+docs {
+  The caller's favorites in this workspace, newest first (#1213). Items that
+  are gone or that the caller can no longer see are left out, with no name.
+}
