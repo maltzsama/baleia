@@ -41,20 +41,6 @@ export function subjectFromKey(key: string): DataPolicySubject | null {
 	}
 }
 
-/**
- * Whether a policy's subjects match someone known by `refs`: the keys of the
- * subject itself and of what it belongs to (a user's teams). "Everyone"
- * matches unless one of its exceptions is among the refs.
- */
-export function policyApplies(policy: DataPolicy, refs: ReadonlySet<string>): boolean {
-	return policy.subjects.some((subject) => {
-		if (subject.everyone) {
-			return !(subject.except ?? []).some((except) => refs.has(subjectKey(except)));
-		}
-		return refs.has(subjectKey(subject));
-	});
-}
-
 /** `schema.table`, how the screens name a table. */
 export function tableLabel(policy: Pick<DataPolicy, 'schema' | 'table'>): string {
 	return `${policy.schema}.${policy.table}`;
@@ -191,81 +177,6 @@ export function maskExpression(
 		case 'sha256':
 			return `to_hex(sha256(to_utf8(${col})))`;
 	}
-}
-
-/** What one table's enabled policies do for a subject. */
-export type TableEffect = {
-	/** tableKey of the table, unique within a catalog. */
-	key: string;
-	/** `schema.table`, for display. */
-	table: string;
-	/** The table has row policies, so it is default-deny (ADR 0028). */
-	filtered: boolean;
-	/** Permissive filters that match: the subject sees their union. */
-	permissive: DataPolicy[];
-	/** Restrictive filters that match: each narrows what is visible. */
-	restrictive: DataPolicy[];
-	/** No permissive filter matches a filtered table: no row is visible. */
-	noRows: boolean;
-	/** Per masked column, the matching masks, the applied one first. */
-	masks: { column: string; applied: DataPolicy; shadowed: DataPolicy[] }[];
-};
-
-/**
- * The effect of a catalog's enabled policies on a subject, per table: only
- * tables where something applies are listed.
- */
-export function effectsFor(
-	policies: readonly DataPolicy[],
-	refs: ReadonlySet<string>
-): TableEffect[] {
-	const out: TableEffect[] = [];
-	for (const { key, label: table, policies: list } of groupByTable(
-		policies.filter((p) => p.state === 'enabled')
-	)) {
-		const filters = list.filter((p) => p.kind === 'row_filter');
-		const matching = filters.filter((p) => policyApplies(p, refs));
-		const permissive = matching.filter((p) => p.mode !== 'restrictive');
-		const restrictive = matching.filter((p) => p.mode === 'restrictive');
-		const byColumn = new Map<string, DataPolicy[]>();
-		for (const mask of list.filter((p) => p.kind === 'column_mask' && policyApplies(p, refs))) {
-			const column = mask.column ?? '';
-			byColumn.set(column, [...(byColumn.get(column) ?? []), mask]);
-		}
-		const masks = [...byColumn.entries()]
-			.sort(([a], [b]) => a.localeCompare(b))
-			.map(([column, items]) => {
-				const sorted = [...items].sort((a, b) => b.priority - a.priority);
-				return { column, applied: sorted[0], shadowed: sorted.slice(1) };
-			});
-		const filtered = filters.length > 0;
-		if (!filtered && masks.length === 0) continue;
-		out.push({
-			key,
-			table,
-			filtered,
-			permissive,
-			restrictive,
-			noRows: filtered && permissive.length === 0,
-			masks
-		});
-	}
-	return out;
-}
-
-/**
- * The rows a subject sees on a filtered table, as one expression: the union of
- * its permissive filters, narrowed by each restrictive one (ADR 0028). The
- * union is parenthesized as a whole so a restrictive filter narrows all of it.
- */
-export function combinedFilter(effect: Pick<TableEffect, 'permissive' | 'restrictive'>): string {
-	const parts: string[] = [];
-	if (effect.permissive.length === 1) parts.push(`(${effect.permissive[0].expression})`);
-	else if (effect.permissive.length > 1) {
-		parts.push(`(${effect.permissive.map((p) => `(${p.expression})`).join(' OR ')})`);
-	}
-	for (const p of effect.restrictive) parts.push(`(${p.expression})`);
-	return parts.join(' AND ');
 }
 
 /**

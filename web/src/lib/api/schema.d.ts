@@ -4355,6 +4355,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalogs/{id}/data-policies/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What the catalog's policies do for one subject, draft and published (owner of its connection or an admin)
+         * @description Evaluates the catalog's policies for a subject the way the enforcing engine does (row filters combined as the engine receives them, the highest-priority mask per column) and returns the draft and the published result side by side. It reads no data and never runs a query as the subject: it works on the policies alone, so it gives no row counts and no values. A user's teams are resolved here; their identity-provider groups are not read, so `missing` says `groups` and `referenced_groups` lists the groups the policies name, which the caller may assume with `assumed_groups`. Managing a catalog's policies is what allows this; it grants no access to the data. Recorded in the audit trail as data_policy.preview. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off; 422 for a subject that does not name exactly one thing.
+         */
+        post: operations["previewCatalogDataPolicies"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalogs/{id}/data-policies/definer-views": {
         parameters: {
             query?: never;
@@ -7069,6 +7091,62 @@ export interface components {
             review: string;
             /** @description Only the catalogs that change */
             catalogs: components["schemas"]["DataPolicyCatalogChanges"][];
+        };
+        DataPolicyPreviewRequest: {
+            subject: components["schemas"]["DataPolicySubject"];
+            /** @description Identity-provider groups to treat the subject as a member of; the preview does not read their real membership */
+            assumed_groups?: string[];
+        };
+        /**
+         * @description groups: the subject's identity-provider groups are not read; only assumed_groups count
+         * @enum {string}
+         */
+        DataPolicyPreviewMissing: "groups";
+        DataPolicyPreviewIdentity: {
+            /** @description The teams of a user subject, read from Baleia; the team itself for a team subject */
+            teams: string[];
+            assumed_groups: string[];
+            missing: components["schemas"]["DataPolicyPreviewMissing"][];
+        };
+        /**
+         * @description unfiltered: no row policy; filtered: the subject sees the rows `filter` keeps; none: row policies exist and none grants the subject a row
+         * @enum {string}
+         */
+        DataPolicyPreviewRows: "unfiltered" | "filtered" | "none";
+        DataPolicyPreviewMask: {
+            column: string;
+            /** @description The compiled mask expression the engine applies */
+            expression: string;
+            /** @description The policy that wins */
+            policy: string;
+            /** @description Other matching masks a higher priority hides */
+            shadowed: string[];
+        };
+        DataPolicyPreviewTable: {
+            schema: string;
+            table: string;
+            rows: components["schemas"]["DataPolicyPreviewRows"];
+            /** @description The expression the engine receives, as the Rego builds it; absent when unfiltered */
+            filter?: string | null;
+            /** @description Names of the row policies that apply */
+            row_policies: string[];
+            masks: components["schemas"]["DataPolicyPreviewMask"][];
+        };
+        DataPolicyPreviewEffect: {
+            /** @description Only tables where something applies or that are filtered */
+            tables: components["schemas"]["DataPolicyPreviewTable"][];
+            /** @description Enabled policies a publish leaves out because they are not valid; empty for the published side */
+            excluded: string[];
+        };
+        DataPolicyPreview: {
+            identity: components["schemas"]["DataPolicyPreviewIdentity"];
+            /** @description Groups the draft or published policies name */
+            referenced_groups: string[];
+            draft: components["schemas"]["DataPolicyPreviewEffect"];
+            /** @description Null while nothing is published for this catalog */
+            published?: components["schemas"]["DataPolicyPreviewEffect"] | null;
+            /** Format: uuid */
+            published_revision_id?: string | null;
         };
         DataPolicyRevisionCatalog: {
             /** Format: uuid */
@@ -16343,6 +16421,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataPolicyChanges"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    previewCatalogDataPolicies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DataPolicyPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The effect, draft and published */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataPolicyPreview"];
                 };
             };
             401: components["responses"]["Unauthorized"];
