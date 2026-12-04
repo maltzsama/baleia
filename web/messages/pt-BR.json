@@ -4010,7 +4010,9 @@
 	"content_selected_count_other": "{count} queries selecionadas",
 	"content_clear_selection": "Limpar seleção",
 	"content_bulk_actions_label": "Ações para as queries selecionadas",
-	"content_select_all_note": "Selecionar tudo escolhe as {shown} exibidas.",
-	"content_select_all_note_hidden": "Selecionar tudo escolhe só as {shown} exibidas; as outras queries deste espaço, em outras pastas ou filtradas, não entram.",
-	"content_only_queries_note": "Só queries podem ser movidas ou excluídas aqui; métricas e modelos são gerenciados nos próprios editores, e cada linha tem seu histórico."
+	"content_only_queries_note": "Só queries podem ser movidas ou excluídas aqui; métricas e modelos são gerenciados nos próprios editores, e cada linha tem seu histórico.",
+	"content_select_all_note_one": "Selecionar tudo escolhe a {count} query exibida.",
+	"content_select_all_note_other": "Selecionar tudo escolhe as {count} queries exibidas.",
+	"content_select_all_note_hidden_one": "Selecionar tudo escolhe só a {count} query exibida; as outras queries deste espaço, em outras pastas ou filtradas, não entram.",
+	"content_select_all_note_hidden_other": "Selecionar tudo escolhe só as {count} queries exibidas; as outras queries deste espaço, em outras pastas ou filtradas, não entram."
 }

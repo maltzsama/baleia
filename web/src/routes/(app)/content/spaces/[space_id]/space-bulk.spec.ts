@@ -360,3 +360,28 @@ describe('network failure of one item', () => {
 		expect(await within(dialog).findByText('1 of 2 done, 1 failed.')).toBeTruthy();
 	});
 });
+
+// CodeRabbit on #1324: what was picked does not come back with an earlier view.
+describe('selection across views', () => {
+	it('is not restored when the search is cleared', async () => {
+		serve();
+		await show();
+		await fireEvent.click(screen.getByRole('checkbox', { name: 'Select Alpha' }));
+		await fireEvent.input(screen.getByLabelText('Search this space'), { target: { value: 'bet' } });
+		await fireEvent.input(screen.getByLabelText('Search this space'), { target: { value: '' } });
+		expect(screen.queryByText('1 query selected')).toBeNull();
+		expect(
+			(screen.getByRole('checkbox', { name: 'Select Alpha' }) as HTMLInputElement).checked
+		).toBe(false);
+	});
+
+	it('keeps the controls in a folder with nothing in it, and says one query in the singular', async () => {
+		serve();
+		page.url.search = `?folder=${OTHER_FOLDER}`;
+		await show().catch(() => undefined);
+		await fireEvent.change(await screen.findByLabelText('Show'), { target: { value: 'space' } });
+		expect(await screen.findByText('Alpha')).toBeTruthy();
+		await fireEvent.input(screen.getByLabelText('Search this space'), { target: { value: 'bet' } });
+		expect(screen.getByText(/Select all picks only the 1 query shown/)).toBeTruthy();
+	});
+});

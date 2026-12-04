@@ -49,6 +49,11 @@
 	const succeeded = $derived(results.filter((r) => r.error === null));
 	const todo = $derived(items.filter((q) => !succeeded.some((r) => r.id === q.id)));
 
+	// Leaving the page with the dialog open stops the run between items too.
+	$effect(() => () => {
+		run++;
+	});
+
 	$effect(() => {
 		if (!open) {
 			run++;
@@ -78,7 +83,9 @@
 		phase = 'running';
 		progress = 0;
 		const outcome = await runBulk(todo, step, {
-			progress: (n) => (progress = n),
+			progress: (n) => {
+				if (mine === run) progress = n;
+			},
 			current: () => mine === run
 		});
 		if (mine !== run) return;

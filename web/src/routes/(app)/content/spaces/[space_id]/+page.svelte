@@ -6,7 +6,7 @@
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { goto } from '$app/navigation';
 	import { m } from '$lib/paraglide/messages';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { savedQueries, type QueryFolder, type SavedQuery } from '$lib/stores/savedQueries.svelte';
@@ -190,6 +190,15 @@
 			? shownQueries.filter((query) => selection.ids.includes(query.id))
 			: []
 	);
+
+	// What was picked in one view is dropped when the view changes, so coming back
+	// to an earlier search, folder or scope does not bring the old picks back.
+	$effect(() => {
+		const key = viewKey;
+		untrack(() => {
+			if (selection.view !== key) selection = { view: key, ids: [] };
+		});
+	});
 
 	function toggleRow(id: string, on: boolean) {
 		const current = selectedQueries.map((query) => query.id);
@@ -685,7 +694,7 @@
 						/>
 					</div>
 				{/if}
-				{#if canEdit || rows.length > 0 || search || scope === 'space'}
+				{#if semanticLoaded || rows.length > 0}
 					<div class="mb-3 flex flex-wrap items-end gap-3">
 						<div class="w-56">
 							<Input
@@ -925,8 +934,16 @@
 					<p class="mt-2 text-[11px] text-text-muted">
 						{#if canEdit && shownQueries.length > 0}
 							{hiddenQueries > 0
-								? m.content_select_all_note_hidden({ shown: shownQueries.length })
-								: m.content_select_all_note({ shown: shownQueries.length })}
+								? plural(
+										shownQueries.length,
+										m.content_select_all_note_hidden_one,
+										m.content_select_all_note_hidden_other
+									)
+								: plural(
+										shownQueries.length,
+										m.content_select_all_note_one,
+										m.content_select_all_note_other
+									)}
 						{/if}
 						{m.content_only_queries_note()}
 					</p>
