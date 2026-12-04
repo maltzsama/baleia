@@ -124,3 +124,32 @@ func TestReferencedGroups(t *testing.T) {
 		t.Errorf("empty = %v", got)
 	}
 }
+
+func TestPreviewCatalog_ShowsTiedMasksAsAConflict(t *testing.T) {
+	t.Parallel()
+	content := CatalogContent{Tables: map[string]map[string]*TablePolicies{"s": {"t": {ColumnMasks: map[string][]ColumnMask{"c": {
+		{Name: "a", Priority: 5, To: []Subject{{Everyone: true}}, Expression: "'a'"},
+		{Name: "b", Priority: 5, To: []Subject{{Everyone: true}}, Expression: "'b'"},
+		{Name: "low", Priority: 1, To: []Subject{{Everyone: true}}, Expression: "'low'"},
+	}}}}}}
+	got := PreviewCatalog(content, Identity{})
+	if len(got) != 1 || len(got[0].Masks) != 1 {
+		t.Fatalf("preview = %+v", got)
+	}
+	mask := got[0].Masks[0]
+	if !mask.Conflict || mask.Expression != "" || mask.Policy != "a" || !slices.Equal(mask.Shadowed, []string{"b", "low"}) {
+		t.Errorf("mask = %+v", mask)
+	}
+}
+
+func TestPreviewCatalog_OrdersSchemaAndTableApart(t *testing.T) {
+	t.Parallel()
+	deny := &TablePolicies{RowPolicies: []RowPolicy{{Name: "p", Mode: ModePermissive, To: []Subject{{Team: "x"}}, Using: "true"}}}
+	content := CatalogContent{Tables: map[string]map[string]*TablePolicies{"a.b": {"c": deny}, "a": {"b.c": deny}}}
+	for range 20 {
+		got := PreviewCatalog(content, Identity{})
+		if len(got) != 2 || got[0].Schema != "a" || got[1].Schema != "a.b" {
+			t.Fatalf("order = %+v", got)
+		}
+	}
+}

@@ -1,6 +1,7 @@
 package datapolicy
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 )
@@ -66,6 +67,10 @@ type MaskPreview struct {
 	Policy     string
 	// Shadowed names the other masks that match, which a higher priority hides.
 	Shadowed []string
+	// Conflict: several masks match at the highest priority. The engine cannot
+	// choose one and fails the query, and a publish is refused (duplicate_priority).
+	// Expression is empty, Policy is the first of them and Shadowed the others.
+	Conflict bool
 }
 
 // TablePreview is what the published rules do to one table for an identity.
@@ -130,6 +135,9 @@ func PreviewCatalog(c CatalogContent, id Identity) []TablePreview {
 				for _, other := range matching[1:] {
 					mask.Shadowed = append(mask.Shadowed, other.Name)
 				}
+				if len(matching) > 1 && matching[1].Priority == matching[0].Priority {
+					mask.Conflict, mask.Expression = true, ""
+				}
 				p.Masks = append(p.Masks, mask)
 			}
 			if p.Rows == RowsUnfiltered && len(p.Masks) == 0 {
@@ -140,7 +148,8 @@ func PreviewCatalog(c CatalogContent, id Identity) []TablePreview {
 		}
 	}
 	slices.SortFunc(out, func(a, b TablePreview) int {
-		return strings.Compare(a.Schema+"."+a.Table, b.Schema+"."+b.Table)
+		// Schema and table apart: "a.b" + "c" and "a" + "b.c" are different tables.
+		return cmp.Or(strings.Compare(a.Schema, b.Schema), strings.Compare(a.Table, b.Table))
 	})
 	return out
 }

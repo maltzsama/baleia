@@ -219,6 +219,62 @@ func TestDataPolicies_PreviewIsForManagersAndReadsNoData(t *testing.T) {
 	}
 }
 
+// Enforcement gives a service account the teams of any account, and the preview
+// shows only the teams the caller may read, saying so when it left some out.
+func TestDataPolicies_PreviewTeamsOfAServiceAccountAndWhatTheCallerMayRead(t *testing.T) {
+	t.Parallel()
+	f := newDataPolicyFixture(t)
+	var admin, member model.User
+	if err := f.gdb.Where("email = ?", "admin@policies.test").First(&admin).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gdb.Where("email = ?", "member@policies.test").First(&member).Error; err != nil {
+		t.Fatal(err)
+	}
+	password := "x"
+	account := model.User{ID: model.UUID(repo.NewUUID()), Name: "etl", Email: "etl@policies.test", Role: "member", Kind: "service_account", PasswordHash: &password}
+	if err := f.gdb.Create(&account).Error; err != nil {
+		t.Fatal(err)
+	}
+	teamID := model.UUID(repo.NewUUID())
+	if err := f.gdb.Create(&model.Team{ID: teamID, Name: "etl-team", CreatedBy: admin.ID}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gdb.Create(&model.TeamMember{ID: model.UUID(repo.NewUUID()), TeamID: teamID, UserID: account.ID, Role: "member"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	body := rowFilterBody("etl", "true")
+	body.Subjects = []DataPolicySubject{{Team: ptr(openapi_types.UUID(uuid.MustParse(string(teamID))))}}
+	if code, msg, _ := f.create(t, f.admin, body); code != 201 {
+		t.Fatalf("create = %d %s", code, msg)
+	}
+	sa := openapi_types.UUID(uuid.MustParse(string(account.ID)))
+
+	got, _ := f.preview(t, f.admin, previewFor(DataPolicySubject{ServiceAccount: &sa})).(PreviewCatalogDataPolicies200JSONResponse)
+	if len(got.Draft.Tables) != 1 || got.Draft.Tables[0].Rows != DataPolicyPreviewRowsFiltered || len(got.Identity.Teams) != 1 ||
+		slices.Contains(got.Identity.Missing, DataPolicyPreviewMissingTeams) {
+		t.Fatalf("an admin sees the service account's team: %+v", got)
+	}
+
+	// The owner of the catalog's connection is no member of that team: they do not
+	// learn it, and the preview says teams are missing instead of guessing.
+	if err := f.gdb.Model(&model.CatalogConnection{}).Where("id = ?", func() string {
+		var c model.Catalog
+		f.gdb.Where("id = ?", f.catalog.String()).First(&c)
+		return string(c.ConnectionID)
+	}()).Update("created_by", member.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	hidden, ok := f.preview(t, f.member, previewFor(DataPolicySubject{ServiceAccount: &sa})).(PreviewCatalogDataPolicies200JSONResponse)
+	if !ok {
+		t.Fatal("the owner could not preview")
+	}
+	if len(hidden.Identity.Teams) != 0 || !slices.Contains(hidden.Identity.Missing, DataPolicyPreviewMissingTeams) ||
+		len(hidden.Draft.Tables) != 1 || hidden.Draft.Tables[0].Rows != DataPolicyPreviewRowsNone {
+		t.Fatalf("a team the caller cannot read was used: %+v", hidden)
+	}
+}
+
 func TestDataPolicies_PreviewRefusals(t *testing.T) {
 	t.Parallel()
 	f := newDataPolicyFixture(t)

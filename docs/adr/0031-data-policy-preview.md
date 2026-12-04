@@ -37,7 +37,8 @@ only what that caller can already read from the policies and revisions: names, s
 compiled expressions. It carries no row count, no value, and nothing from the data catalog.
 
 **Identity.** The subject is one reference: a user, team, group, service account or everyone, with
-no exceptions. For a user, their teams are read from Baleia; for a team or a group the subject is a
+no exceptions. For a user or a service account (enforcement gives both teams), the teams they belong to are read
+from Baleia, limited to those the caller may read; for a team or a group the subject is a
 member of it. Identity-provider groups are never read for a person. The response says
 `missing: ["groups"]` and lists the groups the policies name (`referenced_groups`); the caller may
 assume any of them (`assumed_groups`, up to 50) and the result is then "if they are in these
@@ -51,13 +52,16 @@ allowlist) shows as left out and is never evaluated.
 
 **Faithfulness.** `datapolicy.PreviewCatalog` mirrors `core.rego` (permissive filters OR-ed and
 restrictive ones AND-ed into one expression, default deny, highest-priority mask, "everyone except").
+Several masks tied at the highest priority, which Rego cannot decide and a publish refuses, are shown
+as a conflict, not resolved.
 `deploy/opa/baleia/testdata/conformance/data.json` holds the cases; `core_test.rego` runs them
 against the real policy and `TestPreviewCatalog_MatchesTheEnforcingRego` runs them against the Go
 code. A change to either side that breaks a case fails CI.
 
 **Audit.** Every preview is recorded as `data_policy.preview` on the catalog, with the subject
 (`user:<id>`, `team:<id>`, `group:<name>`, `service_account:<id>`, `everyone`) and the assumed groups;
-a refusal is recorded as denied. It records who looked at what a person is subject to, not what was
+a caller refused by authorization is recorded as denied, and an invalid request, a feature that is off or
+an internal failure as failed, like the other policy operations. It records who looked at what a person is subject to, not what was
 returned.
 
 **Limits.** One subject per request, at most 50 assumed groups, tables of one catalog. The published
@@ -70,8 +74,9 @@ side shows the rules of the revision in force; it does not say whether the engin
   changes against what is in force.
 - The web "By subject" screen reads the preview instead of re-deriving effects in the browser, so the
   screen and the engine cannot drift.
-- Whoever previews learns which teams a person belongs to, which they can already read as a
-  catalog manager through the team screens.
+- Whoever previews does not learn team memberships the team routes would hide: only the teams the
+  caller may read take part, and `missing` says `teams` when some were left out. A team-based rule
+  for a person whose team the caller cannot read therefore shows as not applying, with that warning.
 - Group-based rules cannot be settled for a person without their groups; the preview shows the
   uncertainty instead of guessing.
 
