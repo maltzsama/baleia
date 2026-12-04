@@ -43,12 +43,13 @@ export function highlightsByStage(highlights: Highlight[]): Map<string, Highligh
 export function highlightsOf(stages: PlanStage[], truncated = false): Highlight[] {
 	const out: Highlight[] = [];
 	const total = stages.reduce((sum, s) => sum + (s.measured.cpu_ms ?? 0), 0);
+	// A share is only honest against a total that has every stage in it: one the
+	// engine reported no CPU for would count as zero and inflate the others.
+	const complete = !truncated && stages.every((s) => s.measured.cpu_ms != null);
 	for (const s of stages) {
 		const cpu = s.measured.cpu_ms;
-		// A share of a total that is missing the stages that were cut would be too
-		// high, so a truncated plan is never called out for it. Skew and spill depend
-		// on one stage and stay correct.
-		if (!truncated && stages.length > 1 && cpu != null && total > 0) {
+		// Skew and spill depend on one stage and stay correct without the total.
+		if (complete && stages.length > 1 && cpu != null && total > 0) {
 			const share = cpu / total;
 			if (share >= EXPENSIVE_SHARE && cpu >= EXPENSIVE_MIN_CPU_MS) {
 				out.push({ kind: 'expensive', stage: s.id, cpuMs: cpu, totalCpuMs: total, share });
