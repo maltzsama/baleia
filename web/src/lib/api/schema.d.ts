@@ -7694,6 +7694,23 @@ export interface components {
         FavoriteList: {
             data: components["schemas"]["Favorite"][];
         };
+        /** @enum {string} */
+        QueryParameterType: "text" | "number" | "boolean" | "date" | "timestamp";
+        /** @description A named parameter of a saved query (#1216): ":name" in its SQL. The definition keeps the type and an optional default; values are never stored with the query. A sensitive parameter cannot have a default. */
+        QueryParameter: {
+            name: string;
+            type: components["schemas"]["QueryParameterType"];
+            /** @description Text of the value used when none is typed; absent or null for no default. Dates are YYYY-MM-DD, timestamps ISO 8601, booleans true or false. */
+            default?: string | null;
+            /** @description The value is not remembered by the browser and the definition holds no default */
+            sensitive?: boolean;
+        };
+        /** @description The value of one parameter for a run (#1216). The server renders it as a typed literal for the target's dialect, so it can never change the structure of the statement. A null value is NULL. */
+        QueryParameterValue: {
+            name: string;
+            type: components["schemas"]["QueryParameterType"];
+            value?: string | null;
+        };
         SavedQuery: {
             /** Format: uuid */
             id: string;
@@ -7711,6 +7728,7 @@ export interface components {
             updated_by?: string | null;
             sql: string;
             target?: components["schemas"]["SavedQueryTarget"];
+            parameters?: components["schemas"]["QueryParameter"][];
             /** @description Latest content version (#34); send it as expected_version on PATCH */
             version: number;
             /** Format: date-time */
@@ -7731,6 +7749,7 @@ export interface components {
             folder_id?: string | null;
             sql: string;
             target?: components["schemas"]["SavedQueryTarget"];
+            parameters?: components["schemas"]["QueryParameter"][];
         };
         UpdateSavedQueryRequest: {
             name?: string;
@@ -7743,6 +7762,8 @@ export interface components {
             move_to_root?: boolean;
             sql?: string;
             target?: components["schemas"]["SavedQueryTarget"];
+            /** @description Replaces the definitions; omitted keeps them */
+            parameters?: components["schemas"]["QueryParameter"][];
             /** @description Reject with 409 version_conflict when the latest content version differs */
             expected_version?: number | null;
         };
@@ -7752,6 +7773,8 @@ export interface components {
             /** Format: uuid */
             saved_query_id?: string | null;
             sql: string;
+            /** @description Values for the ":name" parameters of sql (#1216). Every name in the SQL needs one; a missing or invalid value is a 422 with a field error per parameter (field "parameters.<name>"). SQL without parameters is run as sent. A re-run copies the statements of the earlier execution, which already hold their values. */
+            parameters?: components["schemas"]["QueryParameterValue"][];
             target?: components["schemas"]["TargetRequest"];
             /**
              * @description Ask for a lower workload class (#399). It can only lower the class a rule chose, never raise it; the default is one click, interactive.
