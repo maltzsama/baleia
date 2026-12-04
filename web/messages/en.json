@@ -3920,5 +3920,6 @@
 	"home_started_query_description": "Open the SQL editor and run a statement.",
 	"home_started_done": "Done",
 	"home_started_failed_to_load": "Could not check what is set up",
-	"favorites_kind_saved_query": "Saved query"
+	"favorites_kind_saved_query": "Saved query",
+	"favorites_retry": "Could not load your favorites. Click to try again."
 }

@@ -143,4 +143,35 @@ describe('favorites store (#1213)', () => {
 		expect(favorites.status(W1)).toBe('ready');
 		expect(favorites.list(W1)).toHaveLength(1);
 	});
+
+	it('drops an add that answers after the person left the workspace and came back', async () => {
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		server.use(
+			http.get('/workspaces/{id}/favorites', ({ params, response }) =>
+				response(200).json({
+					data: params.id === W1 ? [favorite({ kind: 'table', resource_id: T1 })] : []
+				})
+			),
+			http.put('/workspaces/{id}/favorites/{kind}/{resource_id}', async ({ response }) => {
+				await gate;
+				return response(200).json(favorite({ kind: 'table', resource_id: T1, name: 'orders' }));
+			}),
+			http.delete(
+				'/workspaces/{id}/favorites/{kind}/{resource_id}',
+				() => new HttpResponse(null, { status: 204 })
+			)
+		);
+		await favorites.load(W1);
+		await favorites.remove(W1, 'table', T1);
+		const late = favorites.add(W1, 'table', T1);
+		await favorites.load(W2);
+		await favorites.load(W1);
+		await favorites.remove(W1, 'table', T1);
+		expect(favorites.has(W1, 'table', T1)).toBe(false);
+		release();
+		await late;
+		// The answer to the first visit's add must not bring the removed item back.
+		expect(favorites.has(W1, 'table', T1)).toBe(false);
+	});
 });

@@ -101,4 +101,25 @@ describe('FavoriteButton (#1213)', () => {
 		expect(reachedPage).toBe(0);
 		document.body.removeEventListener('click', count);
 	});
+
+	it('stays usable after a failed read: it asks to try again and then works', async () => {
+		let reads = 0;
+		server.use(
+			http.get('/workspaces/{id}/favorites', ({ response }) => {
+				reads++;
+				if (reads === 1)
+					return HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 });
+				return response(200).json({ data: [] });
+			})
+		);
+		mount();
+		const star = await screen.findByRole('button', { name: 'Favorite Revenue' });
+		await waitFor(() =>
+			expect(star.getAttribute('title')).toBe('Could not load your favorites. Click to try again.')
+		);
+		expect((star as HTMLButtonElement).disabled).toBe(false);
+		await fireEvent.click(star);
+		await waitFor(() => expect(star.getAttribute('title')).toBe('Add to favorites'));
+		expect(reads).toBe(2);
+	});
 });

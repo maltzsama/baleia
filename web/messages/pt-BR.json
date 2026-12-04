@@ -3920,5 +3920,6 @@
 	"home_started_query_description": "Abra o editor SQL e execute um comando.",
 	"home_started_done": "Concluído",
 	"home_started_failed_to_load": "Não foi possível verificar o que já está configurado",
-	"favorites_kind_saved_query": "Query salva"
+	"favorites_kind_saved_query": "Query salva",
+	"favorites_retry": "Não foi possível carregar seus favoritos. Clique para tentar de novo."
 }

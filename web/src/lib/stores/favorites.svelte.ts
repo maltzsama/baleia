@@ -27,11 +27,15 @@ function createFavoritesStore() {
 	// The items being added or removed, so one click is one request.
 	let busy = $state.raw<readonly string[]>([]);
 	const latest = createLatest();
+	// Counts the copies held: an answer to a request made for an earlier one (the
+	// same workspace, left and entered again) is not for the copy shown now.
+	let generation = 0;
 
 	const scopeOf = (workspaceId: string) =>
 		workspaceId ? `${authStore.user?.id ?? ''}|${workspaceId}` : '';
 
 	function reset(workspaceId: string) {
+		generation++;
 		held = scopeOf(workspaceId);
 		items = [];
 		busy = [];
@@ -80,6 +84,7 @@ function createFavoritesStore() {
 		const key = keyOf(kind, id);
 		const scope = scopeOf(workspaceId);
 		if (scope !== held || busy.includes(key)) return {};
+		const copy = generation;
 		busy = [...busy, key];
 		const path = { id: workspaceId, kind, resource_id: id };
 		let failure: string | undefined;
@@ -100,8 +105,9 @@ function createFavoritesStore() {
 		} catch {
 			failure = m.favorites_update_failed();
 		}
-		// The person left the workspace meanwhile: the answer is not for what is shown.
-		if (scope !== held) return {};
+		// The person left the workspace meanwhile, even to come back: the answer is
+		// not for what is shown.
+		if (copy !== generation) return {};
 		busy = busy.filter((entry) => entry !== key);
 		if (failure) return { error: failure };
 		const rest = items.filter((item) => keyOf(item.kind, item.resource_id) !== key);
