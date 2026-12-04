@@ -79,6 +79,7 @@
 	import EmptyState from '$lib/ui/EmptyState.svelte';
 	import Drawer from '$lib/ui/Drawer.svelte';
 	import ExecutionDetails from '$lib/run/ExecutionDetails.svelte';
+	import FavoriteButton from '$lib/favorites/FavoriteButton.svelte';
 	import ResultsPanel from './ResultsPanel.svelte';
 	import RunPanel from '$lib/run/RunPanel.svelte';
 	import { executionLink } from '$lib/history/link';
@@ -1922,6 +1923,15 @@
 					<option value={choice.id}>{choice.name}</option>
 				{/each}
 			</select>
+
+			{#if activeTab.savedId}
+				<FavoriteButton
+					{workspaceId}
+					kind="saved_query"
+					id={activeTab.savedId}
+					name={activeTab.name}
+				/>
+			{/if}
 
 			<select
 				data-testid="catalog-select"
