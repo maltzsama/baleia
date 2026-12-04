@@ -1,0 +1,26 @@
+meta {
+  name: Rename Assistant Conversation
+  type: http
+  seq: 2
+}
+
+patch {
+  url: {{base_url}}/assistant/conversations/{{assistant_conversation_id}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "title": "Weekly revenue"
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.title: eq Weekly revenue
+}

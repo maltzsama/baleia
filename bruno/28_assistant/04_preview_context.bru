@@ -1,0 +1,28 @@
+meta {
+  name: Preview Assistant Context
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{base_url}}/assistant/context/preview
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "workspace_id": "{{workspace_id}}",
+    "items": []
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.items: isArray
+  res.body.data_sharing: isString
+}

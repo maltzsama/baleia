@@ -47,6 +47,25 @@ The following never leave the instance: connection URLs and credentials, other
 users' data, the provider API key, and the raw upstream error text (errors are
 sanitized before they reach the model).
 
+## Context a person shares
+
+A message can carry up to five items the person chose to share: a table, a saved
+query, a semantic model or an execution. The assistant never adds one by itself.
+
+- The server reads each item again for the caller, through the same checks as
+  the page that shows it, so an item the caller cannot read, or that belongs to
+  another workspace, is a `404`. `POST /assistant/context/preview` returns the
+  exact text a message would carry, so the person sees what is shared first.
+- An item is metadata and code: a table's columns and comments, the SQL of a
+  query or an execution with its status and error code, a model's definition.
+  Result rows are not part of any item, in either data-sharing level.
+- The text is cut at 6,000 characters and the item says so. It reaches the model
+  inside a delimited `<baleia_context>` block that the system prompt names as
+  data, not instructions; text that tries to close or reopen the block is
+  neutralized. The tools a turn can call do not depend on the context.
+- The shared text is stored with the message, so a later turn sees what the first
+  one did, and deleting the conversation deletes it.
+
 ## Turns and budgets
 
 - A turn runs in the API process, bounded by `max_turn_seconds`,

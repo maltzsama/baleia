@@ -1,0 +1,25 @@
+meta {
+  name: Rename Assistant Conversation Rejects A Blank Title
+  type: http
+  seq: 3
+}
+
+patch {
+  url: {{base_url}}/assistant/conversations/{{assistant_conversation_id}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "title": "   "
+  }
+}
+
+assert {
+  res.status: eq 422
+}
