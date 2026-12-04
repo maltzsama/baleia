@@ -44,6 +44,7 @@ function serve(metric = makeSemanticMetric({ allowed_actions: ['view', 'update',
 			response(200).json({ sql: 'SELECT 1', portable: true })
 		),
 		http.get('/workspaces/{id}/metadata/catalogs', ({ response }) => response(200).json([])),
+		http.get('/engines', ({ response }) => response(200).json([])),
 		http.post('/audit/resolve', ({ response }) => response(200).json({}))
 	);
 }

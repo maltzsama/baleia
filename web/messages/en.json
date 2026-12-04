@@ -3798,5 +3798,12 @@
 	"metrics_preview_default_engine": "Default engine",
 	"metrics_preview_cancel_failed": "Could not cancel the preview. It is still running.",
 	"metrics_preview_stale_badge": "Out of date",
-	"metrics_preview_start_failed": "Could not start the preview."
+	"metrics_preview_start_failed": "Could not start the preview.",
+	"metrics_filter_is_null": "`{column}` is null",
+	"metrics_filter_is_not_null": "`{column}` is not null",
+	"metrics_filter_in": "`{column}` is one of {values}",
+	"metrics_filter_not_in": "`{column}` is not one of {values}",
+	"metrics_filter_compare": "`{column}` {op} {values}",
+	"metrics_preview_read_failed": "Could not read the preview's result.",
+	"metrics_detail_sql_label": "Metric SQL"
 }

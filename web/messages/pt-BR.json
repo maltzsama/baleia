@@ -3798,5 +3798,12 @@
 	"metrics_preview_default_engine": "Motor padrão",
 	"metrics_preview_cancel_failed": "Não foi possível cancelar a prévia. Ela continua executando.",
 	"metrics_preview_stale_badge": "Desatualizado",
-	"metrics_preview_start_failed": "Não foi possível iniciar a prévia."
+	"metrics_preview_start_failed": "Não foi possível iniciar a prévia.",
+	"metrics_filter_is_null": "`{column}` é nulo",
+	"metrics_filter_is_not_null": "`{column}` não é nulo",
+	"metrics_filter_in": "`{column}` é um de {values}",
+	"metrics_filter_not_in": "`{column}` não é um de {values}",
+	"metrics_filter_compare": "`{column}` {op} {values}",
+	"metrics_preview_read_failed": "Não foi possível ler o resultado da prévia.",
+	"metrics_detail_sql_label": "SQL da métrica"
 }

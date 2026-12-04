@@ -8,8 +8,12 @@
 	import { editor } from '$lib/stores/editor.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { listCatalogBindings } from '$lib/connections/api';
-	import { listModels, migratedModelOf } from '$lib/semantic/explore';
+	import {
+		bindingOptions,
+		listModels,
+		migratedModelOf,
+		type BindingOption
+	} from '$lib/semantic/explore';
 	import HistoryDrawer from '$lib/content/HistoryDrawer.svelte';
 	import {
 		deleteMetric,
@@ -29,6 +33,7 @@
 	import Select from '$lib/ui/Select.svelte';
 	import Skeleton from '$lib/ui/Skeleton.svelte';
 	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
+	import CodeBlock from '$lib/ui/patterns/CodeBlock.svelte';
 	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
 	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
 	import NamedResource from '$lib/ui/patterns/NamedResource.svelte';
@@ -40,7 +45,7 @@
 	let metric = $state<SemanticMetric | null>(null);
 	let loading = $state(true);
 	let error = $state('');
-	let bindings = $state<{ id: string; label: string }[]>([]);
+	let bindings = $state<BindingOption[]>([]);
 	let bindingId = $state('');
 	let grain = $state('');
 	let sql = $state('');
@@ -85,14 +90,9 @@
 				});
 				return;
 			}
-			const rows = await listCatalogBindings(loaded.catalog_id);
+			const options = await bindingOptions(loaded.catalog_id);
 			if (!current()) return;
-			bindings = rows
-				.filter((b) => b.enabled)
-				.map((b) => ({
-					id: b.id,
-					label: `${b.engine_catalog_name} (${b.connector ?? 'default'})`
-				}));
+			bindings = options;
 			bindingId = loaded.binding_id ?? bindings[0]?.id ?? '';
 			grain = ((loaded.definition as unknown as MetricDefinition).time_grains ?? [])[0] ?? '';
 			await loadSQL();
@@ -326,8 +326,15 @@
 							<ErrorPanel error={sqlError} />
 						</div>
 					{:else}
-						<pre
-							class="mt-2 overflow-x-auto rounded bg-bg-toolbar p-2 font-mono text-[11px]">{sql}</pre>
+						<div class="mt-2">
+							<CodeBlock
+								code={sql}
+								language="sql"
+								label={m.metrics_detail_sql_label()}
+								dialect={bindings.find((binding) => binding.id === bindingId)?.codemirrorBase}
+								maxHeight="240px"
+							/>
+						</div>
 						<div class="mt-2 flex justify-end gap-2">
 							<CopyButton value={sql} label="SQL" />
 							<Button size="sm" onclick={openInEditor}>{m.metrics_detail_open_in_editor()}</Button>
@@ -342,7 +349,6 @@
 					grains={definition.time_grains ?? []}
 					bind:grain
 					showGrain={false}
-					disabled={!!sqlError}
 					render={async (options) =>
 						(
 							await metricSQL(workspaceId, metric?.id ?? metricId, {
