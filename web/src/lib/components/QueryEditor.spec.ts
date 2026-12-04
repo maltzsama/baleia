@@ -467,7 +467,8 @@ describe('QueryEditor', () => {
 		await screen.findByText('trino · trino');
 
 		const names = ['Run', 'Explain', 'Format', 'Transform', 'Save'].map((name) =>
-			screen.getByRole('button', { name: new RegExp(`^${name}`) })
+			// "Save as view" sits after Save and is its own action (#1214).
+			screen.getByRole('button', { name: new RegExp(`^${name}(?! as view)`) })
 		);
 		// Document order is the toolbar order: execution, editing, persistence.
 		for (let i = 1; i < names.length; i++) {
@@ -475,6 +476,8 @@ describe('QueryEditor', () => {
 				names[i - 1].compareDocumentPosition(names[i]) & Node.DOCUMENT_POSITION_FOLLOWING
 			).toBeTruthy();
 		}
+		const view = screen.getByRole('button', { name: 'Save as view' });
+		expect(names[4].compareDocumentPosition(view) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		expect(screen.queryByRole('button', { name: 'Commands' })).toBeNull();
 		expect(screen.queryByRole('button', { name: 'Functions' })).toBeNull();
 	});
@@ -826,6 +829,70 @@ describe('QueryEditor', () => {
 		await fireEvent.click(screen.getByRole('button', { name: 'Explain' }));
 		await waitFor(() => expect(sent).toEqual(['EXPLAIN DELETE FROM orders;']), { timeout: 5000 });
 		expect(explained).toEqual(['DELETE FROM orders;']);
+	});
+
+	// #1214: Save as view takes the statement at the cursor, shows the SQL first
+	// and runs nothing until the person confirms.
+	it('saves the statement at the cursor as a view, running nothing before the review (#1214)', async () => {
+		mockWorkbench();
+		const sent: string[] = [];
+		const generated: { sql: string; name: string }[] = [];
+		captureRuns(sent);
+		server.use(
+			http.post('/dialects/{name}/create-view', async ({ request, response }) => {
+				const body = (await request.json()) as { sql: string; name: string };
+				generated.push({ sql: body.sql, name: body.name });
+				return response(200).json({
+					supported: true,
+					sql: `CREATE VIEW "v" AS\n${body.sql}`,
+					object: '"v"'
+				});
+			})
+		);
+		editor.updateSql(editor.activeId, TWO_STATEMENTS);
+		render(QueryEditor);
+		await screen.findByText('trino · trino');
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Save as view' }));
+		await fireEvent.input(await screen.findByLabelText(/View name/), { target: { value: 'v' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Review SQL' }));
+		await screen.findByLabelText('SQL that will run');
+		expect(generated).toEqual([{ sql: 'SELECT * FROM orders;', name: 'v' }]);
+		expect(sent).toEqual([]);
+		await fireEvent.click(screen.getByRole('button', { name: 'Create view' }));
+		await waitFor(() => expect(sent).toEqual(['CREATE VIEW "v" AS\nSELECT * FROM orders;']), {
+			timeout: 5000
+		});
+	});
+
+	it('offers Save as view to a person who cannot list engines, by the target kind (#1214)', async () => {
+		mockWorkbench();
+		server.use(
+			http.get(
+				'/engines',
+				() => HttpResponse.json({ code: 'forbidden', message: 'no' }, { status: 403 }) as never
+			)
+		);
+		const asked: string[] = [];
+		server.use(
+			http.post('/dialects/{name}/create-view', async ({ params, response }) => {
+				asked.push(params.name as string);
+				return response(200).json({
+					supported: true,
+					sql: 'CREATE VIEW "v" AS\nSELECT 1',
+					object: '"v"'
+				});
+			})
+		);
+		editor.updateSql(editor.activeId, 'SELECT 1');
+		render(QueryEditor);
+		const button = await screen.findByRole('button', { name: 'Save as view' });
+		await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+		await fireEvent.click(button);
+		await fireEvent.input(await screen.findByLabelText(/View name/), { target: { value: 'v' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Review SQL' }));
+		await screen.findByLabelText('SQL that will run');
+		expect(asked).toEqual(['trino']);
 	});
 
 	it('explains a selection holding one statement (#1196)', async () => {

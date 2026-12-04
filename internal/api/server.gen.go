@@ -372,6 +372,9 @@ type ServerInterface interface {
 	// A SQL dialect with its keyword and function lists (for the editor)
 	// (GET /dialects/{name})
 	GetDialect(w http.ResponseWriter, r *http.Request, name string, params GetDialectParams)
+	// The dialect's CREATE VIEW statement for a query
+	// (POST /dialects/{name}/create-view)
+	GenerateViewSQL(w http.ResponseWriter, r *http.Request, name string)
 	// The dialect's EXPLAIN statement for a query
 	// (POST /dialects/{name}/explain)
 	ExplainSQL(w http.ResponseWriter, r *http.Request, name string)
@@ -1620,6 +1623,12 @@ func (_ Unimplemented) UpdateDataPolicy(w http.ResponseWriter, r *http.Request, 
 // A SQL dialect with its keyword and function lists (for the editor)
 // (GET /dialects/{name})
 func (_ Unimplemented) GetDialect(w http.ResponseWriter, r *http.Request, name string, params GetDialectParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The dialect's CREATE VIEW statement for a query
+// (POST /dialects/{name}/create-view)
+func (_ Unimplemented) GenerateViewSQL(w http.ResponseWriter, r *http.Request, name string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -6816,6 +6825,39 @@ func (siw *ServerInterfaceWrapper) GetDialect(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetDialect(w, r, name, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GenerateViewSQL operation middleware
+func (siw *ServerInterfaceWrapper) GenerateViewSQL(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GenerateViewSQL(w, r, name)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -14951,6 +14993,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/dialects/{name}", wrapper.GetDialect)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/dialects/{name}/create-view", wrapper.GenerateViewSQL)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/dialects/{name}/explain", wrapper.ExplainSQL)
 	})
 	r.Group(func(r chi.Router) {
@@ -20729,6 +20774,53 @@ type GetDialect404JSONResponse struct{ NotFoundJSONResponse }
 func (response GetDialect404JSONResponse) VisitGetDialectResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GenerateViewSQLRequestObject struct {
+	Name string `json:"name"`
+	Body *GenerateViewSQLJSONRequestBody
+}
+
+type GenerateViewSQLResponseObject interface {
+	VisitGenerateViewSQLResponse(w http.ResponseWriter) error
+}
+
+type GenerateViewSQL200JSONResponse GenerateViewResult
+
+func (response GenerateViewSQL200JSONResponse) VisitGenerateViewSQLResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GenerateViewSQL401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GenerateViewSQL401JSONResponse) VisitGenerateViewSQLResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GenerateViewSQL404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GenerateViewSQL404JSONResponse) VisitGenerateViewSQLResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GenerateViewSQL422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response GenerateViewSQL422JSONResponse) VisitGenerateViewSQLResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -29172,6 +29264,9 @@ type StrictServerInterface interface {
 	// A SQL dialect with its keyword and function lists (for the editor)
 	// (GET /dialects/{name})
 	GetDialect(ctx context.Context, request GetDialectRequestObject) (GetDialectResponseObject, error)
+	// The dialect's CREATE VIEW statement for a query
+	// (POST /dialects/{name}/create-view)
+	GenerateViewSQL(ctx context.Context, request GenerateViewSQLRequestObject) (GenerateViewSQLResponseObject, error)
 	// The dialect's EXPLAIN statement for a query
 	// (POST /dialects/{name}/explain)
 	ExplainSQL(ctx context.Context, request ExplainSQLRequestObject) (ExplainSQLResponseObject, error)
@@ -33026,6 +33121,39 @@ func (sh *strictHandler) GetDialect(w http.ResponseWriter, r *http.Request, name
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetDialectResponseObject); ok {
 		if err := validResponse.VisitGetDialectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GenerateViewSQL operation middleware
+func (sh *strictHandler) GenerateViewSQL(w http.ResponseWriter, r *http.Request, name string) {
+	var request GenerateViewSQLRequestObject
+
+	request.Name = name
+
+	var body GenerateViewSQLJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GenerateViewSQL(ctx, request.(GenerateViewSQLRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GenerateViewSQL")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GenerateViewSQLResponseObject); ok {
+		if err := validResponse.VisitGenerateViewSQLResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

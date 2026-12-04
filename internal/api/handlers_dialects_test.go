@@ -296,3 +296,95 @@ func (noEngineRows) GetCatalogConnectionByID(context.Context, db.UUID) (db.Catal
 func (noEngineRows) ListBindingsByEngine(context.Context, db.UUID) ([]db.CatalogBinding, error) {
 	return nil, nil
 }
+
+func TestGenerateViewSQL(t *testing.T) {
+	t.Parallel()
+	h := testAPI(handlerFields{dialects: dialect.NewRegistry()})
+	generate := func(ctx context.Context, name string, body GenerateViewRequest) GenerateViewSQLResponseObject {
+		t.Helper()
+		resp, err := h.GenerateViewSQL(ctx, GenerateViewSQLRequestObject{Name: name, Body: &body})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	catalog, schema, yes := "lake", []string{"sales"}, true
+
+	// The destination is quoted by the dialect, so a hostile name stays one identifier.
+	ok, isOK := generate(testContext(), "trino", GenerateViewRequest{
+		Sql: "SELECT 1;", Catalog: &catalog, Schema: &schema, Name: `v" AS SELECT 2; --`,
+	}).(GenerateViewSQL200JSONResponse)
+	if !isOK || !ok.Supported || ok.Sql == nil || ok.Object == nil ||
+		*ok.Object != `"lake"."sales"."v"" AS SELECT 2; --"` ||
+		*ok.Sql != "CREATE VIEW "+*ok.Object+" SECURITY INVOKER AS\nSELECT 1" {
+		t.Fatalf("response = %#v", ok)
+	}
+
+	// Replacing is asked for, never assumed.
+	replaced, _ := generate(testContext(), "postgresql", GenerateViewRequest{Sql: "SELECT 1", Schema: &schema, Name: "v", Replace: &yes}).(GenerateViewSQL200JSONResponse)
+	if replaced.Sql == nil || !strings.HasPrefix(*replaced.Sql, "CREATE OR REPLACE VIEW ") {
+		t.Fatalf("replace = %#v", replaced)
+	}
+	plain, _ := generate(testContext(), "postgresql", GenerateViewRequest{Sql: "SELECT 1", Schema: &schema, Name: "v"}).(GenerateViewSQL200JSONResponse)
+	if plain.Sql == nil || strings.Contains(*plain.Sql, "REPLACE") {
+		t.Fatalf("no replace = %#v", plain)
+	}
+
+	// An engine that cannot says so, and says which part it cannot.
+	for _, tc := range []struct {
+		dialect string
+		replace bool
+		reason  GenerateViewResultReason
+	}{
+		{"flightsql-generic", false, ViewsUnsupported},
+		{"sqlite", true, ReplaceUnsupported},
+	} {
+		got, _ := generate(testContext(), tc.dialect, GenerateViewRequest{Sql: "SELECT 1", Name: "v", Replace: &tc.replace}).(GenerateViewSQL200JSONResponse)
+		if got.Supported || got.Sql != nil || got.Reason == nil || *got.Reason != tc.reason {
+			t.Errorf("%s replace=%v = %#v", tc.dialect, tc.replace, got)
+		}
+	}
+
+	// Anything but exactly one query is refused, so nothing else rides along.
+	for name, sql := range map[string]string{
+		"a script":  "SELECT 1; DROP TABLE t",
+		"a delete":  "DELETE FROM t",
+		"a drop":    "DROP VIEW v",
+		"an insert": "INSERT INTO t SELECT 1",
+	} {
+		resp := generate(testContext(), "trino", GenerateViewRequest{Sql: sql, Name: "v"})
+		if got, is422 := resp.(GenerateViewSQL422JSONResponse); !is422 || got.Code != ErrorCodeInvalidSql {
+			t.Errorf("%s = %#v", name, resp)
+		}
+	}
+	if _, is422 := generate(testContext(), "trino", GenerateViewRequest{Sql: "SELECT 1", Name: " "}).(GenerateViewSQL422JSONResponse); !is422 {
+		t.Error("an empty name must be 422")
+	}
+	if _, is422 := generate(testContext(), "trino", GenerateViewRequest{Sql: "SELECT 1", Name: "v", Schema: &[]string{"a", "b"}}).(GenerateViewSQL422JSONResponse); !is422 {
+		t.Error("a schema path deeper than the engine allows must be 422")
+	}
+	// SQL Server names a view [schema.]view, never with the database.
+	dbo := []string{"dbo"}
+	withDatabase, _ := generate(testContext(), "tsql", GenerateViewRequest{Sql: "SELECT 1", Catalog: &catalog, Schema: &dbo, Name: "v"}).(GenerateViewSQL200JSONResponse)
+	if withDatabase.Object == nil || *withDatabase.Object != "[dbo].[v]" {
+		t.Errorf("tsql with a catalog = %#v", withDatabase)
+	}
+	// What is not a query is refused whether or not the engine has views.
+	for _, d := range []string{"flightsql-generic", "sqlite"} {
+		resp := generate(testContext(), d, GenerateViewRequest{Sql: "SELECT 1; SELECT 2", Name: "v", Replace: &yes})
+		if got, is422 := resp.(GenerateViewSQL422JSONResponse); !is422 || got.Code != ErrorCodeInvalidSql {
+			t.Errorf("%s with a script = %#v", d, resp)
+		}
+	}
+	// An engine kind stands in for the dialect: SQL Server runs T-SQL.
+	byKind, _ := generate(testContext(), "sqlserver", GenerateViewRequest{Sql: "SELECT 1", Name: "v", Replace: &yes}).(GenerateViewSQL200JSONResponse)
+	if byKind.Sql == nil || !strings.HasPrefix(*byKind.Sql, "CREATE OR ALTER VIEW ") {
+		t.Errorf("by engine kind = %#v", byKind)
+	}
+	if _, is404 := generate(testContext(), "cobol", GenerateViewRequest{Sql: "SELECT 1", Name: "v"}).(GenerateViewSQL404JSONResponse); !is404 {
+		t.Error("unknown dialect must be 404")
+	}
+	if _, is401 := generate(context.Background(), "trino", GenerateViewRequest{Sql: "SELECT 1", Name: "v"}).(GenerateViewSQL401JSONResponse); !is401 {
+		t.Error("anonymous must be 401")
+	}
+}

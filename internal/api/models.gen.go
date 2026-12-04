@@ -765,6 +765,12 @@ const (
 	FieldCodeTooLong       FieldCode = "too_long"
 )
 
+// Defines values for GenerateViewResultReason.
+const (
+	ReplaceUnsupported GenerateViewResultReason = "replace_unsupported"
+	ViewsUnsupported   GenerateViewResultReason = "views_unsupported"
+)
+
 // Defines values for GlobalAction.
 const (
 	CreateConnection      GlobalAction = "create_connection"
@@ -3758,6 +3764,38 @@ type FieldError struct {
 	Field  string             `json:"field"`
 	Params *map[string]string `json:"params,omitempty"`
 }
+
+// GenerateViewRequest defines model for GenerateViewRequest.
+type GenerateViewRequest struct {
+	// Catalog The engine's catalog name; ignored where one connection sees one catalog
+	Catalog *string `json:"catalog,omitempty"`
+
+	// Name The view's name, unquoted
+	Name string `json:"name"`
+
+	// Replace Replace an existing view of that name (CREATE OR REPLACE)
+	Replace *bool `json:"replace,omitempty"`
+
+	// Schema The schema path, outermost first
+	Schema *[]string `json:"schema,omitempty"`
+
+	// Sql The query the view is defined by
+	Sql string `json:"sql"`
+}
+
+// GenerateViewResult defines model for GenerateViewResult.
+type GenerateViewResult struct {
+	// Object The quoted, qualified name the statement creates
+	Object *string `json:"object"`
+
+	// Reason Why the engine cannot, when supported is false
+	Reason    *GenerateViewResultReason `json:"reason"`
+	Sql       *string                   `json:"sql"`
+	Supported bool                      `json:"supported"`
+}
+
+// GenerateViewResultReason Why the engine cannot, when supported is false
+type GenerateViewResultReason string
 
 // GlobalAction defines model for GlobalAction.
 type GlobalAction string
@@ -7220,6 +7258,9 @@ type RollbackDataPolicyRevisionJSONRequestBody = ReviewedDataPolicyChanges
 
 // UpdateDataPolicyJSONRequestBody defines body for UpdateDataPolicy for application/json ContentType.
 type UpdateDataPolicyJSONRequestBody = UpdateDataPolicyRequest
+
+// GenerateViewSQLJSONRequestBody defines body for GenerateViewSQL for application/json ContentType.
+type GenerateViewSQLJSONRequestBody = GenerateViewRequest
 
 // ExplainSQLJSONRequestBody defines body for ExplainSQL for application/json ContentType.
 type ExplainSQLJSONRequestBody = ExplainRequest

@@ -36,6 +36,7 @@ type spec struct {
 	preview     func(obj string, n int) string // nil: SELECT * FROM obj LIMIT n
 	limit       func(sql string, n int) string // nil: SELECT * FROM (sql) AS baleia_limit LIMIT n
 	explain     func(sql string) (string, bool)
+	view        viewSpec // how a view is created; the zero value: not at all
 
 	types      map[LogicalType]string // Cast target per type; decimal handled by decimalType
 	decimalTyp func(p, s int) string

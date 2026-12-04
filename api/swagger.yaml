@@ -2362,6 +2362,32 @@ components:
         supported: { type: boolean }
         sql: { type: string, nullable: true }
 
+    GenerateViewRequest:
+      type: object
+      required: [sql, name]
+      properties:
+        sql: { type: string, maxLength: 1048576, description: "The query the view is defined by" }
+        catalog: { type: string, description: "The engine's catalog name; ignored where one connection sees one catalog" }
+        schema:
+          type: array
+          items: { type: string }
+          description: "The schema path, outermost first"
+        name: { type: string, description: "The view's name, unquoted" }
+        replace: { type: boolean, description: "Replace an existing view of that name (CREATE OR REPLACE)" }
+
+    GenerateViewResult:
+      type: object
+      required: [supported]
+      properties:
+        supported: { type: boolean }
+        reason:
+          type: string
+          enum: [views_unsupported, replace_unsupported]
+          nullable: true
+          description: "Why the engine cannot, when supported is false"
+        sql: { type: string, nullable: true }
+        object: { type: string, nullable: true, description: "The quoted, qualified name the statement creates" }
+
     StatementSpan:
       type: object
       required: [start, end]
@@ -9124,6 +9150,41 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ExplainResult" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+
+  /dialects/{name}/create-view:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [Engines]
+      operationId: generateViewSQL
+      summary: "The dialect's CREATE VIEW statement for a query"
+      description: >
+        `name` is a dialect name or an engine kind, for callers that know only the
+        kind of the target they run on. Returns the statement that creates a view over `sql` on this dialect, with
+        the destination quoted by the dialect and, on Trino, `SECURITY INVOKER`.
+        Nothing runs and no object is looked at: the client shows the statement,
+        and runs it only when the person confirms. `sql` must be exactly one
+        SELECT query (a trailing terminator is fine): a script, an empty input or
+        a statement that is not a query answers 422. The statement never replaces
+        an existing object unless `replace` is true. An engine without views, or
+        without a way to replace one, answers `{supported: false}` with the reason.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenerateViewRequest" }
+      responses:
+        "200":
+          description: "The statement, or why the engine cannot"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GenerateViewResult" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/UnprocessableEntity" }

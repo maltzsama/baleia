@@ -167,6 +167,15 @@ type Dialect interface {
 	// ExplainSQL returns the statement that explains sql, or false when the
 	// engine has no single-statement EXPLAIN.
 	ExplainSQL(sql string) (string, bool)
+	// QualifyView names the view to create: Qualify, except where the engine does
+	// not take the catalog in a view's name (SQL Server names it [schema.]view).
+	QualifyView(catalog string, schema []string, name string) (string, error)
+	// CreateView returns the statement that creates a view named object (already
+	// qualified) over query, which must be one SELECT: a script, an empty input or
+	// anything but a query is ErrInvalid. replace asks for CREATE OR REPLACE (or the
+	// engine's equivalent). An engine without views, or without a way to replace
+	// one, is ErrUnsupported; nothing is run and no object is looked at.
+	CreateView(object, query string, replace bool) (string, error)
 	// Placeholder is the n-th (1-based) bind parameter.
 	Placeholder(n int) string
 	MetadataQueries() MetadataQueries

@@ -2728,6 +2728,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/dialects/{name}/create-view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The dialect's CREATE VIEW statement for a query
+         * @description `name` is a dialect name or an engine kind, for callers that know only the kind of the target they run on. Returns the statement that creates a view over `sql` on this dialect, with the destination quoted by the dialect and, on Trino, `SECURITY INVOKER`. Nothing runs and no object is looked at: the client shows the statement, and runs it only when the person confirms. `sql` must be exactly one SELECT query (a trailing terminator is fine): a script, an empty input or a statement that is not a query answers 422. The statement never replaces an existing object unless `replace` is true. An engine without views, or without a way to replace one, answers `{supported: false}` with the reason.
+         */
+        post: operations["generateViewSQL"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/engines/{id}/bindings": {
         parameters: {
             query?: never;
@@ -6059,6 +6081,29 @@ export interface components {
         ExplainResult: {
             supported: boolean;
             sql?: string | null;
+        };
+        GenerateViewRequest: {
+            /** @description The query the view is defined by */
+            sql: string;
+            /** @description The engine's catalog name; ignored where one connection sees one catalog */
+            catalog?: string;
+            /** @description The schema path, outermost first */
+            schema?: string[];
+            /** @description The view's name, unquoted */
+            name: string;
+            /** @description Replace an existing view of that name (CREATE OR REPLACE) */
+            replace?: boolean;
+        };
+        GenerateViewResult: {
+            supported: boolean;
+            /**
+             * @description Why the engine cannot, when supported is false
+             * @enum {string|null}
+             */
+            reason?: "views_unsupported" | "replace_unsupported" | null;
+            sql?: string | null;
+            /** @description The quoted, qualified name the statement creates */
+            object?: string | null;
         };
         /** @description One statement, as offsets into the submitted SQL in UTF-16 code units (JavaScript string indices), end exclusive */
         StatementSpan: {
@@ -13467,6 +13512,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExplainResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    generateViewSQL: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerateViewRequest"];
+            };
+        };
+        responses: {
+            /** @description The statement, or why the engine cannot */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenerateViewResult"];
                 };
             };
             401: components["responses"]["Unauthorized"];

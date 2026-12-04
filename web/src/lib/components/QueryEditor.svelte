@@ -40,6 +40,7 @@
 	import type { Conflict } from '$lib/workbench/conflict';
 	import CommandPalette from '$lib/workbench/CommandPalette.svelte';
 	import SaveConflictDialog from '$lib/workbench/SaveConflictDialog.svelte';
+	import SaveViewDialog from '$lib/workbench/SaveViewDialog.svelte';
 	import SaveQueryDialog from '$lib/workbench/SaveQueryDialog.svelte';
 	import SplitHandle from '$lib/workbench/SplitHandle.svelte';
 	import MenuButton from '$lib/ui/MenuButton.svelte';
@@ -626,6 +627,11 @@
 						run: () => openRename(activeTab)
 					},
 					{ id: 'save', label: m.components_queryeditor_save(), run: () => openSave('save') },
+					{
+						id: 'save-view',
+						label: m.saveview_action(),
+						run: () => void saveAsView()
+					},
 					{
 						id: 'save-copy',
 						label: m.components_queryeditor_save_as_a_copy(),
@@ -1704,6 +1710,47 @@
 		}
 	}
 
+	// Save as view (#1214): the query and where it runs are fixed when the dialog
+	// opens, so a later change of the tab never rewrites the statement being read.
+	let viewOpen = $state(false);
+	let viewQuery = $state({
+		sql: '',
+		bindingId: '',
+		dialect: '',
+		codemirrorBase: null as string | null,
+		catalog: '',
+		schema: ''
+	});
+
+	// The engine list is not readable by everyone, so the dialect falls back to the
+	// kind of the target, which the API accepts in its place.
+	const viewDialectName = $derived(selectedEngine?.dialect?.name ?? selectedTarget?.engine_kind);
+
+	async function saveAsView() {
+		const tab = activeTab;
+		// Everything the statement depends on is read together, before the await: the
+		// person can switch tabs while the statement under the cursor is found.
+		const dialectName = viewDialectName;
+		const bindingId = tab?.bindingId;
+		if (!dialectName || !tab || !bindingId) return;
+		const origin = {
+			dialect: dialectName,
+			codemirrorBase: selectedEngine?.dialect?.codemirror_base ?? null,
+			catalog: selectedTarget?.engine_catalog_name ?? '',
+			schema: tab.schema ?? ''
+		};
+		const target = await currentTarget();
+		// A different tab is current now: its target is not the one the text came from.
+		if (activeTab !== tab || tab.bindingId !== bindingId) return;
+		const text = target?.text.trim();
+		if (!text) {
+			tab.errorMsg = m.saveview_no_query();
+			return;
+		}
+		viewQuery = { sql: text, bindingId, ...origin };
+		viewOpen = true;
+	}
+
 	function openSave(mode: 'save' | 'copy', prefill = '') {
 		flushSql();
 		if (workspaceId && savedQueries.spaces.length === 0) void savedQueries.reload(workspaceId);
@@ -1899,6 +1946,13 @@
 				<span class="sr-only">{m.components_queryeditor_unsaved_changes()}</span>
 			{/if}
 		</button>
+		<button
+			onclick={() => void saveAsView()}
+			disabled={!viewDialectName || !activeTab.bindingId}
+			title={m.saveview_action_hint()}
+			class="flex items-center gap-[5px] py-1 px-2 text-xs font-medium rounded-[5px] cursor-pointer text-text-muted border border-border bg-transparent hover:border-border-hover hover:bg-border hover:text-text-main whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+			>{m.saveview_action()}</button
+		>
 		{#if exploreLink}
 			<button
 				onclick={openInExplore}
@@ -2129,6 +2183,17 @@
 		sql={convertSql}
 		sourceDialect={selectedEngine?.dialect?.name ?? null}
 		codemirrorBase={selectedEngine?.dialect?.codemirror_base ?? null}
+	/>
+
+	<SaveViewDialog
+		bind:open={viewOpen}
+		{workspaceId}
+		bindingId={viewQuery.bindingId}
+		dialect={viewQuery.dialect}
+		codemirrorBase={viewQuery.codemirrorBase}
+		engineCatalog={viewQuery.catalog}
+		defaultSchema={viewQuery.schema}
+		sql={viewQuery.sql}
 	/>
 
 	<SaveQueryDialog
