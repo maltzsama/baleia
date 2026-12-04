@@ -210,4 +210,20 @@ describe('hoverDetails by keyboard (#1217)', () => {
 		press(view, 'Enter');
 		await vi.waitFor(() => expect(opened).toBe('yes'));
 	});
+
+	it('never opens details that belong to another tab', async () => {
+		let tab = 't1';
+		let opened = '';
+		const doc = 'SELECT * FROM tiny.nation';
+		const view = editor(doc, doc.indexOf('nation') + 2, {
+			tab: () => tab,
+			open: () => (opened = 'yes')
+		});
+		press(view, 'i', { altKey: true });
+		await vi.waitFor(() => expect(tooltip()).not.toBeNull());
+		tab = 't2';
+		press(view, 'Enter');
+		await vi.waitFor(() => expect(tooltip()).toBeNull());
+		expect(opened).toBe('');
+	});
 });

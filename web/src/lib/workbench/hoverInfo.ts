@@ -194,7 +194,7 @@ export type HoverOptions = {
 	tabKey: () => string;
 };
 
-const setKeyboard = StateEffect.define<{ pos: number; info: HoverInfo } | null>();
+const setKeyboard = StateEffect.define<{ pos: number; info: HoverInfo; key: string } | null>();
 
 /** Hover and keyboard details for tables and columns. */
 export function hoverDetails(
@@ -258,7 +258,7 @@ export function hoverDetails(
 		{ hoverTime: 400 }
 	);
 
-	const keyboardField = StateField.define<{ pos: number; info: HoverInfo } | null>({
+	const keyboardField = StateField.define<{ pos: number; info: HoverInfo; key: string } | null>({
 		create: () => null,
 		update(value, tr) {
 			for (const effect of tr.effects) if (effect.is(setKeyboard)) return effect.value;
@@ -291,7 +291,7 @@ export function hoverDetails(
 		void lookup(view.state, pos).then((info) => {
 			if (!info || mine !== ticket || !view.dom.isConnected) return;
 			if (view.state.doc.toString() !== before || view.state.selection.main.head !== pos) return;
-			view.dispatch({ effects: setKeyboard.of({ pos, info }) });
+			view.dispatch({ effects: setKeyboard.of({ pos, info, key: keyOf(scope()) }) });
 		});
 		return true;
 	}
@@ -303,9 +303,21 @@ export function hoverDetails(
 		return shown;
 	}
 
+	// Switching tab or target changes neither the text nor the cursor, so the
+	// details are checked against the target on every update.
+	const staleGuard = EditorView.updateListener.of((update) => {
+		const shown = update.state.field(keyboardField);
+		if (shown && shown.key !== keyOf(scope())) {
+			queueMicrotask(() => {
+				if (update.view.dom.isConnected) update.view.dispatch({ effects: setKeyboard.of(null) });
+			});
+		}
+	});
+
 	return [
 		mouse,
 		keyboardField,
+		staleGuard,
 		Prec.high(
 			keymap.of([
 				{ key: 'Alt-i', run: showAtCursor },
@@ -315,6 +327,11 @@ export function hoverDetails(
 						const shown = view.state.field(keyboardField);
 						const current = scope();
 						if (!shown || !current) return false;
+						// Details of another tab or target are never opened.
+						if (shown.key !== keyOf(current)) {
+							close(view);
+							return true;
+						}
 						open(shown.info, current);
 						close(view);
 						return true;
