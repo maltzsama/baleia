@@ -76,6 +76,8 @@ type New struct {
 	Slug   string
 	SQL    string
 	Target Target
+	// Parameters are the definitions of the SQL's named parameters, a JSON array.
+	Parameters []byte
 }
 
 // Change is a partial update; nil fields keep their value.
@@ -90,6 +92,8 @@ type Change struct {
 	FolderID   *db.UUID
 	// Target, when set, replaces the target.
 	Target Target
+	// Parameters, when set, replace the parameter definitions.
+	Parameters *[]byte
 	// ExpectedVersion rejects the write when another one landed first.
 	ExpectedVersion *int32
 }
@@ -187,6 +191,7 @@ func (s *Service) Create(ctx context.Context, actor, ws db.UUID, in New) (db.Sav
 		Sql:             in.SQL,
 		TargetBindingID: bindingID,
 		TargetSchema:    schema,
+		Parameters:      in.Parameters,
 	})
 	if isUniqueViolation(err) {
 		return db.SavedQuery{}, ErrNameTaken
@@ -225,6 +230,10 @@ func (s *Service) Update(ctx context.Context, actor db.UUID, current db.SavedQue
 			return db.SavedQuery{}, ErrInvalidSlug
 		}
 	}
+	parameters := current.Parameters
+	if change.Parameters != nil {
+		parameters = *change.Parameters
+	}
 	bindingID, schema := current.TargetBindingID, current.TargetSchema
 	if change.Target != nil {
 		var err error
@@ -243,6 +252,7 @@ func (s *Service) Update(ctx context.Context, actor db.UUID, current db.SavedQue
 		Slug:            querySlug,
 		TargetBindingID: bindingID,
 		TargetSchema:    schema,
+		Parameters:      parameters,
 		UpdatedBy:       actor,
 	}, change.ExpectedVersion)
 	if isUniqueViolation(err) {

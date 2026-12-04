@@ -370,6 +370,8 @@ type CreateSavedQueryParams struct {
 	Sql             string  `json:"sql"`
 	TargetBindingID UUID    `json:"target_binding_id"`
 	TargetSchema    *string `json:"target_schema"`
+	// Parameters is a JSON array of parameter definitions; empty is none.
+	Parameters []byte `json:"parameters"`
 }
 
 type CreateSemanticMetricParams struct {
@@ -2016,6 +2018,7 @@ type RestoreSavedQueryParams struct {
 	Sql             string  `json:"sql"`
 	TargetBindingID UUID    `json:"target_binding_id"`
 	TargetSchema    *string `json:"target_schema"`
+	Parameters      []byte  `json:"parameters"`
 }
 
 type RestoreSemanticMetricParams struct {
@@ -2468,6 +2471,7 @@ type UpdateSavedQueryParams struct {
 	Slug            string  `json:"slug"`
 	TargetBindingID UUID    `json:"target_binding_id"`
 	TargetSchema    *string `json:"target_schema"`
+	Parameters      []byte  `json:"parameters"`
 	UpdatedBy       UUID    `json:"updated_by"`
 	ID              UUID    `json:"id"`
 	WorkspaceID     UUID    `json:"workspace_id"`

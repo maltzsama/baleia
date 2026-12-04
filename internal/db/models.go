@@ -564,6 +564,8 @@ type SavedQuery struct {
 	TargetBindingID UUID        `json:"target_binding_id"`
 	TargetSchema    *string     `json:"target_schema"`
 	Slug            string      `json:"slug"`
+	// Parameters is a JSON array of parameter definitions (#1216).
+	Parameters []byte `json:"parameters"`
 }
 
 type Selector struct {

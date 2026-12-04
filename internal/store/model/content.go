@@ -53,24 +53,27 @@ func (SpaceMember) TableName() string { return "space_members" }
 
 // SavedQuery is the saved_queries table.
 type SavedQuery struct {
-	ID              UUID            `gorm:"column:id;primaryKey;not null"`
-	WorkspaceID     UUID            `gorm:"column:workspace_id;not null;uniqueIndex:saved_queries_slug_uq,priority:1;index:idx_saved_queries_workspace,priority:1;uniqueIndex:idx_saved_queries_unique_name,priority:1"`
-	FolderID        *UUID           `gorm:"column:folder_id;index:idx_saved_queries_folder,priority:1"`
-	CreatedBy       UUID            `gorm:"column:created_by;not null;index:idx_saved_queries_created_by,priority:1"`
-	Name            Text            `gorm:"column:name;not null;size:128;uniqueIndex:idx_saved_queries_unique_name,priority:2"`
-	SQL             string          `gorm:"column:sql;not null"`
-	CreatedAt       time.Time       `gorm:"column:created_at;not null;default:CURRENT_TIMESTAMP(3)"`
-	UpdatedAt       time.Time       `gorm:"column:updated_at;not null;default:CURRENT_TIMESTAMP(3)"`
-	SpaceID         UUID            `gorm:"column:space_id;not null;index:saved_queries_space,priority:1"`
-	UpdatedBy       *UUID           `gorm:"column:updated_by"`
-	TargetBindingID *UUID           `gorm:"column:target_binding_id"`
-	TargetSchema    *string         `gorm:"column:target_schema"`
-	Slug            Text            `gorm:"column:slug;not null;size:128;uniqueIndex:saved_queries_slug_uq,priority:2"`
-	Workspace       *Workspace      `gorm:"foreignKey:WorkspaceID;references:ID;constraint:OnDelete:CASCADE"`
-	CreatedByRef    *User           `gorm:"foreignKey:CreatedBy;references:ID;constraint:OnDelete:RESTRICT"`
-	UpdatedByRef    *User           `gorm:"foreignKey:UpdatedBy;references:ID;constraint:OnDelete:SET NULL"`
-	TargetBinding   *CatalogBinding `gorm:"foreignKey:TargetBindingID;references:ID;constraint:OnDelete:SET NULL"`
-	SpaceRef        *Space          `gorm:"foreignKey:WorkspaceID,SpaceID;references:WorkspaceID,ID;constraint:OnDelete:CASCADE"`
+	ID              UUID      `gorm:"column:id;primaryKey;not null"`
+	WorkspaceID     UUID      `gorm:"column:workspace_id;not null;uniqueIndex:saved_queries_slug_uq,priority:1;index:idx_saved_queries_workspace,priority:1;uniqueIndex:idx_saved_queries_unique_name,priority:1"`
+	FolderID        *UUID     `gorm:"column:folder_id;index:idx_saved_queries_folder,priority:1"`
+	CreatedBy       UUID      `gorm:"column:created_by;not null;index:idx_saved_queries_created_by,priority:1"`
+	Name            Text      `gorm:"column:name;not null;size:128;uniqueIndex:idx_saved_queries_unique_name,priority:2"`
+	SQL             string    `gorm:"column:sql;not null"`
+	CreatedAt       time.Time `gorm:"column:created_at;not null;default:CURRENT_TIMESTAMP(3)"`
+	UpdatedAt       time.Time `gorm:"column:updated_at;not null;default:CURRENT_TIMESTAMP(3)"`
+	SpaceID         UUID      `gorm:"column:space_id;not null;index:saved_queries_space,priority:1"`
+	UpdatedBy       *UUID     `gorm:"column:updated_by"`
+	TargetBindingID *UUID     `gorm:"column:target_binding_id"`
+	TargetSchema    *string   `gorm:"column:target_schema"`
+	// Parameters are the definitions of the ":name" parameters of the SQL: a JSON
+	// array of name, type and optional default (#1216). Never a value.
+	Parameters    JSON            `gorm:"column:parameters;not null;default:('[]')"`
+	Slug          Text            `gorm:"column:slug;not null;size:128;uniqueIndex:saved_queries_slug_uq,priority:2"`
+	Workspace     *Workspace      `gorm:"foreignKey:WorkspaceID;references:ID;constraint:OnDelete:CASCADE"`
+	CreatedByRef  *User           `gorm:"foreignKey:CreatedBy;references:ID;constraint:OnDelete:RESTRICT"`
+	UpdatedByRef  *User           `gorm:"foreignKey:UpdatedBy;references:ID;constraint:OnDelete:SET NULL"`
+	TargetBinding *CatalogBinding `gorm:"foreignKey:TargetBindingID;references:ID;constraint:OnDelete:SET NULL"`
+	SpaceRef      *Space          `gorm:"foreignKey:WorkspaceID,SpaceID;references:WorkspaceID,ID;constraint:OnDelete:CASCADE"`
 }
 
 func (SavedQuery) TableName() string { return "saved_queries" }

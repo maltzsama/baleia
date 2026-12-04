@@ -13,6 +13,7 @@ import (
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/dialect"
 	"github.com/maltzsama/baleia/internal/policy"
+	"github.com/maltzsama/baleia/internal/queryparams"
 	"github.com/maltzsama/baleia/internal/semantic"
 )
 
@@ -61,6 +62,9 @@ type BundleItem struct {
 	Folder *string       `json:"folder,omitempty"`
 	SQL    string        `json:"sql,omitempty"`
 	Target *BundleTarget `json:"target,omitempty"`
+	// Parameters are the definitions of the query's named parameters (#1216):
+	// names, types and defaults, never a value.
+	Parameters []queryparams.Definition `json:"parameters,omitempty"`
 
 	// semantic_metric
 	MetricFormatVersion int             `json:"format_version,omitempty"`
@@ -140,6 +144,7 @@ func (s *Service) Export(ctx context.Context, workspaceID, spaceID db.UUID, bale
 				item.Folder = &folder
 			}
 		}
+		item.Parameters = storedParameters(q.Parameters)
 		if q.TargetBindingID.Valid {
 			if names, err := s.store.GetBindingTargetNames(ctx, q.TargetBindingID); err == nil {
 				item.Target = &BundleTarget{Engine: names.EngineName, Catalog: names.CatalogName, Schema: q.TargetSchema}
@@ -423,6 +428,10 @@ func (im *importer) planSavedQuery(ctx context.Context, p *planItem) {
 		p.action, p.message = ActionError, "forbidden_sql"
 		return
 	}
+	if len(queryparams.CheckDefinitions(item.Parameters)) > 0 {
+		p.action, p.message = ActionError, "invalid_parameters"
+		return
+	}
 	if item.Folder != nil {
 		if _, ok := im.folderIDs[*item.Folder]; !ok && !bundleHasFolder(im.opts.Bundle.Items, *item.Folder) {
 			p.action, p.message = ActionError, "folder_not_found"
@@ -679,6 +688,7 @@ func (im *importer) apply(ctx context.Context) error {
 					WorkspaceID: im.opts.WorkspaceID, SpaceID: im.opts.SpaceID, FolderID: folderID,
 					CreatedBy: im.opts.Actor, UpdatedBy: im.opts.Actor, Name: p.item.Name,
 					Slug: p.item.Slug, Sql: p.item.SQL, TargetBindingID: p.bindingID, TargetSchema: schema,
+					Parameters: parametersColumn(p.item.Parameters),
 				}); err != nil {
 					return err
 				}
@@ -686,7 +696,8 @@ func (im *importer) apply(ctx context.Context) error {
 				if _, err := im.svc.ImportSavedQuery(ctx, im.opts.Actor, db.UpdateSavedQueryParams{
 					WorkspaceID: im.opts.WorkspaceID, ID: p.existingID, Name: p.item.Name, Sql: p.item.SQL,
 					FolderID: folderID, SpaceID: im.opts.SpaceID, Slug: p.item.Slug,
-					TargetBindingID: p.bindingID, TargetSchema: schema, UpdatedBy: im.opts.Actor,
+					TargetBindingID: p.bindingID, TargetSchema: schema, Parameters: parametersColumn(p.item.Parameters),
+					UpdatedBy: im.opts.Actor,
 				}); err != nil {
 					return err
 				}
@@ -844,7 +855,40 @@ func savedQueryBundleEqual(existing db.SavedQuery, item BundleItem, bindingID db
 	if item.Target != nil && !sameStringPtr(existing.TargetSchema, item.Target.Schema) {
 		return false
 	}
-	return true
+	return reflect.DeepEqual(normalizeParameters(storedParameters(existing.Parameters)), normalizeParameters(item.Parameters))
+}
+
+// storedParameters reads the definitions a saved query keeps; unreadable ones
+// are none.
+func storedParameters(raw []byte) []queryparams.Definition {
+	if len(raw) == 0 {
+		return nil
+	}
+	var defs []queryparams.Definition
+	if err := json.Unmarshal(raw, &defs); err != nil {
+		return nil
+	}
+	return defs
+}
+
+// normalizeParameters makes none, nil and an empty list equal.
+func normalizeParameters(defs []queryparams.Definition) []queryparams.Definition {
+	if len(defs) == 0 {
+		return nil
+	}
+	return defs
+}
+
+// parametersColumn is the stored form of a bundle item's definitions.
+func parametersColumn(defs []queryparams.Definition) []byte {
+	if len(defs) == 0 {
+		return []byte("[]")
+	}
+	raw, err := json.Marshal(defs)
+	if err != nil {
+		return []byte("[]")
+	}
+	return raw
 }
 
 func metricBundleEqual(existing db.SemanticMetric, item BundleItem, definition []byte) bool {

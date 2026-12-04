@@ -1,0 +1,31 @@
+meta {
+  name: Create Saved Query With A Default On A Sensitive Parameter
+  type: http
+  seq: 25
+}
+
+post {
+  url: {{base_url}}/workspaces/{{workspace_id}}/queries
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "name": "Secret default",
+    "sql": "SELECT :token",
+    "parameters": [
+      { "name": "token", "type": "text", "default": "abc", "sensitive": true }
+    ]
+  }
+}
+
+assert {
+  res.status: eq 422
+  res.body.fields[0].field: eq parameters.token.default
+  res.body.fields[0].code: eq not_allowed
+}
