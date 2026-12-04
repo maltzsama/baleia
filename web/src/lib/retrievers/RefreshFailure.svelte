@@ -43,7 +43,8 @@
 	const described = $derived(
 		describeError({ code, message: run.error_message ?? undefined }, 'retriever')
 	);
-	const refreshFirst = $derived(TRANSIENT.includes(code));
+	// The stored code decides the order, not the wording shown for it.
+	const refreshFirst = $derived(TRANSIENT.includes(run.error_code ?? ''));
 </script>
 
 {#snippet refreshAction()}

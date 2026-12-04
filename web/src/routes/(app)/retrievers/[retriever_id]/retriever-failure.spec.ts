@@ -99,6 +99,21 @@ describe('retriever refresh failures', () => {
 		expect(buttons).toEqual(['Refresh again', 'Edit the retriever']);
 	});
 
+	it('offers to refresh first after a cancellation, which the catalog has no wording for', async () => {
+		serve(
+			['view', 'update', 'refresh'],
+			[run(2, 'failed', 'cancelled', 'cancelled by the engine')]
+		);
+		renderPage(RetrieverPage, { me: makeMe(), url: '/retrievers/x' });
+
+		const panel = await screen.findByRole('group', { name: 'Why this refresh failed' });
+		expect(within(panel).getByText('The refresh failed')).toBeTruthy();
+		const buttons = within(panel)
+			.getAllByRole('button')
+			.map((b) => b.textContent?.trim());
+		expect(buttons).toEqual(['Refresh again', 'Edit the retriever']);
+	});
+
 	it('says the refresh failed when the worker stored a code the page does not know', async () => {
 		serve(['view', 'update'], [run(2, 'failed', 'refresh_failed', 'boom')]);
 		renderPage(RetrieverPage, { me: makeMe(), url: '/retrievers/x' });
