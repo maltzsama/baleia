@@ -41,6 +41,7 @@
 	import CommandPalette from '$lib/workbench/CommandPalette.svelte';
 	import SaveConflictDialog from '$lib/workbench/SaveConflictDialog.svelte';
 	import SaveViewDialog from '$lib/workbench/SaveViewDialog.svelte';
+	import { mayCreateRetriever, startRetriever } from '$lib/retrievers/start';
 	import SaveQueryDialog from '$lib/workbench/SaveQueryDialog.svelte';
 	import SplitHandle from '$lib/workbench/SplitHandle.svelte';
 	import MenuButton from '$lib/ui/MenuButton.svelte';
@@ -1751,6 +1752,30 @@
 		viewOpen = true;
 	}
 
+	// Create retriever (#1269): the statement under the cursor is copied into the
+	// form, with the engine, catalog and schema it was written for. Everything is read
+	// before the await, as for Save as view: the tab can change while it is found.
+	async function createRetriever() {
+		const tab = activeTab;
+		const target = selectedTarget;
+		if (!tab) return;
+		const origin = target
+			? {
+					engine: target.engine_name,
+					catalog: target.engine_catalog_name,
+					schema: tab.schema ?? ''
+				}
+			: null;
+		const found = await currentTarget();
+		if (activeTab !== tab) return;
+		const text = found?.text.trim();
+		if (!text) {
+			tab.errorMsg = m.retrievers_no_query();
+			return;
+		}
+		startRetriever({ sql: text, name: tab.name, origin });
+	}
+
 	function openSave(mode: 'save' | 'copy', prefill = '') {
 		flushSql();
 		if (workspaceId && savedQueries.spaces.length === 0) void savedQueries.reload(workspaceId);
@@ -1953,6 +1978,14 @@
 			class="flex items-center gap-[5px] py-1 px-2 text-xs font-medium rounded-[5px] cursor-pointer text-text-muted border border-border bg-transparent hover:border-border-hover hover:bg-border hover:text-text-main whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
 			>{m.saveview_action()}</button
 		>
+		{#if mayCreateRetriever()}
+			<button
+				onclick={() => void createRetriever()}
+				title={m.retrievers_create_hint()}
+				class="flex items-center gap-[5px] py-1 px-2 text-xs font-medium rounded-[5px] cursor-pointer text-text-muted border border-border bg-transparent hover:border-border-hover hover:bg-border hover:text-text-main whitespace-nowrap"
+				>{m.retrievers_create_from_query()}</button
+			>
+		{/if}
 		{#if exploreLink}
 			<button
 				onclick={openInExplore}

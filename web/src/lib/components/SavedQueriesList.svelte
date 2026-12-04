@@ -12,6 +12,7 @@
 	import ErrorState from '$lib/ui/ErrorState.svelte';
 	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
 	import FavoriteButton from '$lib/favorites/FavoriteButton.svelte';
+	import { mayCreateRetriever, startRetrieverFromQuery } from '$lib/retrievers/start';
 	import MoveToSpaceDialog from './MoveToSpaceDialog.svelte';
 	import SpaceAccessDialog from './SpaceAccessDialog.svelte';
 	import SpaceDialog from './SpaceDialog.svelte';
@@ -328,6 +329,17 @@
 													>
 														{m.components_savedquerieslist_rename()}
 													</button>
+													{#if mayCreateRetriever()}
+														<button
+															class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-text-main hover:bg-slate-50 dark:hover:bg-[#1c2128]"
+															onclick={() => {
+																menuOpen = null;
+																void startRetrieverFromQuery(workspaceId, q);
+															}}
+														>
+															{m.retrievers_create_from_query()}
+														</button>
+													{/if}
 													{#if spaces.length > 1}
 														<button
 															class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-text-main hover:bg-slate-50 dark:hover:bg-[#1c2128]"
