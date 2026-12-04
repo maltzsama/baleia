@@ -97,9 +97,26 @@ describe('startRetrieverFromQuery', () => {
 		expect(nav.goto).toHaveBeenCalled();
 	});
 
+	it('does not open the form in another workspace when the person switched during the read', async () => {
+		server.use(
+			http.get('/workspaces/{id}/targets', async ({ response }) => {
+				workspaceStore.select(makeWorkspace({ id: '00000000-0000-0000-0000-000000000002' }));
+				return response(200).json([]);
+			})
+		);
+		await startRetrieverFromQuery(
+			WS,
+			makeSavedQuery({ sql: 'SELECT 1', target: { binding_id: BINDING, schema: null } })
+		);
+		expect(retrieverDraft.take()).toBeNull();
+		expect(nav.goto).not.toHaveBeenCalled();
+	});
+
 	it('still opens the form when the targets cannot be read', async () => {
 		server.use(
-			http.get('/workspaces/{id}/targets', () => new Response('nope', { status: 403 }) as never)
+			http.get('/workspaces/{id}/targets', ({ response }) =>
+				response(404).json({ code: 'not_found', message: 'no such workspace' })
+			)
 		);
 		await startRetrieverFromQuery(
 			WS,

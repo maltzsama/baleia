@@ -306,9 +306,11 @@
 											kind="saved_query"
 											id={q.id}
 											name={q.name}
-											class="absolute top-1 h-5 w-5 {canEdit ? 'right-6' : 'right-0'}"
+											class="absolute top-1 h-5 w-5 {canEdit || mayCreateRetriever()
+												? 'right-6'
+												: 'right-0'}"
 										/>
-										{#if canEdit}
+										{#if canEdit || mayCreateRetriever()}
 											<button
 												class="absolute right-0 top-1 flex h-5 w-5 items-center justify-center rounded border-none bg-none text-text-muted opacity-0 group-hover:opacity-100 hover:bg-border hover:text-text-main"
 												onclick={(e) => {
@@ -323,12 +325,14 @@
 												<div
 													class="absolute right-0 top-7 z-50 min-w-[130px] overflow-hidden rounded-lg border border-border bg-bg-panel shadow-[0_8px_24px_rgba(0,0,0,.1)]"
 												>
-													<button
-														class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-text-main hover:bg-slate-50 dark:hover:bg-[#1c2128]"
-														onclick={() => startRename(q)}
-													>
-														{m.components_savedquerieslist_rename()}
-													</button>
+													{#if canEdit}
+														<button
+															class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-text-main hover:bg-slate-50 dark:hover:bg-[#1c2128]"
+															onclick={() => startRename(q)}
+														>
+															{m.components_savedquerieslist_rename()}
+														</button>
+													{/if}
 													{#if mayCreateRetriever()}
 														<button
 															class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-text-main hover:bg-slate-50 dark:hover:bg-[#1c2128]"
@@ -340,7 +344,7 @@
 															{m.retrievers_create_from_query()}
 														</button>
 													{/if}
-													{#if spaces.length > 1}
+													{#if canEdit && spaces.length > 1}
 														<button
 															class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-text-main hover:bg-slate-50 dark:hover:bg-[#1c2128]"
 															onclick={() => {
@@ -352,16 +356,18 @@
 															{m.components_savedquerieslist_move_to_space()}
 														</button>
 													{/if}
-													<button
-														class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-red-600 hover:bg-red-50 dark:hover:bg-[#1f0f0f]"
-														onclick={() => {
-															deletingQuery = q;
-															deleteQueryOpen = true;
-															menuOpen = null;
-														}}
-													>
-														{m.components_savedquerieslist_delete()}
-													</button>
+													{#if canEdit}
+														<button
+															class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-red-600 hover:bg-red-50 dark:hover:bg-[#1f0f0f]"
+															onclick={() => {
+																deletingQuery = q;
+																deleteQueryOpen = true;
+																menuOpen = null;
+															}}
+														>
+															{m.components_savedquerieslist_delete()}
+														</button>
+													{/if}
 												</div>
 											{/if}
 										{/if}

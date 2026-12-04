@@ -1,9 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { authStore } from '$lib/stores/auth.svelte';
 import { workspaceStore } from '$lib/stores/workspace.svelte';
 import { http, server } from '../../test/server';
-import { makeSavedQuery, makeSpace, makeWorkspace } from '../../test/factories';
+import { makeMe, makeSavedQuery, makeSpace, makeWorkspace } from '../../test/factories';
 import SavedQueriesList from './SavedQueriesList.svelte';
 
 function mockContent(spaceRole: 'viewer' | 'editor' | 'manager') {
@@ -39,6 +40,20 @@ describe('SavedQueriesList', () => {
 		expect(await screen.findByText('Revenue')).toBeTruthy();
 		expect(screen.queryByLabelText('Actions for Revenue')).toBeNull();
 		expect(screen.queryByLabelText('Manage Finance')).toBeNull();
+	});
+
+	// #1269: who may create retrievers gets that action even where the space is read-only.
+	it('offers only Create retriever on a query of a space the caller cannot edit', async () => {
+		mockContent('viewer');
+		workspaceStore.select(makeWorkspace({ allowed_actions: ['view', 'edit_content'] }));
+		authStore.set(makeMe());
+		render(SavedQueriesList);
+		await fireEvent.click(await screen.findByLabelText('Actions for Revenue'));
+
+		expect(screen.getByRole('button', { name: 'Create retriever' })).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+		authStore.set(null);
 	});
 
 	// #1084: a failed load is a retryable error state, not a bare red line.

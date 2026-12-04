@@ -1757,6 +1757,7 @@
 	// before the await, as for Save as view: the tab can change while it is found.
 	async function createRetriever() {
 		const tab = activeTab;
+		const wid = workspaceId;
 		const target = selectedTarget;
 		if (!tab) return;
 		const origin = target
@@ -1767,8 +1768,10 @@
 				}
 			: null;
 		const found = await currentTarget();
-		if (activeTab !== tab) return;
-		const text = found?.text.trim();
+		if (activeTab !== tab || workspaceId !== wid) return;
+		// No statement found: currentTarget() has already said why.
+		if (!found) return;
+		const text = found.text.trim();
 		if (!text) {
 			tab.errorMsg = m.retrievers_no_query();
 			return;

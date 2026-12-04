@@ -55,5 +55,8 @@ export async function startRetrieverFromQuery(
 	workspaceId: string,
 	query: SavedQuery
 ): Promise<void> {
-	startRetriever({ sql: query.sql, name: query.name, origin: await originOf(workspaceId, query) });
+	const origin = await originOf(workspaceId, query);
+	// The form reads the workspace on screen: a query copied from another one stays put.
+	if (workspaceStore.current?.id !== workspaceId) return;
+	startRetriever({ sql: query.sql, name: query.name, origin });
 }
