@@ -12885,6 +12885,14 @@ func (siw *ServerInterfaceWrapper) GetSemanticMetricSql(w http.ResponseWriter, r
 		return
 	}
 
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "limit", r.URL.Query(), &params.Limit)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetSemanticMetricSql(w, r, id, metricId, params)
 	}))

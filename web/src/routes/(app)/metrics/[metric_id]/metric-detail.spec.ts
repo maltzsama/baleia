@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor } from '@testing-library/svelte';
-import { HttpResponse } from 'msw';
+import { http as mswHttp, HttpResponse } from 'msw';
+import { tableFromArrays, tableToIPC } from 'apache-arrow';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearMetadataCache } from '$lib/metadata/client';
 import { workspaceStore } from '$lib/stores/workspace.svelte';
@@ -43,6 +44,7 @@ function serve(metric = makeSemanticMetric({ allowed_actions: ['view', 'update',
 			response(200).json({ sql: 'SELECT 1', portable: true })
 		),
 		http.get('/workspaces/{id}/metadata/catalogs', ({ response }) => response(200).json([])),
+		http.get('/engines', ({ response }) => response(200).json([])),
 		http.post('/audit/resolve', ({ response }) => response(200).json({}))
 	);
 }
@@ -228,5 +230,104 @@ describe('metric detail names', () => {
 		await screen.findByText('Ada');
 
 		expect(screen.getAllByRole('button', { name: 'Copy id' }).length).toBe(3);
+	});
+});
+
+// #1270: a saved metric previews through its own SQL route, capped, on its binding.
+describe('metric detail preview', () => {
+	const EXEC = '00000000-0000-0000-0000-0000000000e9';
+
+	beforeEach(() => workspaceStore.select(makeWorkspace({ id: WS })));
+
+	it('runs the capped SQL as an execution only when asked', async () => {
+		serve();
+		const asked: URLSearchParams[] = [];
+		let runs = 0;
+		const ipc = tableToIPC(tableFromArrays({ revenue: [1250.5] }), 'stream');
+		const body = new Uint8Array(ipc.byteLength);
+		body.set(ipc);
+		const done = {
+			id: EXEC,
+			workspace_id: WS,
+			status: 'finished',
+			sql: 'SELECT 1',
+			read_only: true
+		};
+		server.use(
+			http.get('/workspaces/{id}/semantic/metrics/{metric_id}/sql', ({ request, response }) => {
+				asked.push(new URL(request.url).searchParams);
+				return response(200).json({ sql: 'SELECT 1', portable: true });
+			}),
+			http.post('/workspaces/{id}/executions', ({ response }) => {
+				runs++;
+				return response(202).json(done as never);
+			}),
+			http.get('/workspaces/{id}/executions/{execution_id}', ({ response }) =>
+				response(200).json(done as never)
+			),
+			http.get('/workspaces/{id}/executions/{execution_id}/statements', ({ response }) =>
+				response(200).json([
+					{
+						id: '00000000-0000-0000-0000-0000000000f1',
+						execution_id: EXEC,
+						position: 1,
+						sql: 'SELECT 1',
+						status: 'finished',
+						result_sets: [{ result_index: 0, rows: 1, bytes: 10, truncated: false }]
+					} as never
+				])
+			),
+			mswHttp.get(
+				'/api/v1/workspaces/:id/executions/:executionId/statements/:position/results',
+				() =>
+					new HttpResponse(body.buffer as ArrayBuffer, {
+						status: 200,
+						headers: { 'Content-Type': 'application/vnd.apache.arrow.stream' }
+					})
+			)
+		);
+		renderPage(MetricPage, { me: makeMe(), url: '/metrics/x' });
+
+		const run = await screen.findByRole('button', { name: 'Run preview' });
+		await waitFor(() => expect(asked.length).toBeGreaterThan(0));
+		expect(runs).toBe(0);
+		expect(asked.every((query) => !query.has('limit'))).toBe(true);
+
+		await fireEvent.click(run);
+		expect((await screen.findByTestId('preview-value')).textContent?.trim()).toBe('1250.5');
+		expect(runs).toBe(1);
+		expect(asked.at(-1)?.get('limit')).toBe('100');
+		expect(asked.at(-1)?.get('binding_id')).toBeTruthy();
+	});
+
+	it('shows the engine refusing the SQL instead of a value', async () => {
+		serve();
+		let runs = 0;
+		server.use(
+			http.post('/workspaces/{id}/executions', ({ response }) => {
+				runs++;
+				return response(202).json({} as never);
+			})
+		);
+		let calls = 0;
+		server.use(
+			http.get('/workspaces/{id}/semantic/metrics/{metric_id}/sql', ({ request, response }) => {
+				if (new URL(request.url).searchParams.has('limit')) {
+					calls++;
+					return HttpResponse.json(
+						{ code: 'invalid_definition', message: 'no time column' },
+						{ status: 422 }
+					) as never;
+				}
+				return response(200).json({ sql: 'SELECT 1', portable: true });
+			})
+		);
+		renderPage(MetricPage, { me: makeMe(), url: '/metrics/x' });
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Run preview' }));
+		expect(await screen.findByRole('alert')).toBeTruthy();
+		expect(calls).toBe(1);
+		expect(runs).toBe(0);
+		expect(screen.queryByTestId('preview-value')).toBeNull();
 	});
 });

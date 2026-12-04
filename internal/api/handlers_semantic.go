@@ -681,6 +681,12 @@ func (h *SemanticHandlers) GetSemanticMetricSql(ctx context.Context, request Get
 		bindingID = db.UUID{Bytes: *request.Params.BindingId, Valid: true}
 	}
 	opts := semantic.RenderOptions{From: request.Params.From, To: request.Params.To}
+	if request.Params.Limit != nil {
+		if *request.Params.Limit < 1 || *request.Params.Limit > maxMetricPreviewRows {
+			return GetSemanticMetricSql422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "limit is out of range")}, nil
+		}
+		opts.Limit = *request.Params.Limit
+	}
 	if request.Params.Grain != nil {
 		opts.Grain = dialect.TimeGrain(*request.Params.Grain)
 		if len(def.TimeGrains) > 0 && !slices.Contains(def.TimeGrains, opts.Grain) {
@@ -708,6 +714,9 @@ func (h *SemanticHandlers) GetSemanticMetricSql(ctx context.Context, request Get
 	}
 	return GetSemanticMetricSql200JSONResponse(SemanticMetricSQL{Sql: sql, Portable: def.CustomSQL == nil}), nil
 }
+
+// maxMetricPreviewRows bounds the rows a metric preview may ask for (#1270).
+const maxMetricPreviewRows = 1000
 
 // ── metric validation ───────────────────────────────────────────────────────────
 
@@ -962,9 +971,18 @@ func (h *SemanticHandlers) RenderSemanticMetric(ctx context.Context, request Ren
 		}
 		return nil, err
 	}
-	opts := semantic.RenderOptions{Alias: "metric"}
+	opts := semantic.RenderOptions{Alias: "metric", From: request.Body.From, To: request.Body.To}
 	if request.Body.Grain != nil && *request.Body.Grain != "" {
 		opts.Grain = dialect.TimeGrain(*request.Body.Grain)
+	}
+	if request.Body.Limit != nil {
+		if *request.Body.Limit < 1 || *request.Body.Limit > maxMetricPreviewRows {
+			return RenderSemanticMetric422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "limit is out of range")}, nil
+		}
+		opts.Limit = *request.Body.Limit
+	}
+	if request.Body.From != nil && request.Body.To != nil && !request.Body.From.Before(*request.Body.To) {
+		return RenderSemanticMetric422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "from must be before to")}, nil
 	}
 	sql, err := semantic.Render(def, semantic.TableRef{Catalog: target.EngineCatalog, Schema: request.Body.Namespace, Table: request.Body.Table}, engine.Dialect(), opts)
 	if err != nil {
