@@ -52,6 +52,20 @@ export async function runStatus(workspaceId: string, id: string): Promise<Execut
 	return data.status;
 }
 
+/**
+ * Why a run failed without a statement to say so: admission refuses a run (a
+ * full queue, a wait that timed out) before any statement exists.
+ */
+export async function runFailure(
+	workspaceId: string,
+	id: string
+): Promise<{ code: string; error_native?: string }> {
+	const { data } = await client.GET('/workspaces/{id}/executions/{execution_id}', {
+		params: { path: { id: workspaceId, execution_id: id } }
+	});
+	return { code: data?.error_code ?? 'query_failed' };
+}
+
 /** Asks the engine to stop the run. A run that already ended answers anyway. */
 export async function cancelRun(workspaceId: string, id: string): Promise<void> {
 	const { error } = await client.POST('/workspaces/{id}/executions/{execution_id}/cancel', {
@@ -69,10 +83,13 @@ export type RunStatement = {
 
 /** The first statement of a run: its row count, or why it failed. */
 export async function readStatement(workspaceId: string, id: string): Promise<RunStatement | null> {
-	const { data } = await client.GET('/workspaces/{id}/executions/{execution_id}/statements', {
-		params: { path: { id: workspaceId, execution_id: id } }
-	});
-	const statement = data?.[0];
+	const { data, error } = await client.GET(
+		'/workspaces/{id}/executions/{execution_id}/statements',
+		{ params: { path: { id: workspaceId, execution_id: id } } }
+	);
+	// A failed read is not an empty result.
+	if (error || !data) throw new Error(apiErrorMessage(error, m.metrics_preview_read_failed()));
+	const statement = data[0];
 	if (!statement) return null;
 	if (statement.status === 'failed') {
 		return {

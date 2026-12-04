@@ -26,6 +26,15 @@ type Serve = {
 	started?: () => void;
 	cancelled?: () => void;
 	cancelStatus?: number;
+	/** The run is refused before it has a statement. */
+	noStatement?: boolean;
+	/** Reading the statements answers an HTTP error. */
+	statementsError?: boolean;
+	/** The first polls answer an HTTP error. */
+	statusErrors?: number;
+	/** The cancel answers only once this resolves. */
+	cancelGate?: Promise<void>;
+	executionErrorCode?: string;
 };
 
 function serve({
@@ -35,9 +44,15 @@ function serve({
 	failure,
 	started,
 	cancelled,
-	cancelStatus = 200
+	cancelStatus = 200,
+	noStatement = false,
+	statementsError = false,
+	statusErrors = 0,
+	cancelGate,
+	executionErrorCode
 }: Serve = {}) {
 	let polls = 0;
+	let failedPolls = 0;
 	const ipc = tableToIPC(tableFromArrays(columns), 'stream');
 	const body = new Uint8Array(ipc.byteLength);
 	body.set(ipc);
@@ -46,17 +61,30 @@ function serve({
 			started?.();
 			return response(202).json(execution('queued'));
 		}),
-		http.get('/workspaces/{id}/executions/{execution_id}', ({ response }) =>
-			response(200).json(execution(statuses[Math.min(polls++, statuses.length - 1)]))
-		),
-		http.post('/workspaces/{id}/executions/{execution_id}/cancel', () => {
+		http.get('/workspaces/{id}/executions/{execution_id}', ({ response }) => {
+			if (failedPolls < statusErrors) {
+				failedPolls++;
+				return HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 }) as never;
+			}
+			const status = statuses[Math.min(polls++, statuses.length - 1)];
+			return response(200).json({
+				...(execution(status) as object),
+				error_code: status === 'failed' ? executionErrorCode : undefined
+			} as never);
+		}),
+		http.post('/workspaces/{id}/executions/{execution_id}/cancel', async () => {
+			await cancelGate;
 			cancelled?.();
 			return cancelStatus === 200
 				? HttpResponse.json(execution('cancelled'))
 				: HttpResponse.json({ code: 'internal', message: 'no' }, { status: cancelStatus });
 		}),
-		http.get('/workspaces/{id}/executions/{execution_id}/statements', ({ response }) =>
-			response(200).json([
+		http.get('/workspaces/{id}/executions/{execution_id}/statements', ({ response }) => {
+			if (statementsError) {
+				return HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 }) as never;
+			}
+			if (noStatement) return response(200).json([]);
+			return response(200).json([
 				{
 					id: '00000000-0000-0000-0000-0000000000f1',
 					execution_id: EXEC,
@@ -67,8 +95,8 @@ function serve({
 					error_message: failure?.message,
 					result_sets: failure ? [] : [{ result_index: 0, rows, bytes: 10, truncated: false }]
 				} as never
-			])
-		),
+			]);
+		}),
 		mswHttp.get(
 			'/api/v1/workspaces/:id/executions/:executionId/statements/:position/results',
 			() =>
@@ -160,6 +188,49 @@ describe('MetricPreview (#1270)', () => {
 		expect(screen.queryByTestId('preview-value')).toBeNull();
 		expect(screen.queryByTestId('preview-null')).toBeNull();
 		expect(screen.queryByTestId('preview-empty')).toBeNull();
+	});
+
+	it('shows a run refused before it had a statement as failed, not as empty', async () => {
+		serve({ statuses: ['failed'], noStatement: true, executionErrorCode: 'queue_full' });
+		render(MetricPreview, { props: props() });
+		await fireEvent.click(screen.getByRole('button', { name: 'Run preview' }));
+		expect(await screen.findByRole('alert')).toBeTruthy();
+		expect(screen.queryByTestId('preview-empty')).toBeNull();
+		expect(screen.queryByTestId('preview-value')).toBeNull();
+	});
+
+	it('does not show "no rows" when the statements could not be read', async () => {
+		serve({ statementsError: true });
+		render(MetricPreview, { props: props() });
+		await fireEvent.click(screen.getByRole('button', { name: 'Run preview' }));
+		expect(await screen.findByRole('alert')).toBeTruthy();
+		expect(screen.queryByTestId('preview-empty')).toBeNull();
+	});
+
+	it('keeps watching a run whose first status read failed', async () => {
+		serve({ statusErrors: 1 });
+		render(MetricPreview, { props: props() });
+		await fireEvent.click(screen.getByRole('button', { name: 'Run preview' }));
+		expect(await screen.findByText('Running on the engine…')).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Cancel preview' })).toBeTruthy();
+		expect(await screen.findByTestId('preview-value', {}, { timeout: 4000 })).toBeTruthy();
+	});
+
+	it('does not let a late cancel answer change a run that already ended', async () => {
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		serve({ statuses: ['running', 'finished'], cancelGate: gate });
+		render(MetricPreview, { props: props() });
+		await fireEvent.click(screen.getByRole('button', { name: 'Run preview' }));
+		await screen.findByText('Running on the engine…');
+		await fireEvent.click(screen.getByRole('button', { name: 'Cancel preview' }));
+
+		// The run finishes while the cancel is still on its way.
+		expect(await screen.findByTestId('preview-value', {}, { timeout: 4000 })).toBeTruthy();
+		release();
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(screen.getByTestId('preview-value')).toBeTruthy();
+		expect(screen.queryByText('Cancelled. No value was produced.')).toBeNull();
 	});
 
 	it('says when the SQL could not even be prepared', async () => {

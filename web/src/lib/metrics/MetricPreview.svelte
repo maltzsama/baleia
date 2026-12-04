@@ -26,6 +26,7 @@
 		PREVIEW_ROWS,
 		PreviewRunError,
 		readStatement,
+		runFailure,
 		runStatus,
 		startRun,
 		TERMINAL,
@@ -144,26 +145,23 @@
 				void cancelRun(ws, id).catch((e) => toasts.error(apiErrorMessage(e)));
 				return;
 			}
-			update({ executionId: id });
-			const first = await runStatus(ws, id);
-			if (!current()) return;
-			let final: ExecutionStatus | 'timeout' | 'stopped' = first;
-			if (!TERMINAL.has(first)) {
-				update({ phase: first === 'queued' ? 'queued' : 'running' });
-				// A queued run is still on its way: only an end state stops the poll.
-				poller = poll(() => runStatus(ws, id), {
-					until: (status) => TERMINAL.has(status),
-					onValue: (status) => {
-						if (current()) update({ phase: status === 'queued' ? 'queued' : 'running' });
+			// The run exists from here on: it stays cancellable while it is watched.
+			// The poller asks at once, retries a failed read and only stops on an end
+			// state, so a queued run is still on its way.
+			update({ executionId: id, phase: 'running' });
+			poller = poll(() => runStatus(ws, id), {
+				until: (status) => TERMINAL.has(status),
+				onValue: (status) => {
+					if (current() && !TERMINAL.has(status)) {
+						update({ phase: status === 'queued' ? 'queued' : 'running' });
 					}
-				});
-				final = (await poller.done) as ExecutionStatus | 'timeout' | 'stopped';
-				if (!current()) return;
-			}
-			if (final === 'stopped') return;
+				}
+			});
+			const final = (await poller.done) as ExecutionStatus | 'timeout' | 'stopped';
+			if (!current() || final === 'stopped') return;
 			if (final === 'timeout') return update({ phase: 'timeout' });
 			if (final === 'cancelled') return update({ phase: 'cancelled' });
-			await finish(ws, id, current);
+			await finish(ws, id, final === 'failed', current);
 		} catch (e) {
 			if (!current()) return;
 			update({
@@ -178,11 +176,17 @@
 	}
 
 	// The run ended: say why it failed, or read what it returned.
-	async function finish(ws: string, id: string, current: () => boolean) {
+	async function finish(ws: string, id: string, failed: boolean, current: () => boolean) {
 		const statement = await readStatement(ws, id);
 		if (!current()) return;
 		if (statement?.failure) {
 			return update({ phase: 'failed', failure: statement.failure });
+		}
+		if (failed) {
+			// Refused before it had a statement (a full queue, a wait that ran out).
+			const failure = await runFailure(ws, id);
+			if (current()) update({ phase: 'failed', failure });
+			return;
 		}
 		const rows = statement?.rows ?? 0;
 		if (rows === 0) return update({ phase: 'finished', outcome: { kind: 'empty' } });
@@ -224,6 +228,8 @@
 		cancelling = true;
 		try {
 			await cancelRun(ws, id);
+			// The run may have ended, or a newer one may own the result by now.
+			if (result?.executionId !== id || !active) return;
 			runs.cancel();
 			poller?.stop();
 			update({ phase: 'cancelled' });
