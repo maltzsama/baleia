@@ -7,6 +7,7 @@ package mcp
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"math"
@@ -202,11 +203,21 @@ func refused(dec agentpolicy.Decision) (*mcpsdk.CallToolResult, any, error) {
 	if dec.RetryAfter > 0 {
 		errObj["retry_after_seconds"] = max(1, int(math.Ceil(dec.RetryAfter.Seconds())))
 	}
-	return &mcpsdk.CallToolResult{IsError: true}, map[string]any{"error": errObj}, nil
+	return errorResult(errObj)
 }
 
 func toolError(code, detail string) (*mcpsdk.CallToolResult, any, error) {
-	return &mcpsdk.CallToolResult{IsError: true}, map[string]any{
-		"error": map[string]any{"code": code, "detail": detail},
-	}, nil
+	return errorResult(map[string]any{"code": code, "detail": detail})
+}
+
+// errorResult builds an error result that carries its own payload. The SDK
+// drops the handler's output for an error result (v1.9.0), so the structured
+// content and its text fallback are set here, where the agent can read them.
+func errorResult(errObj map[string]any) (*mcpsdk.CallToolResult, any, error) {
+	out := map[string]any{"error": errObj}
+	res := &mcpsdk.CallToolResult{IsError: true, StructuredContent: out}
+	if raw, err := json.Marshal(out); err == nil {
+		res.Content = []mcpsdk.Content{&mcpsdk.TextContent{Text: string(raw)}}
+	}
+	return res, out, nil
 }
