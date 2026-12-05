@@ -230,4 +230,19 @@ describe('Settings · Service accounts · switching accounts (#1256)', () => {
 			await screen.findByText('It was used recently, so a client may still depend on it.')
 		).toBeTruthy();
 	});
+
+	// #1318: the same scrolling container, padding and heading as Users and Teams.
+	it('uses the shared settings layout', async () => {
+		server.use(
+			http.get('/service-accounts', ({ response }) => response(200).json([])),
+			http.get('/auth/providers', ({ response }) => response(200).json([])),
+			http.get('/workspaces', ({ response }) => response(200).json([makeWorkspace()]))
+		);
+		const { container } = renderPage(ServiceAccountsPage, { me: makeMe() });
+		await screen.findByText('No service accounts');
+		const root = container.querySelector('.overflow-y-auto');
+		expect(root?.className).toContain('p-7');
+		expect(root?.className).toContain('flex-1');
+		expect(screen.getByRole('heading', { level: 1 }).className).toContain('text-xl');
+	});
 });

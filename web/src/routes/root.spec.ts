@@ -27,25 +27,25 @@ describe('root route', () => {
 	beforeEach(() => localStorage.clear());
 	afterEach(() => localStorage.clear());
 
-	it('opens the home page', async () => {
+	it('opens the SQL editor', async () => {
 		setup(true);
-		expect(await target()).toBe('/home');
+		expect(await target()).toBe('/sql');
 	});
 
-	it('opens the SQL editor for a browser that chose it', async () => {
+	it('opens the home page for a browser that chose it', async () => {
 		setup(true);
-		localStorage.setItem('baleia.landing', 'sql');
-		expect(await target()).toBe('/sql');
+		localStorage.setItem('baleia.landing', 'home');
+		expect(await target()).toBe('/home');
 	});
 
 	it('still sends a workspace that was never set up to the first-run setup', async () => {
 		setup(false);
-		localStorage.setItem('baleia.landing', 'sql');
+		localStorage.setItem('baleia.landing', 'home');
 		expect(await target()).toBe('/setup');
 	});
 
 	it('does not trap the person on /setup when the server cannot be reached', async () => {
 		setup('down');
-		expect(await target()).toBe('/home');
+		expect(await target()).toBe('/sql');
 	});
 });

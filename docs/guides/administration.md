@@ -79,6 +79,15 @@ The bell in the header lists what needs attention, errors first. It is computed 
 
 **Audit** is the trail of every security and data operation: who did what, on which resource, and with what outcome. Administrators see everything; other users see their own events and those of workspaces they own. Results are filtered by a time window, actor and resource. [Operations](../operations.md#audit-trail) covers retention and export to external systems.
 
+## Webhooks
+
+Workspace webhooks are managed through the API only. The web app has no screen for them: the workbench is where people work, and a webhook is set up once, by an administrator, for another system. The operations are `GET`, `POST` and `DELETE` on `/workspaces/{id}/webhooks` (`listWebhooks`, `createWebhook` and `deleteWebhook` in `api/swagger.yaml`).
+
+- **Create** with a `url` and the `events` to send (`execution.finished`, `catalog.synced`, `audit` or `*`). The response carries the HMAC `secret` **once**; store it then.
+- **Verify** each delivery with the `X-Baleia-Signature` header: `sha256=` followed by the hex HMAC-SHA256 of the raw body under that secret. `X-Baleia-Event` names the event and `X-Baleia-Delivery` the delivery.
+- **Delete** to stop deliveries. Its pending and retrying deliveries are deleted with it, and a replacement has a new ID and does not resume them, so wait for the retries you care about to finish first. A webhook cannot be edited: delete it and create another.
+- Deliveries retry with backoff and end as `dead` after the last attempt (`baleia_webhook_deliveries_total` in [observability](../observability.md)). `BALEIA_WEBHOOKS_ENABLED` turns the feature off ([configuration](../configuration.md)).
+
 ## Connections, catalogs and engines
 
 These live in the **Connections** area, not in Settings:

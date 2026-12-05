@@ -16,6 +16,6 @@ export const load: PageLoad = async () => {
 		// Server unreachable: fall through to the normal flow instead of trapping the user on /setup.
 	}
 	if (!configured) redirect(307, '/setup');
-	// The home page, unless this browser chose to open in the SQL editor (#1213).
-	redirect(307, readLanding() === 'sql' ? '/sql' : '/home');
+	// The SQL editor, unless this browser chose the home page (#1213).
+	redirect(307, readLanding() === 'home' ? '/home' : '/sql');
 };

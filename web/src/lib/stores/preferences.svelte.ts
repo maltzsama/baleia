@@ -19,7 +19,7 @@ export const DEFAULT_FONT_SIZE = 13;
 export const DEFAULT_TAB_SIZE = 2;
 export const DEFAULT_WRAP = false;
 export const LANDING_CHOICES: readonly LandingChoice[] = ['home', 'sql'];
-export const DEFAULT_LANDING: LandingChoice = 'home';
+export const DEFAULT_LANDING: LandingChoice = 'sql';
 
 // `theme` is the key the app has always used, so existing choices stay.
 const KEYS = {

@@ -107,13 +107,13 @@ The star next to a saved query (in the sidebar, the editor toolbar, or a space's
 
 ## Home
 
-**Home** is the first entry of the navigation rail, and where `/` opens by default. It shows, for the workspace you are in and for you alone:
+**Home** is the first entry of the navigation rail. `/` opens the SQL editor by default; choose **Start page** in your profile's display preferences to open Home instead. It shows, for the workspace you are in and for you alone:
 
 - your **favorites**;
 - your **recent queries** and your **failed runs**, five of each, each opening that run, with a link to **History** for the rest;
 - **Getting started**, until the workspace has data and you have run a query: connect a data source (only if you may create connections), look at your data (once a catalog is available to you) and run your first query (only if you may run queries here). Steps you cannot take are not shown.
 
-Each part loads on its own: one that fails shows its own error with a retry and does not hold up the others. If you prefer to start in the SQL editor, choose **Start page** in your profile's display preferences; the choice is kept in this browser, like the theme.
+Each part loads on its own: one that fails shows its own error with a retry and does not hold up the others. The start page choice is kept in this browser, like the theme.
 
 ## History
 
