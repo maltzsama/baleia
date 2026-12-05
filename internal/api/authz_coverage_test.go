@@ -436,6 +436,8 @@ var operationAccess = map[string]access{
 	"GetSystemStatus":               {kind: kindAdmin, calls: []string{"RequireAdmin"}},
 	"GetBIGateway":                  {kind: kindAdmin, calls: adminRole},
 	"PutBIGateway":                  {kind: kindAdmin, calls: adminRole},
+	"GetMonitoringSettings":         {kind: kindAdmin, calls: adminRole},
+	"PutMonitoringSettings":         {kind: kindAdmin, calls: adminRole},
 
 	// ── workload management (#399, #539)
 	"ListWorkloadRules":  {kind: kindAdmin, calls: adminRole},
