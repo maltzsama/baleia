@@ -62,6 +62,14 @@ export const settingsSections: SettingsSection[] = [
 		action: 'manage_workload'
 	},
 	{
+		href: '/settings/monitoring',
+		get label() {
+			return m.settings_sections_monitoring();
+		},
+		group: 'platform',
+		action: 'manage_monitoring'
+	},
+	{
 		href: '/settings/identity',
 		get label() {
 			return m.settings_sections_identity_providers();

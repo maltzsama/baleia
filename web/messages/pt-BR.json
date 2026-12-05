@@ -4131,5 +4131,20 @@
 	"workbench_hover_nullable": "Aceita nulo",
 	"workbench_hover_not_null": "Não nulo",
 	"workbench_hover_column_of": "Coluna de {table}",
-	"components_queryeditor_show_details": "Mostrar detalhes da tabela ou coluna"
+	"components_queryeditor_show_details": "Mostrar detalhes da tabela ou coluna",
+	"settings_sections_monitoring": "Monitoramento",
+	"settings_monitoring_title": "Monitoramento",
+	"settings_monitoring_description": "Com que frequência o Baleia lê o estado do cluster do motor e a lista de queries. Cada coleta roda em seu próprio agendamento.",
+	"settings_monitoring_cluster_label": "Intervalo de coleta do cluster (segundos)",
+	"settings_monitoring_cluster_hint": "Amostra queries em execução, na fila e bloqueadas e o número de workers. A admissão adaptativa decide pela última amostra, então um intervalo maior a faz reagir mais devagar.",
+	"settings_monitoring_query_label": "Intervalo de coleta de queries (segundos)",
+	"settings_monitoring_query_hint": "Lê a lista de queries do motor para o histórico e para as páginas de monitoramento.",
+	"settings_monitoring_range": "Entre {min} e {max} segundos. O padrão é {default}.",
+	"settings_monitoring_range_error": "Informe um número inteiro entre {min} e {max}.",
+	"settings_monitoring_save": "Salvar intervalos",
+	"settings_monitoring_saved_toast": "Intervalos salvos. Valem a partir do próximo ciclo.",
+	"settings_monitoring_last_saved": "Salvo pela última vez",
+	"settings_monitoring_never_saved": "Nunca salvo: os padrões estão em uso.",
+	"settings_monitoring_load_failed": "Não foi possível carregar as configurações de monitoramento.",
+	"settings_monitoring_save_failed": "Não foi possível salvar as configurações de monitoramento."
 }

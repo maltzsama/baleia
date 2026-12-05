@@ -4131,5 +4131,20 @@
 	"workbench_hover_nullable": "Nullable",
 	"workbench_hover_not_null": "Not null",
 	"workbench_hover_column_of": "Column of {table}",
-	"components_queryeditor_show_details": "Show table or column details"
+	"components_queryeditor_show_details": "Show table or column details",
+	"settings_sections_monitoring": "Monitoring",
+	"settings_monitoring_title": "Monitoring",
+	"settings_monitoring_description": "How often Baleia reads the engine's cluster state and its query list. Each one runs on its own schedule.",
+	"settings_monitoring_cluster_label": "Cluster poll interval (seconds)",
+	"settings_monitoring_cluster_hint": "Samples running, queued and blocked queries and the worker count. The adaptive admission gate decides from the latest sample, so a longer interval makes it react more slowly.",
+	"settings_monitoring_query_label": "Query poll interval (seconds)",
+	"settings_monitoring_query_hint": "Reads the engine's query list for the history and the monitoring pages.",
+	"settings_monitoring_range": "Between {min} and {max} seconds. The default is {default}.",
+	"settings_monitoring_range_error": "Enter a whole number between {min} and {max}.",
+	"settings_monitoring_save": "Save intervals",
+	"settings_monitoring_saved_toast": "Poll intervals saved. They apply from the next cycle.",
+	"settings_monitoring_last_saved": "Last saved",
+	"settings_monitoring_never_saved": "Never saved: the defaults are in use.",
+	"settings_monitoring_load_failed": "Could not load the monitoring settings.",
+	"settings_monitoring_save_failed": "Could not save the monitoring settings."
 }
