@@ -223,17 +223,28 @@ func (c *statesCollector) Collect(ch chan<- prometheus.Metric) {
 	}
 }
 
-// Schedules records the last successful pass of each recurring job (#85).
-type Schedules struct{ last *prometheus.GaugeVec }
+// Schedules records the last successful pass of each recurring job (#85) and,
+// for the jobs whose cadence an operator can change, the cadence in force.
+type Schedules struct{ last, interval *prometheus.GaugeVec }
 
 // Schedules registers baleia_schedule_last_success_timestamp_seconds{schedule};
 // schedule is one of the IDs given to schedules.Ensure (bounded).
 func (r *Registry) Schedules() *Schedules {
 	s := &Schedules{last: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Namespace: Namespace, Name: "schedule_last_success_timestamp_seconds", Help: "Unix time of the last successful pass of a schedule.",
+	}, []string{"schedule"}), interval: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Namespace: Namespace, Name: "schedule_interval_seconds", Help: "Seconds between passes of a schedule whose interval is configurable (#1335).",
 	}, []string{"schedule"})}
-	r.reg.MustRegister(s.last)
+	r.reg.MustRegister(s.last, s.interval)
 	return s
+}
+
+// Interval records the cadence a schedule runs on.
+func (s *Schedules) Interval(schedule string, every time.Duration) {
+	if s == nil {
+		return
+	}
+	s.interval.WithLabelValues(schedule).Set(every.Seconds())
 }
 
 // Succeeded records a successful pass now.

@@ -21,6 +21,41 @@ tests:
               description: The last successful pass of lens-query-poller was 5m 0s ago.
               runbook: https://github.com/maltzsama/baleia/blob/main/docs/operations.md#baleiaschedulestale
 
+  - name: a Lens poller is judged by the interval it exports
+    interval: 1m
+    input_series:
+      # Both last succeeded at t=0. The cluster poller runs every 120 s, the
+      # query poller reports no interval and is judged by the 30 s default.
+      - series: 'baleia_schedule_last_success_timestamp_seconds{schedule="lens-cluster-poller",instance="w1"}'
+        values: '0x10'
+      - series: 'baleia_schedule_interval_seconds{schedule="lens-cluster-poller",instance="w1"}'
+        values: '120x10'
+      - series: 'baleia_schedule_last_success_timestamp_seconds{schedule="lens-query-poller",instance="w1"}'
+        values: '0x10'
+    alert_rule_test:
+      # 5m is 3 x 120 s = 6m away from stale for the cluster poller, and past 90 s for the query poller.
+      - eval_time: 5m
+        alertname: BaleiaScheduleStale
+        exp_alerts:
+          - exp_labels: {severity: warning, schedule: lens-query-poller}
+            exp_annotations:
+              summary: Schedule lens-query-poller has not succeeded in 3 intervals
+              description: The last successful pass of lens-query-poller was 5m 0s ago.
+              runbook: https://github.com/maltzsama/baleia/blob/main/docs/operations.md#baleiaschedulestale
+      - eval_time: 7m
+        alertname: BaleiaScheduleStale
+        exp_alerts:
+          - exp_labels: {severity: warning, schedule: lens-cluster-poller}
+            exp_annotations:
+              summary: Schedule lens-cluster-poller has not succeeded in 3 intervals
+              description: The last successful pass of lens-cluster-poller was 7m 0s ago.
+              runbook: https://github.com/maltzsama/baleia/blob/main/docs/operations.md#baleiaschedulestale
+          - exp_labels: {severity: warning, schedule: lens-query-poller}
+            exp_annotations:
+              summary: Schedule lens-query-poller has not succeeded in 3 intervals
+              description: The last successful pass of lens-query-poller was 7m 0s ago.
+              runbook: https://github.com/maltzsama/baleia/blob/main/docs/operations.md#baleiaschedulestale
+
   - name: a worker that stopped answering scrapes
     interval: 1m
     input_series:

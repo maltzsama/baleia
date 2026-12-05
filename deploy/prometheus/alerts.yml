@@ -65,9 +65,16 @@ groups:
           runbook: https://github.com/maltzsama/baleia/blob/main/docs/operations.md#baleiaengineunavailable
 
       - alert: BaleiaScheduleStale
-        # 3x each schedule's interval (cmd/worker/main.go); max over workers.
+        # 3x each schedule's interval (internal/temporal/schedulespecs); max over
+        # workers. The two Lens pollers' intervals are set in the settings
+        # (#1335): each pass exports the one in force, and a poller that has not
+        # reported one yet is judged by the 30 s default.
         expr: |
-          (time() - max by (schedule) (baleia_schedule_last_success_timestamp_seconds{schedule=~"lens-query-poller|lens-cluster-poller"}) > 3 * 30)
+          (time() - max by (schedule) (baleia_schedule_last_success_timestamp_seconds{schedule=~"lens-query-poller|lens-cluster-poller"})
+            > 3 * (
+              max by (schedule) (baleia_schedule_interval_seconds{schedule=~"lens-query-poller|lens-cluster-poller"})
+              or (0 * max by (schedule) (baleia_schedule_last_success_timestamp_seconds{schedule=~"lens-query-poller|lens-cluster-poller"}) + 30)
+            ))
           or (time() - max by (schedule) (baleia_schedule_last_success_timestamp_seconds{schedule="retriever-scheduler"}) > 3 * 60)
           or (time() - max by (schedule) (baleia_schedule_last_success_timestamp_seconds{schedule="lens-table-health"}) > 3 * 3600)
           # metadata-sync runs every BALEIA_METADATA_SYNC_INTERVAL (default 15m).
