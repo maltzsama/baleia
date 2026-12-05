@@ -1423,7 +1423,7 @@
 			{/if}
 		{:else if tab === 'queries'}
 			<div
-				class="mb-3 grid gap-2 rounded-lg border border-border bg-bg-panel p-3 sm:grid-cols-2 lg:grid-cols-5"
+				class="mb-2 grid gap-2 rounded-lg border border-border bg-bg-panel p-3 sm:grid-cols-2 lg:grid-cols-4"
 			>
 				<Select
 					label={m.monitoring_scope()}
@@ -1488,17 +1488,17 @@
 						{ value: 'memory', label: m.monitoring_peak_memory() }
 					]}
 				/>
-				<div class="flex items-end gap-2">
-					<Button onclick={applyQueryFilters}>{m.monitoring_search()}</Button>
-					<Button
-						variant="secondary"
-						loading={exportingQueries}
-						disabled={exportingQueries}
-						onclick={exportQueries}
-					>
-						{m.monitoring_export_csv()}
-					</Button>
-				</div>
+			</div>
+			<div class="mb-3 flex flex-wrap justify-end gap-2">
+				<Button onclick={applyQueryFilters}>{m.monitoring_search()}</Button>
+				<Button
+					variant="secondary"
+					loading={exportingQueries}
+					disabled={exportingQueries}
+					onclick={exportQueries}
+				>
+					{m.monitoring_export_csv()}
+				</Button>
 			</div>
 			{#if queriesLoading && queryPage.items.length === 0}
 				<Skeleton class="h-32 w-full" />
@@ -1628,7 +1628,7 @@
 			{/if}
 		{:else if tab === 'tables'}
 			<div
-				class="mb-3 grid gap-2 rounded-lg border border-border bg-bg-panel p-3 sm:grid-cols-2 lg:grid-cols-5"
+				class="mb-2 grid gap-2 rounded-lg border border-border bg-bg-panel p-3 sm:grid-cols-2 lg:grid-cols-4"
 			>
 				<Select
 					label={m.monitoring_catalog()}
@@ -1662,15 +1662,15 @@
 					placeholder="80"
 					onkeydown={onEnter(applyHealthFilters)}
 				/>
-				<div class="flex items-end gap-2">
-					<Button onclick={applyHealthFilters}>{m.monitoring_refresh()}</Button>
-					<Button variant="secondary" onclick={exportHealth}>{m.monitoring_export_csv()}</Button>
-					{#if catalogs.length > 0}
-						<Button variant="secondary" loading={analyzing} onclick={analyzeNow}>
-							{m.maintenance_analyze_now()}
-						</Button>
-					{/if}
-				</div>
+			</div>
+			<div class="mb-3 flex flex-wrap justify-end gap-2">
+				<Button onclick={applyHealthFilters}>{m.monitoring_refresh()}</Button>
+				<Button variant="secondary" onclick={exportHealth}>{m.monitoring_export_csv()}</Button>
+				{#if catalogs.length > 0}
+					<Button variant="secondary" loading={analyzing} onclick={analyzeNow}>
+						{m.maintenance_analyze_now()}
+					</Button>
+				{/if}
 			</div>
 			{#if selectedReadOnly}
 				<p class="mb-3 flex items-center gap-2 text-[12px] text-text-muted" role="note">

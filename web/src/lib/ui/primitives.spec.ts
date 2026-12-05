@@ -26,6 +26,13 @@ describe('Button', () => {
 		expect(button.disabled).toBe(true);
 		expect(button.getAttribute('aria-busy')).toBe('true');
 	});
+
+	it('keeps a long label on one line instead of wrapping out of its height', () => {
+		render(Button, { props: { children: text('Export every row as CSV') } });
+		const button = screen.getByRole('button', { name: /export every row/i });
+		expect(button.className).toContain('whitespace-nowrap');
+		expect(button.className).toContain('shrink-0');
+	});
 });
 
 describe('IconButton', () => {
