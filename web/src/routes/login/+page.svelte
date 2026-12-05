@@ -1,8 +1,6 @@
 <script lang="ts">
 	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
 	import LogInIcon from '@lucide/svelte/icons/log-in';
-	import MoonIcon from '@lucide/svelte/icons/moon';
-	import SunIcon from '@lucide/svelte/icons/sun';
 	import SendIcon from '@lucide/svelte/icons/send';
 	import { m } from '$lib/paraglide/messages';
 	import { resolve } from '$app/paths';
@@ -13,11 +11,10 @@
 	import { describeError } from '$lib/errors/catalog';
 	import { Input, PasswordInput, Select } from '$lib/ui';
 	import Logo from '$lib/components/Logo.svelte';
-	import { preferences } from '$lib/stores/preferences.svelte';
+	import ThemeSwitch from '$lib/components/ThemeSwitch.svelte';
 
 	type Provider = { id: string; name: string; type: 'oidc' | 'ldap' };
 
-	const dark = $derived(preferences.dark);
 	let screen = $state<'login' | 'forgot' | 'sent'>('login');
 
 	let email = $state('');
@@ -209,12 +206,6 @@
 		error = '';
 		screen = s;
 	}
-
-	// The same store as the header and the profile: the root layout puts the
-	// mode on the page.
-	function toggleDark() {
-		preferences.toggleDark();
-	}
 </script>
 
 <div
@@ -244,25 +235,7 @@
 
 	<!-- Right form -->
 	<main class="w-full lg:w-[460px] shrink-0 flex flex-col py-10 px-8 overflow-y-auto relative">
-		<div class="absolute top-5 right-6 flex items-center gap-1.5 text-[11px] text-text-muted">
-			<SunIcon class="w-[13px] h-[13px]" />
-			<!-- A native switch button (#484): named, Enter and Space both toggle. -->
-			<button
-				type="button"
-				role="switch"
-				aria-checked={dark}
-				aria-label={m.login_dark_theme()}
-				onclick={toggleDark}
-				class="w-8 h-[18px] rounded-full cursor-pointer relative border-none p-0 transition-colors duration-200
-					{dark ? 'bg-[#9f6cef]' : 'bg-border-hover'}"
-			>
-				<span
-					class="absolute w-[14px] h-[14px] bg-white rounded-full top-[2px] left-[2px] shadow-sm transition-transform duration-200
-					{dark ? 'translate-x-[14px]' : 'translate-x-0'}"
-				></span>
-			</button>
-			<MoonIcon class="w-[13px] h-[13px]" />
-		</div>
+		<ThemeSwitch class="absolute top-5 right-6" />
 
 		<div class="m-auto w-full max-w-[360px]">
 			<!-- Brand header on small screens, where the left panel is hidden. -->

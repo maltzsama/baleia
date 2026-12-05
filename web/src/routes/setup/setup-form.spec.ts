@@ -56,3 +56,25 @@ describe('setup project link', () => {
 		expect(link.getAttribute('rel')).toBe('noopener noreferrer');
 	});
 });
+
+// #1317: the wizard uses the Baleia logo and offers the same theme switch as the login page.
+describe('setup branding and theme', () => {
+	it('shows the logo and a named switch that changes the theme', async () => {
+		const { container } = render(SetupPage);
+		expect(container.querySelector('img[src$="baleia.svg"]')).toBeTruthy();
+		const toggle = screen.getByRole('switch', { name: 'Dark theme' });
+		const before = toggle.getAttribute('aria-checked');
+		await fireEvent.click(toggle);
+		expect(toggle.getAttribute('aria-checked')).not.toBe(before);
+		await fireEvent.click(toggle);
+		expect(toggle.getAttribute('aria-checked')).toBe(before);
+	});
+
+	it('keeps the side panel text off the dark purple at low contrast', () => {
+		const { container } = render(SetupPage);
+		// slate-600 and slate-700 give 1.9:1 and 1.4:1 on the panel; AA needs 4.5:1.
+		const panel = container.querySelector('.bg-brand-dark');
+		expect(panel).toBeTruthy();
+		expect(panel!.innerHTML).not.toMatch(/text-slate-(600|700)|border-slate-800/);
+	});
+});
