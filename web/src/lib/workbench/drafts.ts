@@ -1,7 +1,7 @@
 // Workbench drafts (#112): tabs persist per user × workspace in IndexedDB.
 // SQL over 1 MiB is not persisted; storage failures fall back to memory.
 import { del, get, keys, set } from 'idb-keyval';
-import type { EditorTab } from '$lib/stores/editor.svelte';
+import type { EditorTab } from '#lib/stores/editor.svelte.js';
 
 export const MAX_DRAFT_TABS = 30;
 export const MAX_DRAFT_SQL = 1 << 20;
@@ -19,6 +19,12 @@ export type PersistedTab = {
 	savedSql: string;
 	savedBindingId: string;
 	savedSchema: string;
+	/** The last run's id, whether it was an EXPLAIN, and a hash of the SQL it ran
+	 *  from (#1205). Never the rows: they are read from the API again. Absent in
+	 *  drafts saved before. */
+	executionId?: string;
+	explain?: boolean;
+	runSqlHash?: string;
 };
 
 function key(userId: string, workspaceId: string): string {
@@ -36,7 +42,10 @@ function toPersisted(tab: EditorTab): PersistedTab {
 		readOnly: tab.readOnly,
 		savedSql: tab.savedSql,
 		savedBindingId: tab.savedBindingId,
-		savedSchema: tab.savedSchema
+		savedSchema: tab.savedSchema,
+		executionId: tab.executionId,
+		explain: tab.explain,
+		runSqlHash: tab.runSqlHash
 	};
 }
 

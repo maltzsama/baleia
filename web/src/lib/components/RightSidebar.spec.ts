@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { editor } from '$lib/stores/editor.svelte';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { editor } from '#lib/stores/editor.svelte.js';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { http, server } from '../../test/server';
 import { makeWorkspace } from '../../test/factories';
 import RightSidebar from './RightSidebar.svelte';

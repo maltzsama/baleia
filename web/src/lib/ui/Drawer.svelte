@@ -1,12 +1,15 @@
 <script lang="ts">
 	import XIcon from '@lucide/svelte/icons/x';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { Snippet } from 'svelte';
+	import DiscardPrompt from './DiscardPrompt.svelte';
 
 	let {
 		open = $bindable(false),
 		title,
 		size = 'md',
+		dirty = false,
+		discard,
 		onclose,
 		children,
 		footer
@@ -15,9 +18,16 @@
 		title: string;
 		/** md for short details; lg for SQL, plans, JSON and diffs (#468). */
 		size?: 'md' | 'lg';
+		/**
+		 * There is something to lose. Esc, the backdrop, the close button and
+		 * requestClose() then ask first (#1236).
+		 */
+		dirty?: boolean;
+		/** The words of that question; the defaults speak of unsaved changes. */
+		discard?: { title: string; message: string; keep: string; confirm: string };
 		onclose?: () => void;
-		children: Snippet;
-		footer?: Snippet;
+		children: Snippet<[{ requestClose: () => void }]>;
+		footer?: Snippet<[{ requestClose: () => void }]>;
 	} = $props();
 
 	let dialogEl: HTMLDialogElement | undefined = $state();
@@ -38,11 +48,28 @@
 		}
 	});
 
+	let confirming = $state(false);
+
 	function close() {
+		confirming = false;
 		dialogEl?.close();
 	}
 
+	// Closes at once, or asks first while there is something to lose.
+	function requestClose() {
+		if (dirty) confirming = true;
+		else close();
+	}
+
+	// Esc: ask instead of closing; Esc on the question goes back to editing.
+	function onCancel(event: Event) {
+		if (!dirty) return;
+		event.preventDefault();
+		confirming = !confirming;
+	}
+
 	function handleClose() {
+		confirming = false;
 		open = false;
 		previouslyFocused?.focus();
 		previouslyFocused = null;
@@ -54,7 +81,8 @@
 <dialog
 	bind:this={dialogEl}
 	onclose={handleClose}
-	onclick={(event) => event.target === dialogEl && close()}
+	oncancel={onCancel}
+	onclick={(event) => event.target === dialogEl && requestClose()}
 	aria-label={title}
 	class="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full {size === 'lg'
 		? 'max-w-[min(960px,60vw)]'
@@ -67,15 +95,27 @@
 				<button
 					type="button"
 					class="flex h-[26px] w-[26px] items-center justify-center rounded-md text-text-muted hover:bg-bg-toolbar hover:text-text-main"
-					onclick={close}
+					onclick={requestClose}
 					aria-label={m.common_close()}
 				>
 					<XIcon class="h-4 w-4" />
 				</button>
 			</header>
-			<div class="flex-1 overflow-y-auto p-5">{@render children()}</div>
+			<div class="flex-1 overflow-y-auto p-5">{@render children({ requestClose })}</div>
 			{#if footer}
-				<footer class="border-t border-border px-5 py-3.5">{@render footer()}</footer>
+				<footer class="border-t border-border px-5 py-3.5">
+					{@render footer({ requestClose })}
+				</footer>
+			{/if}
+			{#if confirming}
+				<DiscardPrompt
+					title={discard?.title}
+					message={discard?.message}
+					keepLabel={discard?.keep}
+					discardLabel={discard?.confirm}
+					onkeep={() => (confirming = false)}
+					ondiscard={close}
+				/>
 			{/if}
 		</div>
 	{/if}

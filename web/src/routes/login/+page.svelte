@@ -1,22 +1,20 @@
 <script lang="ts">
 	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
 	import LogInIcon from '@lucide/svelte/icons/log-in';
-	import MoonIcon from '@lucide/svelte/icons/moon';
-	import SunIcon from '@lucide/svelte/icons/sun';
 	import SendIcon from '@lucide/svelte/icons/send';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
-	import { API_ROOT, client } from '$lib/api/client';
-	import { bootstrap, login as loginSession, safeNext } from '$lib/auth/session';
-	import { describeError } from '$lib/errors/catalog';
-	import { Input, PasswordInput, Select } from '$lib/ui';
-	import Logo from '$lib/components/Logo.svelte';
+	import { API_ROOT, client } from '#lib/api/client.js';
+	import { bootstrap, login as loginSession, safeNext } from '#lib/auth/session.js';
+	import { describeError } from '#lib/errors/catalog.js';
+	import { Input, PasswordInput, Select } from '#lib/ui/index.js';
+	import Logo from '#lib/components/Logo.svelte';
+	import ThemeSwitch from '#lib/components/ThemeSwitch.svelte';
 
 	type Provider = { id: string; name: string; type: 'oidc' | 'ldap' };
 
-	let dark = $state(false);
 	let screen = $state<'login' | 'forgot' | 'sent'>('login');
 
 	let email = $state('');
@@ -48,8 +46,6 @@
 	}
 
 	onMount(() => {
-		dark = localStorage.getItem('theme') === 'dark';
-
 		// Shown once after /reset-password or an SSO failure, then dropped from
 		// the address bar (the `next` parameter is preserved).
 		const params = new SvelteURLSearchParams(window.location.search);
@@ -210,17 +206,6 @@
 		error = '';
 		screen = s;
 	}
-
-	function toggleDark() {
-		dark = !dark;
-		// Same mechanism as the app layout: class on <body>, persisted under `theme`.
-		document.body.classList.toggle('dark', dark);
-		try {
-			localStorage.setItem('theme', dark ? 'dark' : 'light');
-		} catch {
-			/* storage unavailable */
-		}
-	}
 </script>
 
 <div
@@ -250,32 +235,15 @@
 
 	<!-- Right form -->
 	<main class="w-full lg:w-[460px] shrink-0 flex flex-col py-10 px-8 overflow-y-auto relative">
-		<div class="absolute top-5 right-6 flex items-center gap-1.5 text-[11px] text-text-muted">
-			<SunIcon class="w-[13px] h-[13px]" />
-			<!-- A native switch button (#484): named, Enter and Space both toggle. -->
-			<button
-				type="button"
-				role="switch"
-				aria-checked={dark}
-				aria-label={m.login_dark_theme()}
-				onclick={toggleDark}
-				class="w-8 h-[18px] rounded-full cursor-pointer relative border-none p-0 transition-colors duration-200
-					{dark ? 'bg-[#9f6cef]' : 'bg-border-hover'}"
-			>
-				<span
-					class="absolute w-[14px] h-[14px] bg-white rounded-full top-[2px] left-[2px] shadow-sm transition-transform duration-200
-					{dark ? 'translate-x-[14px]' : 'translate-x-0'}"
-				></span>
-			</button>
-			<MoonIcon class="w-[13px] h-[13px]" />
-		</div>
+		<ThemeSwitch class="absolute top-5 right-6" />
 
 		<div class="m-auto w-full max-w-[360px]">
 			<!-- Brand header on small screens, where the left panel is hidden. -->
 			<div class="lg:hidden mb-10 flex items-center gap-3">
 				<Logo class="h-10 w-10" />
-				<span class="font-display text-[24px] leading-none text-text-main">{m.common_baleia()}</span
-				>
+				<span class="font-display text-[24px] leading-none text-text-main">
+					{m.common_baleia()}
+				</span>
 			</div>
 
 			{#if screen === 'login'}
@@ -338,8 +306,10 @@
 							<button
 								type="button"
 								class="cursor-pointer border-none bg-transparent p-0 text-[11px] font-semibold text-primary hover:text-primary-hover"
-								onclick={() => go('forgot')}>{m.login_forgot_password()}</button
+								onclick={() => go('forgot')}
 							>
+								{m.login_forgot_password()}
+							</button>
 						</div>
 					{:else}
 						<div class="mb-4"></div>
@@ -455,7 +425,7 @@
 		</div>
 
 		<a
-			href={resolve('/credits')}
+			href={resolve('credits')}
 			class="absolute bottom-4 font-mono text-[10px] tracking-[.06em] text-text-muted no-underline transition-colors duration-150 hover:text-text-main"
 		>
 			{m.common_credits()}

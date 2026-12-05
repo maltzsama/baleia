@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, server } from '../../test/server';
 import { makeSavedQuery, makeSpace } from '../../test/factories';
-import { editor } from '$lib/stores/editor.svelte';
+import { editor } from '#lib/stores/editor.svelte.js';
 import type { Conflict } from './conflict';
 import SaveConflictDialog from './SaveConflictDialog.svelte';
 import SaveQueryDialog from './SaveQueryDialog.svelte';

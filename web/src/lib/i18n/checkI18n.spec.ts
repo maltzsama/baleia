@@ -1,6 +1,5 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-// @ts-expect-error -- plain ESM script without type declarations
 import { findHardCodedText } from '../../../scripts/check-i18n.mjs';
 
 const find = (path: string, source: string): string[] => findHardCodedText(path, source);

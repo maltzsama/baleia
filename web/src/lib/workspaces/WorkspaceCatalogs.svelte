@@ -1,18 +1,18 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
-	import { client } from '$lib/api/client';
-	import type { components } from '$lib/api/schema';
-	import type { Workspace } from '$lib/stores/workspace.svelte';
-	import { catalogAccessStore } from '$lib/stores/catalogAccess.svelte';
-	import { m } from '$lib/paraglide/messages';
-	import Button from '$lib/ui/Button.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
-	import KindIcon from '$lib/ui/patterns/KindIcon.svelte';
+	import { client } from '#lib/api/client.js';
+	import type { components } from '#lib/api/schema.js';
+	import type { Workspace } from '#lib/stores/workspace.svelte.js';
+	import { catalogAccessStore } from '#lib/stores/catalogAccess.svelte.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import Button from '#lib/ui/Button.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import Badge from '#lib/ui/Badge.svelte';
+	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
+	import KindIcon from '#lib/ui/patterns/KindIcon.svelte';
 
 	type Grant = components['schemas']['CatalogGrantItem'];
 	type Choice = {
@@ -117,7 +117,7 @@
 						body: { workspace_id: id, catalog_id: choice.id }
 					});
 			if (result.error) throw result.error;
-			if (!result.data) throw new Error('Missing catalog grant response');
+			if (!result.data) throw new Error(m.workspace_catalogs_no_grant_response());
 			if (result.data.state === 'active') catalogAccessStore.changed();
 			if (version !== generation) return;
 			grants = [...grants.filter((item) => item.catalog_id !== choice.id), result.data];
@@ -155,9 +155,9 @@
 		<Input label={m.workspace_catalogs_search()} bind:value={search} />
 		{#if error}
 			<ErrorPanel {error} />
-			<Button size="sm" disabled={!!busy} onclick={() => load(workspace.id)}
-				>{m.common_retry()}</Button
-			>
+			<Button size="sm" disabled={!!busy} onclick={() => load(workspace.id)}>
+				{m.common_retry()}
+			</Button>
 		{/if}
 		{#if loading}
 			<div role="status" aria-label={m.catalogs_loading_catalogs()} class="space-y-2">
@@ -178,18 +178,20 @@
 						{#if grant?.state === 'active'}
 							<Badge tone="success">{m.workspace_catalogs_available()}</Badge>
 						{:else if grant?.state === 'pending'}
-							<Badge tone="warning"
-								>{grant.initiated_by_side === 'catalog'
+							<Badge tone="warning">
+								{grant.initiated_by_side === 'catalog'
 									? m.workspace_catalogs_offer()
-									: m.workspace_catalogs_pending()}</Badge
-							>
+									: m.workspace_catalogs_pending()}
+							</Badge>
 							{#if grant.initiated_by_side === 'catalog' && grant.allowed_actions?.includes('approve')}
 								<Button
 									size="sm"
 									disabled={!!busy}
 									loading={busy === choice.id}
-									onclick={() => add(choice, true)}>{m.settings_workspaces_detail_approve()}</Button
+									onclick={() => add(choice, true)}
 								>
+									{m.settings_workspaces_detail_approve()}
+								</Button>
 							{/if}
 						{:else}
 							<Button

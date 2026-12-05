@@ -1,0 +1,19 @@
+meta {
+  name: Table Query History (unknown table)
+  type: http
+  seq: 34
+}
+
+get {
+  url: {{base_url}}/workspaces/{{workspace_id}}/executions?table_id=00000000-0000-0000-0000-000000000000
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 404
+}

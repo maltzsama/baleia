@@ -111,9 +111,20 @@ them after you change one.
 
 Policies can only target catalogs bound to engines that state they enforce
 them. After the upgrade, turn the flag on for the default engine:
-`PATCH /api/v1/engines/{id}` with `{"data_policies": true}`, or the engine's
-settings in the UI. The engine's data policy status then shows the revision
-its OPA reports.
+`PATCH /api/v1/engines/{id}` with `{"data_policies": true}`, or the
+**Settings** tab of the engine (**Engines**, the engine, **Settings**,
+**Data policies**), shown for a Trino engine to whoever may update it.
+
+The flag only **states** that the engine enforces policies. It does not
+configure the engine: its OPA access control must already run Baleia's Rego, or
+the policies are not applied and the data comes back unfiltered. The UI asks for
+confirmation and lists these consequences. Stopping is refused with
+`data_policies_unenforced` while a catalog bound to the engine has data
+policies; remove its policies, or its binding to the engine, first.
+
+For someone who can manage data policies, the tab also shows the engine's
+reported state: healthy or not, why, the active revision and when OPA last
+reported. The same state is on the Governance page.
 
 ## Writing and publishing policies
 
@@ -124,23 +135,51 @@ to whoever can create connections:
   only for catalogs whose connection you own, unless you are a global admin.
   - Add a row filter (permissive or restrictive) or a column mask, and edit
     or delete one. Saving checks the expression and keeps it as a draft.
-  - **Publish** builds a signed revision. A refused publish lists every
-    reason, such as an invalid policy, two masks with one priority, or a
-    trusted-owned DEFINER view.
+  - **Publish** builds a signed revision. Before you confirm it lists what the
+    publish changes for this catalog: each policy added, removed or changed,
+    with the fields that differ, the subjects by name and both expressions.
+    The publish makes exactly the changes you read: if the draft changed
+    meanwhile, it is refused and the changes are read again. A refused publish
+    lists every reason, such as an invalid policy, two masks with one priority,
+    or a trusted-owned DEFINER view.
   - For each table, the page also shows what writes do (Trino 484's rules),
     the `SECURITY DEFINER` views over it and whose policies they apply, and
     the revision each engine runs.
   - Mask templates (null, constant, partial, `sha256`) only fill in the
     expression. An unsalted `sha256` of low-cardinality values can be
     reversed.
-- **By subject** shows what is filtered and masked for one user, team,
-  identity-provider group, service account or everyone.
-  - It reads the saved, enabled policies of the catalogs you manage.
-  - For a user, it includes their teams. Policies on the user's identity-provider
-    groups are not included: choose the group to see them.
-- **Revisions** (global admins) lists published revisions with their lease,
-  and each engine's health and active revision. Use it to roll back to an
-  earlier revision.
+- **By subject** previews what is filtered and masked for one user, team,
+  identity-provider group, service account or everyone, per catalog you manage
+  ([ADR 0031](adr/0031-data-policy-preview.md)).
+  - It shows the **draft** (what publishing now would put in force) beside what is
+    **published**, and says whether they differ. Enabled policies a publish would
+    leave out because they are not valid are listed as left out.
+  - It is computed from the policies alone, the way the engine applies them
+    (permissive filters OR-ed, restrictive ones AND-ed, default deny, the highest
+    priority mask): the same cases run against the real Rego in CI. **It reads no
+    data**: no rows, counts or values, and nothing runs as the subject. Managing a
+    policy does not give access to the data it protects, so there is no data preview.
+  - For a user, it includes their teams. Their identity-provider groups are not
+    read, so none is assumed; tick the groups the policies name to see the result
+    "as if" they were members.
+  - Each preview is recorded in the audit trail as `data_policy.preview`, with the
+    subject and the assumed groups.
+  - The API is `POST /catalogs/{id}/data-policies/preview`.
+- **Revisions** (global admins) lists published revisions with who made them
+  (re-issues and subject updates are made by Baleia itself), their lease, and
+  each engine's health and active revision.
+  - **View** opens a revision's policies by catalog, and compares it with the
+    published revision or with another one.
+  - **Roll back** first lists every catalog and policy the rollback would change,
+    each catalog under the names it has today, and rolls back exactly that. If
+    what is published changed meanwhile, nothing is done and the changes are read
+    again.
+  - These views span every catalog, so they stay with global admins. A catalog
+    manager sees only their own catalog's changes, in the publish dialog.
+  - The API offers the same reads: `GET /catalogs/{id}/data-policies/changes`,
+    `GET /data-policies/revisions/{id}`, `/changes?against=` and `/rollback-preview`.
+    Send the `review` they return to publish or roll back. A request without one
+    publishes or rolls back whatever is current.
 
 Each page also states the guarantee's scope, the side-door requirement, and
 when each subject attribute reaches the engines.

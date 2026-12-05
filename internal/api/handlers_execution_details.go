@@ -65,6 +65,7 @@ func (h *QueryHandlers) GetExecutionDetails(ctx context.Context, request GetExec
 			RowsReturned:  intFrom64(s.RowsReturned),
 			ResultBytes:   intFrom64(s.ResultBytes),
 			DurationMs:    intFrom64(s.DurationMs),
+			UpdateCount:   intFrom64(s.UpdateCount),
 		}
 		if engineKind == "trino" && s.EngineQueryID != nil && *s.EngineQueryID != "" {
 			st.Profile = h.trinoProfile(ctx, *s.EngineQueryID)

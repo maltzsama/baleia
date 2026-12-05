@@ -1,0 +1,38 @@
+meta {
+  name: Table Snapshots
+  type: http
+  seq: 35
+}
+
+get {
+  url: {{base_url}}/workspaces/{{workspace_id}}/metadata/tables/{{metadata_table_id}}/snapshots?limit=5
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+tests {
+  test("snapshots of an Iceberg table, or not_supported for any other", function () {
+    if (res.status === 200) {
+      expect(res.body.data).to.be.an("array");
+      expect(res.body).to.have.property("next_cursor");
+      res.body.data.forEach(function (s) {
+        expect(s.snapshot_id).to.be.a("string");
+        expect(s.summary).to.be.an("object");
+        expect(s.summary).to.not.have.property("total-records");
+      });
+    } else {
+      expect(res.status).to.equal(422);
+      expect(res.body.code).to.equal("not_supported");
+    }
+  });
+}
+
+docs {
+  Read through the binding's engine as the caller, newest first, keyset-paginated
+  (`cursor` = the previous `next_cursor`). Ids are decimal strings. The summary
+  keeps file counts and sizes; record counts are never listed.
+}

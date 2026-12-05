@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/svelte';
+import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { components } from '$lib/api/schema';
+import type { components } from '#lib/api/schema.js';
 import { http, server } from '../../../../test/server';
 import { makeMe } from '../../../../test/factories';
 import { renderPage } from '../../../../test/render';
@@ -60,5 +61,53 @@ describe('assistant settings', () => {
 				data_sharing: 'metadata_only'
 			})
 		);
+	});
+});
+
+// #1250: a connection test that cannot answer says so next to its button.
+describe('assistant connection test failures', () => {
+	function serve() {
+		server.use(
+			http.get('/admin/assistant/settings', ({ response }) => response(200).json(settings))
+		);
+	}
+
+	it('says why the test failed when the API answers with an error', async () => {
+		serve();
+		server.use(
+			http.post('/admin/assistant/test', () =>
+				HttpResponse.json({ code: 'forbidden', message: 'no' }, { status: 403 })
+			)
+		);
+		renderPage(AssistantPage, { me: makeMe(), url: '/settings/assistant' });
+		await screen.findByRole('heading', { name: 'Provider' });
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+
+		expect(await screen.findByRole('alert')).toBeTruthy();
+	});
+
+	it('says why the test failed when the request does not answer, and can be repeated', async () => {
+		serve();
+		server.use(http.post('/admin/assistant/test', () => HttpResponse.error() as never));
+		renderPage(AssistantPage, { me: makeMe(), url: '/settings/assistant' });
+		await screen.findByRole('heading', { name: 'Provider' });
+
+		const test = screen.getByRole('button', { name: 'Test connection' }) as HTMLButtonElement;
+		await fireEvent.click(test);
+
+		expect(await screen.findByRole('alert')).toBeTruthy();
+		await waitFor(() => expect(test.disabled).toBe(false));
+	});
+
+	it('says why saving failed when the request does not answer', async () => {
+		serve();
+		server.use(http.put('/admin/assistant/settings', () => HttpResponse.error() as never));
+		renderPage(AssistantPage, { me: makeMe(), url: '/settings/assistant' });
+		await screen.findByRole('heading', { name: 'Provider' });
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+
+		expect(await screen.findByRole('alert')).toBeTruthy();
 	});
 });

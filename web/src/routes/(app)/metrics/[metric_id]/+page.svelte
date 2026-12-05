@@ -1,15 +1,20 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import { page } from '$app/state';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { savedQueries } from '$lib/stores/savedQueries.svelte';
-	import { editor } from '$lib/stores/editor.svelte';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { createLatest } from '#lib/util/latest.js';
+	import { savedQueries } from '#lib/stores/savedQueries.svelte.js';
+	import { editor } from '#lib/stores/editor.svelte.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { listCatalogBindings } from '$lib/connections/api';
-	import { listModels, migratedModelOf } from '$lib/semantic/explore';
-	import HistoryDrawer from '$lib/content/HistoryDrawer.svelte';
+	import {
+		bindingOptions,
+		listModels,
+		migratedModelOf,
+		type BindingOption
+	} from '#lib/semantic/explore.js';
+	import HistoryDrawer from '#lib/content/HistoryDrawer.svelte';
 	import {
 		deleteMetric,
 		getMetric,
@@ -17,17 +22,22 @@
 		updateMetric,
 		type MetricDefinition,
 		type SemanticMetric
-	} from '$lib/metrics/client';
-	import { describeDefinition } from '$lib/metrics/definition';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
-	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	} from '#lib/metrics/client.js';
+	import { describeDefinition, describeFilters } from '#lib/metrics/definition.js';
+	import MetricPreview from '#lib/metrics/MetricPreview.svelte';
+	import { noNames, resolveNames, type Names } from '#lib/audit/names.js';
+	import { loadCatalogs } from '#lib/metadata/client.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
+	import CopyButton from '#lib/ui/patterns/CopyButton.svelte';
+	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
+	import NamedResource from '#lib/ui/patterns/NamedResource.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const metricId = $derived(page.params.metric_id ?? '');
@@ -35,7 +45,7 @@
 	let metric = $state<SemanticMetric | null>(null);
 	let loading = $state(true);
 	let error = $state('');
-	let bindings = $state<{ id: string; label: string }[]>([]);
+	let bindings = $state<BindingOption[]>([]);
 	let bindingId = $state('');
 	let grain = $state('');
 	let sql = $state('');
@@ -45,41 +55,71 @@
 	let historyOpen = $state(false);
 	let deleteOpen = $state(false);
 	let certifyOpen = $state(false);
+	// Who and where, by name; an id that is missing here is not visible to the caller.
+	let names = $state<Names>(noNames());
+	let certifying = $state(false);
+	let certifyError = $state('');
 
 	const definition = $derived((metric?.definition ?? {}) as unknown as MetricDefinition);
 	const canCertify = $derived(!!metric?.allowed_actions?.includes('certify'));
 	const canEdit = $derived(!!metric?.allowed_actions?.includes('update'));
 
+	// Only the latest load may set the metric, so a slow answer for the metric the
+	// user already left cannot lend its permissions to the one on screen.
+	const loads = createLatest();
+
 	async function load() {
 		if (!workspaceId || !metricId) return;
+		const current = loads.begin();
 		loading = true;
 		error = '';
 		try {
 			await savedQueries.reload(workspaceId);
-			metric = await getMetric(workspaceId, metricId);
+			const loaded = await getMetric(workspaceId, metricId);
+			if (!current()) return;
+			metric = loaded;
+			names = noNames();
+			void loadNames(loaded, current);
 			// A migrated v1 metric lives on in its model (#91): keep old links working.
-			const migrated = migratedModelOf(await listModels(workspaceId).catch(() => []), metric);
+			const models = await listModels(workspaceId).catch(() => []);
+			if (!current()) return;
+			const migrated = migratedModelOf(models, loaded);
 			if (migrated) {
-				await goto(resolve(`/models/${migrated.id}`), {
-					replaceState: true
+				await goto(resolve(`models/${migrated.id}`), {
+					replace: true
 				});
 				return;
 			}
-			const rows = await listCatalogBindings(metric.catalog_id);
-			bindings = rows
-				.filter((b) => b.enabled)
-				.map((b) => ({
-					id: b.id,
-					label: `${b.engine_catalog_name} (${b.connector ?? 'default'})`
-				}));
-			bindingId = metric.binding_id ?? bindings[0]?.id ?? '';
-			grain = (definition.time_grains ?? [])[0] ?? '';
+			const options = await bindingOptions(loaded.catalog_id);
+			if (!current()) return;
+			bindings = options;
+			bindingId = loaded.binding_id ?? bindings[0]?.id ?? '';
+			grain = ((loaded.definition as unknown as MetricDefinition).time_grains ?? [])[0] ?? '';
 			await loadSQL();
 		} catch (e) {
-			error = apiErrorMessage(e);
+			if (current()) error = apiErrorMessage(e);
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
+	}
+
+	// Names are a convenience: where they cannot be read the page still works, and
+	// says the resource is unavailable instead of showing a bare id (#1251).
+	// Only the newest lookup may set the names: certifying starts one that must
+	// not be overwritten by the older one from the first load.
+	let namesRun = 0;
+
+	async function loadNames(loaded: SemanticMetric, current: () => boolean) {
+		const run = ++namesRun;
+		const [people, catalogs] = await Promise.all([
+			resolveNames({ users: [loaded.owner_user_id, loaded.certified_by] }).catch(noNames),
+			loadCatalogs(workspaceId).catch(() => [])
+		]);
+		if (!current() || run !== namesRun) return;
+		names = {
+			...people,
+			catalogs: Object.fromEntries(catalogs.map((catalog) => [catalog.id, catalog.name]))
+		};
 	}
 
 	async function loadSQL() {
@@ -107,18 +147,38 @@
 	function openInEditor() {
 		if (!sql || !metric) return;
 		editor.addTab({ name: metric.label, sql, bindingId });
-		void goto(resolve('/sql'));
+		void goto(resolve('sql'));
 	}
 
 	async function setCertified(certified: boolean) {
 		if (!metric) return;
-		metric = await updateMetric(workspaceId, metric.id, { certified });
+		const id = metric.id;
+		const updated = await updateMetric(workspaceId, id, { certified });
+		// The page may have moved to another metric while the request ran.
+		if (metric?.id !== id) return;
+		metric = updated;
+		// Whoever certified it now is a new person to name.
+		void loadNames(updated, () => metric?.id === id);
+	}
+
+	// Certifying is a plain click, so its failure is said next to the buttons;
+	// removing the certification fails inside its confirmation dialog.
+	async function certify() {
+		certifying = true;
+		certifyError = '';
+		try {
+			await setCertified(true);
+		} catch (e) {
+			certifyError = apiErrorMessage(e);
+		} finally {
+			certifying = false;
+		}
 	}
 
 	async function remove() {
 		if (!metric) return;
 		await deleteMetric(workspaceId, metric.id);
-		void goto(resolve('/metrics'));
+		void goto(resolve('metrics'));
 	}
 
 	// Reload when the URL id (or workspace) changes (#739): SPA navigation
@@ -165,21 +225,29 @@
 			</div>
 			<div class="flex flex-wrap gap-2">
 				{#if canCertify}
-					<Button onclick={() => (metric?.certified ? (certifyOpen = true) : setCertified(true))}>
+					<Button
+						loading={certifying}
+						disabled={certifying}
+						onclick={() => (metric?.certified ? (certifyOpen = true) : certify())}
+					>
 						{metric.certified ? m.metrics_remove_certification() : m.metrics_certify()}
 					</Button>
 				{/if}
 				{#if canEdit}
-					<Button onclick={() => goto(resolve(`/metrics/${metric?.id}/edit`))}
-						>{m.metrics_detail_edit()}</Button
-					>
-					<Button variant="danger" onclick={() => (deleteOpen = true)}
-						>{m.metrics_detail_delete()}</Button
-					>
+					<Button onclick={() => goto(resolve(`metrics/${metric?.id}/edit`))}>
+						{m.metrics_detail_edit()}
+					</Button>
+					<Button variant="danger" onclick={() => (deleteOpen = true)}>
+						{m.metrics_detail_delete()}
+					</Button>
 				{/if}
 				<Button onclick={() => (historyOpen = true)}>{m.metrics_detail_history()}</Button>
 			</div>
 		</div>
+
+		{#if certifyError}
+			<p class="mb-3 text-[12px] text-danger" role="alert">{certifyError}</p>
+		{/if}
 
 		<div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
 			<div class="flex flex-col gap-3">
@@ -187,7 +255,7 @@
 					<h2 class="text-[13px] font-semibold">{m.metrics_detail_definition()}</h2>
 					<p class="mt-1 text-[12px]">
 						{describeDefinition(definition, {
-							catalog: metric.catalog_id,
+							catalog: names.catalogs[metric.catalog_id] ?? '',
 							namespace: metric.namespace,
 							table: metric.table
 						})}
@@ -199,53 +267,108 @@
 						<dt class="text-slate-600 dark:text-slate-300">{m.metrics_detail_table()}</dt>
 						<dd class="font-mono">{metric.namespace.join('.')}.{metric.table}</dd>
 						<dt class="text-slate-600 dark:text-slate-300">{m.metrics_detail_owner()}</dt>
-						<dd class="font-mono">{metric.owner_user_id ?? '—'}</dd>
+						<dd>
+							{#if metric.owner_user_id}
+								<NamedResource id={metric.owner_user_id} name={names.users[metric.owner_user_id]} />
+							{:else}
+								—
+							{/if}
+						</dd>
+						<dt class="text-slate-600 dark:text-slate-300">{m.common_catalog()}</dt>
+						<dd>
+							<NamedResource
+								id={metric.catalog_id}
+								name={names.catalogs[metric.catalog_id]}
+								href={names.catalogs[metric.catalog_id]
+									? resolve(`catalogs/${metric.catalog_id}`)
+									: undefined}
+							/>
+						</dd>
 						{#if metric.certified_by}
 							<dt class="text-slate-600 dark:text-slate-300">{m.metrics_detail_certified_by()}</dt>
-							<dd class="font-mono">{metric.certified_by}</dd>
+							<dd>
+								<NamedResource id={metric.certified_by} name={names.users[metric.certified_by]} />
+							</dd>
 						{/if}
 					</dl>
 				</div>
 			</div>
 
-			<div class="rounded-lg border border-border bg-bg-panel p-4">
-				<div class="flex flex-wrap items-end gap-2">
-					<div class="min-w-40 flex-1">
-						<Select
-							label={m.metrics_detail_binding()}
-							bind:value={bindingId}
-							options={bindings.map((binding) => ({ value: binding.id, label: binding.label }))}
-							onchange={loadSQL}
-						/>
-					</div>
-					{#if (definition.time_grains ?? []).length > 0}
-						<div class="w-32">
+			<div class="flex flex-col gap-4">
+				<div class="rounded-lg border border-border bg-bg-panel p-4">
+					<div class="flex flex-wrap items-end gap-2">
+						<div class="min-w-40 flex-1">
 							<Select
-								label={m.metrics_detail_grain()}
-								bind:value={grain}
-								options={[
-									{ value: '', label: m.metrics_no_grouping() },
-									...(definition.time_grains ?? []).map((g) => ({ value: g, label: g }))
-								]}
+								label={m.metrics_detail_binding()}
+								bind:value={bindingId}
+								options={bindings.map((binding) => ({ value: binding.id, label: binding.label }))}
 								onchange={loadSQL}
 							/>
 						</div>
+						{#if (definition.time_grains ?? []).length > 0}
+							<div class="w-32">
+								<Select
+									label={m.metrics_detail_grain()}
+									bind:value={grain}
+									options={[
+										{ value: '', label: m.metrics_no_grouping() },
+										...(definition.time_grains ?? []).map((g) => ({ value: g, label: g }))
+									]}
+									onchange={loadSQL}
+								/>
+							</div>
+						{/if}
+					</div>
+					{#if sqlLoading}
+						<Skeleton class="mt-2 h-20 w-full" />
+					{:else if sqlError}
+						<div class="mt-2">
+							<ErrorPanel error={sqlError} />
+						</div>
+					{:else}
+						<div class="mt-2">
+							<CodeBlock
+								code={sql}
+								language="sql"
+								label={m.metrics_detail_sql_label()}
+								dialect={bindings.find((binding) => binding.id === bindingId)?.codemirrorBase}
+								maxHeight="240px"
+							/>
+						</div>
+						<div class="mt-2 flex justify-end gap-2">
+							<CopyButton value={sql} label="SQL" />
+							<Button size="sm" onclick={openInEditor}>{m.metrics_detail_open_in_editor()}</Button>
+						</div>
 					{/if}
 				</div>
-				{#if sqlLoading}
-					<Skeleton class="mt-2 h-20 w-full" />
-				{:else if sqlError}
-					<div class="mt-2">
-						<ErrorPanel error={sqlError} />
-					</div>
-				{:else}
-					<pre
-						class="mt-2 overflow-x-auto rounded bg-bg-toolbar p-2 font-mono text-[11px]">{sql}</pre>
-					<div class="mt-2 flex justify-end gap-2">
-						<CopyButton value={sql} label="SQL" />
-						<Button size="sm" onclick={openInEditor}>{m.metrics_detail_open_in_editor()}</Button>
-					</div>
-				{/if}
+				<MetricPreview
+					target={bindingId ? { binding_id: bindingId } : { catalog_id: metric.catalog_id }}
+					engine={bindings.find((binding) => binding.id === bindingId)?.label ?? ''}
+					definitionKey={`${metric.id}:${metric.version}`}
+					filters={describeFilters(definition)}
+					grains={definition.time_grains ?? []}
+					bind:grain
+					showGrain={false}
+					render={async (options) =>
+						(
+							await metricSQL(workspaceId, metric?.id ?? metricId, {
+								binding_id: bindingId || undefined,
+								grain: (options.grain || undefined) as
+									| 'day'
+									| 'hour'
+									| 'minute'
+									| 'month'
+									| 'second'
+									| 'year'
+									| 'quarter'
+									| 'week'
+									| undefined,
+								from: options.from,
+								to: options.to,
+								limit: options.limit
+							})
+						).sql}
+				/>
 			</div>
 		</div>
 	{/if}
@@ -256,6 +379,7 @@
 	kind="semantic_metric"
 	entityId={metricId}
 	{workspaceId}
+	canRestore={canEdit && metric?.id === metricId}
 	onrestored={load}
 />
 

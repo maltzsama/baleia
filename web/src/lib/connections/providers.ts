@@ -4,8 +4,8 @@
 // roles and config fields all come from GET /connection-providers. The only
 // kind-shaped value is `provider.kind`, which is used to look up the binder's
 // `binding-support` for an engine — never compared to a literal.
-import type { components } from '$lib/api/schema';
-import { m } from '$lib/paraglide/messages';
+import type { components } from '#lib/api/schema.js';
+import { m } from '#lib/paraglide/messages.js';
 import { DIRECT, FEDERATED, type AccessMode } from './accessModes';
 
 export type ConnectionProvider = components['schemas']['ConnectionProvider'];
@@ -238,4 +238,30 @@ export function catalogOutputsValid(outputs: CatalogOutput[]): boolean {
 /** The database name a connection points at, when the schema has one. */
 export function databaseName(values: Record<string, string>): string {
 	return (values.database ?? '').trim();
+}
+
+/**
+ * Whether a provider answers a search typed by a person: every word must
+ * appear in its name, its kind, its description, its category or one of its
+ * roles (as the person reads them), in any case.
+ */
+export function matchesProvider(
+	provider: ConnectionProvider,
+	query: string,
+	categoryLabel?: string
+): boolean {
+	const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+	if (words.length === 0) return true;
+	const haystack = [
+		provider.label,
+		provider.kind,
+		provider.description ?? '',
+		// The label comes from the categories request; the key is always there.
+		categoryLabel ?? '',
+		(provider.category ?? '').replaceAll('_', ' '),
+		...provider.roles.map((role) => roleLabel(role))
+	]
+		.join(' ')
+		.toLowerCase();
+	return words.every((word) => haystack.includes(word));
 }

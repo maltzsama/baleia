@@ -1,17 +1,19 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
+	import { bindingModeLabel } from '#lib/i18n/enumLabel.js';
+	import { apiErrorMessage } from '#lib/api/errors.js';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import FolderIcon from '@lucide/svelte/icons/folder';
 	import InfoIcon from '@lucide/svelte/icons/info';
+	import MoreHorizontalIcon from '@lucide/svelte/icons/more-horizontal';
 	import Table2Icon from '@lucide/svelte/icons/table-2';
 	import { resolve } from '$app/paths';
-	import Button from '$lib/ui/Button.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import WorkspaceCatalogs from '$lib/workspaces/WorkspaceCatalogs.svelte';
-	import { m } from '$lib/paraglide/messages';
+	import Button from '#lib/ui/Button.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import WorkspaceCatalogs from '#lib/workspaces/WorkspaceCatalogs.svelte';
+	import { m } from '#lib/paraglide/messages.js';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { catalogAccessStore } from '$lib/stores/catalogAccess.svelte';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { catalogAccessStore } from '#lib/stores/catalogAccess.svelte.js';
 	import { untrack } from 'svelte';
 	import {
 		invalidateCatalogs,
@@ -25,22 +27,27 @@
 		type MetadataTablePage,
 		type MetadataTableSummary,
 		type TableRef
-	} from '$lib/metadata/client';
-	import { parseSearchFilters } from '$lib/metadata/searchFilters';
-	import { TABLE_DRAG_TYPE } from '$lib/workbench/tableDrag';
-	import { unsupportedReason } from '$lib/metadata/unsupported';
-	import { searchTablesAndColumns } from '$lib/search/client';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import EngineBadge from '$lib/ui/patterns/EngineBadge.svelte';
-	import KindIcon from '$lib/ui/patterns/KindIcon.svelte';
+	} from '#lib/metadata/client.js';
+	import { parseSearchFilters } from '#lib/metadata/searchFilters.js';
+	import { TABLE_DRAG_TYPE } from '#lib/workbench/tableDrag.js';
+	import { unsupportedReason } from '#lib/metadata/unsupported.js';
+	import { searchTablesAndColumns } from '#lib/search/client.js';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import EngineBadge from '#lib/ui/patterns/EngineBadge.svelte';
+	import KindIcon from '#lib/ui/patterns/KindIcon.svelte';
+	import ContextMenu from '#lib/ui/ContextMenu.svelte';
+	import type { DmlKind, GenerateTarget } from '#lib/workbench/sqlTemplates.js';
 
 	let {
 		onSelectTable,
+		onGenerateSql,
 		search = $bindable('')
 	}: {
 		onSelectTable?: (t: TableRef | null) => void;
+		/** Opens "Generate SQL" for a table (#1190); absent outside the workbench. */
+		onGenerateSql?: (kind: DmlKind, target: GenerateTarget) => void;
 		search?: string;
 	} = $props();
 
@@ -97,6 +104,85 @@
 	const inflight = new SvelteMap<string, Promise<void>>();
 
 	let selectedTableId = $state('');
+
+	// ── Generate SQL (#1190) ──────────────────────────────────────────────
+	// The context menu, and the "⋯" button that opens it for keyboards and
+	// touch. Only the workbench passes `onGenerateSql`, so the explorer's tree
+	// keeps no menu.
+	const DML_KINDS: DmlKind[] = ['select', 'insert', 'update', 'delete'];
+	let menuOpen = $state(false);
+	let menuX = $state(0);
+	let menuY = $state(0);
+	let menuTarget = $state<GenerateTarget | null>(null);
+	// The control that opened the menu, so Escape can return focus to it (FD11).
+	let menuAnchor = $state<HTMLElement | null>(null);
+
+	const menuItems = $derived.by(() => {
+		const target = menuTarget;
+		if (!target) return [];
+		return DML_KINDS.map((kind) => ({
+			id: kind,
+			label: kind.toUpperCase(),
+			onselect: () => {
+				menuOpen = false;
+				onGenerateSql?.(kind, target);
+			}
+		}));
+	});
+
+	/** The selected table, named with the engine catalog the drag path uses
+	 *  (#1189), so generated SQL never points at another catalog's table. */
+	function targetFor(
+		catalog: MetadataCatalog,
+		engineId: string | undefined,
+		path: string[],
+		table: MetadataTableSummary
+	): GenerateTarget {
+		return {
+			tableId: table.id,
+			tableName: table.name,
+			namespace: path,
+			catalogId: catalog.id,
+			catalog: queryCatalogName(catalog, engineId)
+		};
+	}
+
+	/** Opens the menu at the pointer; a keyboard-fired contextmenu carries no
+	 *  coordinates, so it falls back to the row. */
+	function openTableMenu(event: MouseEvent, target: GenerateTarget) {
+		if (!onGenerateSql) return;
+		event.preventDefault();
+		menuTarget = target;
+		menuAnchor = event.currentTarget as HTMLElement | null;
+		if (event.clientX !== 0 || event.clientY !== 0) {
+			menuX = event.clientX;
+			menuY = event.clientY;
+		} else {
+			const rect = menuAnchor?.getBoundingClientRect();
+			menuX = rect?.left ?? 0;
+			menuY = rect?.bottom ?? 0;
+		}
+		menuOpen = true;
+	}
+
+	/** The "⋯" button and Shift+F10 open at the row, since they carry no pointer. */
+	function openMenuAt(row: HTMLElement, target: GenerateTarget) {
+		if (!onGenerateSql) return;
+		menuTarget = target;
+		menuAnchor = row;
+		const rect = row.getBoundingClientRect();
+		menuX = rect.left;
+		menuY = rect.bottom;
+		menuOpen = true;
+	}
+
+	function onTableKeydown(event: KeyboardEvent, row: HTMLElement, target: GenerateTarget) {
+		if (!onGenerateSql) return;
+		if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+			event.preventDefault();
+			openMenuAt(row, target);
+		}
+	}
 
 	function nodeKey(refKey: string, path: string[]): string {
 		return `${refKey}|${path.join('\u0000')}`;
@@ -537,9 +623,10 @@
 		{#snippet footer()}
 			<a
 				class="text-sm text-primary underline"
-				href={resolve(`/settings/workspaces/${workspaceId}?tab=catalogs`)}
-				>{m.workspace_catalogs_manage()}</a
+				href={resolve(`settings/workspaces/${workspaceId}?tab=catalogs`)}
 			>
+				{m.workspace_catalogs_manage()}
+			</a>
 		{/snippet}
 	</Modal>
 {/if}
@@ -612,9 +699,9 @@
 				: m.workspace_catalogs_ask_admin()}
 		>
 			{#if canManageCatalogs}
-				<Button size="sm" variant="primary" onclick={() => (catalogsOpen = true)}
-					>{m.workspace_catalogs_add()}</Button
-				>
+				<Button size="sm" variant="primary" onclick={() => (catalogsOpen = true)}>
+					{m.workspace_catalogs_add()}
+				</Button>
 			{/if}
 		</EmptyState>
 	{:else}
@@ -628,15 +715,19 @@
 					? 'border-primary bg-bg-panel text-primary'
 					: 'border-border bg-transparent text-text-muted hover:text-text-main'}"
 				aria-pressed={view === 'catalog'}
-				onclick={() => (view = 'catalog')}>{m.components_datasourcetree_by_catalog()}</button
+				onclick={() => (view = 'catalog')}
 			>
+				{m.components_datasourcetree_by_catalog()}
+			</button>
 			<button
 				class="flex-1 rounded border px-2 py-1 text-[11px] font-medium {view === 'engine'
 					? 'border-primary bg-bg-panel text-primary'
 					: 'border-border bg-transparent text-text-muted hover:text-text-main'}"
 				aria-pressed={view === 'engine'}
-				onclick={() => (view = 'engine')}>{m.components_datasourcetree_by_engine()}</button
+				onclick={() => (view = 'engine')}
 			>
+				{m.components_datasourcetree_by_engine()}
+			</button>
 		</div>
 
 		{#if view === 'catalog'}
@@ -655,6 +746,17 @@
 		{/if}
 	{/if}
 </div>
+
+{#if onGenerateSql}
+	<ContextMenu
+		bind:open={menuOpen}
+		x={menuX}
+		y={menuY}
+		items={menuItems}
+		returnTo={menuAnchor}
+		label={m.components_datasourcetree_generate_sql()}
+	/>
+{/if}
 
 {#snippet searchRow(result: MetadataSearchResult, flatIndex: number)}
 	<button
@@ -693,21 +795,23 @@
 		/>
 		<KindIcon kind={catalog.provider_kind} family="catalog" size={18} />
 		<span class="flex min-w-0 flex-1 flex-col">
-			<span class="overflow-hidden text-ellipsis whitespace-nowrap font-medium"
-				>{catalog.name}&nbsp;</span
-			>
+			<span class="overflow-hidden text-ellipsis whitespace-nowrap font-medium">
+				{catalog.name}&nbsp;
+			</span>
 			{#if queryName}
 				<span
 					class="break-all font-mono text-[11px] text-text-muted"
-					title="{m.components_datasourcetree_query_name()}: {queryName}">{queryName}</span
+					title="{m.components_datasourcetree_query_name()}: {queryName}"
 				>
+					{queryName}
+				</span>
 			{/if}
 		</span>
 		<span class="flex shrink-0 items-center gap-1">
 			{#each catalog.bindings as binding (binding.binding_id)}
 				<span
 					class="inline-flex items-center gap-1 rounded border border-border px-1 py-px text-[9px] uppercase text-text-muted"
-					title={`${binding.engine_name} (${binding.mode})`}
+					title={`${binding.engine_name} (${bindingModeLabel(binding.mode)})`}
 				>
 					<KindIcon kind={binding.engine_kind ?? ''} family="engine" size={11} />
 					{binding.engine_name}
@@ -756,8 +860,9 @@
 					<FolderIcon class="h-3.5 w-3.5 shrink-0 stroke-slate-400" />
 					<span
 						class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-text-muted"
-						>{child.path[child.path.length - 1]}</span
 					>
+						{child.path[child.path.length - 1]}
+					</span>
 				</button>
 				{#if childOpen}
 					{@render namespaceNode(refKey, catalog, child.path, engineId)}
@@ -773,9 +878,9 @@
 						data-unsupported-table
 					>
 						<Table2Icon class="h-3.5 w-3.5 shrink-0 stroke-text-muted" />
-						<span class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap"
-							>{table.name}</span
-						>
+						<span class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
+							{table.name}
+						</span>
 						<button
 							type="button"
 							class="shrink-0 cursor-help rounded-full p-0.5 text-text-muted"
@@ -796,30 +901,58 @@
 						</p>
 					{/if}
 				{:else}
-					<button
-						draggable="true"
-						ondragstart={(event) => startTableDrag(event, catalog, path, table.name, engineId)}
-						class="flex w-full cursor-grab items-center gap-1.5 rounded-[5px] px-1.5 py-[5px] text-left text-[13px] text-inherit hover:bg-slate-100 active:cursor-grabbing dark:hover:bg-[#1c2128] {selectedTableId ===
-						table.id
-							? 'bg-primary/10 font-medium text-primary'
-							: ''}"
-						onclick={() => selectTable(catalog, path, table)}
-						aria-current={selectedTableId === table.id}
-					>
-						<Table2Icon
-							class="h-3.5 w-3.5 shrink-0 {selectedTableId === table.id
-								? 'stroke-primary'
-								: 'stroke-text-muted'}"
-						/>
-						<span class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap"
-							>{table.name}</span
+					<div class="group flex items-center">
+						<button
+							draggable="true"
+							ondragstart={(event) => startTableDrag(event, catalog, path, table.name, engineId)}
+							oncontextmenu={(event) =>
+								openTableMenu(event, targetFor(catalog, engineId, path, table))}
+							onkeydown={(event) =>
+								onTableKeydown(
+									event,
+									event.currentTarget as HTMLElement,
+									targetFor(catalog, engineId, path, table)
+								)}
+							class="flex min-w-0 flex-1 cursor-grab items-center gap-1.5 rounded-[5px] px-1.5 py-[5px] text-left text-[13px] text-inherit hover:bg-slate-100 active:cursor-grabbing dark:hover:bg-[#1c2128] {selectedTableId ===
+							table.id
+								? 'bg-primary/10 font-medium text-primary'
+								: ''}"
+							onclick={() => selectTable(catalog, path, table)}
+							aria-current={selectedTableId === table.id}
+							aria-haspopup={onGenerateSql ? 'menu' : undefined}
 						>
-						{#if table.kind !== 'table'}
-							<span class="rounded border border-border px-1 text-[9px] uppercase text-text-muted"
-								>{table.kind}</span
+							<Table2Icon
+								class="h-3.5 w-3.5 shrink-0 {selectedTableId === table.id
+									? 'stroke-primary'
+									: 'stroke-text-muted'}"
+							/>
+							<span class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
+								{table.name}
+							</span>
+							{#if table.kind !== 'table'}
+								<span
+									class="rounded border border-border px-1 text-[9px] uppercase text-text-muted"
+								>
+									{table.kind}
+								</span>
+							{/if}
+						</button>
+						{#if onGenerateSql}
+							<button
+								type="button"
+								class="shrink-0 rounded-[4px] p-0.5 text-text-muted opacity-0 transition-opacity hover:bg-border focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100"
+								title={m.components_datasourcetree_generate_sql()}
+								aria-label={m.components_datasourcetree_generate_sql_for({ table: table.name })}
+								onclick={(event) =>
+									openMenuAt(
+										event.currentTarget as HTMLElement,
+										targetFor(catalog, engineId, path, table)
+									)}
 							>
+								<MoreHorizontalIcon class="h-3.5 w-3.5" aria-hidden="true" />
+							</button>
 						{/if}
-					</button>
+					</div>
 				{/if}
 			{/each}
 

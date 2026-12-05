@@ -2,11 +2,12 @@
 	import LeftSidebar from './LeftSidebar.svelte';
 	import RightSidebar from './RightSidebar.svelte';
 	import QueryEditor from './QueryEditor.svelte';
-	import type { TableRef } from '$lib/metadata/client';
-	import { m } from '$lib/paraglide/messages';
-	import { browser } from '$app/environment';
-	import PanelResizer from '$lib/ui/PanelResizer.svelte';
-	import { loadWidth } from '$lib/ui/panelWidth';
+	import type { TableRef } from '#lib/metadata/client.js';
+	import { editor } from '#lib/stores/editor.svelte.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { browser } from '$app/env';
+	import PanelResizer from '#lib/ui/PanelResizer.svelte';
+	import { loadWidth } from '#lib/ui/panelWidth.js';
 
 	// Both sidebars can be widened on a large screen (#468).
 	const LEFT = { min: 200, max: 560, initial: 260 };
@@ -25,6 +26,7 @@
 		bind:collapsed={leftCollapsed}
 		bind:activeTab={sidebarTab}
 		onSelectTable={(table) => (selectedTable = table)}
+		onGenerateSql={(kind, target) => editor.generateSql(kind, target)}
 		width={leftWidth}
 	/>
 	{#if !leftCollapsed}
@@ -39,7 +41,12 @@
 	<div
 		class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--radius)] border border-border bg-bg-panel shadow-sm"
 	>
-		<QueryEditor />
+		<QueryEditor
+			onopentable={(table) => {
+				selectedTable = table;
+				rightCollapsed = false;
+			}}
+		/>
 	</div>
 	{#if !rightCollapsed}
 		<PanelResizer

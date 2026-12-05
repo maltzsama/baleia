@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import { getLocale } from '$lib/paraglide/runtime';
+	import { m } from '#lib/paraglide/messages.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { alignSeries, seriesTimeline, type TimeSeries } from './series';
 
 	// A multi-series chart (#820): one line per series on the same axis, a
@@ -11,12 +11,22 @@
 		series,
 		title,
 		yLabel,
-		unit = ''
+		unit = '',
+		timeline = [],
+		yMax,
+		emptyLabel
 	}: {
 		series: TimeSeries[];
 		title: string;
 		yLabel?: string;
-		unit?: string;
+		/** The unit after a value, or a function of it when the unit has a plural. */
+		unit?: string | ((value: number) => string);
+		/** Every instant of the window, so charts of one window share the time axis. */
+		timeline?: string[];
+		/** A fixed top of the value axis (100 for a percentage) instead of the data's. */
+		yMax?: number;
+		/** What an empty chart says; the default is that no snapshot arrived. */
+		emptyLabel?: string;
 	} = $props();
 
 	const HEIGHT = 150;
@@ -36,15 +46,19 @@
 	const lines = $derived(
 		series.map((line, i) => ({ ...line, color: line.color ?? COLORS[i % COLORS.length] }))
 	);
-	const times = $derived(seriesTimeline(series));
+	const times = $derived(seriesTimeline(series, timeline));
 	const values = $derived(alignSeries(series, times));
 	const last = $derived(times.length - 1);
+	// A window can have instants and no value at all (an engine that reports no
+	// memory): it is empty, not a line at zero.
+	const hasValues = $derived(values.some((line) => line.some((value) => value !== null)));
+	const empty = $derived(emptyLabel ?? m.monitoring_chart_no_data());
 
 	const start = $derived(times[0] ?? 0);
 	const end = $derived(times[last] ?? 1);
 	// A whole-number top tick over every series, so the axis reads in units.
 	const top = $derived(
-		Math.max(1, Math.ceil(Math.max(0, ...values.flat().filter((v) => v !== null))))
+		yMax ?? Math.max(1, Math.ceil(Math.max(0, ...values.flat().filter((v) => v !== null))))
 	);
 	const yTicks = $derived(top <= 2 ? [0, top] : [0, Math.round(top / 2), top]);
 
@@ -71,6 +85,13 @@
 		})
 	);
 
+	// A sample with no neighbour has no line to draw: it is a dot.
+	const lone = $derived(
+		values.map((line) =>
+			line.map((value, i) => value !== null && line[i - 1] == null && line[i + 1] == null)
+		)
+	);
+
 	const timeFormat = $derived(
 		new Intl.DateTimeFormat(getLocale(), { hour: '2-digit', minute: '2-digit' })
 	);
@@ -92,7 +113,10 @@
 		});
 	}
 
-	const withUnit = (value: number) => (unit ? `${value} ${unit}` : `${value}`);
+	const withUnit = (value: number) => {
+		const text = typeof unit === 'function' ? unit(value) : unit;
+		return text ? `${value} ${text}` : `${value}`;
+	};
 
 	function readout(index: number): string {
 		return m.monitoring_chart_point({
@@ -104,11 +128,12 @@
 	}
 
 	const summary = $derived.by(() => {
-		const stats = lines.map((line, i) => {
+		const stats = lines.flatMap((line, i) => {
 			const samples = values[i].filter((v): v is number => v !== null);
-			const latest = samples[samples.length - 1] ?? 0;
-			const peak = samples.length ? Math.max(...samples) : 0;
-			return m.monitoring_chart_series_stats({ label: line.label, latest, peak });
+			if (samples.length === 0) return [];
+			const latest = samples[samples.length - 1];
+			const peak = Math.max(...samples);
+			return [m.monitoring_chart_series_stats({ label: line.label, latest, peak })];
 		});
 		return `${m.monitoring_chart_from_to({
 			from: fullFormat.format(start),
@@ -187,7 +212,7 @@
 		</ul>
 	{/if}
 
-	{#if times.length > 0}
+	{#if times.length > 0 && hasValues}
 		<div class="relative mt-2" bind:clientWidth={width}>
 			<!-- A slider over the points: arrows walk them and the value text
 			     reads each one out; the summary and the table say the same in text. -->
@@ -211,9 +236,9 @@
 				onblur={() => (active = null)}
 			>
 				{#if yLabel}
-					<text x={PAD.left} y={PAD.top - 8} stroke="none" class="fill-text-muted text-[10px]"
-						>{yLabel}</text
-					>
+					<text x={PAD.left} y={PAD.top - 8} stroke="none" class="fill-text-muted text-[10px]">
+						{yLabel}
+					</text>
 				{/if}
 				{#each yTicks as tick (tick)}
 					<line
@@ -230,8 +255,10 @@
 						text-anchor="end"
 						dominant-baseline="middle"
 						stroke="none"
-						class="fill-text-muted text-[10px]">{tick}</text
+						class="fill-text-muted text-[10px]"
 					>
+						{tick}
+					</text>
 				{/each}
 				{#each xTicks as tick, i (i)}
 					<text
@@ -239,8 +266,10 @@
 						y={HEIGHT - 6}
 						text-anchor={i === 0 ? 'start' : i === xTicks.length - 1 ? 'end' : 'middle'}
 						stroke="none"
-						class="fill-text-muted text-[10px]">{timeFormat.format(tick.time)}</text
+						class="fill-text-muted text-[10px]"
 					>
+						{timeFormat.format(tick.time)}
+					</text>
 				{/each}
 				{#each paths as path, i (lines[i].key)}
 					<path
@@ -251,14 +280,14 @@
 						stroke-linejoin="round"
 					/>
 				{/each}
-				{#if times.length === 1}
-					<!-- One sample has no line to draw: show it as a dot. -->
-					{#each values as line, i (lines[i].key)}
-						{#if line[0] !== null}
-							<circle cx={x(times[0])} cy={y(line[0])} r="3" fill={lines[i].color} />
+				<!-- One sample between gaps has no line to draw: show it as a dot. -->
+				{#each values as line, i (lines[i].key)}
+					{#each line as value, j (times[j])}
+						{#if value !== null && lone[i][j]}
+							<circle cx={x(times[j])} cy={y(value)} r="3" fill={lines[i].color} />
 						{/if}
 					{/each}
-				{/if}
+				{/each}
 				{#if tip}
 					<line
 						x1={tip.x}
@@ -317,9 +346,9 @@
 				class="block"
 			>
 				{#if yLabel}
-					<text x={PAD.left} y={PAD.top - 8} stroke="none" class="fill-text-muted text-[10px]"
-						>{yLabel}</text
-					>
+					<text x={PAD.left} y={PAD.top - 8} stroke="none" class="fill-text-muted text-[10px]">
+						{yLabel}
+					</text>
 				{/if}
 				{#each yTicks as tick (tick)}
 					<line
@@ -336,8 +365,10 @@
 						text-anchor="end"
 						dominant-baseline="middle"
 						stroke="none"
-						class="fill-text-muted text-[10px]">{tick}</text
+						class="fill-text-muted text-[10px]"
 					>
+						{tick}
+					</text>
 				{/each}
 				<text
 					x={PAD.left + plotW / 2}
@@ -345,14 +376,16 @@
 					text-anchor="middle"
 					dominant-baseline="middle"
 					stroke="none"
-					class="fill-text-muted text-[11px]">{m.monitoring_chart_no_data()}</text
+					class="fill-text-muted text-[11px]"
 				>
+					{empty}
+				</text>
 			</svg>
 		</div>
-		<p id={summaryId} class="sr-only">{m.monitoring_chart_no_data()}</p>
+		<p id={summaryId} class="sr-only">{empty}</p>
 	{/if}
 
-	{#if tableOpen && times.length > 0}
+	{#if tableOpen && times.length > 0 && hasValues}
 		<div id={tableId} class="mt-2 max-h-48 overflow-y-auto">
 			<table class="w-full text-left text-[11px]">
 				<caption class="sr-only">{title}</caption>

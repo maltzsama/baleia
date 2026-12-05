@@ -1,10 +1,11 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { can } from '#lib/authz/can.js';
 	import { resolve } from '$app/paths';
-	import ActivityPanel from '$lib/audit/ActivityPanel.svelte';
+	import ActivityPanel from '#lib/audit/ActivityPanel.svelte';
 	import {
 		createCatalog,
 		deleteConnection,
@@ -18,27 +19,30 @@
 		type BindingSupport,
 		type Catalog,
 		type CatalogConnection,
-		type CatalogConnectionImpact,
 		type Engine,
 		type TestResult
-	} from '$lib/connections/api';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ProviderForm from '$lib/connections/ProviderForm.svelte';
+	} from '#lib/connections/api.js';
+	import ConnectionTestResult from '#lib/connections/ConnectionTestResult.svelte';
+	import EditConnectionDialog from '#lib/connections/EditConnectionDialog.svelte';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { connectionDeleteImpact } from '#lib/connections/deleteImpact.js';
+	import ProviderForm from '#lib/connections/ProviderForm.svelte';
 	import {
 		catalogDefaults,
 		catalogOutputs,
 		catalogOutputsValid,
 		catalogValuesMissing,
 		type ConnectionProvider
-	} from '$lib/connections/providers';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import EngineBadge from '$lib/ui/patterns/EngineBadge.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	} from '#lib/connections/providers.js';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import EngineBadge from '#lib/ui/patterns/EngineBadge.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	let { connectionId }: { connectionId: string } = $props();
 	let active = true;
@@ -53,6 +57,10 @@
 	let testResult = $state<TestResult | null>(null);
 	let testError = $state('');
 	let testing = $state(false);
+	/** Advances on each save; a stored-test answer from the earlier configuration is dropped. */
+	let configVersion = 0;
+
+	let editOpen = $state(false);
 
 	let catalogOpen = $state(false);
 	let catalogName = $state('');
@@ -67,9 +75,19 @@
 	const catalogSchema = $derived(provider?.catalog_schema ?? []);
 
 	let deleteOpen = $state(false);
+	// A connection that backs an engine cannot be deleted until the engine is (#1231).
+	let deleteBlocked = $state(false);
+	let deleteEngine = $state<{ id: string; name: string } | null>(null);
+	/** The latest impact read; the answer to an older one is dropped. */
+	let deleteLoad = 0;
 
 	const engine = $derived(engines.find((item) => item.connection_id === connectionId));
 	const readOnly = $derived(conn?.credentials_read_only ?? false);
+	/** What the edit dialog reads to tell whether a federated engine can bind this type. */
+	const editSupport = $derived.by(() => {
+		const federated = engines.find((item) => item.class === 'federated');
+		return federated && conn && support ? { [federated.id]: { [conn.type]: support } } : {};
+	});
 
 	async function load() {
 		const id = connectionId;
@@ -100,18 +118,32 @@
 
 	async function runTest() {
 		if (!connectionId) return;
+		const version = configVersion;
 		testing = true;
 		testError = '';
 		testResult = null;
 		try {
-			testResult = await testStored(connectionId);
+			const result = await testStored(connectionId);
+			if (version !== configVersion) return;
+			testResult = result;
 			testOpen = true;
 		} catch (e) {
+			if (version !== configVersion) return;
 			testError = apiErrorMessage(e);
 			testOpen = true;
 		} finally {
-			testing = false;
+			if (version === configVersion) testing = false;
 		}
+	}
+
+	async function openEdit() {
+		catalogError = '';
+		await ensureProviders();
+		if (providers.length === 0) {
+			toasts.error(catalogError);
+			return;
+		}
+		editOpen = true;
 	}
 
 	/**
@@ -170,22 +202,7 @@
 
 	async function confirmDelete() {
 		await deleteConnection(connectionId);
-		if (active) void goto(resolve('/connections'));
-	}
-
-	function consequences(impact: CatalogConnectionImpact): string[] {
-		return [
-			impact.engine
-				? m.connections_detail_deletes_the_engine_and_its_catalogs({ name: impact.engine.name })
-				: m.connections_detail_no_engine_backs_this_connection(),
-			m.connections_detail_catalog_s_and_binding_s_depend({
-				catalogs: impact.catalogs,
-				bindings: impact.bindings
-			}),
-			m.connections_detail_execution_s_are_running_now({
-				running_executions: impact.running_executions
-			})
-		];
+		if (active) void goto(resolve('connections'));
 	}
 
 	/**
@@ -193,7 +210,15 @@
 	 * it (#1164).
 	 */
 	async function loadDeleteConsequences(): Promise<string[]> {
-		return consequences(await getConnectionImpact(connectionId));
+		const token = ++deleteLoad;
+		deleteBlocked = false;
+		deleteEngine = null;
+		const result = connectionDeleteImpact(await getConnectionImpact(connectionId));
+		if (token === deleteLoad) {
+			deleteBlocked = result.blocked;
+			deleteEngine = result.engine;
+		}
+		return result.items;
 	}
 
 	onMount(() => {
@@ -219,8 +244,9 @@
 				<div class="flex items-center gap-2">
 					<h1 class="text-xl font-semibold tracking-[-0.3px]">{conn.name}</h1>
 					<Badge tone="neutral">{conn.type}</Badge>
-					{#if readOnly}<Badge tone="warning">{m.connections_detail_read_only_credentials()}</Badge
-						>{/if}
+					{#if readOnly}<Badge tone="warning">
+							{m.connections_detail_read_only_credentials()}
+						</Badge>{/if}
 				</div>
 				<p class="mt-1 text-[12px] text-slate-600 dark:text-slate-300">
 					{m.connections_detail_created()}
@@ -228,12 +254,19 @@
 				</p>
 			</div>
 			<div class="flex flex-wrap gap-2">
-				<Button loading={testing} disabled={testing} onclick={runTest}
-					>{m.connections_detail_test()}</Button
-				>
-				<Button variant="danger" onclick={() => (deleteOpen = true)}
-					>{m.connections_detail_delete()}</Button
-				>
+				{#if can(conn, 'test')}
+					<Button loading={testing} disabled={testing} onclick={runTest}>
+						{m.connections_detail_test()}
+					</Button>
+				{/if}
+				{#if can(conn, 'update')}
+					<Button onclick={openEdit}>{m.connections_edit()}</Button>
+				{/if}
+				{#if can(conn, 'delete')}
+					<Button variant="danger" onclick={() => (deleteOpen = true)}>
+						{m.connections_detail_delete()}
+					</Button>
+				{/if}
 			</div>
 		</div>
 
@@ -272,7 +305,7 @@
 				</div>
 				<div class="mt-4 flex items-center justify-between">
 					<p class="text-[11px] font-semibold">{m.connections_detail_catalog_source()}</p>
-					{#if support && support.connectors.length > 0}
+					{#if support && support.connectors.length > 0 && can(conn, 'create_catalog')}
 						<Button size="sm" onclick={openCatalog}>{m.connections_detail_add_catalog()}</Button>
 					{/if}
 				</div>
@@ -287,7 +320,7 @@
 								<button
 									type="button"
 									class="text-primary hover:underline"
-									onclick={() => goto(resolve(`/catalogs/${catalog.id}`))}
+									onclick={() => goto(resolve(`catalogs/${catalog.id}`))}
 								>
 									{catalog.name}
 								</button>
@@ -313,34 +346,27 @@
 	{#if testError}
 		<p class="text-[12px] text-danger" role="alert">{testError}</p>
 	{:else if testResult}
-		<div class="flex flex-col gap-2 text-[12px]">
-			<p class="font-semibold">
-				{testResult.success ? m.connections_all_checks_passed() : m.connections_checks_failed()}
-				<span class="ml-1 font-normal text-slate-600 dark:text-slate-300"
-					>{m.common_milliseconds({ value: testResult.latency_ms })}</span
-				>
-			</p>
-			{#if testResult.error_message}<p class="text-danger">{testResult.error_message}</p>{/if}
-			<ul class="flex flex-col gap-1">
-				{#each testResult.checks ?? [] as check (check.name)}
-					<li class="flex items-start gap-2">
-						<Badge tone={check.skipped ? 'neutral' : check.ok ? 'success' : 'danger'}>
-							{check.skipped
-								? m.statusbadge_skipped()
-								: check.ok
-									? 'OK'
-									: m.connections_detail_failed()}
-						</Badge>
-						<span class="font-mono">{check.name}</span>
-						<span class="text-slate-600 dark:text-slate-300"
-							>{check.detail ?? check.error_code ?? ''}</span
-						>
-					</li>
-				{/each}
-			</ul>
-		</div>
+		<ConnectionTestResult result={testResult} />
 	{/if}
 </Modal>
+
+{#if conn}
+	<EditConnectionDialog
+		bind:open={editOpen}
+		connection={conn}
+		{providers}
+		{engines}
+		support={editSupport}
+		onsaved={(updated) => {
+			configVersion += 1;
+			testing = false;
+			testResult = null;
+			testOpen = false;
+			conn = updated;
+			toasts.success(m.connections_connection_saved());
+		}}
+	/>
+{/if}
 
 <Modal bind:open={catalogOpen} title={m.common_add_catalog()}>
 	<div class="flex flex-col gap-3 text-[12px]">
@@ -357,9 +383,9 @@
 	</div>
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
-			<Button onclick={() => (catalogOpen = false)} disabled={catalogSaving}
-				>{m.common_cancel()}</Button
-			>
+			<Button onclick={() => (catalogOpen = false)} disabled={catalogSaving}>
+				{m.common_cancel()}
+			</Button>
 			<Button
 				variant="primary"
 				loading={catalogSaving}
@@ -379,5 +405,17 @@
 	confirmLabel={m.connections_detail_delete_connection()}
 	typeToConfirm
 	loadConsequences={loadDeleteConsequences}
+	blocked={deleteBlocked}
 	onconfirm={confirmDelete}
-/>
+>
+	{#snippet details()}
+		{#if deleteEngine}
+			<a
+				class="font-semibold text-primary hover:underline"
+				href={resolve(`engines/${deleteEngine.id}`)}
+			>
+				{m.connections_open_engine({ name: deleteEngine.name })}
+			</a>
+		{/if}
+	{/snippet}
+</ConfirmDialog>

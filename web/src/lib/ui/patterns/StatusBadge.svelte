@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import Badge from '../Badge.svelte';
 
 	type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
@@ -11,6 +11,7 @@
 		| 'metadataSync'
 		| 'reconcile'
 		| 'retriever'
+		| 'retrieverRefresh'
 		| 'maintenance'
 		| 'agent'
 		| 'engine';
@@ -246,6 +247,34 @@
 				tone: 'danger',
 				get label() {
 					return m.statusbadge_error();
+				}
+			}
+		},
+		// How a retriever's last refresh went; its schedule is `retriever`.
+		retrieverRefresh: {
+			running: {
+				tone: 'info',
+				get label() {
+					return m.statusbadge_running();
+				},
+				spinning: true
+			},
+			finished: {
+				tone: 'success',
+				get label() {
+					return m.statusbadge_finished();
+				}
+			},
+			failed: {
+				tone: 'danger',
+				get label() {
+					return m.statusbadge_failed();
+				}
+			},
+			unknown: {
+				tone: 'neutral',
+				get label() {
+					return m.statusbadge_unknown();
 				}
 			}
 		},

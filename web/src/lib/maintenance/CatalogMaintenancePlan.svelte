@@ -1,15 +1,15 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
+	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { resolve } from '$app/paths';
-	import { m } from '$lib/paraglide/messages';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import StatusBadge from '#lib/ui/patterns/StatusBadge.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
 	import {
 		analyzeCatalogTableHealth,
 		maintenanceTableQuery,
@@ -103,9 +103,9 @@
 			title={m.maintenance_no_parameters()}
 			description={m.maintenance_no_parameters_hint()}
 		>
-			<a class="text-[12px] font-semibold text-primary" href={resolve('/data')}
-				>{m.maintenance_go_to_data()}</a
-			>
+			<a class="text-[12px] font-semibold text-primary" href={resolve('data')}>
+				{m.maintenance_go_to_data()}
+			</a>
 		</EmptyState>
 	{:else}
 		<div class="overflow-x-auto rounded-lg border border-border">
@@ -121,19 +121,22 @@
 				<tbody>
 					{#each items as item (`${item.namespace}.${item.table_name}`)}
 						{@const next = item.plan.plan.find((step) => step.would_run)}
-						{@const configureHref = `${resolve('/maintenance')}?${maintenanceTableQuery(catalogId, item.namespace, item.table_name)}`}
+						{@const configureHref = `${resolve('maintenance')}?${maintenanceTableQuery(catalogId, item.namespace, item.table_name)}`}
 						<tr class="border-t border-border align-top">
 							<td class="px-3 py-1.5 font-mono">
 								{#if onconfigure}
 									<button
 										type="button"
 										class="text-primary hover:underline"
-										onclick={() => onconfigure(item)}>{item.namespace}.{item.table_name}</button
+										onclick={() => onconfigure(item)}
 									>
+										{item.namespace}.{item.table_name}
+									</button>
 								{:else}
-									<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- configureHref is resolve('/maintenance') plus the query -->
-									<a class="text-primary" href={configureHref}>{item.namespace}.{item.table_name}</a
-									>
+									<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- configureHref is resolve('maintenance') plus the query -->
+									<a class="text-primary" href={configureHref}>
+										{item.namespace}.{item.table_name}
+									</a>
 								{/if}
 							</td>
 							<td class="px-3 py-1.5"><Badge tone="neutral">{modeLabel(item.mode)}</Badge></td>

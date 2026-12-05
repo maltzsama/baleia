@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
-	import { m } from '$lib/paraglide/messages';
-	import { apiErrorMessage } from '$lib/api/client';
+	import { untrack, type Snippet } from 'svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { apiErrorMessage } from '#lib/api/client.js';
 	import Button from '../Button.svelte';
 	import ErrorState from '../ErrorState.svelte';
 	import Input from '../Input.svelte';
@@ -17,6 +17,9 @@
 		confirmLabel = m.confirmdialog_confirm(),
 		typeToConfirm = false,
 		danger = true,
+		titleNamesResource = false,
+		details,
+		size = 'md',
 		onconfirm
 	}: {
 		open?: boolean;
@@ -33,6 +36,12 @@
 		confirmLabel?: string;
 		typeToConfirm?: boolean;
 		danger?: boolean;
+		/** The title already says which resource this is, so the dialog does not repeat it. */
+		titleNamesResource?: boolean;
+		/** Extra content under the consequences, such as a link to what blocks the action. */
+		details?: Snippet;
+		/** Wider for content such as a list of changes. */
+		size?: 'md' | 'lg' | 'xl';
 		onconfirm: () => Promise<void>;
 	} = $props();
 
@@ -53,6 +62,11 @@
 	const awaitingConsequences = $derived(
 		!!loadConsequences && (loadingConsequences || fresh === null || !!consequencesError)
 	);
+	// The dialog always says what it affects (#1222). The typed-confirmation label
+	// says it in visible text, and so does a title the caller marks as naming the
+	// resource, so the line below is left out there instead of repeating it. A
+	// title is never guessed at: "Delete table" does not name a table called "table".
+	const namesResource = $derived(!!resourceName.trim() && !typeToConfirm && !titleNamesResource);
 	const canConfirm = $derived(
 		!blocked && (!typeToConfirm || typed === resourceName) && !awaitingConsequences
 	);
@@ -77,6 +91,12 @@
 	// be stale by the time someone decides to delete (#1164). The loader is
 	// read untracked so a caller re-rendering does not refetch in a loop.
 	$effect(() => {
+		// Typed text and an error belong to one open: neither may reach the next
+		// one, which can be for another resource (#1222).
+		untrack(() => {
+			typed = '';
+			error = '';
+		});
 		if (!open) {
 			untrack(() => {
 				loadGeneration++;
@@ -106,8 +126,14 @@
 	}
 </script>
 
-<Modal bind:open {title}>
+<Modal bind:open {title} {size}>
 	<div class="flex flex-col gap-3 text-[13px]">
+		{#if namesResource}
+			<p class="break-words">
+				<span class="text-text-muted">{m.confirmdialog_affects()}</span>
+				<strong class="font-semibold">{resourceName}</strong>
+			</p>
+		{/if}
 		{#if loadingConsequences}
 			<p role="status" class="text-text-muted">{m.confirmdialog_loading_consequences()}</p>
 		{:else if consequencesError}
@@ -124,6 +150,9 @@
 					<li>{item}</li>
 				{/each}
 			</ul>
+		{/if}
+		{#if details}
+			{@render details()}
 		{/if}
 		{#if typeToConfirm}
 			<Input label={m.confirmdialog_type_to_confirm({ resourceName })} bind:value={typed} />

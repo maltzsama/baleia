@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
-import { encodeShare, type ExploreQuery } from '$lib/semantic/explore';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+import { encodeShare, type ExploreQuery } from '#lib/semantic/explore.js';
 import { http, server } from '../../../test/server';
 import {
 	makeCatalogBinding,
@@ -103,6 +103,54 @@ describe('explore page', () => {
 		expect(q).toBe(encodeShare({ model: 'orders', dimensions: ['status'], metrics: ['revenue'] }));
 		await waitFor(() => expect(bodies.length).toBeGreaterThan(1));
 		expect(JSON.stringify(bodies)).not.toMatch(/"sql"/);
+	});
+
+	it('opens a link made before values were entered one by one, sending them unchanged', async () => {
+		const bodies: ExploreQuery[] = [];
+		useBackend((body) => {
+			bodies.push(body.query);
+			return ok('SELECT 1');
+		});
+		const query: ExploreQuery = {
+			model: 'orders',
+			dimensions: ['status'],
+			filters: [
+				{ field: 'status', op: 'in', values: ['paid', 'Doe, Jane'] },
+				{ field: 'id', op: '>', values: [10] }
+			]
+		};
+		nav.url = new URL(`http://localhost/explore?q=${encodeShare(query)}`);
+
+		render(ExplorePage);
+
+		// Each value is a chip: the comma stays inside "Doe, Jane".
+		const chips = await screen.findByRole('list', { name: 'Chosen values' });
+		expect(chips.textContent).toContain('paid');
+		expect(chips.textContent).toContain('Doe, Jane');
+		await waitFor(() => expect(bodies.length).toBeGreaterThan(0));
+		expect(bodies[0].filters).toEqual(query.filters);
+	});
+
+	it('keeps a typed value with a comma as one value in the query and the link', async () => {
+		const bodies: ExploreQuery[] = [];
+		useBackend((body) => {
+			bodies.push(body.query);
+			return ok('SELECT 1');
+		});
+		nav.url = new URL(
+			`http://localhost/explore?q=${encodeShare({ model: 'orders', dimensions: ['status'] })}`
+		);
+
+		render(ExplorePage);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Add filter' }));
+		await fireEvent.change(await screen.findByLabelText('Field'), { target: { value: 'status' } });
+		await fireEvent.change(screen.getByLabelText('Operator'), { target: { value: 'in' } });
+		await fireEvent.input(screen.getByLabelText('Value'), { target: { value: 'Doe, Jane' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Add value' }));
+
+		await waitFor(() =>
+			expect(bodies.at(-1)?.filters).toEqual([{ field: 'status', op: 'in', values: ['Doe, Jane'] }])
+		);
 	});
 
 	it('highlights the field a compiler error names', async () => {
@@ -224,6 +272,67 @@ describe('explore page', () => {
 		expect(alert.textContent).not.toContain('Access Denied');
 		await fireEvent.click(screen.getByRole('button', { name: 'Details' }));
 		expect(alert.textContent).toContain('Access Denied: Cannot select from table orders');
+	});
+
+	// #1225: a queued run is not an ended run. Polling goes on until it finishes,
+	// fails or is cancelled.
+	describe('a run that starts queued', () => {
+		const EXEC = '00000000-0000-0000-0000-0000000000e8';
+		const execution = (status: string) => ({
+			id: EXEC,
+			workspace_id: WS,
+			status,
+			sql: 'SELECT 1',
+			read_only: true
+		});
+
+		async function runQueued(statuses: string[]) {
+			useBackend(() => ok('SELECT 1'));
+			let reads = 0;
+			server.use(
+				http.post('/workspaces/{id}/executions', ({ response }) =>
+					response(202).json(execution('queued') as never)
+				),
+				http.get('/workspaces/{id}/executions/{execution_id}', ({ response }) => {
+					const status = statuses[Math.min(reads++, statuses.length - 1)];
+					return response(200).json(execution(status) as never);
+				}),
+				http.get('/workspaces/{id}/executions/{execution_id}/statements', ({ response }) =>
+					response(200).json([
+						{
+							id: '00000000-0000-0000-0000-0000000000f8',
+							execution_id: EXEC,
+							position: 1,
+							sql: 'SELECT 1',
+							status: 'failed',
+							error_code: 'permission_denied'
+						}
+					])
+				)
+			);
+			nav.url = new URL(
+				`http://localhost/explore?q=${encodeShare({ model: 'orders', metrics: ['revenue'] })}`
+			);
+			render(ExplorePage);
+			const run = await screen.findByRole('button', { name: 'Run' });
+			await waitFor(() => expect((run as HTMLButtonElement).disabled).toBe(false));
+			await fireEvent.click(run);
+			return () => reads;
+		}
+
+		it('keeps polling through queued and running until it finishes', async () => {
+			const reads = await runQueued(['queued', 'running', 'finished']);
+
+			await waitFor(() => expect(reads()).toBe(3), { timeout: 8000 });
+			expect(screen.queryByText('The query did not complete')).toBeNull();
+		}, 12000);
+
+		it('reports a failure that happens while queued', async () => {
+			await runQueued(['queued', 'failed']);
+
+			expect(await screen.findByRole('alert', {}, { timeout: 5000 })).toBeTruthy();
+			expect(screen.getByText('The query did not complete')).toBeTruthy();
+		}, 10000);
 	});
 
 	it('explains a link to a model the user cannot see', async () => {

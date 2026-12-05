@@ -4,7 +4,7 @@
 	import { EditorView } from '@codemirror/view';
 	import { Compartment, EditorState } from '@codemirror/state';
 	import { sql } from '@maltzsama/lang-sql';
-	import { codemirrorDialect } from '$lib/engines/client';
+	import { codemirrorDialect } from '#lib/engines/client.js';
 	import CopyButton from './CopyButton.svelte';
 	import { accessibleHighlight } from './codeHighlight';
 

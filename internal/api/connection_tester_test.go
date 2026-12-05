@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/maltzsama/baleia/internal/authz"
 	bindtrino "github.com/maltzsama/baleia/internal/bindings/trino"
+	"github.com/maltzsama/baleia/internal/catalogs"
 	"github.com/maltzsama/baleia/internal/catalogs/topology"
 	"github.com/maltzsama/baleia/internal/config"
 	"github.com/maltzsama/baleia/internal/connections"
@@ -533,5 +535,138 @@ func TestFirstCatalogConfig(t *testing.T) {
 	q.cat.Enabled = false
 	if got, err := h.firstCatalogConfig(context.Background(), kafkaP, q.conn.ID); err != nil || got != nil {
 		t.Fatalf("no enabled catalog: %v, %v; want nil", got, err)
+	}
+}
+
+// recordingREST is an Iceberg REST server that remembers the Authorization
+// header of every request it gets.
+type recordingREST struct {
+	*httptest.Server
+	mu   sync.Mutex
+	auth []string
+}
+
+func newRecordingREST(t *testing.T) *recordingREST {
+	t.Helper()
+	r := &recordingREST{}
+	r.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		r.mu.Lock()
+		r.auth = append(r.auth, req.Header.Get("Authorization"))
+		r.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"defaults":{},"overrides":{}}`))
+	}))
+	t.Cleanup(r.Close)
+	return r
+}
+
+func (r *recordingREST) seen() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.auth...)
+}
+
+// changesHandlers serves one stored Iceberg REST connection at url, whose
+// token is "stored-t0k3n".
+func changesHandlers(t *testing.T, url, create string) (*API, *updateConnQuerier) {
+	t.Helper()
+	kr := testKeyring(t)
+	reg, d := loopbackRegistry(t)
+	c := testConnection(t, false, ownerUUID(t, testUserID))
+	c.Type = "iceberg"
+	c.Url = ""
+	c.Config = []byte(`{"url":"` + url + `"}`)
+	enc, err := kr.Seal([]byte(`{"token":"stored-t0k3n"}`), catalogs.CredentialsAAD(c.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.CredentialsEnc = &enc
+	q := &updateConnQuerier{conn: c}
+	return testAPI(handlerFields{queries: q, tx: directTx{q: q}, keyring: kr, connections: reg, kinds: testKinds(t, d), settings: SettingsFromConfig(&config.Config{ConnectionsCreate: create})}), q
+}
+
+func runChanges(t *testing.T, h *API, role string, body UpdateCatalogConnectionRequest) *httptest.ResponseRecorder {
+	t.Helper()
+	resp, err := h.TestCatalogConnectionChanges(ctxAs(ownerID, role), TestCatalogConnectionChangesRequestObject{Id: [16]byte{0x01}, Body: &body})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	if err := resp.VisitTestCatalogConnectionChangesResponse(rec); err != nil {
+		t.Fatal(err)
+	}
+	return rec
+}
+
+// TestTestCatalogConnectionChanges: a draft is tested with the stored secret
+// where that is safe, never sends it to a destination the draft moved to,
+// returns no secret and persists nothing (#1259).
+func TestTestCatalogConnectionChanges(t *testing.T) {
+	t.Parallel()
+	stored, moved := newRecordingREST(t), newRecordingREST(t)
+	h, q := changesHandlers(t, stored.URL+"/catalog", "")
+	name := "renamed"
+
+	// A change that keeps the destination is tested with the stored token.
+	rec := runChanges(t, h, authz.RoleAdmin, UpdateCatalogConnectionRequest{Name: &name})
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"success":true`) {
+		t.Fatalf("kept destination = %d %s", rec.Code, rec.Body)
+	}
+	if got := stored.seen(); len(got) == 0 || got[0] != "Bearer stored-t0k3n" {
+		t.Fatalf("stored server saw %v, want the stored token", got)
+	}
+
+	// A new destination without the credential is refused before any dial.
+	body := UpdateCatalogConnectionRequest{Config: strMap("url", moved.URL+"/catalog")}
+	rec = runChanges(t, h, authz.RoleAdmin, body)
+	var refused struct {
+		Fields []FieldError `json:"fields"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &refused); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusUnprocessableEntity || len(refused.Fields) != 1 || refused.Fields[0].Field != "token" || refused.Fields[0].Code != FieldCodeRequired {
+		t.Fatalf("moved without a token = %d %s, want 422 with token required", rec.Code, rec.Body)
+	}
+	if got := moved.seen(); len(got) != 0 {
+		t.Fatalf("the new destination was dialed: %v", got)
+	}
+
+	// With the credential entered again, only that credential reaches it.
+	body.Credentials = anyMap("token", "typed-again")
+	rec = runChanges(t, h, authz.RoleAdmin, body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("moved with a token = %d %s", rec.Code, rec.Body)
+	}
+	for _, a := range moved.seen() {
+		if a != "Bearer typed-again" {
+			t.Fatalf("new destination saw %q, want only the typed token", a)
+		}
+	}
+	if len(moved.seen()) == 0 {
+		t.Fatal("the new destination was not tested")
+	}
+	for _, secret := range []string{"stored-t0k3n", "typed-again"} {
+		if strings.Contains(rec.Body.String(), secret) {
+			t.Fatalf("the response carries a secret: %s", rec.Body)
+		}
+	}
+	if len(q.updates) != 0 {
+		t.Fatalf("a test saved %d updates", len(q.updates))
+	}
+}
+
+// TestTestCatalogConnectionChanges_Gate: only who may manage connections
+// tests changes, and the answer for one that does not exist is the same.
+func TestTestCatalogConnectionChanges_Gate(t *testing.T) {
+	t.Parallel()
+	srv := newRecordingREST(t)
+	h, _ := changesHandlers(t, srv.URL+"/catalog", "admins")
+	name := "x"
+	if rec := runChanges(t, h, "member", UpdateCatalogConnectionRequest{Name: &name}); rec.Code != http.StatusForbidden {
+		t.Fatalf("member = %d %s, want 403", rec.Code, rec.Body)
+	}
+	if got := srv.seen(); len(got) != 0 {
+		t.Fatalf("a refused test dialed: %v", got)
 	}
 }

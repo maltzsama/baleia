@@ -12,7 +12,7 @@ import {
 	overwriteGetLocale,
 	setLocale as runtimeSetLocale,
 	type Locale
-} from '$lib/paraglide/runtime';
+} from '#lib/paraglide/runtime.js';
 
 export const SUPPORTED_LOCALES = ['en', 'pt-BR'] as const;
 

@@ -57,11 +57,11 @@ func newTurnFixture(t *testing.T) (*assistant.Service, db.UUID, db.UUID) {
 	return svc, userID, workspaceID
 }
 
-func waitIdle(t *testing.T, svc *assistant.Service, userID, id db.UUID) {
+func waitIdle(ctx context.Context, t *testing.T, svc *assistant.Service, userID, id db.UUID) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		conv, err := svc.GetConversation(context.Background(), userID, id)
+		conv, err := svc.GetConversation(ctx, userID, id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -90,14 +90,14 @@ func TestTurnToolCallsGoThroughTheCaller(t *testing.T) {
 	tools := &fakeTools{result: map[string]any{"rows": []any{1, 2}, "row_count": 2}}
 	runner := assistant.NewRunner(slog.New(slog.DiscardHandler), svc, provider, tools)
 
-	seq, err := runner.Start(context.Background(), userID, conv.ID, "how many?")
+	seq, err := runner.Start(context.Background(), userID, conv.ID, "how many?", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if seq != 1 {
 		t.Fatalf("user seq = %d, want 1", seq)
 	}
-	waitIdle(t, svc, userID, conv.ID)
+	waitIdle(context.Background(), t, svc, userID, conv.ID)
 
 	if len(tools.calls) != 1 || tools.calls[0] != "run_query" {
 		t.Fatalf("tool calls = %v", tools.calls)
@@ -165,10 +165,10 @@ func TestTurnBudgetStopsBeforeTheProvider(t *testing.T) {
 	}
 	provider := &llm.Fake{Responses: []llm.Response{{Text: "should not run"}}}
 	runner := assistant.NewRunner(slog.New(slog.DiscardHandler), svc, provider, &fakeTools{})
-	if _, err := runner.Start(context.Background(), userID, conv.ID, "hello"); err != nil {
+	if _, err := runner.Start(context.Background(), userID, conv.ID, "hello", nil); err != nil {
 		t.Fatal(err)
 	}
-	waitIdle(t, svc, userID, conv.ID)
+	waitIdle(context.Background(), t, svc, userID, conv.ID)
 	if len(provider.Requests) != 0 {
 		t.Fatalf("provider was called %d times, want 0", len(provider.Requests))
 	}
@@ -301,7 +301,7 @@ func TestCancelStopsTheTurnDurably(t *testing.T) {
 	}
 	provider := &blockingProvider{started: make(chan struct{}, 1)}
 	runner := assistant.NewRunner(slog.New(slog.DiscardHandler), svc, provider, &fakeTools{})
-	if _, err := runner.Start(context.Background(), userID, conv.ID, "hello"); err != nil {
+	if _, err := runner.Start(context.Background(), userID, conv.ID, "hello", nil); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -325,7 +325,7 @@ func TestCancelIsIdempotent(t *testing.T) {
 	}
 	provider := &blockingProvider{started: make(chan struct{}, 1)}
 	runner := assistant.NewRunner(slog.New(slog.DiscardHandler), svc, provider, &fakeTools{})
-	if _, err := runner.Start(context.Background(), userID, conv.ID, "hello"); err != nil {
+	if _, err := runner.Start(context.Background(), userID, conv.ID, "hello", nil); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -351,7 +351,7 @@ func TestLateCancelAfterCompletionIsNoop(t *testing.T) {
 	}
 	provider := &gatedProvider{started: make(chan struct{}), release: make(chan struct{})}
 	runner := assistant.NewRunner(slog.New(slog.DiscardHandler), svc, provider, &fakeTools{})
-	if _, err := runner.Start(context.Background(), userID, conv.ID, "hello"); err != nil {
+	if _, err := runner.Start(context.Background(), userID, conv.ID, "hello", nil); err != nil {
 		t.Fatal(err)
 	}
 	<-provider.started

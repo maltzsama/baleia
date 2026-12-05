@@ -1,18 +1,19 @@
 <script lang="ts">
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import CircleExclamationPointIcon from '@lucide/svelte/icons/circle-exclamation-point';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
 	import TableDetail from './TableDetail.svelte';
-	import FunctionsPanel from '$lib/workbench/FunctionsPanel.svelte';
-	import type { DialectFunction } from '$lib/engines/client';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
+	import FunctionsPanel from '#lib/workbench/FunctionsPanel.svelte';
+	import type { DialectFunction } from '#lib/engines/client.js';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import LineageGraph from './LineageGraph.svelte';
-	import AssistantPanel from '$lib/assistant/Panel.svelte';
-	import { assistantStore } from '$lib/assistant/store.svelte';
-	import { editor } from '$lib/stores/editor.svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import type { TableRef } from '$lib/metadata/client';
+	import AssistantPanel from '#lib/assistant/Panel.svelte';
+	import { assistantStore } from '#lib/assistant/store.svelte.js';
+	import { assistantUi } from '#lib/assistant/ui.svelte.js';
+	import { editor } from '#lib/stores/editor.svelte.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import type { TableRef } from '#lib/metadata/client.js';
 
 	let {
 		collapsed = $bindable(true),
@@ -64,6 +65,17 @@
 		selectedTable = table;
 	}
 
+	// The header button asks for the assistant tab (#1271).
+	let seenFocusRequest = assistantUi.focusRequest;
+	$effect(() => {
+		const request = assistantUi.focusRequest;
+		if (request === seenFocusRequest) return;
+		seenFocusRequest = request;
+		if (!assistantStore.enabled) return;
+		collapsed = false;
+		tab = 'assistant';
+	});
+
 	onMount(() => {
 		void assistantStore.loadStatus();
 		const isTextTarget = (target: EventTarget | null) => {
@@ -74,8 +86,7 @@
 			if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'i') {
 				if (isTextTarget(event.target) || !assistantStore.enabled) return;
 				event.preventDefault();
-				collapsed = false;
-				tab = 'assistant';
+				assistantUi.open(true);
 			}
 		};
 		window.addEventListener('keydown', onKey);
@@ -101,8 +112,9 @@
 			</button>
 			<span
 				class="[writing-mode:vertical-rl] text-[10px] font-semibold tracking-wide uppercase text-text-muted rotate-180 mt-1"
-				>{m.components_rightsidebar_inspector()}</span
 			>
+				{m.components_rightsidebar_inspector()}
+			</span>
 		</div>
 	{:else}
 		<div class="flex flex-col flex-1 overflow-hidden">

@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { tick } from 'svelte';
-import type { components } from '$lib/api/schema';
-import { catalogAccessStore } from '$lib/stores/catalogAccess.svelte';
+import type { components } from '#lib/api/schema.js';
+import { catalogAccessStore } from '#lib/stores/catalogAccess.svelte.js';
 import { http, server } from '../../test/server';
 import { makeCatalog, makeWorkspace } from '../../test/factories';
 import WorkspaceCatalogs from './WorkspaceCatalogs.svelte';

@@ -1,13 +1,13 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { getMetric, type SemanticMetric } from '$lib/metrics/client';
-	import MetricBuilder from '$lib/metrics/MetricBuilder.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { getMetric, type SemanticMetric } from '#lib/metrics/client.js';
+	import MetricBuilder from '#lib/metrics/MetricBuilder.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const metricId = $derived(page.params.metric_id ?? '');

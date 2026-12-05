@@ -4,8 +4,8 @@
 // `fields`); the English `message` is for logs and non-UI clients. The UI maps
 // the code to a compiled Paraglide message. An unknown code (a newer server)
 // falls back to the English message instead of showing nothing.
-import * as messages from '$lib/paraglide/messages';
-import { m } from '$lib/paraglide/messages';
+import * as messages from '#lib/paraglide/messages.js';
+import { m } from '#lib/paraglide/messages.js';
 
 export type FieldError = {
 	field: string;

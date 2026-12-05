@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { resolve } from '$app/paths';
-	import Logo from '$lib/components/Logo.svelte';
+	import Logo from '#lib/components/Logo.svelte';
 
 	// Read on every render so a language switch updates the list.
 	const permittedUses = $derived([
@@ -40,8 +40,10 @@
 					href="https://www.flaticon.com/free-icons/tv-show"
 					title={m.credits_attribution_title()}
 					target="_blank"
-					rel="noopener noreferrer">{m.credits_attribution()}</a
+					rel="noopener noreferrer"
 				>
+					{m.credits_attribution()}
+				</a>
 			</p>
 			<ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
 				<li>
@@ -49,32 +51,40 @@
 						class="text-primary hover:underline"
 						href="https://www.flaticon.com/free-icon/pet_7688189"
 						target="_blank"
-						rel="noopener noreferrer">{m.credits_icon_page()}</a
+						rel="noopener noreferrer"
 					>
+						{m.credits_icon_page()}
+					</a>
 				</li>
 				<li>
 					<a
 						class="text-primary hover:underline"
 						href="https://www.flaticon.com"
 						target="_blank"
-						rel="noopener noreferrer">{m.credits_flaticon()}</a
+						rel="noopener noreferrer"
 					>
+						{m.credits_flaticon()}
+					</a>
 				</li>
 				<li>
 					<a
 						class="text-primary hover:underline"
 						href="https://www.flaticon.com/legal"
 						target="_blank"
-						rel="noopener noreferrer">{m.credits_flaticon_free_license()}</a
+						rel="noopener noreferrer"
 					>
+						{m.credits_flaticon_free_license()}
+					</a>
 				</li>
 				<li>
 					<a
 						class="text-primary hover:underline"
 						href="https://realfavicongenerator.net"
 						target="_blank"
-						rel="noopener noreferrer">{m.credits_realfavicongenerator()}</a
+						rel="noopener noreferrer"
 					>
+						{m.credits_realfavicongenerator()}
+					</a>
 				</li>
 			</ul>
 			<blockquote
@@ -92,8 +102,10 @@
 						class="text-primary hover:underline"
 						href="https://www.flaticon.com/legal"
 						target="_blank"
-						rel="noopener noreferrer">{m.credits_terms_of_use()}</a
-					>.
+						rel="noopener noreferrer"
+					>
+						{m.credits_terms_of_use()}
+					</a>.
 				</p>
 			</blockquote>
 			<p class="mt-4 text-[13px] text-text-muted">{m.credits_favicon_body()}</p>
@@ -110,16 +122,20 @@
 						class="text-primary hover:underline"
 						href="https://fontsource.org"
 						target="_blank"
-						rel="noopener noreferrer">{m.credits_fontsource()}</a
+						rel="noopener noreferrer"
 					>
+						{m.credits_fontsource()}
+					</a>
 				</li>
 				<li>
 					<a
 						class="text-primary hover:underline"
 						href="https://openfontlicense.org"
 						target="_blank"
-						rel="noopener noreferrer">{m.credits_sil_ofl()}</a
+						rel="noopener noreferrer"
 					>
+						{m.credits_sil_ofl()}
+					</a>
 				</li>
 			</ul>
 		</section>
@@ -135,16 +151,20 @@
 						class="text-primary hover:underline"
 						href="https://lucide.dev"
 						target="_blank"
-						rel="noopener noreferrer">{m.credits_lucide()}</a
+						rel="noopener noreferrer"
 					>
+						{m.credits_lucide()}
+					</a>
 				</li>
 				<li>
 					<a
 						class="text-primary hover:underline"
 						href="https://simpleicons.org"
 						target="_blank"
-						rel="noopener noreferrer">{m.credits_simple_icons()}</a
+						rel="noopener noreferrer"
 					>
+						{m.credits_simple_icons()}
+					</a>
 				</li>
 			</ul>
 		</section>
@@ -159,8 +179,10 @@
 					class="text-primary hover:underline"
 					href="https://github.com/maltzsama/baleia/blob/main/CREDITS.md"
 					target="_blank"
-					rel="noopener noreferrer">{m.credits_credits_md()}</a
-				>.
+					rel="noopener noreferrer"
+				>
+					{m.credits_credits_md()}
+				</a>.
 			</p>
 			<ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
 				<li>
@@ -168,8 +190,10 @@
 						class="text-primary hover:underline"
 						href="https://github.com/maltzsama/baleia/blob/main/LICENSE"
 						target="_blank"
-						rel="noopener noreferrer">{m.credits_apache()}</a
+						rel="noopener noreferrer"
 					>
+						{m.credits_apache()}
+					</a>
 				</li>
 			</ul>
 		</section>

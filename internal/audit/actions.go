@@ -33,6 +33,9 @@ const (
 	DataPolicyDelete   Action = "data_policy.delete"
 	DataPolicyPublish  Action = "data_policy.publish"
 	DataPolicyRollback Action = "data_policy.rollback"
+	// DataPolicyPreview records who previewed what the policies do for which
+	// subject. The preview reads no data.
+	DataPolicyPreview Action = "data_policy.preview"
 
 	WorkspaceUpdate       Action = "workspace.update"
 	WorkspaceMemberSet    Action = "workspace.member_set"
@@ -137,7 +140,7 @@ var allActions = []Action{
 	CatalogCreate, CatalogUpdate, CatalogRename, CatalogDelete, CatalogSync, CatalogReconcile,
 	BindingCreate, BindingUpdate, BindingDelete, BindingSync,
 	GrantCreate, GrantRevoke,
-	DataPolicyCreate, DataPolicyUpdate, DataPolicyDelete, DataPolicyPublish, DataPolicyRollback,
+	DataPolicyCreate, DataPolicyUpdate, DataPolicyDelete, DataPolicyPublish, DataPolicyRollback, DataPolicyPreview,
 	WorkspaceUpdate, WorkspaceMemberSet, WorkspaceMemberRemove,
 	TeamMemberAdd, TeamMemberRemove, TeamRoleChange,
 	ServiceAccountCreate, ServiceAccountUpdate, ServiceAccountDelete, ServiceAccountTokenCreate, ServiceAccountTokenRevoke,

@@ -1,14 +1,14 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { resolve } from '$app/paths';
-	import { client } from '$lib/api/client';
-	import { contentKinds } from '$lib/content/kinds';
-	import { loadCatalogs, loadTable, type TableRef } from '$lib/metadata/client';
-	import type { components } from '$lib/api/schema';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
+	import { client } from '#lib/api/client.js';
+	import { contentKinds } from '#lib/content/kinds.js';
+	import { loadCatalogs, loadTable, type TableRef } from '#lib/metadata/client.js';
+	import type { components } from '#lib/api/schema.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
 
 	type LineageGraph = components['schemas']['LineageGraph'];
 	type LineageNode = components['schemas']['LineageNode'];
@@ -148,7 +148,7 @@
 						</button>
 					{:else if item.href}
 						<a
-							href={resolve(item.href as '/')}
+							href={resolve(item.href as '')}
 							class="flex items-center gap-2 rounded px-1.5 py-1 hover:bg-primary/10 hover:text-primary"
 						>
 							<span

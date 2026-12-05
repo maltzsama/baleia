@@ -1,9 +1,9 @@
 // Engine and dialect reads for the workbench (#24). Nothing here hard-codes an
 // engine name: the dialect, formatter language and CodeMirror base all come
 // from the API.
-import { apiErrorMessage, client } from '$lib/api/client';
-import { m } from '$lib/paraglide/messages';
-import type { components } from '$lib/api/schema';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import { m } from '#lib/paraglide/messages.js';
+import type { components } from '#lib/api/schema.js';
 import {
 	Cassandra,
 	ClickHouse,

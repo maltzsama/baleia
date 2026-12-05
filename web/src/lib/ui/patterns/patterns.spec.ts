@@ -96,6 +96,7 @@ describe('DataTable', () => {
 		const onloadmore = vi.fn();
 		render(DataTable, {
 			props: {
+				caption: 'Orders',
 				columns: [{ key: 'name', label: 'Name' }],
 				rows: [{ id: '1', name: 'orders' }],
 				rowKey: (row: Record<string, unknown>) => String(row.id),
@@ -237,6 +238,110 @@ describe('ConfirmDialog', () => {
 		expect(screen.queryByText('0 binding(s) will be deprovisioned.')).toBeNull();
 		expect(screen.getByText('1 binding(s) will be deprovisioned.')).toBeTruthy();
 		expect(confirm.disabled).toBe(false);
+	});
+
+	// #1222: every confirmation says what it affects, in text a screen reader reads.
+	it('names the resource when the title and the typed label do not', () => {
+		render(ConfirmDialog, {
+			props: {
+				open: true,
+				title: 'Suspend user',
+				resourceName: 'Ada Lovelace',
+				confirmLabel: 'Suspend',
+				onconfirm: async () => {}
+			}
+		});
+		const line = screen.getByText('Ada Lovelace');
+		expect(line.closest('p')?.textContent).toContain('Affects:');
+		expect(screen.getByRole('dialog').contains(line)).toBe(true);
+	});
+
+	it('does not repeat a name the caller says the title holds', () => {
+		render(ConfirmDialog, {
+			props: {
+				open: true,
+				title: 'Delete policy Ada Lovelace',
+				titleNamesResource: true,
+				resourceName: 'Ada Lovelace',
+				confirmLabel: 'Delete',
+				onconfirm: async () => {}
+			}
+		});
+		expect(screen.queryByText('Affects:')).toBeNull();
+	});
+
+	// A title is not searched for the name: "Delete table" does not say which
+	// table, even when the table is called "table".
+	it('names the resource when the title only holds the same word', () => {
+		render(ConfirmDialog, {
+			props: {
+				open: true,
+				title: 'Delete table',
+				resourceName: 'table',
+				confirmLabel: 'Delete',
+				onconfirm: async () => {}
+			}
+		});
+		expect(screen.getByText('Affects:')).toBeTruthy();
+		expect(screen.getByText('table', { selector: 'strong' })).toBeTruthy();
+	});
+
+	it('leaves the name to the typed-confirmation label', () => {
+		render(ConfirmDialog, {
+			props: {
+				open: true,
+				title: 'Delete table',
+				resourceName: 'orders',
+				confirmLabel: 'Delete',
+				typeToConfirm: true,
+				onconfirm: async () => {}
+			}
+		});
+		expect(screen.queryByText('Affects:')).toBeNull();
+		expect(screen.getByLabelText('Type "orders" to confirm')).toBeTruthy();
+	});
+
+	it('says nothing about an empty name', () => {
+		render(ConfirmDialog, {
+			props: {
+				open: true,
+				title: 'Delete table',
+				resourceName: ' ',
+				confirmLabel: 'Delete',
+				onconfirm: async () => {}
+			}
+		});
+		expect(screen.queryByText('Affects:')).toBeNull();
+	});
+
+	it('resets the typed text and the error when it opens for another resource', async () => {
+		const view = render(ConfirmDialog, {
+			props: {
+				open: true,
+				title: 'Delete table',
+				resourceName: 'orders',
+				confirmLabel: 'Delete',
+				typeToConfirm: true,
+				onconfirm: async () => {
+					throw new Error('Server rejected the delete');
+				}
+			}
+		});
+		await fireEvent.input(screen.getByLabelText('Type "orders" to confirm'), {
+			target: { value: 'orders' }
+		});
+		await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+		expect(await screen.findByText('Server rejected the delete')).toBeTruthy();
+
+		await view.rerender({ open: false });
+		await view.rerender({ open: true, resourceName: 'customers' });
+
+		expect(screen.queryByText('Server rejected the delete')).toBeNull();
+		const input = screen.getByLabelText('Type "customers" to confirm') as HTMLInputElement;
+		expect(input.value).toBe('');
+		expect((screen.getByRole('button', { name: 'Delete' }) as HTMLButtonElement).disabled).toBe(
+			true
+		);
 	});
 
 	it('returns focus to the trigger after closing', async () => {

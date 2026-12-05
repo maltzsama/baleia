@@ -1,8 +1,8 @@
 <script lang="ts">
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import { resolve } from '$app/paths';
-	import type { components } from '$lib/api/schema';
-	import { m } from '$lib/paraglide/messages';
+	import type { components } from '#lib/api/schema.js';
+	import { m } from '#lib/paraglide/messages.js';
 
 	type Readiness = components['schemas']['BIGatewayReadiness'];
 	type WorkspaceBI = components['schemas']['WorkspaceBIStatus'];
@@ -149,7 +149,7 @@
 					{:else if step.href}
 						<a
 							class="mt-1 inline-block text-[11px] font-medium text-primary hover:underline"
-							href={resolve(step.href as '/settings/bi-gateway')}
+							href={resolve(step.href as 'settings/bi-gateway')}
 						>
 							{m.bi_setup_open()}
 						</a>

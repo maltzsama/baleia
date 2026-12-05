@@ -1,8 +1,9 @@
-import { fireEvent, screen } from '@testing-library/svelte';
+import { fireEvent, screen, waitFor } from '@testing-library/svelte';
+import { HttpResponse } from 'msw';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import GlobalNav from '$lib/components/GlobalNav.svelte';
-import { setAppLocale } from '$lib/i18n/locale.svelte';
+import GlobalNav from '#lib/components/GlobalNav.svelte';
+import { setAppLocale } from '#lib/i18n/locale.svelte.js';
 import { authStore } from '../../../lib/stores/auth.svelte';
 import { makeMe } from '../../../test/factories';
 import { renderPage } from '../../../test/render';
@@ -93,5 +94,59 @@ describe('profile page', () => {
 		await fireEvent.change(select, { target: { value: 'dracula' } });
 
 		expect(localStorage.getItem('baleia.workbench.editor-theme')).toBe('dracula');
+	});
+});
+
+// #1250: a save that fails for any reason says so, ends its loading state and can be tried again.
+describe('profile failures', () => {
+	afterEach(() => setAppLocale('en'));
+
+	it('says why saving the profile failed, and saves on the next try', async () => {
+		let failing = true;
+		const me = makeMe({ auth_provider: 'local' });
+		server.use(
+			http.patch('/me', ({ response }) =>
+				failing
+					? (HttpResponse.error() as never)
+					: response(200).json({
+							id: me.id,
+							name: me.name,
+							email: me.email,
+							role: me.role,
+							auth_provider: me.auth_provider,
+							created_at: me.created_at,
+							status: 'active',
+							locale: me.locale
+						})
+			)
+		);
+		renderPage(Page, { me });
+
+		const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+		await fireEvent.click(save);
+		expect(await screen.findByRole('alert')).toBeTruthy();
+		await waitFor(() => expect(save.disabled).toBe(false));
+
+		failing = false;
+		await fireEvent.click(save);
+		await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+	});
+
+	it('says why changing the password failed, and ends its loading state', async () => {
+		server.use(http.patch('/me/password', () => HttpResponse.error() as never));
+		renderPage(Page, { me: makeMe({ auth_provider: 'local' }) });
+
+		await fireEvent.input(screen.getByLabelText('Current password'), { target: { value: 'old' } });
+		await fireEvent.input(screen.getByLabelText('New password'), {
+			target: { value: 'new-secret' }
+		});
+		await fireEvent.input(screen.getByLabelText('Confirm new password'), {
+			target: { value: 'new-secret' }
+		});
+		const change = screen.getByRole('button', { name: /change password/i }) as HTMLButtonElement;
+		await fireEvent.click(change);
+
+		expect(await screen.findByRole('alert')).toBeTruthy();
+		await waitFor(() => expect(change.disabled).toBe(false));
 	});
 });

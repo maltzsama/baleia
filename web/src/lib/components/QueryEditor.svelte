@@ -3,36 +3,61 @@
 	import XIcon from '@lucide/svelte/icons/x';
 	import CircleQuestionMarkIcon from '@lucide/svelte/icons/circle-question-mark';
 	import PlayIcon from '@lucide/svelte/icons/play';
-	import { m } from '$lib/paraglide/messages';
-	import { formatKeys } from '$lib/util/keys';
+	import BanIcon from '@lucide/svelte/icons/ban';
+	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
+	import CircleXIcon from '@lucide/svelte/icons/circle-x';
+	import ClockIcon from '@lucide/svelte/icons/clock';
+	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
+	import { m } from '#lib/paraglide/messages.js';
+	import { formatKeys } from '#lib/util/keys.js';
+	import { hashText } from '#lib/util/hash.js';
 	import { goto } from '$app/navigation';
 	import { onMount, untrack } from 'svelte';
-	import { browser } from '$app/environment';
+	import { browser } from '$app/env';
 	import { basicSetup } from 'codemirror';
 	import { EditorView, keymap } from '@codemirror/view';
 	import { EditorState, Compartment, Prec } from '@codemirror/state';
 	import { indentWithTab } from '@codemirror/commands';
 	import { sql as sqlLanguage } from '@maltzsama/lang-sql';
-	import { autocompletion, closeCompletion } from '@codemirror/autocomplete';
+	import { autocompletion, closeCompletion, snippet } from '@codemirror/autocomplete';
 
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import { editor } from '$lib/stores/editor.svelte';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import { savedQueries, type SavedQuery } from '$lib/stores/savedQueries.svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { catalogAccessStore } from '$lib/stores/catalogAccess.svelte';
-	import { registerProvider, unregisterProvider } from '$lib/palette/registry';
-	import { modelPaletteProvider } from '$lib/semantic/palette';
-	import { exploreLinkOf } from '$lib/semantic/explore';
-	import { MAX_DRAFT_SQL } from '$lib/workbench/drafts';
-	import type { Conflict } from '$lib/workbench/conflict';
-	import CommandPalette from '$lib/workbench/CommandPalette.svelte';
-	import SaveConflictDialog from '$lib/workbench/SaveConflictDialog.svelte';
-	import SaveQueryDialog from '$lib/workbench/SaveQueryDialog.svelte';
-	import SplitHandle from '$lib/workbench/SplitHandle.svelte';
-	import MenuButton from '$lib/ui/MenuButton.svelte';
-	import { SPLIT_DEFAULT, loadSplit } from '$lib/workbench/split';
-	import { DEFAULT_THEME, loadTheme, resolveTheme } from '$lib/workbench/theme';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import { fieldErrorMessage, type ApiErrorBody } from '#lib/api/errors.js';
+	import {
+		editor,
+		type EditorGenerate,
+		type EditorTab,
+		type RunStatus
+	} from '#lib/stores/editor.svelte.js';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import { savedQueries, type SavedQuery } from '#lib/stores/savedQueries.svelte.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { catalogAccessStore } from '#lib/stores/catalogAccess.svelte.js';
+	import { registerProvider, unregisterProvider } from '#lib/palette/registry.js';
+	import { modelPaletteProvider } from '#lib/semantic/palette.js';
+	import { exploreLinkOf } from '#lib/semantic/explore.js';
+	import { MAX_DRAFT_SQL } from '#lib/workbench/drafts.js';
+	import type { Conflict } from '#lib/workbench/conflict.js';
+	import CommandPalette from '#lib/workbench/CommandPalette.svelte';
+	import SaveConflictDialog from '#lib/workbench/SaveConflictDialog.svelte';
+	import SaveViewDialog from '#lib/workbench/SaveViewDialog.svelte';
+	import { assistantUi, type ContextOffer } from '#lib/assistant/ui.svelte.js';
+	import { mayCreateRetriever, startRetriever } from '#lib/retrievers/start.js';
+	import SaveQueryDialog from '#lib/workbench/SaveQueryDialog.svelte';
+	import SplitHandle from '#lib/workbench/SplitHandle.svelte';
+	import ParametersPanel from '#lib/workbench/ParametersPanel.svelte';
+	import {
+		findParameterNames,
+		newState,
+		parameterOfField,
+		valuesFor
+	} from '#lib/workbench/queryParams.js';
+	import MenuButton from '#lib/ui/MenuButton.svelte';
+	import { SPLIT_DEFAULT, loadSplit } from '#lib/workbench/split.js';
+	import { DEFAULT_THEME, loadTheme, resolveTheme } from '#lib/workbench/theme.js';
+	import { editorSettings } from '#lib/workbench/editorPrefs.js';
+	import { preferences } from '#lib/stores/preferences.svelte.js';
 	import {
 		codemirrorDialect,
 		loadDialect,
@@ -41,39 +66,59 @@
 		type Dialect,
 		type Engine,
 		type WorkspaceTarget
-	} from '$lib/engines/client';
-	import { loadNamespaces } from '$lib/metadata/client';
-	import { searchPaletteProvider } from '$lib/search/palette';
-	import { sqlCompletionSources, type CompletionScope } from '$lib/workbench/sqlCompletion';
-	import { signatureHelp } from '$lib/workbench/signatureHelp';
-	import { statementSpanAt } from '$lib/workbench/sqlContext';
-	import { TABLE_DRAG_TYPE } from '$lib/workbench/tableDrag';
+	} from '#lib/engines/client.js';
+	import { loadNamespaces, loadTable } from '#lib/metadata/client.js';
+	import { searchPaletteProvider } from '#lib/search/palette.js';
+	import { sqlCompletionSources, type CompletionScope } from '#lib/workbench/sqlCompletion.js';
+	import { generateDml, stripSnippet } from '#lib/workbench/sqlTemplates.js';
+	import { signatureHelp } from '#lib/workbench/signatureHelp.js';
+	import { hoverDetails } from '#lib/workbench/hoverInfo.js';
+	import type { TableRef } from '#lib/metadata/client.js';
+	import { statementSpanAt } from '#lib/workbench/sqlContext.js';
+	import { TABLE_DRAG_TYPE } from '#lib/workbench/tableDrag.js';
 	import {
 		DEFAULT_TARGET_DIALECT,
 		formatSQL as formatSql,
-		defaultTargetDialect
-	} from '$lib/workbench/sqlingo';
-	import { completionConfig, completionTheme } from '$lib/workbench/completionTheme';
-	import ConvertSqlDialog from '$lib/workbench/ConvertSqlDialog.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Drawer from '$lib/ui/Drawer.svelte';
-	import ExecutionDetails from '$lib/run/ExecutionDetails.svelte';
+		defaultTargetDialect,
+		SqlToolLoadError,
+		statementSpans
+	} from '#lib/workbench/sqlingo.js';
+	import { completionConfig, completionTheme } from '#lib/workbench/completionTheme.js';
+	import ConvertSqlDialog from '#lib/workbench/ConvertSqlDialog.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import Drawer from '#lib/ui/Drawer.svelte';
+	import ExecutionDetails from '#lib/run/ExecutionDetails.svelte';
+	import FavoriteButton from '#lib/favorites/FavoriteButton.svelte';
 	import ResultsPanel from './ResultsPanel.svelte';
-	import RunPanel from '$lib/run/RunPanel.svelte';
-	import { applyEvent, initialRunState, type RunState } from '$lib/run/reducer';
+	import RunPanel from '#lib/run/RunPanel.svelte';
+	import { executionLink } from '#lib/history/link.js';
+	import {
+		applyEvent,
+		engineMessage,
+		initialRunState,
+		orderedStatements,
+		type RunState
+	} from '#lib/run/reducer.js';
+	import { errorMarkExtension, setErrorMark, type ErrorMark } from '#lib/workbench/errorMark.js';
+	import { locateError } from '#lib/workbench/errorPosition.js';
 	import {
 		terminalStatus,
 		subscribeExecution,
 		type ExecutionEvent,
 		type ExecutionStream
-	} from '$lib/results/stream';
+	} from '#lib/results/stream.js';
 
 	let editorView: EditorView;
+	// Set on unmount: a pending metadata load must not write to the detached view.
+	let unmounted = false;
 	let editorEl: HTMLDivElement;
 	let editorReady = $state(false);
 	const themeCompartment = new Compartment();
+	const settingsCompartment = new Compartment();
 	const dialectCompartment = new Compartment();
 	const readOnlyCompartment = new Compartment();
 
@@ -84,12 +129,30 @@
 			editor.tabs.findIndex((tab) => tab.id === editor.activeId)
 		)
 	);
+	let { onopentable }: { onopentable?: (table: TableRef) => void } = $props();
+
 	const activeTab = $derived(editor.activeTab);
+
+	// `:name` parameters of the active tab (#1216): an input for each, created
+	// here so the panel only reads. A value typed is kept for the tab's life and
+	// never persisted.
+	const paramNames = $derived(findParameterNames(activeTab.sql));
+	$effect(() => {
+		const tab = activeTab;
+		const names = paramNames;
+		untrack(() => {
+			for (const name of names) {
+				if (!tab.params[name]) tab.params[name] = newState();
+			}
+		});
+	});
 
 	// Runs are per tab (#413): a run in one tab neither blocks Run nor shows
 	// its status in another, and each tab keeps its own event stream.
 	let runs = $state<Record<string, RunState>>({});
 	let executingTabs = $state<Record<string, boolean>>({});
+	// A run that never started: the tab's execution id is still the one before it.
+	let notStartedTabs = $state<Record<string, boolean>>({});
 	let rerunStartingTabs = $state<Record<string, boolean>>({});
 	// Not state: the streams never feed the template.
 	const streams: Record<string, ExecutionStream> = {};
@@ -98,6 +161,35 @@
 	const runState = $derived.by(() => {
 		const run = runs[activeTab.id];
 		return run && run.executionId === activeTab.executionId ? run : null;
+	});
+	// Where an engine error is in the tab (#1204). `origins` is what each tab's
+	// current run was started from: the text that was sent and where it sits in the
+	// tab. `marks` is the place found for the failed statement, kept per tab and
+	// put back when the tab is shown again, as long as the text is the one that ran.
+	type RunOrigin = {
+		executionId: string;
+		doc: string;
+		submitted: string;
+		docFrom: number;
+		dialect: string | undefined;
+	};
+	type PlacedMark = ErrorMark & {
+		executionId: string;
+		position: number;
+		doc: string;
+		line: number;
+		column: number;
+	};
+	const origins: Record<string, RunOrigin> = {};
+	let marks = $state<Record<string, PlacedMark>>({});
+	// Set while the document is swapped for another tab's, which is not an edit.
+	let swapping = false;
+	// The statements of the active tab's run whose error could be placed in the text.
+	const located = $derived.by(() => {
+		const mark = marks[activeTab.id];
+		return mark && mark.executionId === activeTab.executionId
+			? { [mark.position]: { line: mark.line, column: mark.column } }
+			: {};
 	});
 	let baseTitle = '';
 	let dark = $state(browser && document.body.classList.contains('dark'));
@@ -260,7 +352,8 @@
 		const key = `${uid}.${wid}`;
 		if (hydratedFor === key) return;
 		hydratedFor = key;
-		void editor.hydrate(uid, wid);
+		// The runs come back on every mount: leaving the workbench closed their streams.
+		void editor.hydrate(uid, wid).then(() => restoreRuns(wid, editor.generation));
 	});
 
 	// Debounced persistence. Reading the fields makes edits reschedule it.
@@ -268,7 +361,10 @@
 		const uid = userId;
 		const wid = workspaceId;
 		const snapshot = editor.tabs
-			.map((tab) => `${tab.id}:${tab.sql}:${tab.bindingId}:${tab.schema}:${tab.dirty}`)
+			.map(
+				(tab) =>
+					`${tab.id}:${tab.name}:${tab.sql}:${tab.bindingId}:${tab.schema}:${tab.dirty}:${tab.executionId}:${tab.explain}:${tab.runSqlHash}`
+			)
 			.join('|');
 		void snapshot;
 		if (!uid || !wid) return;
@@ -398,6 +494,9 @@
 		delete streams[id];
 		delete runs[id];
 		delete executingTabs[id];
+		delete tabButtons[id];
+		delete origins[id];
+		delete marks[id];
 		editor.closeTab(id);
 	}
 
@@ -439,32 +538,56 @@
 		return !!el.closest('input, textarea, select, [contenteditable="true"], .cm-editor');
 	}
 
+	// The workbench shortcuts, one list for both places they can fire. Outside the
+	// editor the window handler below matches them; inside it the CodeMirror keymap
+	// does, at the highest precedence, because the window handler leaves a focused
+	// editor alone (#1197). `Mod` is Cmd on a Mac and Ctrl elsewhere, so Ctrl-K, Ctrl-P
+	// and Ctrl-E keep CodeMirror's own emacs-style meaning on a Mac.
+	type Shortcut = { key: string; run: () => void };
+	function shortcuts(): Shortcut[] {
+		return [
+			{ key: 'Mod-s', run: () => openSave('save') },
+			{ key: 'Shift-Mod-s', run: () => openSave('copy') },
+			{
+				key: 'Mod-p',
+				run: () => {
+					paletteMode = 'quick';
+					paletteOpen = true;
+				}
+			},
+			{
+				key: 'Mod-k',
+				run: () => {
+					paletteMode = 'commands';
+					paletteOpen = true;
+				}
+			},
+			{ key: 'Mod-e', run: () => void explainQuery() },
+			{ key: 'Shift-Alt-f', run: () => void formatSQL() },
+			{ key: 'Alt-n', run: () => newTab() },
+			{ key: 'Alt-w', run: () => closeTab(activeIdx) }
+		];
+	}
+
 	function onGlobalKeydown(event: KeyboardEvent) {
 		if (isTextTarget(event.target)) return;
+		// A modal dialog keeps its keys: a focused button in it is not a text target,
+		// but Alt-N or Alt-W must not change the tabs behind it.
+		if (document.querySelector('dialog[open]')) return;
 		const mod = event.metaKey || event.ctrlKey;
-		if (mod && event.key.toLowerCase() === 's') {
+		const key = event.key.toLowerCase();
+		const [save, copy, quick, commands, explain, format, add, close] = shortcuts();
+		let match: Shortcut | undefined;
+		if (mod && key === 's') match = event.shiftKey ? copy : save;
+		else if (mod && key === 'p') match = quick;
+		else if (mod && key === 'k') match = commands;
+		else if (mod && key === 'e') match = explain;
+		else if (event.shiftKey && event.altKey && key === 'f') match = format;
+		else if (event.altKey && key === 'n') match = add;
+		else if (event.altKey && key === 'w') match = close;
+		if (match) {
 			event.preventDefault();
-			openSave(event.shiftKey ? 'copy' : 'save');
-		} else if (mod && event.key.toLowerCase() === 'p') {
-			event.preventDefault();
-			paletteMode = 'quick';
-			paletteOpen = true;
-		} else if (mod && event.key.toLowerCase() === 'k') {
-			event.preventDefault();
-			paletteMode = 'commands';
-			paletteOpen = true;
-		} else if (mod && event.key.toLowerCase() === 'e') {
-			event.preventDefault();
-			void explainQuery();
-		} else if (event.shiftKey && event.altKey && event.key.toLowerCase() === 'f') {
-			event.preventDefault();
-			void formatSQL();
-		} else if (event.altKey && event.key.toLowerCase() === 'n') {
-			event.preventDefault();
-			newTab();
-		} else if (event.altKey && event.key.toLowerCase() === 'w') {
-			event.preventDefault();
-			closeTab(activeIdx);
+			match.run();
 		} else if (event.key === '?') {
 			shortcutsOpen = true;
 		}
@@ -529,7 +652,17 @@
 						run: () => void explainQuery()
 					},
 					{ id: 'new-tab', label: m.components_queryeditor_new_tab(), run: newTab },
+					{
+						id: 'rename-tab',
+						label: m.components_queryeditor_rename_tab(),
+						run: () => openRename(activeTab)
+					},
 					{ id: 'save', label: m.components_queryeditor_save(), run: () => openSave('save') },
+					{
+						id: 'save-view',
+						label: m.saveview_action(),
+						run: () => void saveAsView()
+					},
 					{
 						id: 'save-copy',
 						label: m.components_queryeditor_save_as_a_copy(),
@@ -628,10 +761,37 @@
 		syncedTabId = id;
 		syncedGeneration = generation;
 		const sql = editor.activeTab?.sql ?? '';
-		if (editorView.state.doc.toString() !== sql) {
-			editorView.dispatch({ changes: { from: 0, to: editorView.state.doc.length, insert: sql } });
+		// The mark belongs to the tab it was found for, and only while the text is the
+		// text that ran: the swap carries the new tab's mark, or clears the old one.
+		const mark = untrack(() => markFor(id, sql));
+		swapping = true;
+		try {
+			editorView.dispatch({
+				changes:
+					editorView.state.doc.toString() !== sql
+						? { from: 0, to: editorView.state.doc.length, insert: sql }
+						: undefined,
+				effects: setErrorMark.of(mark)
+			});
+		} finally {
+			swapping = false;
 		}
 	});
+
+	/** The editor mark of a tab, when the text it would show on is the one that ran. */
+	function markFor(tabId: string, doc: string): ErrorMark | null {
+		const mark = marks[tabId];
+		if (!mark || mark.doc !== doc) return null;
+		return { from: mark.from, to: mark.to, message: mark.message };
+	}
+
+	function clearMark(tabId: string) {
+		delete origins[tabId];
+		if (!marks[tabId]) return;
+		delete marks[tabId];
+		if (tabId === syncedTabId && editorView)
+			editorView.dispatch({ effects: setErrorMark.of(null) });
+	}
 
 	// Switching engine re-configures the grammar without remounting the editor.
 	$effect(() => {
@@ -688,7 +848,7 @@
 	let sqlSyncTimer: ReturnType<typeof setTimeout> | undefined;
 
 	function flushSql() {
-		if (!editorView) return;
+		if (!editorView || unmounted) return;
 		if (sqlSyncTimer) {
 			clearTimeout(sqlSyncTimer);
 			sqlSyncTimer = undefined;
@@ -743,7 +903,17 @@
 							void runAll();
 							return true;
 						}
-					}
+					},
+					// Returning true makes CodeMirror cancel the browser's own action
+					// (save page, print, search), as the window handler does outside.
+					...shortcuts().map(({ key, run }) => ({
+						key,
+						preventDefault: true,
+						run: () => {
+							run();
+							return true;
+						}
+					}))
 				])
 			),
 			keymap.of([indentWithTab]),
@@ -777,11 +947,26 @@
 				}
 			}),
 			signatureHelp(() => completionScope),
+			hoverDetails(() => completionScope, {
+				tabKey: () => activeTab.id,
+				openTable: (table) => onopentable?.(table)
+			}),
 			EditorView.contentAttributes.of({ 'aria-label': m.components_queryeditor_sql_editor() }),
 			themeCompartment.of(resolveTheme(themeId, dark)),
+			settingsCompartment.of(
+				editorSettings({
+					fontSize: preferences.fontSize,
+					tabSize: preferences.tabSize,
+					wrap: preferences.wrap
+				})
+			),
+			errorMarkExtension,
 			EditorView.updateListener.of((update) => {
 				if (update.docChanged) {
 					scheduleSqlSync();
+					// An edit moves the text the error was found in: the mark is gone with it
+					// (the editor clears its own), and so is the way to jump to it.
+					if (!swapping && marks[syncedTabId]) delete marks[syncedTabId];
 				}
 				if (update.focusChanged && !editorView.hasFocus) {
 					flushSql();
@@ -803,6 +988,7 @@
 
 		return () => {
 			observer.disconnect();
+			unmounted = true;
 			// A pending SQL sync must not fire after this editor is gone and
 			// overwrite a newer edit in the remounted one (#729).
 			if (sqlSyncTimer) clearTimeout(sqlSyncTimer);
@@ -827,6 +1013,17 @@
 		}
 	});
 
+	// The profile's font size, tab size and wrapping apply the same way: the
+	// compartment swaps them, the document and its history stay (#1274).
+	$effect(() => {
+		const settings = editorSettings({
+			fontSize: preferences.fontSize,
+			tabSize: preferences.tabSize,
+			wrap: preferences.wrap
+		});
+		if (editorView) editorView.dispatch({ effects: settingsCompartment.reconfigure(settings) });
+	});
+
 	// "Insert name in editor" (#23) writes through the typed store, never a
 	// window event: apply the pending insert at the cursor of the active tab.
 	let appliedInsertSeq = 0;
@@ -843,6 +1040,89 @@
 		editorView.focus();
 	});
 
+	// "Generate SQL" from a table's context menu (#1190): the metadata list
+	// names the table; the editor resolves the columns, quotes for the active
+	// tab's dialect and inserts a snippet at the cursor.
+	$effect(() => {
+		const request = editor.pendingGenerate;
+		if (!request) return;
+		// One-shot: consume it before the metadata load, so a remount (or a
+		// second editor) never replays the request (#1190).
+		editor.consumeGenerate(request.seq);
+		void applyGeneratedSql(request);
+	});
+
+	async function applyGeneratedSql(request: EditorGenerate) {
+		// The tab or the whole tab set changed before the request ran.
+		if (editor.activeId !== request.tabId) return;
+		const tabId = request.tabId;
+		const generation = editor.generation;
+		// The dialect we quote for: if the tab changes target while the metadata
+		// loads, these no longer describe it, so the result is dropped.
+		const bindingId = activeTab.bindingId;
+		const scope = completionScope;
+		let columns: string[] = [];
+		// Column metadata is best effort: without it the template still inserts,
+		// with placeholders, and the toast says why (#1190).
+		let metadataFailed = !scope;
+		if (scope) {
+			try {
+				// No binding id: the columns do not depend on which engine renders
+				// the table, and it may come from a catalog other than the tab's.
+				const detail = await loadTable(scope.workspaceId, request.target.tableId);
+				columns = detail.columns.map((column) => column.name);
+			} catch {
+				metadataFailed = true;
+			}
+		}
+		// The tabs were replaced, the tab was closed/switched, or its target
+		// changed while the metadata loaded: never write the template into a
+		// buffer that no longer matches.
+		if (editor.generation !== generation) return;
+		if (!isOpen(tabId) || editor.activeId !== tabId) return;
+		if (activeTab.bindingId !== bindingId) return;
+
+		// The table's catalog as *this engine* names it, not as the tree's own
+		// binding does (#1190); fall back to the tree's name and warn when the
+		// catalog is not bound to this tab's engine.
+		const engineId = selectedTarget?.engine_id ?? '';
+		const bound = targets.find(
+			(target) => target.catalog_id === request.target.catalogId && target.engine_id === engineId
+		);
+		const target = {
+			...request.target,
+			catalog: bound?.engine_catalog_name || request.target.catalog
+		};
+		const { template, missingColumns } = generateDml(request.kind, target, {
+			dialect: scope?.cmDialect ?? codemirrorDialect(undefined),
+			upperCase: scope?.upperCase ?? true,
+			columns
+		});
+		if (metadataFailed || missingColumns) {
+			toasts.error(m.components_datasourcetree_generate_sql_without_columns());
+		}
+		if (engineId && request.target.catalogId && !bound) {
+			toasts.error(m.components_datasourcetree_generate_sql_other_engine());
+		}
+		// A view-only tab, a missing view or an unmounted editor opens the
+		// statement in a new tab, keeping the source tab's target so a
+		// destructive statement is not run against the workspace default (#1190).
+		if (unmounted || !editorView || activeTab.readOnly) {
+			flushSql();
+			editor.addTab({
+				sql: stripSnippet(template),
+				bindingId: activeTab.bindingId,
+				schema: activeTab.schema,
+				savedBindingId: activeTab.bindingId,
+				savedSchema: activeTab.schema
+			});
+			return;
+		}
+		const { from, to } = editorView.state.selection.main;
+		editorView.focus();
+		snippet(template)(editorView, null, from, to);
+	}
+
 	// "Re-run" from history (#36): run the tab the store opened.
 	let appliedRunSeq = 0;
 	$effect(() => {
@@ -856,7 +1136,10 @@
 	// ── Running ──────────────────────────────────────────────────────────
 	/** `explain` marks the run as an EXPLAIN (#745): its flag is written only
 	 *  together with the execution id, so the two always describe the same run. */
-	async function submit(sqlText: string, opts?: { explain?: boolean }) {
+	async function submit(
+		sqlText: string,
+		opts?: { explain?: boolean; docFrom?: number; doc?: string }
+	) {
 		const text = sqlText.trim();
 		if (!text) return;
 		const runningTab = tabs[activeIdx];
@@ -870,10 +1153,25 @@
 			tab.statusText = m.components_queryeditor_no_target();
 			return;
 		}
+		// The values go with the run, never inside the SQL (#1216).
+		const parameters = valuesFor(text, tab.params);
+		tab.paramErrors = {};
 		executingTabs[tab.id] = true;
 		tab.errorMsg = '';
 		tab.results = [];
 		tab.statusText = m.components_queryeditor_running();
+		clearMark(tab.id);
+		// Where the text sits in the tab, for placing an engine error. An Explain
+		// runs SQL that is not in the tab, so it has no place to mark.
+		// The text the position is worked out against is the one the target was read
+		// from, and the dialect that splits it is the one the run started with: both
+		// can change while the request is on its way.
+		const docAtRun = opts?.doc ?? (editorView ? editorView.state.doc.toString() : tab.sql);
+		const dialectAtRun = selectedEngine?.dialect?.name;
+		const docFrom =
+			opts?.docFrom == null || opts.explain
+				? null
+				: opts.docFrom + (sqlText.length - sqlText.trimStart().length);
 		try {
 			const { data, error } = await client.POST('/workspaces/{id}/executions', {
 				params: { path: { id: workspaceId } },
@@ -883,10 +1181,12 @@
 					target: {
 						binding_id: tab.bindingId,
 						...(tab.schema ? { schema: tab.schema } : {})
-					}
+					},
+					...(parameters ? { parameters } : {})
 				}
 			});
 			if (error || !data) {
+				showParameterErrors(tab, error);
 				throw new Error(
 					apiErrorMessage(error, m.components_queryeditor_failed_to_start_execution())
 				);
@@ -894,47 +1194,91 @@
 			// Closed while the run was starting: keep no state, open no stream.
 			if (!isOpen(tab.id)) return;
 			tab.runTarget = data.target ?? null;
-			editor.setExecution(tab.id, data.id);
+			editor.setExecution(tab.id, data.id, hashText(docAtRun));
+			notStartedTabs[tab.id] = false;
 			tab.explain = opts?.explain ?? false;
+			tab.runStatus = runStatusOf(data.status);
 			runs[tab.id] = initialRunState(data.id);
+			if (docFrom !== null) {
+				origins[tab.id] = {
+					executionId: data.id,
+					doc: docAtRun,
+					submitted: text,
+					docFrom,
+					dialect: dialectAtRun
+				};
+			}
 			connectWS(data.id, tab);
 		} catch (e) {
 			if (!isOpen(tab.id)) return;
 			tab.errorMsg = apiErrorMessage(e);
 			executingTabs[tab.id] = false;
+			notStartedTabs[tab.id] = true;
+			tab.runStatus = 'failed';
 			tab.statusText = m.components_queryeditor_error();
 		}
 	}
 
-	async function runAll() {
-		if (!editorView) return;
-		await submit(editorView.state.doc.toString());
+	/** A 422 names the parameters at fault as `parameters.<name>`; each input
+	 *  shows its own error. */
+	function showParameterErrors(tab: EditorTab, error: unknown) {
+		const fields = (error as ApiErrorBody | undefined)?.fields ?? [];
+		const errors: Record<string, string> = {};
+		for (const f of fields) {
+			const name = parameterOfField(f.field);
+			if (name) errors[name] = fieldErrorMessage(f) ?? f.code;
+		}
+		tab.paramErrors = errors;
 	}
 
-	async function runCurrent() {
+	async function runAll() {
 		if (!editorView) return;
+		await submit(editorView.state.doc.toString(), { docFrom: 0 });
+	}
+
+	/**
+	 * What Run and Explain act on: the selection, or the statement at the cursor,
+	 * split on the client with sqlingo (#395, #756). It never falls back to the
+	 * whole script, which is Run all's job: when the statement cannot be
+	 * determined (unterminated input, a failed dialect load) it reports on the tab
+	 * and returns null, so nothing runs in its place.
+	 */
+	async function currentTarget(): Promise<{
+		text: string;
+		selected: boolean;
+		from: number;
+		/** The tab's text the target was read from. */
+		doc: string;
+	} | null> {
+		if (!editorView) return null;
 		const selection = editorView.state.selection.main;
 		const doc = editorView.state.doc;
 		if (!selection.empty) {
-			await submit(doc.sliceString(selection.from, selection.to));
-			return;
+			return {
+				text: doc.sliceString(selection.from, selection.to),
+				selected: true,
+				from: selection.from,
+				doc: doc.toString()
+			};
 		}
 		const full = doc.toString();
-		const head = selection.head;
 		const name = selectedEngine?.dialect?.name;
-		// The statement at the cursor is split on the client with sqlingo (#756).
-		// Run never falls back to the whole script, which is Run all's job: when
-		// the statement cannot be determined (unterminated input, a failed dialect
-		// load) it stops and reports instead of running a different statement.
 		let span: { start: number; end: number } | null;
 		try {
-			span = await statementSpanAt(name, full, head);
+			span = await statementSpanAt(name, full, selection.head);
 		} catch {
 			const tab = activeTab;
 			if (tab) tab.errorMsg = m.components_queryeditor_could_not_split_the_script();
-			return;
+			return null;
 		}
-		if (span) await submit(full.slice(span.start, span.end));
+		return span
+			? { text: full.slice(span.start, span.end), selected: false, from: span.start, doc: full }
+			: null;
+	}
+
+	async function runCurrent() {
+		const target = await currentTarget();
+		if (target) await submit(target.text, { docFrom: target.from, doc: target.doc });
 	}
 
 	async function cancelExecution() {
@@ -989,6 +1333,264 @@
 		}
 	}
 
+	/**
+	 * Finds where the engine's error is in the tab and marks it (#1204). Only for
+	 * the text that ran, and only when the statement the engine ran is found in it
+	 * unchanged: otherwise nothing is marked and no place is guessed.
+	 */
+	async function placeMark(tabId: string, execId: string) {
+		const origin = origins[tabId];
+		const run = runs[tabId];
+		if (!origin || origin.executionId !== execId || run?.executionId !== execId) return;
+		const failed = orderedStatements(run).find(
+			(s) => s.status === 'failed' && s.errorLine != null && s.errorColumn != null
+		);
+		const placed = marks[tabId];
+		if (!failed || (placed?.executionId === execId && placed.position === failed.position)) return;
+		let spans: { start: number; end: number }[];
+		try {
+			spans = await statementSpans(origin.dialect, origin.submitted);
+		} catch {
+			return;
+		}
+		// The run, the tab or its text may have moved on while the splitter loaded.
+		const tab = tabs.find((t) => t.id === tabId);
+		if (origins[tabId] !== origin || !tab || tab.executionId !== execId) return;
+		const doc = tabId === syncedTabId && editorView ? editorView.state.doc.toString() : tab.sql;
+		if (doc !== origin.doc) return;
+		const range = locateError(
+			{
+				submitted: origin.submitted,
+				docFrom: origin.docFrom,
+				spans,
+				position: failed.position,
+				sql: failed.sql,
+				line: failed.errorLine!,
+				column: failed.errorColumn!
+			},
+			doc
+		);
+		if (!range) return;
+		const before = doc.slice(0, range.from);
+		const lineStart = before.lastIndexOf('\n') + 1;
+		const message = m.editor_error_position_marker({
+			message: engineMessage(failed.errorCode ?? '', failed.errorMessage) ?? ''
+		});
+		marks[tabId] = {
+			...range,
+			message,
+			executionId: execId,
+			position: failed.position,
+			doc,
+			line: before.split('\n').length,
+			column: range.from - lineStart + 1
+		};
+		if (tabId === syncedTabId && editorView) {
+			editorView.dispatch({ effects: setErrorMark.of({ ...range, message }) });
+		}
+	}
+
+	/** Moves the cursor to the marked error and focuses the editor, so a keyboard or
+	 *  screen-reader user lands on it. */
+	function locateInEditor(position: number) {
+		const mark = marks[activeTab.id];
+		if (!editorView || !mark || mark.position !== position) return;
+		if (editorView.state.doc.toString() !== mark.doc) return;
+		editorView.focus();
+		editorView.dispatch({
+			selection: { anchor: mark.from, head: mark.to },
+			scrollIntoView: true
+		});
+	}
+
+	function runStatusOf(status: string): RunStatus {
+		return ['queued', 'running', 'finished', 'failed', 'cancelled'].includes(status)
+			? (status as RunStatus)
+			: '';
+	}
+
+	// ── Restoring the last run after a reload (#1205) ────────────────────
+	// A draft keeps only the run's id. The run is read again from the API: nothing
+	// is submitted, so a reload never runs a query again. A run still going is
+	// followed on its event stream; a finished one is attached when its tab is
+	// shown, so a reload does not open a socket for every tab.
+	const restoring: Record<string, true> = {};
+
+	async function restoreRuns(wid: string, generation: number) {
+		await Promise.all(
+			editor.tabs.filter((tab) => tab.executionId).map((tab) => restoreRun(tab.id, wid, generation))
+		);
+	}
+
+	async function restoreRun(tabId: string, wid: string, generation: number) {
+		const tab = editor.tabs.find((item) => item.id === tabId);
+		const execId = tab?.executionId;
+		// Each restore pass owns its entry: a pass that is discarded after a workspace
+		// switch must not clear the marker of the one that replaced it.
+		const key = `${generation}:${tabId}`;
+		if (!tab || !execId || restoring[key]) return;
+		restoring[key] = true;
+		// The tab was closed, pointed at another run, the tabs were replaced (another
+		// workspace) or the editor was unmounted while the request was out.
+		const stale = () =>
+			unmounted || !isOpen(tabId) || tab.executionId !== execId || editor.generation !== generation;
+		try {
+			const { data, response } = await client.GET('/workspaces/{id}/executions/{execution_id}', {
+				params: { path: { id: wid, execution_id: execId } }
+			});
+			if (stale()) return;
+			if (!data) {
+				tab.runLost =
+					response?.status === 404
+						? 'missing'
+						: response?.status === 403
+							? 'forbidden'
+							: 'unavailable';
+				tab.runStatus = '';
+				return;
+			}
+			tab.runLost = '';
+			tab.runStatus = runStatusOf(data.status);
+			if (tab.runStatus === 'queued' || tab.runStatus === 'running') {
+				executingTabs[tabId] = true;
+				attachRun(tab);
+			} else if (tabId === editor.activeId) {
+				attachRun(tab);
+			}
+		} catch {
+			// A request that never got an answer is a run that could not be read: say so
+			// and offer the retry instead of leaving the results area empty.
+			if (stale()) return;
+			tab.runLost = 'unavailable';
+			tab.runStatus = '';
+		} finally {
+			delete restoring[key];
+		}
+	}
+
+	/** Loads a restored tab's run through its event stream (one snapshot, then it closes). */
+	function attachRun(tab: EditorTab) {
+		if (!tab.executionId || runs[tab.id]?.executionId === tab.executionId) return;
+		runs[tab.id] = initialRunState(tab.executionId);
+		connectWS(tab.executionId, tab);
+	}
+
+	// A restored run that finished is attached when its tab is shown.
+	$effect(() => {
+		const tab = activeTab;
+		const wid = workspaceId;
+		if (!tab?.executionId || tab.runLost || !wid || runs[tab.id]?.executionId === tab.executionId)
+			return;
+		void untrack(() => restoreRun(tab.id, wid, editor.generation));
+	});
+
+	// The run's address in History: it names the workspace and the run, and the API
+	// still decides who may open it (#1208).
+	const runLink = $derived(
+		activeTab.executionId && workspaceId
+			? executionLink(window.location.origin, workspaceId, activeTab.executionId)
+			: ''
+	);
+
+	function dismissLostRun() {
+		editor.clearExecution(activeTab.id);
+	}
+
+	function retryLostRun() {
+		const tab = activeTab;
+		tab.runLost = '';
+		void restoreRun(tab.id, workspaceId, editor.generation);
+	}
+
+	/** The SQL of the tab is no longer the SQL its run started from (#1205). */
+	const staleRun = $derived(
+		!!activeTab.executionId &&
+			!!activeTab.runSqlHash &&
+			hashText(activeTab.sql) !== activeTab.runSqlHash
+	);
+
+	// ── Tab strip (#1206) ────────────────────────────────────────────────
+	function tabStateLabel(tab: EditorTab): string {
+		switch (tab.runStatus) {
+			case 'queued':
+				return m.components_queryeditor_tab_queued();
+			case 'running':
+				return m.components_queryeditor_tab_running();
+			case 'finished':
+				return m.components_queryeditor_tab_finished();
+			case 'failed':
+				return m.components_queryeditor_tab_failed();
+			case 'cancelled':
+				return m.components_queryeditor_tab_cancelled();
+			default:
+				return '';
+		}
+	}
+
+	/** What a screen reader hears for a tab: its name, then its run and its edits. */
+	function tabAccessibleName(tab: EditorTab): string {
+		return [tab.name, tabStateLabel(tab), tab.dirty ? m.components_queryeditor_tab_unsaved() : '']
+			.filter(Boolean)
+			.join(', ');
+	}
+
+	let renameOpen = $state(false);
+	let renameTarget = $state<string | null>(null);
+	let renameValue = $state('');
+	let renameError = $state('');
+	const renameTab = $derived(editor.tabs.find((tab) => tab.id === renameTarget) ?? null);
+
+	function openRename(tab: EditorTab) {
+		flushSql();
+		renameTarget = tab.id;
+		renameValue = tab.name;
+		renameError = '';
+		renameOpen = true;
+	}
+
+	function commitRename() {
+		if (!renameTarget) return;
+		if (!editor.renameTab(renameTarget, renameValue)) {
+			renameError = m.components_queryeditor_tab_name_required();
+			return;
+		}
+		renameOpen = false;
+	}
+
+	// A tab moves where the user puts it; its run, results and edits stay with it
+	// because they are keyed by the tab's id, not by its place in the strip.
+	function moveTab(id: string, toIndex: number) {
+		flushSql();
+		editor.moveTab(id, toIndex);
+	}
+
+	let draggedTab = $state<string | null>(null);
+	const tabButtons: Record<string, HTMLButtonElement | undefined> = {};
+
+	function onTabKeydown(event: KeyboardEvent, tab: EditorTab, index: number) {
+		const mod = event.ctrlKey || event.metaKey;
+		if (event.key === 'F2') {
+			event.preventDefault();
+			openRename(tab);
+			return;
+		}
+		if (mod && event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+			event.preventDefault();
+			moveTab(tab.id, index + (event.key === 'ArrowLeft' ? -1 : 1));
+			queueMicrotask(() => tabButtons[tab.id]?.focus());
+			return;
+		}
+		let target = -1;
+		if (event.key === 'ArrowLeft') target = (index - 1 + tabs.length) % tabs.length;
+		else if (event.key === 'ArrowRight') target = (index + 1) % tabs.length;
+		else if (event.key === 'Home') target = 0;
+		else if (event.key === 'End') target = tabs.length - 1;
+		if (target < 0 || event.altKey || mod) return;
+		event.preventDefault();
+		switchTab(target);
+		tabButtons[tabs[target].id]?.focus();
+	}
+
 	function connectWS(execId: string, tab: (typeof tabs)[number]) {
 		streams[tab.id]?.close();
 		const stream = subscribeExecution({
@@ -1000,6 +1602,14 @@
 					run?.executionId === execId ? run : initialRunState(execId),
 					event
 				);
+				// The strip shows where each tab's run stands, also in the background (#1206).
+				if (tab.executionId === execId) {
+					if (event.type === 'snapshot') tab.runStatus = runStatusOf(event.execution.status);
+					else if (event.type === 'execution_status') tab.runStatus = runStatusOf(event.status);
+				}
+				if (event.type === 'statement_status' || event.type === 'snapshot') {
+					void placeMark(tab.id, execId);
+				}
 				if (event.type === 'statement_status' && event.status === 'running') {
 					tab.statusText = m.components_queryeditor_running_statement({ position: event.position });
 					return;
@@ -1029,12 +1639,20 @@
 		executingTabs[tab.id] = true;
 		rerunStartingTabs[tab.id] = true;
 		flushSql();
+		// A rerun repeats the statements the run recorded, not the tab's text: an
+		// error is placed with the mapping that run was started with. Placement still
+		// requires the tab to hold the text that run had, and any edit drops the origin.
+		const rerunSql = tab.sql;
+		// The server runs the statements the source run recorded, so the results stay
+		// as old as that run's SQL: keep its hash, not the hash of the text now in the tab.
+		const ranFrom = tab.runSqlHash;
+		const source = origins[tab.id];
 		try {
 			const { data, error } = await client.POST('/workspaces/{id}/executions', {
 				params: { path: { id: workspaceId } },
 				body: {
 					workspace_id: workspaceId,
-					sql: tab.sql,
+					sql: rerunSql,
 					rerun: { execution_id: tab.executionId, from_position: fromPosition }
 				}
 			});
@@ -1044,8 +1662,13 @@
 			tab.results = [];
 			tab.errorMsg = '';
 			tab.statusText = m.components_queryeditor_running();
-			editor.setExecution(tab.id, data.id);
+			clearMark(tab.id);
+			editor.setExecution(tab.id, data.id, ranFrom);
+			tab.runStatus = runStatusOf(data.status);
 			runs[tab.id] = initialRunState(data.id);
+			if (source) {
+				origins[tab.id] = { ...source, executionId: data.id };
+			}
 			connectWS(data.id, tab);
 		} catch (e) {
 			executingTabs[tab.id] = false;
@@ -1066,8 +1689,14 @@
 			editorView.dispatch({
 				changes: { from: 0, to: sqlText.length, insert: formatted }
 			});
-		} catch {
-			/* invalid SQL: leave the editor untouched */
+		} catch (e) {
+			// The SQL is left as it was; say why, since the button would otherwise
+			// look broken (#1202). A formatter that failed to load is not a syntax error.
+			toasts.error(
+				e instanceof SqlToolLoadError
+					? m.components_queryeditor_format_unavailable()
+					: m.components_queryeditor_format_invalid()
+			);
 		}
 	}
 
@@ -1089,12 +1718,30 @@
 		convertOpen = true;
 	}
 
+	// Explain takes one statement: the selection, or the statement at the cursor,
+	// as Run resolves it (#1196). A selection holding more than one is refused
+	// here, and the API refuses it again, so the rest of a script never runs
+	// behind the EXPLAIN.
 	async function explainQuery() {
 		if (!editorView) return;
 		const name = selectedEngine?.dialect?.name;
 		if (!name) return;
-		const sqlText = editorView.state.doc.toString().trim();
+		const target = await currentTarget();
+		if (!target) return;
+		const sqlText = target.text.trim();
 		if (!sqlText) return;
+		const tab = activeTab;
+		if (target.selected) {
+			try {
+				if ((await statementSpans(name, sqlText)).length > 1) {
+					if (tab) tab.errorMsg = m.components_queryeditor_explain_takes_one_statement();
+					return;
+				}
+			} catch {
+				if (tab) tab.errorMsg = m.components_queryeditor_could_not_split_the_script();
+				return;
+			}
+		}
 		try {
 			const { data, error } = await client.POST('/dialects/{name}/explain', {
 				params: { path: { name } },
@@ -1115,6 +1762,90 @@
 		} catch (e) {
 			activeTab.errorMsg = apiErrorMessage(e);
 		}
+	}
+
+	// Save as view (#1214): the query and where it runs are fixed when the dialog
+	// opens, so a later change of the tab never rewrites the statement being read.
+	let viewOpen = $state(false);
+	let viewQuery = $state({
+		sql: '',
+		bindingId: '',
+		dialect: '',
+		codemirrorBase: null as string | null,
+		catalog: '',
+		schema: ''
+	});
+
+	// The engine list is not readable by everyone, so the dialect falls back to the
+	// kind of the target, which the API accepts in its place.
+	const viewDialectName = $derived(selectedEngine?.dialect?.name ?? selectedTarget?.engine_kind);
+
+	async function saveAsView() {
+		const tab = activeTab;
+		// Everything the statement depends on is read together, before the await: the
+		// person can switch tabs while the statement under the cursor is found.
+		const dialectName = viewDialectName;
+		const bindingId = tab?.bindingId;
+		if (!dialectName || !tab || !bindingId) return;
+		const origin = {
+			dialect: dialectName,
+			codemirrorBase: selectedEngine?.dialect?.codemirror_base ?? null,
+			catalog: selectedTarget?.engine_catalog_name ?? '',
+			schema: tab.schema ?? ''
+		};
+		const target = await currentTarget();
+		// A different tab is current now: its target is not the one the text came from.
+		if (activeTab !== tab || tab.bindingId !== bindingId) return;
+		const text = target?.text.trim();
+		if (!text) {
+			tab.errorMsg = m.saveview_no_query();
+			return;
+		}
+		viewQuery = { sql: text, bindingId, ...origin };
+		viewOpen = true;
+	}
+
+	// What the open tab can share with the assistant if the person chooses (#1271):
+	// the saved query behind it, and its last run when that failed.
+	$effect(() => {
+		const tab = activeTab;
+		const offers: ContextOffer[] = [];
+		if (tab?.savedId) offers.push({ kind: 'query', id: tab.savedId, label: tab.name });
+		if (tab?.executionId && tab.runStatus === 'failed' && !notStartedTabs[tab.id]) {
+			offers.push({
+				kind: 'execution',
+				id: tab.executionId,
+				label: m.assistant_context_failed_run({ name: tab.name })
+			});
+		}
+		return assistantUi.provide('workbench', offers);
+	});
+
+	// Create retriever (#1269): the statement under the cursor is copied into the
+	// form, with the engine, catalog and schema it was written for. Everything is read
+	// before the await, as for Save as view: the tab can change while it is found.
+	async function createRetriever() {
+		const tab = activeTab;
+		const wid = workspaceId;
+		const target = selectedTarget;
+		if (!tab) return;
+		const origin = target
+			? {
+					engine: target.engine_name,
+					catalog: target.engine_catalog_name,
+					schema: tab.schema ?? ''
+				}
+			: null;
+		const found = await currentTarget();
+		if (activeTab !== tab || workspaceId !== wid) return;
+		// No statement found: currentTarget() has already said why.
+		if (!found) return;
+		const text = found.text.trim();
+		if (!text) {
+			tab.errorMsg = m.retrievers_no_query();
+			return;
+		}
+		startRetriever({ sql: text, name: tab.name, origin });
 	}
 
 	function openSave(mode: 'save' | 'copy', prefill = '') {
@@ -1149,37 +1880,93 @@
 	<div
 		class="flex items-stretch bg-bg-toolbar pt-1.5 px-2 gap-0.5 border-b border-border shrink-0 overflow-x-auto"
 	>
-		{#each tabs as tab, i (tab.id)}
-			<div
-				class="flex items-center gap-0.5 rounded-t-md -mb-px border border-transparent border-b-0 transition-colors duration-150
-				{i === activeIdx ? 'bg-bg-panel border-border' : 'hover:bg-border/50'}"
-			>
-				<button
-					type="button"
-					class="flex items-center py-1.5 pl-3.5 pr-1.5 text-xs cursor-pointer {i === activeIdx
-						? 'text-primary font-semibold'
-						: 'text-text-muted'}"
-					onclick={() => switchTab(i)}
+		<!-- Tab semantics (#1206): arrows move between tabs, F2 renames, Ctrl/⌘+Shift+←/→
+		     moves the tab. The close button sits beside the tab, not inside it. -->
+		<div
+			role="tablist"
+			aria-label={m.components_queryeditor_tabs()}
+			class="flex items-stretch gap-0.5"
+		>
+			{#each tabs as tab, i (tab.id)}
+				<div
+					role="presentation"
+					draggable="true"
+					ondragstart={(event) => {
+						draggedTab = tab.id;
+						event.dataTransfer?.setData('text/plain', tab.id);
+					}}
+					ondragover={(event) => {
+						if (draggedTab && draggedTab !== tab.id) event.preventDefault();
+					}}
+					ondrop={(event) => {
+						event.preventDefault();
+						if (draggedTab) moveTab(draggedTab, i);
+						draggedTab = null;
+					}}
+					ondragend={() => (draggedTab = null)}
+					class="flex items-center gap-0.5 rounded-t-md -mb-px border border-transparent border-b-0 transition-colors duration-150
+				{i === activeIdx ? 'bg-bg-panel border-border' : 'hover:bg-border/50'}
+				{draggedTab === tab.id ? 'opacity-50' : ''}"
 				>
-					<span class="block max-w-[120px] overflow-hidden text-ellipsis whitespace-nowrap"
-						>{tab.name}</span
-					>
-				</button>
-				{#if tabs.length > 1}
 					<button
 						type="button"
-						aria-label={m.components_queryeditor_close_tab()}
-						class="mr-1.5 rounded-[3px] px-1 py-px text-sm text-text-muted hover:bg-border hover:text-text-main"
-						onclick={() => closeTab(i)}><XIcon class="h-3 w-3" /></button
+						role="tab"
+						bind:this={tabButtons[tab.id]}
+						aria-selected={i === activeIdx}
+						aria-label={tabAccessibleName(tab)}
+						tabindex={i === activeIdx ? 0 : -1}
+						title={tab.name}
+						class="flex items-center gap-1.5 py-1.5 pl-3.5 pr-1.5 text-xs cursor-pointer {i ===
+						activeIdx
+							? 'text-primary font-semibold'
+							: 'text-text-muted'}"
+						onclick={() => switchTab(i)}
+						ondblclick={() => openRename(tab)}
+						onkeydown={(event) => onTabKeydown(event, tab, i)}
 					>
-				{/if}
-			</div>
-		{/each}
+						<!-- The run's state is a shape and a word, never color alone. -->
+						{#if tab.runStatus === 'running'}
+							<LoaderCircleIcon
+								class="h-3 w-3 shrink-0 motion-safe:animate-spin"
+								aria-hidden="true"
+							/>
+						{:else if tab.runStatus === 'queued'}
+							<ClockIcon class="h-3 w-3 shrink-0" aria-hidden="true" />
+						{:else if tab.runStatus === 'finished'}
+							<CircleCheckIcon class="h-3 w-3 shrink-0 text-success" aria-hidden="true" />
+						{:else if tab.runStatus === 'failed'}
+							<CircleXIcon class="h-3 w-3 shrink-0 text-danger" aria-hidden="true" />
+						{:else if tab.runStatus === 'cancelled'}
+							<BanIcon class="h-3 w-3 shrink-0" aria-hidden="true" />
+						{/if}
+						<span class="block max-w-[120px] overflow-hidden text-ellipsis whitespace-nowrap">
+							{tab.name}
+						</span>
+						{#if tab.dirty}
+							<span aria-hidden="true" class="shrink-0 text-[10px] leading-none">●</span>
+						{/if}
+					</button>
+					{#if tabs.length > 1}
+						<button
+							type="button"
+							aria-label={m.components_queryeditor_close_tab()}
+							tabindex={i === activeIdx ? 0 : -1}
+							class="mr-1.5 rounded-[3px] px-1 py-px text-sm text-text-muted hover:bg-border hover:text-text-main"
+							onclick={() => closeTab(i)}
+						>
+							<XIcon class="h-3 w-3" />
+						</button>
+					{/if}
+				</div>
+			{/each}
+		</div>
 		<button
 			class="flex items-center justify-center w-8 text-lg text-text-muted cursor-pointer shrink-0 bg-none border-none hover:text-primary"
 			aria-label={m.components_queryeditor_new_tab()}
-			onclick={newTab}><PlusIcon class="h-4 w-4" /></button
+			onclick={newTab}
 		>
+			<PlusIcon class="h-4 w-4" />
+		</button>
 	</div>
 
 	<div class="flex items-center py-1.5 px-3 gap-1.5 border-b border-border bg-bg-toolbar shrink-0">
@@ -1200,8 +1987,9 @@
 			<button
 				onclick={cancelExecution}
 				class="flex items-center gap-[5px] py-1 px-2 text-xs font-medium rounded-[5px] cursor-pointer text-red-600 border border-transparent bg-transparent hover:bg-border whitespace-nowrap"
-				>{m.common_cancel()}</button
 			>
+				{m.common_cancel()}
+			</button>
 		{/if}
 		<button
 			onclick={explainQuery}
@@ -1218,8 +2006,9 @@
 		<button
 			onclick={formatSQL}
 			class="flex items-center gap-[5px] py-1 px-2 text-xs font-medium rounded-[5px] cursor-pointer text-text-muted border border-border bg-transparent hover:border-border-hover hover:bg-border hover:text-text-main whitespace-nowrap"
-			>{m.components_queryeditor_format()}</button
 		>
+			{m.components_queryeditor_format()}
+		</button>
 		<MenuButton
 			label={m.components_queryeditor_transform()}
 			title={m.components_queryeditor_transform_hint()}
@@ -1260,12 +2049,30 @@
 				<span class="sr-only">{m.components_queryeditor_unsaved_changes()}</span>
 			{/if}
 		</button>
+		<button
+			onclick={() => void saveAsView()}
+			disabled={!viewDialectName || !activeTab.bindingId}
+			title={m.saveview_action_hint()}
+			class="flex items-center gap-[5px] py-1 px-2 text-xs font-medium rounded-[5px] cursor-pointer text-text-muted border border-border bg-transparent hover:border-border-hover hover:bg-border hover:text-text-main whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+		>
+			{m.saveview_action()}
+		</button>
+		{#if mayCreateRetriever()}
+			<button
+				onclick={() => void createRetriever()}
+				title={m.retrievers_create_hint()}
+				class="flex items-center gap-[5px] py-1 px-2 text-xs font-medium rounded-[5px] cursor-pointer text-text-muted border border-border bg-transparent hover:border-border-hover hover:bg-border hover:text-text-main whitespace-nowrap"
+			>
+				{m.retrievers_create_from_query()}
+			</button>
+		{/if}
 		{#if exploreLink}
 			<button
 				onclick={openInExplore}
 				class="flex items-center gap-[5px] py-1 px-2 text-xs font-medium rounded-[5px] cursor-pointer text-primary border border-transparent bg-transparent hover:bg-border whitespace-nowrap"
-				>{m.explore_open_in_explore()}</button
 			>
+				{m.explore_open_in_explore()}
+			</button>
 		{/if}
 		<div class="flex-1"></div>
 
@@ -1284,6 +2091,15 @@
 					<option value={choice.id}>{choice.name}</option>
 				{/each}
 			</select>
+
+			{#if activeTab.savedId}
+				<FavoriteButton
+					{workspaceId}
+					kind="saved_query"
+					id={activeTab.savedId}
+					name={activeTab.name}
+				/>
+			{/if}
 
 			<select
 				data-testid="catalog-select"
@@ -1317,8 +2133,9 @@
 					<span
 						class="text-[10px] text-text-muted"
 						title={m.components_queryeditor_this_engine_does_not_keep_a_session_schema()}
-						>{m.components_queryeditor_no_session_schema()}</span
 					>
+						{m.components_queryeditor_no_session_schema()}
+					</span>
 				{/if}
 			{/if}
 		</div>
@@ -1339,9 +2156,9 @@
 			class="flex items-center gap-2 border-b border-border bg-amber-50 px-3 py-1.5 text-[11px] text-amber-800 dark:bg-[#241a06] dark:text-amber-300"
 		>
 			<span>{m.components_queryeditor_view_only_you_can_run_this_query_or_save_a()}</span>
-			<button class="font-semibold underline" onclick={() => openSave('copy')}
-				>{m.components_queryeditor_save_a_copy()}</button
-			>
+			<button class="font-semibold underline" onclick={() => openSave('copy')}>
+				{m.components_queryeditor_save_a_copy()}
+			</button>
 		</div>
 	{/if}
 	{#if targetFallback}
@@ -1359,6 +2176,15 @@
 
 	<div bind:this={editorEl} class="flex-1 overflow-auto min-h-0"></div>
 
+	{#if paramNames.length > 0}
+		<ParametersPanel
+			names={paramNames}
+			params={activeTab.params}
+			errors={activeTab.paramErrors}
+			readOnly={activeTab.readOnly}
+		/>
+	{/if}
+
 	<div
 		class="flex items-center gap-4 px-3.5 h-6 bg-bg-toolbar border-t border-b border-border text-[11px] text-text-muted shrink-0"
 	>
@@ -1368,19 +2194,49 @@
 				: m.components_queryeditor_no_engine()}
 		</span>
 		<span>{selectedEngine?.version ?? m.components_queryeditor_version_unknown()}</span>
-		<span
-			>{m.components_queryeditor_ln()}
+		<span>
+			{m.components_queryeditor_ln()}
 			{cursorLine}{m.components_queryeditor_col()}
-			{cursorCol}</span
-		>
+			{cursorCol}
+		</span>
 		<!-- Once the run ended, its panel below says how (#393). -->
 		{#if !runEnded}<span>{activeTab.statusText}</span>{/if}
 		{#if activeTab.errorMsg}<span class="text-red-600">{activeTab.errorMsg}</span>{/if}
 	</div>
 
-	{#if activeTab.executionId && runState}
+	{#if activeTab.executionId && activeTab.runLost}
 		<SplitHandle bind:value={resultsPct} container={() => rootEl} />
 		<div class="flex shrink-0 flex-col" style:height="{resultsPct}%" data-testid="results-area">
+			{#if activeTab.runLost === 'unavailable'}
+				<ErrorState
+					title={m.components_queryeditor_last_run_not_loaded()}
+					message={m.components_queryeditor_last_run_not_loaded_hint()}
+					onretry={retryLostRun}
+				/>
+			{:else}
+				<EmptyState
+					title={activeTab.runLost === 'forbidden'
+						? m.components_queryeditor_last_run_forbidden()
+						: m.components_queryeditor_last_run_missing()}
+					description={activeTab.runLost === 'forbidden'
+						? m.components_queryeditor_last_run_forbidden_hint()
+						: m.components_queryeditor_last_run_missing_hint()}
+				>
+					<Button size="sm" onclick={dismissLostRun}>{m.components_queryeditor_dismiss()}</Button>
+				</EmptyState>
+			{/if}
+		</div>
+	{:else if activeTab.executionId && runState}
+		<SplitHandle bind:value={resultsPct} container={() => rootEl} />
+		<div class="flex shrink-0 flex-col" style:height="{resultsPct}%" data-testid="results-area">
+			{#if staleRun}
+				<p
+					role="status"
+					class="border-b border-amber-200 bg-amber-50 px-3.5 py-1.5 text-[11px] text-amber-900 dark:border-[#4d3600] dark:bg-[#241a06] dark:text-amber-300"
+				>
+					{m.components_queryeditor_results_earlier_version()}
+				</p>
+			{/if}
 			<RunPanel
 				state={runState}
 				{executing}
@@ -1389,6 +2245,9 @@
 				onrerun={rerun}
 				onpick={() => editorView?.focus()}
 				ondetails={() => (detailsOpen = true)}
+				link={runLink}
+				{located}
+				onlocate={locateInEditor}
 			/>
 			<!-- A run that ended without any result set (a failed statement, a DDL
 			     or DML) has nothing to show below the run panel (#387). A SELECT
@@ -1412,6 +2271,36 @@
 		</Drawer>
 	{/if}
 
+	<Modal bind:open={renameOpen} title={m.components_queryeditor_rename_tab()}>
+		<form
+			class="flex flex-col gap-3"
+			onsubmit={(event) => {
+				event.preventDefault();
+				commitRename();
+			}}
+		>
+			<Input
+				label={m.components_queryeditor_tab_name()}
+				bind:value={renameValue}
+				error={renameError}
+				oninput={() => (renameError = '')}
+			/>
+			{#if renameTab?.savedRef}
+				<p class="text-[12px] text-text-muted">
+					{m.components_queryeditor_rename_saved_note()}
+				</p>
+			{/if}
+		</form>
+		{#snippet footer()}
+			<div class="flex justify-end gap-2">
+				<Button onclick={() => (renameOpen = false)}>{m.common_cancel()}</Button>
+				<Button variant="primary" onclick={commitRename}>
+					{m.components_queryeditor_rename()}
+				</Button>
+			</div>
+		{/snippet}
+	</Modal>
+
 	<ConvertSqlDialog
 		bind:open={convertOpen}
 		bind:target={convertTarget}
@@ -1419,6 +2308,17 @@
 		sql={convertSql}
 		sourceDialect={selectedEngine?.dialect?.name ?? null}
 		codemirrorBase={selectedEngine?.dialect?.codemirror_base ?? null}
+	/>
+
+	<SaveViewDialog
+		bind:open={viewOpen}
+		{workspaceId}
+		bindingId={viewQuery.bindingId}
+		dialect={viewQuery.dialect}
+		codemirrorBase={viewQuery.codemirrorBase}
+		engineCatalog={viewQuery.catalog}
+		defaultSchema={viewQuery.schema}
+		sql={viewQuery.sql}
 	/>
 
 	<SaveQueryDialog
@@ -1473,7 +2373,7 @@
 
 	<Modal bind:open={shortcutsOpen} title={m.components_queryeditor_keyboard_shortcuts()}>
 		<ul class="grid gap-1 text-[12px] text-slate-600 dark:text-slate-300">
-			{#each [[m.components_queryeditor_run_current_statement(), 'Mod-Enter'], [m.components_queryeditor_run_all(), 'Shift-Mod-Enter'], [m.components_queryeditor_save(), 'Mod-S'], [m.components_queryeditor_save_as_a_copy(), 'Shift-Mod-S'], [m.components_queryeditor_quick_open(), 'Mod-P'], [m.components_queryeditor_command_palette(), 'Mod-K'], [m.components_queryeditor_format(), 'Shift-Alt-F'], [m.components_queryeditor_explain(), 'Mod-E'], [m.components_queryeditor_new_tab(), 'Alt-N'], [m.components_queryeditor_close_tab(), 'Alt-W']] as [label, keys] (label)}
+			{#each [[m.components_queryeditor_run_current_statement(), 'Mod-Enter'], [m.components_queryeditor_run_all(), 'Shift-Mod-Enter'], [m.components_queryeditor_save(), 'Mod-S'], [m.components_queryeditor_save_as_a_copy(), 'Shift-Mod-S'], [m.components_queryeditor_quick_open(), 'Mod-P'], [m.components_queryeditor_command_palette(), 'Mod-K'], [m.components_queryeditor_format(), 'Shift-Alt-F'], [m.components_queryeditor_explain(), 'Mod-E'], [m.components_queryeditor_show_details(), 'Alt-I'], [m.components_queryeditor_new_tab(), 'Alt-N'], [m.components_queryeditor_close_tab(), 'Alt-W']] as [label, keys] (label)}
 				<li class="flex justify-between gap-4">
 					<span>{label}</span>
 					<kbd class="font-mono text-[11px]">{formatKeys(keys)}</kbd>

@@ -85,10 +85,10 @@ describe('session client', () => {
 
 	it('ignores an absolute next path', async () => {
 		const { safeNext } = await import('./session');
-		expect(safeNext('//evil.com')).toBe('/sql');
-		expect(safeNext('/\\evil.com')).toBe('/sql');
-		expect(safeNext('/\t/evil.com')).toBe('/sql');
-		expect(safeNext('https://evil.com')).toBe('/sql');
+		expect(safeNext('//evil.com')).toBe('/');
+		expect(safeNext('/\\evil.com')).toBe('/');
+		expect(safeNext('/\t/evil.com')).toBe('/');
+		expect(safeNext('https://evil.com')).toBe('/');
 		expect(safeNext('/sql?tab=1')).toBe('/sql?tab=1');
 		expect(safeNext(null, '/connections')).toBe('/connections');
 	});

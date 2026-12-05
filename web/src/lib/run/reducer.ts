@@ -1,7 +1,7 @@
 // Typed reducer for the execution event stream (#111). `snapshot` replaces the
 // state entirely; events with a `seq` already applied are ignored.
-import type { components } from '$lib/api/schema';
-import type { ExecutionEvent } from '$lib/results/stream';
+import type { components } from '#lib/api/schema.js';
+import type { ExecutionEvent } from '#lib/results/stream.js';
 
 type Execution = components['schemas']['Execution'];
 type ExecutionQueue = components['schemas']['ExecutionQueue'];
@@ -15,6 +15,11 @@ export type StatementState = {
 	errorCode?: string | null;
 	errorMessage?: string | null;
 	rowsReturned?: number | null;
+	// Rows a write affected; null or undefined is "not reported", never zero (#1209).
+	updateCount?: number | null;
+	// Where the engine put a failure, 1-based inside this statement's own SQL (#1204).
+	errorLine?: number | null;
+	errorColumn?: number | null;
 	resultCount: number;
 	truncated: boolean;
 	durationMs?: number | null;
@@ -51,6 +56,9 @@ function fromStatement(statement: QueryStatement): StatementState {
 		errorCode: statement.error_code,
 		errorMessage: statement.error_message,
 		rowsReturned: statement.rows_returned,
+		updateCount: statement.update_count,
+		errorLine: statement.error_line,
+		errorColumn: statement.error_column,
 		resultCount: statement.result_count ?? 0,
 		truncated: statement.truncated ?? false,
 		durationMs: statement.duration_ms,
@@ -110,6 +118,9 @@ export function applyEvent(state: RunState, event: ExecutionEvent): RunState {
 						errorCode: event.error_code ?? current.errorCode,
 						errorMessage: event.error_message ?? current.errorMessage,
 						rowsReturned: event.rows_returned ?? current.rowsReturned,
+						updateCount: event.update_count ?? current.updateCount,
+						errorLine: event.error_line ?? current.errorLine,
+						errorColumn: event.error_column ?? current.errorColumn,
 						resultCount: event.result_count ?? current.resultCount,
 						truncated: event.truncated ?? current.truncated,
 						durationMs: event.duration_ms ?? current.durationMs

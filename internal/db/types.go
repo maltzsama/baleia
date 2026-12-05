@@ -370,6 +370,8 @@ type CreateSavedQueryParams struct {
 	Sql             string  `json:"sql"`
 	TargetBindingID UUID    `json:"target_binding_id"`
 	TargetSchema    *string `json:"target_schema"`
+	// Parameters is a JSON array of parameter definitions; empty is none.
+	Parameters []byte `json:"parameters"`
 }
 
 type CreateSemanticMetricParams struct {
@@ -1389,9 +1391,19 @@ type ListExecutionHistoryParams struct {
 	Q           *string     `json:"q"`
 	CatalogID   UUID        `json:"catalog_id"`
 	EngineID    UUID        `json:"engine_id"`
-	CursorAt    Timestamptz `json:"cursor_at"`
-	CursorID    UUID        `json:"cursor_id"`
-	Lim         int32       `json:"lim"`
+	// Table, when set, keeps the executions with a statement that referenced it.
+	Table    *HistoryTable `json:"table"`
+	CursorAt Timestamptz   `json:"cursor_at"`
+	CursorID UUID          `json:"cursor_id"`
+	Lim      int32         `json:"lim"`
+}
+
+// HistoryTable names a table the way statement references do: the catalog,
+// the last level of the namespace and the table.
+type HistoryTable struct {
+	CatalogID UUID
+	Namespace string
+	Name      string
 }
 
 type ListExecutionHistoryRow struct {
@@ -1808,6 +1820,7 @@ type ListSyncBindingsRow struct {
 type ListTableHealthByCatalogParams struct {
 	CatalogID UUID    `json:"catalog_id"`
 	Ns        *string `json:"ns"`
+	Tbl       *string `json:"tbl"`
 	Needs     *string `json:"needs"`
 	MaxScore  *int32  `json:"max_score"`
 	Off       int32   `json:"off"`
@@ -1851,8 +1864,11 @@ type ListTrinoQuerySnapshotsByEngineParams struct {
 	State    *string `json:"state"`
 	UserName *string `json:"user_name"`
 	Q        *string `json:"q"`
-	Off      int32   `json:"off"`
-	Lim      int32   `json:"lim"`
+	// Sort names the column the whole result is ordered by, largest first:
+	// "elapsed_ms" or "cpu_ms". Empty is newest first.
+	Sort string `json:"sort"`
+	Off  int32  `json:"off"`
+	Lim  int32  `json:"lim"`
 }
 
 type ListTrinoQuerySnapshotsByUserParams struct {
@@ -2002,6 +2018,7 @@ type RestoreSavedQueryParams struct {
 	Sql             string  `json:"sql"`
 	TargetBindingID UUID    `json:"target_binding_id"`
 	TargetSchema    *string `json:"target_schema"`
+	Parameters      []byte  `json:"parameters"`
 }
 
 type RestoreSemanticMetricParams struct {
@@ -2091,6 +2108,9 @@ type SearchSemanticDocsParams struct {
 	// CatalogID, when valid, narrows the docs to one catalog.
 	CatalogID UUID  `json:"catalog_id"`
 	Lim       int32 `json:"lim"`
+	// Offset skips that many hits of the ordered result, so a page is a slice
+	// of one ordering.
+	Offset int32 `json:"offset"`
 }
 
 type SearchSemanticDocsRow struct {
@@ -2407,6 +2427,9 @@ type UpdateQueryStatementParams struct {
 	Truncated     bool        `json:"truncated"`
 	ResultSets    []byte      `json:"result_sets"`
 	ErrorCode     *string     `json:"error_code"`
+	UpdateCount   *int64      `json:"update_count"`
+	ErrorLine     *int32      `json:"error_line"`
+	ErrorColumn   *int32      `json:"error_column"`
 }
 
 type UpdateRetrieverAfterRefreshParams struct {
@@ -2448,6 +2471,7 @@ type UpdateSavedQueryParams struct {
 	Slug            string  `json:"slug"`
 	TargetBindingID UUID    `json:"target_binding_id"`
 	TargetSchema    *string `json:"target_schema"`
+	Parameters      []byte  `json:"parameters"`
 	UpdatedBy       UUID    `json:"updated_by"`
 	ID              UUID    `json:"id"`
 	WorkspaceID     UUID    `json:"workspace_id"`

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { tableFromArrays, tableToIPC } from 'apache-arrow';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ResultsStore } from '$lib/results/store.svelte';
+import { ResultsStore } from '#lib/results/store.svelte.js';
 import ResultGrid from './ResultGrid.svelte';
 
 function ipc(values: Record<string, unknown[]>): ArrayBuffer {
@@ -87,5 +87,34 @@ describe('ResultGrid keyboard', () => {
 
 		store.reset();
 		await waitFor(() => expect(grid.getAttribute('aria-activedescendant')).toBeNull());
+	});
+});
+
+// #1205: a page that was removed from storage cannot be fetched again.
+describe('ResultGrid pages that fail', () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	async function failingPage(status: number): Promise<ResultsStore> {
+		const store = await loaded({ id: [1, 2, 3] });
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response(JSON.stringify({ code: 'x', message: 'nope' }), { status }))
+		);
+		await store.ensurePage(1).catch(() => {});
+		return store;
+	}
+
+	it('offers a retry when a later page failed for a reason that may pass', async () => {
+		const store = await failingPage(500);
+		render(ResultGrid, { props: { store } });
+		expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+		expect(screen.queryByText(/no longer stored/)).toBeNull();
+	});
+
+	it('says the results are gone, with no retry, when a later page is gone', async () => {
+		const store = await failingPage(404);
+		render(ResultGrid, { props: { store } });
+		expect(screen.getByText(/These results are no longer stored/)).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
 	});
 });

@@ -1,0 +1,39 @@
+meta {
+  name: Search Glossary Update Stale
+  type: http
+  seq: 31
+}
+
+put {
+  url: {{base_url}}/workspaces/{{workspace_id}}/search/glossary/{{search_glossary_entry_id}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "term": "Receita",
+    "synonyms": ["Overwritten"],
+    "expected_updated_at": "2000-01-01T00:00:00Z"
+  }
+}
+
+assert {
+  res.status: eq 409
+}
+
+tests {
+  test("a change made meanwhile is a version conflict", function () {
+    expect(res.body.code).to.equal("version_conflict");
+    expect(res.body.params.updated_at).to.be.a("string");
+  });
+}
+
+docs {
+  An edit that names an old `updated_at` writes nothing and answers 409
+  `version_conflict` with the entry's current time.
+}

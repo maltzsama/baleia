@@ -1,6 +1,6 @@
 import { redirect } from '@sveltejs/kit';
-import { clearSession, client } from '$lib/api/client';
-import { bootstrap } from '$lib/auth/session';
+import { clearSession, client } from '#lib/api/client.js';
+import { bootstrap } from '#lib/auth/session.js';
 import type { LayoutLoad } from './$types';
 
 export const ssr = false;

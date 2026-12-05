@@ -3,24 +3,25 @@
 	import CirclePlusIcon from '@lucide/svelte/icons/circle-plus';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import SearchIcon from '@lucide/svelte/icons/search';
+	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import SunIcon from '@lucide/svelte/icons/sun';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import { goto } from '$app/navigation';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { locate, sectionTitle, visiblePages } from '$lib/nav/sections';
-	import AttentionBell from '$lib/components/AttentionBell.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import { canGlobal } from '$lib/authz/can';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { selection } from '$lib/stores/selection.svelte';
-	import type { Workspace } from '$lib/stores/workspace.svelte';
+	import { locate, sectionTitle, visiblePages } from '#lib/nav/sections.js';
+	import AttentionBell from '#lib/components/AttentionBell.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import { canGlobal } from '#lib/authz/can.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { selection } from '#lib/stores/selection.svelte.js';
+	import type { Workspace } from '#lib/stores/workspace.svelte.js';
 
 	// The section the page belongs to (#465), from the shared nav map. An area
 	// with several pages shows them as tabs next to its name (#464).
@@ -36,12 +37,15 @@
 	let {
 		onToggleDark,
 		dark,
-		onsearch
+		onsearch,
+		onassistant
 	}: {
 		onToggleDark: () => void;
 		dark: boolean;
 		/** Opens the global search surface (#1061). */
 		onsearch: () => void;
+		/** Opens the assistant (#1271); absent while the assistant is off. */
+		onassistant?: () => void;
 	} = $props();
 
 	let wsOpen = $state(false);
@@ -178,7 +182,7 @@
 
 	function openSettings() {
 		if (!workspaceStore.current) return;
-		void goto(resolve(`/settings/workspaces/${workspaceStore.current.id}`));
+		void goto(resolve(`settings/workspaces/${workspaceStore.current.id}`));
 		wsOpen = false;
 	}
 </script>
@@ -192,7 +196,7 @@
 		<nav aria-label={located.area.label()} class="flex h-full items-stretch gap-1">
 			{#each tabs as tab (tab.href)}
 				<a
-					href={resolve(tab.href as '/')}
+					href={resolve(tab.href as '')}
 					aria-current={located.page?.href === tab.href ? 'page' : undefined}
 					class="flex items-center border-b-2 px-2 text-[12px] font-semibold no-underline transition-colors duration-150
 						{located.page?.href === tab.href
@@ -290,9 +294,9 @@
 									: 'bg-transparent border border-border'}"
 							></span>
 							<span class="font-medium">{ws.name}</span>
-							<span class="ml-auto text-[10px] text-text-muted"
-								>{m.components_header_shared_2()}</span
-							>
+							<span class="ml-auto text-[10px] text-text-muted">
+								{m.components_header_shared_2()}
+							</span>
 						</button>
 					{/each}
 				{/if}
@@ -311,7 +315,7 @@
 					</button>
 				{/if}
 				<a
-					href={resolve('/settings')}
+					href={resolve('settings')}
 					class="w-full text-left px-3 py-2 text-xs hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 text-inherit no-underline"
 					onclick={() => (wsOpen = false)}
 				>
@@ -343,6 +347,19 @@
 		<SearchIcon class="h-3.5 w-3.5" />
 		<span class="hidden sm:inline">{m.search_global_title()}</span>
 	</button>
+
+	{#if onassistant}
+		<button
+			type="button"
+			onclick={onassistant}
+			class="flex shrink-0 items-center gap-2 rounded-md border border-border bg-bg-toolbar px-2.5 py-1 text-[11px] text-text-muted transition-colors hover:border-border-hover hover:text-text-main"
+			aria-label={m.assistant_header_open()}
+			title={m.assistant_header_open()}
+		>
+			<SparklesIcon class="h-3.5 w-3.5" />
+			<span class="hidden sm:inline">{m.assistant_header_open()}</span>
+		</button>
+	{/if}
 
 	<AttentionBell />
 

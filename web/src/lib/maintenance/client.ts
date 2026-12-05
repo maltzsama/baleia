@@ -1,8 +1,8 @@
 // Per-table Iceberg maintenance (#500): parameters, plans, runs and
 // "analyze now". The server checks access and validates the parameters.
-import { m } from '$lib/paraglide/messages';
-import { apiErrorMessage, client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
+import { m } from '#lib/paraglide/messages.js';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
 
 export type MaintenancePolicy = components['schemas']['MaintenancePolicy'];
 export type StoredMaintenancePolicy = components['schemas']['StoredMaintenancePolicy'];

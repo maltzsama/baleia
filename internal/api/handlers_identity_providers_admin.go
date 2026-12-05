@@ -181,7 +181,21 @@ func (h *AuthHandlers) TestIdentityProviderTransient(ctx context.Context, reques
 		return TestIdentityProviderTransient422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "request body is required")}, nil
 	}
 
-	cfg, err := parseProviderConfigParts(body.Type, body.Oidc, body.Ldap)
+	oidc, ldap := body.Oidc, body.Ldap
+	if body.ProviderId != nil {
+		var refused *UnprocessableEntityJSONResponse
+		var err error
+		oidc, ldap, refused, err = h.withStoredSecret(ctx, db.UUID{Bytes: *body.ProviderId, Valid: true}, body.Type, oidc, ldap)
+		switch {
+		case errors.Is(err, providers.ErrNotFound):
+			return TestIdentityProviderTransient404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "identity provider not found"}}, nil
+		case err != nil:
+			return nil, err
+		case refused != nil:
+			return TestIdentityProviderTransient422JSONResponse{UnprocessableEntityJSONResponse: *refused}, nil
+		}
+	}
+	cfg, err := parseProviderConfigParts(body.Type, oidc, ldap)
 	if err != nil {
 		return TestIdentityProviderTransient422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, err.Error())}, nil
 	}
@@ -190,6 +204,64 @@ func (h *AuthHandlers) TestIdentityProviderTransient(ctx context.Context, reques
 		username = *body.TestUsername
 	}
 	return TestIdentityProviderTransient200JSONResponse(h.probeIdentityProvider(ctx, cfg, username)), nil
+}
+
+// withStoredSecret fills the secret a draft of a stored provider leaves empty
+// with the stored one, so an edit can be tested without entering it again
+// (#1261). The secret never follows the provider to a new destination: when
+// the draft moves the issuer, the directory URL, its private CA or its
+// transport security, the secret must be entered again and the request is
+// refused with a required field error until it is. The stored secret stays on
+// the server; only the probe uses it.
+func (h *AuthHandlers) withStoredSecret(ctx context.Context, id db.UUID, typ IdentityProviderType, oidc *OIDCConfig, ldap *LDAPConfig) (*OIDCConfig, *LDAPConfig, *UnprocessableEntityJSONResponse, error) {
+	ap, err := h.providers.Get(ctx, id)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if string(typ) != ap.Type {
+		r := unprocessable(ErrorCodeValidationError, "the provider type cannot change")
+		return nil, nil, &r, nil
+	}
+	required := func(field string) (*OIDCConfig, *LDAPConfig, *UnprocessableEntityJSONResponse, error) {
+		r := unprocessableFields("enter the secret again to test a new destination", FieldError{Field: field, Code: FieldCodeRequired})
+		return nil, nil, &r, nil
+	}
+	switch typ {
+	case IdentityProviderTypeOidc:
+		if oidc == nil || oidc.ClientSecret != "" {
+			return oidc, ldap, nil, nil
+		}
+		stored, err := auth.OpenOIDCConfig(h.keyring, idString(ap.ID), ap.ConfigEnc)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if strings.TrimRight(oidc.IssuerUrl, "/") != strings.TrimRight(stored.IssuerURL, "/") {
+			return required("client_secret")
+		}
+		draft := *oidc
+		draft.ClientSecret = stored.ClientSecret
+		return &draft, ldap, nil, nil
+	case IdentityProviderTypeLdap:
+		if ldap == nil || ldap.BindPassword != "" {
+			return oidc, ldap, nil, nil
+		}
+		stored, err := identityldap.OpenConfig(h.keyring, idString(ap.ID), ap.ConfigEnc)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		draftTLS := ldap.StartTls != nil && *ldap.StartTls
+		draftCA := ""
+		if ldap.CaPem != nil {
+			draftCA = *ldap.CaPem
+		}
+		if strings.TrimRight(ldap.Url, "/") != strings.TrimRight(stored.URL, "/") || draftTLS != stored.StartTLS || strings.TrimSpace(draftCA) != strings.TrimSpace(stored.CAPem) {
+			return required("bind_password")
+		}
+		draft := *ldap
+		draft.BindPassword = stored.BindPassword
+		return oidc, &draft, nil, nil
+	}
+	return oidc, ldap, nil, nil
 }
 
 // mergeOIDCConfig applies the present fields of an update to the stored config.

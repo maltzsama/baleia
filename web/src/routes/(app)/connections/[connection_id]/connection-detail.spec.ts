@@ -3,14 +3,16 @@ import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { tick } from 'svelte';
 import { page } from '$app/state';
-import * as connections from '$lib/connections/api';
+import * as connections from '#lib/connections/api.js';
 import { http, server } from '../../../../test/server';
 import {
+	asViewer,
 	makeBindingSupport,
 	makeConnection,
 	makeEngine,
 	makeMe,
-	makeProvider
+	makeProvider,
+	makeTestResult
 } from '../../../../test/factories';
 import { renderPage } from '../../../../test/render';
 
@@ -57,7 +59,7 @@ function mockApi() {
 
 describe('connection detail', () => {
 	beforeEach(() => {
-		page.url.pathname = `/connections/${CONNECTION}`;
+		(page.url as URL).pathname = `/connections/${CONNECTION}`;
 		localStorage.clear();
 		mockApi();
 	});
@@ -84,6 +86,69 @@ describe('connection detail', () => {
 		expect(bodies[0]).toMatchObject({ config: { topics: 'orders' } });
 	});
 
+	// #1259: the details page edits too, and tests the edit before it is saved.
+	it('edits the connection from its details page and tests the changes first', async () => {
+		let sent: unknown;
+		server.use(
+			http.get('/connection-providers', ({ response }) => response(200).json([makeProvider()])),
+			http.post('/catalog-connections/{id}/test-changes', async ({ request, response }) => {
+				sent = await request.json();
+				return response(200).json(makeTestResult());
+			}),
+			http.patch('/catalog-connections/{id}', async ({ request, response }) => {
+				const body = (await request.json()) as { name: string };
+				return response(200).json(makeConnection({ id: CONNECTION, name: body.name }));
+			})
+		);
+		renderPage(ConnectionDetailPage, { me: makeMe(), url: `/connections/${CONNECTION}` });
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+		await fireEvent.input(await screen.findByLabelText('Connection name'), {
+			target: { value: 'renamed' }
+		});
+		await fireEvent.click(screen.getByRole('button', { name: 'Test changes' }));
+		expect(await screen.findByText('All checks passed')).toBeTruthy();
+		expect(sent).toMatchObject({ name: 'renamed' });
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+		expect(await screen.findByRole('heading', { name: 'renamed' })).toBeTruthy();
+	});
+
+	it('drops a stored test that answers after the connection was saved', async () => {
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		server.use(
+			http.get('/connection-providers', ({ response }) => response(200).json([makeProvider()])),
+			http.post('/catalog-connections/{id}/test', async ({ response }) => {
+				await gate;
+				return response(200).json(makeTestResult());
+			}),
+			http.patch('/catalog-connections/{id}', async ({ response }) =>
+				response(200).json(makeConnection({ id: CONNECTION, name: 'stream' }))
+			)
+		);
+		renderPage(ConnectionDetailPage, { me: makeMe(), url: `/connections/${CONNECTION}` });
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Test' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+		await fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+		await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull());
+		release();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(screen.queryByText('All checks passed')).toBeNull();
+	});
+
+	it('hides Edit from someone who may not update the connection', async () => {
+		server.use(
+			http.get('/catalog-connections/{id}', ({ response }) =>
+				response(200).json(asViewer(makeConnection({ id: CONNECTION, name: 'stream' })))
+			)
+		);
+		renderPage(ConnectionDetailPage, { me: makeMe(), url: `/connections/${CONNECTION}` });
+		await screen.findByRole('heading', { name: 'stream' });
+		expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+	});
+
 	it('keeps the page and shows the error when the providers cannot be loaded', async () => {
 		server.use(http.get('/connection-providers', () => HttpResponse.error()));
 		renderPage(ConnectionDetailPage, { me: makeMe(), url: `/connections/${CONNECTION}` });
@@ -108,7 +173,7 @@ describe('connection detail', () => {
 		try {
 			renderPage(ConnectionDetailPage, { me: makeMe() });
 			await waitFor(() => expect(get).toHaveBeenCalledWith(CONNECTION));
-			page.url.pathname = `/connections/${OTHER}`;
+			(page.url as URL).pathname = `/connections/${OTHER}`;
 			await screen.findByRole('heading', { name: 'current' });
 			release();
 			await get.mock.results[0].value;
@@ -146,12 +211,55 @@ describe('connection detail', () => {
 		});
 		expect(confirm.disabled).toBe(false);
 	});
+
+	// #1231: the API refuses to delete a connection that backs an engine (409), so
+	// the page says the engine goes first, links to it and blocks confirmation, as
+	// the connections list does.
+	it('says the engine must be deleted first, links to it and blocks confirmation (#1231)', async () => {
+		server.use(
+			http.get('/catalog-connections/{id}/impact', ({ response }) =>
+				response(200).json({
+					engine: { id: ENGINE, name: 'warehouse' },
+					catalogs: 2,
+					bindings: 1,
+					running_executions: 0
+				})
+			)
+		);
+		renderPage(ConnectionDetailPage, { me: makeMe(), url: `/connections/${CONNECTION}` });
+		expect(await screen.findByText('stream')).toBeTruthy();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+		const dialog = within(await screen.findByRole('dialog', { name: 'Delete connection' }));
+		expect(await dialog.findByText('Its engine warehouse must be deleted first.')).toBeTruthy();
+		expect(dialog.queryByText(/Deletes the engine/)).toBeNull();
+		const link = dialog.getByRole('link', { name: 'Go to engine warehouse' });
+		expect(link.getAttribute('href')).toContain(`/engines/${ENGINE}`);
+
+		await fireEvent.input(dialog.getByLabelText('Type "stream" to confirm'), {
+			target: { value: 'stream' }
+		});
+		expect(
+			dialog.getByRole<HTMLButtonElement>('button', { name: 'Delete connection' }).disabled
+		).toBe(true);
+	});
+
+	it('shows no engine warning for a connection that backs none (#1231)', async () => {
+		renderPage(ConnectionDetailPage, { me: makeMe(), url: `/connections/${CONNECTION}` });
+		expect(await screen.findByText('stream')).toBeTruthy();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+		const dialog = within(await screen.findByRole('dialog', { name: 'Delete connection' }));
+		await dialog.findByText(/depend on it/);
+		expect(dialog.queryByText(/must be deleted first/)).toBeNull();
+		expect(dialog.queryByRole('link')).toBeNull();
+	});
 });
 
 // #1170: the connection detail creates every output with distinct names.
 describe('connection detail multi-output catalogs', () => {
 	it('sends a distinct catalog per connector for a long name', async () => {
-		page.url.pathname = `/connections/${CONNECTION}`;
+		(page.url as URL).pathname = `/connections/${CONNECTION}`;
 		localStorage.clear();
 		mockApi();
 		const bodies: Record<string, unknown>[] = [];
@@ -180,5 +288,28 @@ describe('connection detail multi-output catalogs', () => {
 		expect(sent).toHaveLength(2);
 		expect(new Set(sent).size).toBe(2);
 		for (const name of sent) expect(name).toMatch(/^[a-z][a-z0-9_]{0,61}$/);
+	});
+});
+
+// #1230: the connection page offers what the connection's allowed_actions list.
+describe('connection detail actions', () => {
+	beforeEach(() => {
+		(page.url as URL).pathname = `/connections/${CONNECTION}`;
+		localStorage.clear();
+		mockApi();
+	});
+
+	it('hides Test, Delete and Add catalog from a view-only user', async () => {
+		server.use(
+			http.get('/catalog-connections/{id}', ({ response }) =>
+				response(200).json(asViewer(makeConnection({ id: CONNECTION, name: 'stream' })))
+			)
+		);
+		renderPage(ConnectionDetailPage, { me: makeMe(), url: `/connections/${CONNECTION}` });
+		await screen.findByText('stream');
+
+		for (const name of ['Test', 'Delete', 'Add catalog']) {
+			expect(screen.queryByRole('button', { name })).toBeNull();
+		}
 	});
 });

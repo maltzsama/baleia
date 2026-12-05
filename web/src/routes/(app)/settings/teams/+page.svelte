@@ -1,22 +1,23 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import { plural } from '$lib/i18n/plural';
-	import { eachLimited } from '$lib/util/limit';
+	import { teamRoleLabel } from '#lib/i18n/enumLabel.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { plural } from '#lib/i18n/plural.js';
+	import { eachLimited } from '#lib/util/limit.js';
 	import { onMount } from 'svelte';
-	import type { components } from '$lib/api/schema';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import { canGlobal } from '$lib/authz/can';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
+	import type { components } from '#lib/api/schema.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import { canGlobal } from '#lib/authz/can.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
 
 	type Team = components['schemas']['Team'];
 	type TeamMember = components['schemas']['TeamMember'];
@@ -46,7 +47,12 @@
 	>({});
 	let loading = $state(true);
 	let error = $state('');
+	// The add-member list pages through /users instead of loading one big page (#1248).
+	const USERS_PAGE = 100;
 	let users = $state<User[]>([]);
+	let usersPage = $state(0);
+	let usersTotal = $state(0);
+	let usersState = $state<'idle' | 'loading' | 'error'>('idle');
 
 	let createOpen = $state(false);
 	let createName = $state('');
@@ -114,10 +120,35 @@
 	}
 
 	async function loadUsers() {
-		if (!isAdmin || users.length > 0) return;
-		const { data } = await client.GET('/users', { params: { query: { per_page: 200 } } });
-		users = data?.data ?? [];
+		if (!isAdmin || usersState === 'loading') return;
+		usersState = 'loading';
+		const next = usersPage + 1;
+		try {
+			const { data, error: err } = await client.GET('/users', {
+				params: { query: { page: next, per_page: USERS_PAGE } }
+			});
+			if (err || !data)
+				throw new Error(apiErrorMessage(err, m.settings_teams_could_not_load_users()));
+			const page = data.data ?? [];
+			users = [...users, ...page];
+			usersPage = next;
+			usersTotal = data.pagination?.total ?? users.length;
+			usersState = 'idle';
+		} catch {
+			usersState = 'error';
+		}
 	}
+
+	// Existing members are left out of the list instead of being offered again.
+	// They are only known once the team's members have loaded: an unknown
+	// membership is not an empty team (#1248).
+	const membersReady = $derived(memberState[addTeam?.id ?? '']?.status === 'ready');
+	const addCandidates = $derived.by(() => {
+		if (!membersReady) return [];
+		const taken = new Set((members[addTeam?.id ?? ''] ?? []).map((member) => member.user.id));
+		return users.filter((user) => !taken.has(user.id));
+	});
+	const usersLeft = $derived(usersTotal > users.length);
 
 	onMount(load);
 
@@ -148,7 +179,7 @@
 		addRole = 'member';
 		addError = '';
 		addOpen = true;
-		await loadUsers();
+		if (users.length === 0) await loadUsers();
 	}
 
 	async function addMember() {
@@ -233,9 +264,9 @@
 				</p>
 			</div>
 			{#if isAdmin}
-				<Button variant="primary" onclick={() => (createOpen = true)}
-					>{m.settings_teams_new_team()}</Button
-				>
+				<Button variant="primary" onclick={() => (createOpen = true)}>
+					{m.settings_teams_new_team()}
+				</Button>
 			{/if}
 		</div>
 
@@ -283,12 +314,12 @@
 							</div>
 							{#if isAdmin}
 								<div class="flex gap-2">
-									<Button size="sm" onclick={() => openAdd(team)}
-										>{m.settings_teams_add_member()}</Button
-									>
-									<Button size="sm" variant="danger" onclick={() => askDelete(team)}
-										>{m.settings_teams_delete()}</Button
-									>
+									<Button size="sm" onclick={() => openAdd(team)}>
+										{m.settings_teams_add_member()}
+									</Button>
+									<Button size="sm" variant="danger" onclick={() => askDelete(team)}>
+										{m.settings_teams_delete()}
+									</Button>
 								</div>
 							{/if}
 						</div>
@@ -319,7 +350,7 @@
 										</div>
 										<div class="flex items-center gap-2">
 											<Badge tone={member.role === 'owner' ? 'info' : 'neutral'}>
-												{member.role}
+												{teamRoleLabel(member.role)}
 											</Badge>
 											{#if isAdmin}
 												<Button size="sm" onclick={() => askRole(team, member)}>
@@ -327,9 +358,9 @@
 														? m.settings_teams_make_member()
 														: m.settings_teams_make_owner()}
 												</Button>
-												<Button size="sm" variant="ghost" onclick={() => askRemove(team, member)}
-													>{m.settings_teams_remove()}</Button
-												>
+												<Button size="sm" variant="ghost" onclick={() => askRemove(team, member)}>
+													{m.settings_teams_remove()}
+												</Button>
 											{/if}
 										</div>
 									</li>
@@ -367,9 +398,9 @@
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
 			<Button onclick={() => (createOpen = false)}>{m.common_cancel()}</Button>
-			<Button variant="primary" loading={createBusy} onclick={createTeam}
-				>{m.settings_teams_create_team()}</Button
-			>
+			<Button variant="primary" loading={createBusy} onclick={createTeam}>
+				{m.settings_teams_create_team()}
+			</Button>
 		</div>
 	{/snippet}
 </Modal>
@@ -385,16 +416,51 @@
 			label={m.common_user()}
 			bind:value={addUserId}
 			placeholder={m.settings_teams_choose_a_user()}
-			options={users.map((u) => ({ value: u.id, label: `${u.name} (${u.email})` }))}
+			disabled={!membersReady}
+			options={addCandidates.map((u) => ({ value: u.id, label: `${u.name} (${u.email})` }))}
 		/>
+		{#if addTeam && memberState[addTeam.id]?.status === 'error'}
+			<div class="flex flex-wrap items-center gap-2 text-[11px]" role="alert">
+				<span class="text-danger">{m.settings_teams_members_failed()}</span>
+				<Button size="sm" onclick={() => addTeam && loadMembers(addTeam)}>
+					{m.common_retry()}
+				</Button>
+			</div>
+		{:else if !membersReady}
+			<p class="text-[11px] text-text-muted" role="status">{m.settings_teams_members_loading()}</p>
+		{/if}
+		<div class="flex flex-wrap items-center gap-2 text-[11px] text-text-muted" role="status">
+			{#if usersState === 'loading'}
+				<span>{m.settings_teams_loading_users()}</span>
+			{:else if usersState === 'error'}
+				<span class="text-danger" role="alert">{m.settings_teams_could_not_load_users()}</span>
+				<Button size="sm" onclick={loadUsers}>{m.common_retry()}</Button>
+			{:else}
+				{#if membersReady && addCandidates.length === 0 && !usersLeft}
+					<span>{m.settings_teams_no_users_to_add()}</span>
+				{:else}
+					<span>
+						{m.settings_teams_users_loaded({ loaded: users.length })} ·
+						{plural(
+							usersTotal,
+							m.settings_teams_users_total_one,
+							m.settings_teams_users_total_other
+						)}
+					</span>
+				{/if}
+				{#if usersLeft}
+					<Button size="sm" onclick={loadUsers}>{m.settings_teams_load_more_users()}</Button>
+				{/if}
+			{/if}
+		</div>
 		<Select label={m.common_role()} bind:value={addRole} options={teamRoleOptions} />
 	</div>
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
 			<Button onclick={() => (addOpen = false)}>{m.common_cancel()}</Button>
-			<Button variant="primary" loading={addBusy} onclick={addMember}
-				>{m.settings_teams_add_member()}</Button
-			>
+			<Button variant="primary" loading={addBusy} disabled={!membersReady} onclick={addMember}>
+				{m.settings_teams_add_member()}
+			</Button>
 		</div>
 	{/snippet}
 </Modal>

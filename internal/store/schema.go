@@ -305,7 +305,132 @@ func AllMigrations() (*Registry, error) {
 				return createForeignKeys(db, added)
 			},
 		},
+		Migration{
+			// The rows a write affected, which the worker never stored (#1293).
+			// Statements that already ran keep NULL: nothing was recorded.
+			Version: 26,
+			Name:    "add statement update count",
+			Up:      addStatementUpdateCount,
+		},
+		Migration{
+			// The line and column of an engine error inside its statement
+			// (#1204). Statements that already ran keep NULL.
+			Version: 27,
+			Name:    "add statement error position",
+			Up:      addStatementErrorPosition,
+		},
+		Migration{
+			// When a glossary entry last changed, so an edit can tell that
+			// someone else changed it first (#1276). Existing entries start
+			// at the time of the migration.
+			Version: 28,
+			Name:    "add search glossary update time",
+			Up:      addGlossaryUpdatedAt,
+		},
+		Migration{
+			// Tells a key that was never used from one whose use before uses
+			// were recorded is unknown (#1275).
+			Version: 29,
+			Name:    "mark api keys from before usage tracking",
+			Up:      markAPIKeysBeforeUsageTracking,
+		},
+		Migration{
+			// What each person marked as a favorite, per workspace (#1213).
+			// Nobody has any yet.
+			Version: 30,
+			Name:    "add favorites",
+			Up: func(db *gorm.DB) error {
+				added := []any{&model.Favorite{}}
+				if err := AutoMigrate(db, added...); err != nil {
+					return err
+				}
+				return createForeignKeys(db, added)
+			},
+		},
+		Migration{
+			// The definitions of a saved query's named parameters (#1216).
+			// Existing queries have none.
+			Version: 31,
+			Name:    "add saved query parameters",
+			Up:      addSavedQueryParameters,
+		},
 	)
+}
+
+// usageTrackingBegan is when API keys started recording their last use: the
+// day X-Api-Key authentication and api_keys.last_used_at arrived (#276). A key
+// created before it could have been used in ways nothing recorded.
+var usageTrackingBegan = time.Date(2026, time.October, 18, 0, 0, 0, 0, time.UTC)
+
+// markAPIKeysBeforeUsageTracking adds api_keys.usage_unknown and sets it on the
+// keys created before uses were recorded that have no recorded use. It is safe
+// to run again: the column is added once and the marking converges on the same
+// rows, because a key that has been used since no longer matches.
+func markAPIKeysBeforeUsageTracking(db *gorm.DB) error {
+	if !db.Migrator().HasColumn(&model.APIKey{}, "UsageUnknown") {
+		if err := db.Migrator().AddColumn(&model.APIKey{}, "UsageUnknown"); err != nil {
+			return fmt.Errorf("add api_keys.usage_unknown: %w", err)
+		}
+	}
+	err := db.Model(&model.APIKey{}).
+		Where("created_at < ? AND last_used_at IS NULL", usageTrackingBegan).
+		Update("usage_unknown", true).Error
+	if err != nil {
+		return fmt.Errorf("mark api keys from before usage tracking: %w", err)
+	}
+	return nil
+}
+
+// addSavedQueryParameters adds saved_queries.parameters, an empty array for
+// the queries that exist. It is safe to run again.
+func addSavedQueryParameters(db *gorm.DB) error {
+	if db.Migrator().HasColumn(&model.SavedQuery{}, "Parameters") {
+		return nil
+	}
+	if err := db.Migrator().AddColumn(&model.SavedQuery{}, "Parameters"); err != nil {
+		return fmt.Errorf("add saved_queries.parameters: %w", err)
+	}
+	return nil
+}
+
+// addGlossaryUpdatedAt adds the updated_at column to search_synonyms.
+func addGlossaryUpdatedAt(db *gorm.DB) error {
+	if db.Migrator().HasColumn(&model.SearchSynonym{}, "UpdatedAt") {
+		return nil
+	}
+	if err := db.Migrator().AddColumn(&model.SearchSynonym{}, "UpdatedAt"); err != nil {
+		return fmt.Errorf("add search_synonyms.updated_at: %w", err)
+	}
+	return nil
+}
+
+// addStatementUpdateCount adds the nullable update_count column to
+// query_statements. That table is partitioned (ADR 0024), so only the column is
+// added: reconciling its indexes and constraints as AutoMigrate does is not
+// needed and is not done on a partitioned table.
+func addStatementUpdateCount(db *gorm.DB) error {
+	if db.Migrator().HasColumn(&model.QueryStatement{}, "UpdateCount") {
+		return nil
+	}
+	if err := db.Migrator().AddColumn(&model.QueryStatement{}, "UpdateCount"); err != nil {
+		return fmt.Errorf("add query_statements.update_count: %w", err)
+	}
+	return nil
+}
+
+// addStatementErrorPosition adds the nullable error_line and error_column
+// columns to query_statements. Like migration 26 it adds only the columns: the
+// table is partitioned (ADR 0024).
+func addStatementErrorPosition(db *gorm.DB) error {
+	for _, field := range []string{"ErrorLine", "ErrorColumn"} {
+		if db.Migrator().HasColumn(&model.QueryStatement{}, field) {
+			continue
+		}
+		if err := db.Migrator().AddColumn(&model.QueryStatement{}, field); err != nil {
+			return fmt.Errorf("add query_statements.%s: %w", field, err)
+		}
+	}
+	return nil
 }
 
 // backfillAccessMode sets access_mode on single-path connections (ADR 0021

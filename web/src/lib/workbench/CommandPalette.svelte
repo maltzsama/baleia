@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import { apiErrorMessage } from '$lib/api/client';
-	import Modal from '$lib/ui/Modal.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import { providersList, type PaletteItem } from '$lib/palette/registry';
+	import { m } from '#lib/paraglide/messages.js';
+	import { apiErrorMessage } from '#lib/api/client.js';
+	import Modal from '#lib/ui/Modal.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { providersList, type PaletteItem } from '#lib/palette/registry.js';
 
 	let {
 		open = $bindable(false),
@@ -178,14 +178,14 @@
 						<span class="min-w-0 flex-1 truncate">
 							{item.label}
 							{#if item.detail}
-								<span class="ml-1 text-[10px] text-slate-600 dark:text-slate-300"
-									>{item.detail}</span
-								>
+								<span class="ml-1 text-[10px] text-slate-600 dark:text-slate-300">
+									{item.detail}
+								</span>
 							{/if}
 						</span>
-						<span class="shrink-0 text-[9px] uppercase text-slate-600 dark:text-slate-300"
-							>{item.group}</span
-						>
+						<span class="shrink-0 text-[9px] uppercase text-slate-600 dark:text-slate-300">
+							{item.group}
+						</span>
 					</button>
 				{/each}
 			{/if}

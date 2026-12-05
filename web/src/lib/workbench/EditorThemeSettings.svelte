@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { browser } from '$app/environment';
+	import { browser } from '$app/env';
 	import { Compartment, EditorState } from '@codemirror/state';
 	import { EditorView } from '@codemirror/view';
 	import { sql as sqlLanguage } from '@maltzsama/lang-sql';
-	import { codemirrorDialect } from '$lib/engines/client';
-	import { m } from '$lib/paraglide/messages';
-	import Select from '$lib/ui/Select.svelte';
+	import { codemirrorDialect } from '#lib/engines/client.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import Select from '#lib/ui/Select.svelte';
 	import { DEFAULT_THEME, THEMES, loadTheme, resolveTheme, saveTheme, type ThemeId } from './theme';
 
 	// The workbench editor's syntax theme is a personal preference, so it is set
@@ -79,8 +79,9 @@
 </div>
 <p class="mt-1.5 text-[11px] text-text-muted">{m.settings_profile_syntax_theme_hint()}</p>
 <div class="mt-3 flex flex-col gap-1">
-	<span class="text-[11px] font-semibold text-text-muted">{m.settings_profile_theme_preview()}</span
-	>
+	<span class="text-[11px] font-semibold text-text-muted">
+		{m.settings_profile_theme_preview()}
+	</span>
 	<div
 		bind:this={previewEl}
 		data-testid="theme-preview"

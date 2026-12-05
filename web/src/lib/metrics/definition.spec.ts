@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { describeDefinition, slugify } from './definition';
+import { afterEach } from 'vitest';
+import { setAppLocale } from '#lib/i18n/locale.svelte.js';
+import { describeDefinition, describeFilters, slugify } from './definition';
 
 describe('metric definition in words', () => {
 	it('describes an aggregation, filters and time grains', () => {
@@ -40,5 +42,39 @@ describe('metric definition in words', () => {
 	it('slugifies labels safely', () => {
 		expect(slugify('Order count')).toBe('order_count');
 		expect(slugify('123 total')).toBe('m_123_total');
+	});
+});
+
+describe('metric filters in words', () => {
+	afterEach(() => setAppLocale('en'));
+	const def = {
+		type: 'simple',
+		filters: [
+			{ column: 'status', op: 'in', values: ['paid', 'shipped'] },
+			{ column: 'status', op: 'not_in', values: ['void'] },
+			{ column: 'paid_at', op: 'is_null' },
+			{ column: 'paid_at', op: 'is_not_null' },
+			{ column: 'total', op: '>=', values: [10] }
+		]
+	};
+
+	it('words each operator', () => {
+		expect(describeFilters(def)).toEqual([
+			'`status` is one of paid, shipped',
+			'`status` is not one of void',
+			'`paid_at` is null',
+			'`paid_at` is not null',
+			'`total` >= 10'
+		]);
+	});
+
+	it('follows the language', () => {
+		setAppLocale('pt-BR');
+		expect(describeFilters(def).slice(0, 4)).toEqual([
+			'`status` é um de paid, shipped',
+			'`status` não é um de void',
+			'`paid_at` é nulo',
+			'`paid_at` não é nulo'
+		]);
 	});
 });

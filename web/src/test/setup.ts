@@ -11,6 +11,14 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
 	} as unknown as typeof ResizeObserver;
 }
 
+// jsdom has no Range#getClientRects, which CodeMirror's measuring pass calls to
+// size a sample line. An empty list lets it fall back to a default width.
+if (typeof Range !== 'undefined' && typeof Range.prototype.getClientRects !== 'function') {
+	Range.prototype.getClientRects = function () {
+		return [] as unknown as DOMRectList;
+	};
+}
+
 // jsdom ships <dialog> semantics but not the modal methods. The Modal primitive
 // relies on showModal()/close(); mirror the open attribute and fire `close`.
 if (typeof HTMLDialogElement !== 'undefined' && !HTMLDialogElement.prototype.showModal) {

@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
 	import {
 		SemanticRequestError,
 		migrateV1,
@@ -176,9 +176,9 @@
 	</div>
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
-			<Button onclick={() => (open = false)}
-				>{applied ? m.models_close() : m.common_cancel()}</Button
-			>
+			<Button onclick={() => (open = false)}>
+				{applied ? m.models_close() : m.common_cancel()}
+			</Button>
 			{#if !applied}
 				<Button onclick={preview} {loading} disabled={loading || applying}>
 					{m.models_migrate_recheck()}

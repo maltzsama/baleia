@@ -1,13 +1,13 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import Workbench from '$lib/components/Workbench.svelte';
-	import { editor } from '$lib/stores/editor.svelte';
-	import { savedQueries } from '$lib/stores/savedQueries.svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import Workbench from '#lib/components/Workbench.svelte';
+	import { editor } from '#lib/stores/editor.svelte.js';
+	import { savedQueries } from '#lib/stores/savedQueries.svelte.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
 
 	// The workbench stays mounted (its drafts hydrate as usual) while the
 	// saved query loads (#470): a status bar says so, and the query opens in
@@ -59,7 +59,7 @@
 {#if error}
 	<div class="flex flex-1 flex-col items-start gap-3 p-7">
 		<ErrorState title={m.sql_q_failed_to_open_the_saved_query()} message={error} onretry={open} />
-		<a href={resolve('/sql')} class="text-[12px] font-semibold text-primary hover:underline">
+		<a href={resolve('sql')} class="text-[12px] font-semibold text-primary hover:underline">
 			{m.sql_q_back_to_the_workbench()}
 		</a>
 	</div>

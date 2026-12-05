@@ -335,3 +335,25 @@ func TestListAndRevoke(t *testing.T) {
 		t.Fatalf("revoking twice = %v, want ErrNotFound", err)
 	}
 }
+
+// TestAuthenticateFailureIsNotAUse: only a successful authentication records a
+// use of the key (#1275).
+func TestAuthenticateFailureIsNotAUse(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st := newFakeStore()
+	s := New(st)
+	_, secret, err := s.Create(ctx, createParams())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Authenticate(ctx, "other@example.test", secret); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("wrong e-mail = %v, want ErrInvalid", err)
+	}
+	if _, err := s.Authenticate(ctx, "member@example.test", "bal_wrong"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("wrong secret = %v, want ErrInvalid", err)
+	}
+	if st.touched {
+		t.Fatal("a failed attempt recorded a use")
+	}
+}

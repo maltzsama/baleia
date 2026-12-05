@@ -155,5 +155,53 @@ export const completionTheme = EditorView.theme({
 		fontFamily: 'var(--font-ui)',
 		fontSize: '11px',
 		color: 'var(--color-text-muted)'
+	},
+	// Table and column details at the cursor (#1217).
+	'.cm-tooltip:has(.cm-baleia-hover)': {
+		background: 'var(--color-bg-panel)',
+		border: '1px solid var(--color-border)',
+		borderRadius: '8px',
+		boxShadow: '0 10px 30px -8px rgb(15 23 42 / 0.25)'
+	},
+	'.cm-baleia-hover': {
+		display: 'flex',
+		flexDirection: 'column',
+		gap: '4px',
+		maxWidth: 'min(420px, 90vw)',
+		maxHeight: '320px',
+		overflowY: 'auto',
+		padding: '8px 10px',
+		fontFamily: 'var(--font-ui)',
+		fontSize: '12px',
+		color: 'var(--color-text-main)'
+	},
+	'.cm-baleia-hover-head': {
+		display: 'flex',
+		alignItems: 'baseline',
+		gap: '8px',
+		fontFamily: 'var(--font-editor, var(--font-mono))'
+	},
+	'.cm-baleia-hover-kind, .cm-baleia-hover-meta': {
+		fontSize: '11px',
+		color: 'var(--color-text-muted)'
+	},
+	'.cm-baleia-hover-cert': {
+		fontSize: '11px',
+		fontWeight: '600',
+		color: 'var(--color-primary)'
+	},
+	'.cm-baleia-hover-doc': {
+		color: 'var(--color-text-main)'
+	},
+	'.cm-baleia-hover-open': {
+		alignSelf: 'flex-start',
+		cursor: 'pointer',
+		border: 'none',
+		background: 'none',
+		padding: '0',
+		fontSize: '11px',
+		fontWeight: '600',
+		color: 'var(--color-primary)',
+		textDecoration: 'underline'
 	}
 });

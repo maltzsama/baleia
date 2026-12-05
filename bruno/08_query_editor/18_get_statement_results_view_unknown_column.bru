@@ -1,0 +1,26 @@
+meta {
+  name: Get Statement Results (view of an unknown column)
+  type: http
+  seq: 18
+}
+
+get {
+  url: {{base_url}}/workspaces/{{workspace_id}}/executions/{{execution_id}}/statements/1/results?offset=0&limit=10&view={"sort":[{"column":"__no_such_column__"}]}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 422
+}
+
+tests {
+  test("a view of a column the result does not have is refused, naming the column", function () {
+    expect(res.body.code).to.equal("validation_error");
+    expect(res.body.message).to.contain("__no_such_column__");
+  });
+}

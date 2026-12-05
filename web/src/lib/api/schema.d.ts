@@ -596,6 +596,27 @@ export interface paths {
         delete: operations["deleteAssistantConversation"];
         options?: never;
         head?: never;
+        /** Rename the caller's conversation */
+        patch: operations["renameAssistantConversation"];
+        trace?: never;
+    };
+    "/assistant/context/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What the assistant would be given for the chosen context
+         * @description Resolves each chosen item for the caller, with the same access checks as reading it elsewhere, and returns the exact text a message would carry. Nothing is stored or sent to the model.
+         */
+        post: operations["previewAssistantContext"];
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -778,7 +799,7 @@ export interface paths {
         put?: never;
         /**
          * Test an unsaved identity provider — admin only
-         * @description Validates and probes a configuration before it is saved. Nothing is written.
+         * @description Validates and probes a configuration before it is saved. Nothing is written. With `provider_id`, a secret left empty is the stored one.
          */
         post: operations["testIdentityProviderTransient"];
         delete?: never;
@@ -1204,6 +1225,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/lookup/resources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find workspaces, teams, users, agents, engines and saved queries by name
+         * @description Admins only. For the pickers of the administration forms: the form keeps an id and the person picks by name. Without `ids` it searches, in name order, one page at a time (`q` matches the name, and a user's e-mail or a saved query's slug); with `ids` it returns the ones that exist, so a stored id can be shown by name and one that is gone can be told apart. `detail` tells similar names apart: a user's e-mail, the workspace of a saved query, the type of a workspace, the kind of an agent or engine.
+         */
+        get: operations["lookupResources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/audit/events.csv": {
         parameters: {
             query?: never;
@@ -1323,6 +1364,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/workspaces/{id}/metadata/tables/{table_id}/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+                table_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * An Iceberg table's snapshots, newest first, with its branches and tags
+         * @description Read through the binding's engine as the caller, so the engine's own access control decides whether the table may be read; a user it denies gets an error, never a partial list. Only Iceberg tables whose binding engine can time travel are supported (422 `not_supported` otherwise). The summary carries file counts and sizes only: record counts are left out, because a row filter would make them reveal rows the caller cannot see. Keyset-paginated: pass `next_cursor` back as `cursor`.
+         */
+        get: operations["listTableSnapshots"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{id}/metadata/tables/{table_id}/snapshots/{snapshot_id}/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+                table_id: string;
+                /** @description The snapshot id as a decimal string: a 64-bit id does not fit a JSON number */
+                snapshot_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * The query that reads the table as of a snapshot, not run
+         * @description Renders the statement in the binding's dialect for the editor to open; nothing is executed against the table. The snapshot is looked up first as the caller: 404 `snapshot_expired` when it no longer exists (for instance after `expire_snapshots`).
+         */
+        get: operations["getTableSnapshotQuery"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workspaces/{id}/metadata/search": {
         parameters: {
             query?: never;
@@ -1426,7 +1515,11 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        /**
+         * Change the term and synonyms of an entry
+         * @description Editors only, with the same validation as adding an entry. Send the `updated_at` you read as `expected_updated_at`: when the entry changed since, nothing is written and the answer is 409 `version_conflict` with the entry's current `updated_at` in `params`. Moving an entry to a term another entry has answers 409 `conflict`.
+         */
+        put: operations["updateSearchGlossaryEntry"];
         post?: never;
         /** Remove a set of synonyms */
         delete: operations["deleteSearchGlossaryEntry"];
@@ -1579,7 +1672,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Search docs by text and tag — workspace members */
+        /**
+         * Search or browse docs — workspace members
+         * @description With `q` (2 to 200 characters) the best match comes first. Without it the docs are browsed, most recently updated first. Every filter works either way, and only docs of catalogs the workspace may use are returned. Both orders are total, so `offset` and `limit` page through one ordering. A text search ranks the candidates the search index proposes, at most 5000 per indexed term, so a word that matches more documents than that is ranked among those candidates only; browsing has no such limit.
+         */
         get: operations["searchSemanticDocs"];
         put?: never;
         post?: never;
@@ -2520,6 +2616,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalog-connections/{id}/test-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test changes to a connection before saving them
+         * @description Applies the same partial update `PATCH /catalog-connections/{id}` takes to the stored connection, runs the checks and persists nothing. Stored secrets are combined with the draft on the server and never returned. When the draft changes the destination (a url, host, port or endpoint), a stored secret is not sent to it: the request must carry every stored credential again, or it is refused with a `required` field error for each one missing. Needs the permission to update the connection, and is rate limited per user.
+         */
+        post: operations["testCatalogConnectionChanges"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/engines": {
         parameters: {
             query?: never;
@@ -2622,9 +2740,31 @@ export interface paths {
         put?: never;
         /**
          * The dialect's EXPLAIN statement for a query
-         * @description Returns the statement that explains sql on this dialect, or `{supported: false}` for engines without EXPLAIN. The client runs the returned SQL; it never prefixes EXPLAIN itself.
+         * @description Returns the statement that explains sql on this dialect, or `{supported: false}` for engines without EXPLAIN. The client runs the returned SQL; it never prefixes EXPLAIN itself. sql must be exactly one statement, split with the dialect (a trailing terminator is fine): a script, an empty input or SQL the dialect cannot split answers 422, because an execution runs every statement of a script.
          */
         post: operations["explainSQL"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dialects/{name}/create-view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The dialect's CREATE VIEW statement for a query
+         * @description `name` is a dialect name or an engine kind, for callers that know only the kind of the target they run on. Returns the statement that creates a view over `sql` on this dialect, with the destination quoted by the dialect and, on Trino, `SECURITY INVOKER`. Nothing runs and no object is looked at: the client shows the statement, and runs it only when the person confirms. `sql` must be exactly one SELECT query (a trailing terminator is fine): a script, an empty input or a statement that is not a query answers 422. The statement never replaces an existing object unless `replace` is true. An engine without views, or without a way to replace one, answers `{supported: false}` with the reason.
+         */
+        post: operations["generateViewSQL"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3319,6 +3459,56 @@ export interface paths {
         patch: operations["updateSavedQuery"];
         trace?: never;
     };
+    "/workspaces/{id}/favorites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The caller's favorites in this workspace, newest first
+         * @description Favorites are stored per person and workspace, so they follow the person between browsers. An item the caller can no longer see (deleted, moved to a space they cannot read, its catalog no longer granted) is left out, with no name or detail. At most 100 are kept.
+         */
+        get: operations["listFavorites"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{id}/favorites/{kind}/{resource_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+                kind: components["schemas"]["FavoriteKind"];
+                resource_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mark an item as a favorite
+         * @description Idempotent. An item that does not exist, or that the caller cannot see, is a 404 either way, so the answer never says which.
+         */
+        put: operations["addFavorite"];
+        post?: never;
+        /**
+         * Remove a favorite
+         * @description Idempotent: an item that was not a favorite, or is gone, is a 204 too.
+         */
+        delete: operations["removeFavorite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workspaces/{id}/executions": {
         parameters: {
             query?: never;
@@ -3428,6 +3618,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/workspaces/{id}/executions/{execution_id}/statements/{position}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+                execution_id: string;
+                position: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * The stages and operators the engine measured for one executed statement
+         * @description Where the time, rows, data and memory of an executed statement went, by stage and operator, so the bottleneck can be found (#1212). Every number is a measurement of that run (`basis` is `measured`); estimates are not part of it. It reads statistics the engine keeps and runs nothing: it never executes the statement and never returns a plan, a predicate or a literal. The same visibility rules as the execution apply. An engine that reports no stages, a statement the engine no longer retains and a statement that never reached the engine answer `unavailable` with a `reason`, not an error. A number the engine did not report is null, which is not zero. A very wide plan is bounded: `stages_truncated` and `operators_truncated` say so.
+         */
+        get: operations["getStatementPlan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workspaces/{id}/executions/{execution_id}/statements/{position}/results": {
         parameters: {
             query?: {
@@ -3439,6 +3653,8 @@ export interface paths {
                 offset?: number;
                 /** @description Maximum rows to return when paging; 0 returns the whole result. */
                 limit?: number;
+                /** @description A JSON object that sorts, filters and searches the stored result before it is paged or exported: `sort` (`[{"column", "desc"}]`), `filters` (`[{"column", "op", "value"}]`, every one must hold) and `search` (`{"query", "columns"}`, text anywhere in the named columns, ignoring case). Operators: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `contains`, `starts_with`, `ends_with`, `is_null`, `not_null`. Values are compared as the column's type (numbers exactly, dates and timestamps in UTC, text byte by byte); comparing with NULL is never true, and NULL sorts last in either direction. It covers the whole stored result, not the pages loaded so far; `offset` and `limit` then page the view, `X-Total-Rows` is the number of rows it keeps, and an export writes the view. */
+                view?: string;
             };
             header?: never;
             path: {
@@ -3452,7 +3668,9 @@ export interface paths {
          * Single-statement result as Arrow IPC stream or an export
          * @description Streams one statement's result set from object storage. A statement
          *     whose result was truncated returns the buffered prefix. With
-         *     `format=csv|tsv|jsonl`, the object is converted as it streams.
+         *     `format=csv|tsv|jsonl`, the object is converted as it streams. With
+         *     `view`, the stored result is sorted, filtered and searched first; a
+         *     result stored in the older stream format has no view and answers 422.
          */
         get: operations["getStatementResults"];
         put?: never;
@@ -4127,9 +4345,53 @@ export interface paths {
         put?: never;
         /**
          * Publish the catalog's current policies in a new signed revision
-         * @description Builds a revision with this catalog's enabled policies and every other catalog as published, signs it, stores it and moves the published pointer. 422 data_policy_invalid lists every problem: invalid or unchecked policies, two masks with one priority on a column, an engine catalog name another catalog has, catalogs bound to enforcing engines whose views cannot be read, trusted-owned DEFINER views over a policied table. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off.
+         * @description Builds a revision with this catalog's enabled policies and every other catalog as published, signs it, stores it and moves the published pointer. 422 data_policy_invalid lists every problem: invalid or unchecked policies, two masks with one priority on a column, an engine catalog name another catalog has, catalogs bound to enforcing engines whose views cannot be read, trusted-owned DEFINER views over a policied table. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off. With a `review` (from GET .../changes) the publish makes exactly the change that was read: 409 concurrent_change when the draft or what is published for the catalog is no longer the one reviewed. Without one it publishes whatever is current.
          */
         post: operations["publishCatalogDataPolicies"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalogs/{id}/data-policies/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What publishing the catalog's draft would change (owner of its connection or an admin)
+         * @description The policies added, removed and changed between what the published revision holds for this catalog and what publishing now would make of it: enabled, valid policies, as compiled. Only this catalog is shown. `review` names the change; send it back when publishing. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off; 422 when the catalog cannot carry policies (as for a publish).
+         */
+        get: operations["getCatalogDataPolicyChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalogs/{id}/data-policies/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What the catalog's policies do for one subject, draft and published (owner of its connection or an admin)
+         * @description Evaluates the catalog's policies for a subject the way the enforcing engine does (row filters combined as the engine receives them, the highest-priority mask per column) and returns the draft and the published result side by side. It reads no data and never runs a query as the subject: it works on the policies alone, so it gives no row counts and no values. A user's teams are resolved here; their identity-provider groups are not read, so `missing` says `groups` and `referenced_groups` lists the groups the policies name, which the caller may assume with `assumed_groups`. Managing a catalog's policies is what allows this; it grants no access to the data. Recorded in the audit trail as data_policy.preview. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off; 422 for a subject that does not name exactly one thing.
+         */
+        post: operations["previewCatalogDataPolicies"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4199,6 +4461,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/data-policies/revisions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What a revision published, by catalog (global admin)
+         * @description The compiled expression is what is enforced; subjects are the references the revision holds, not who they matched.
+         */
+        get: operations["getDataPolicyRevision"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/data-policies/revisions/{id}/changes": {
+        parameters: {
+            query?: {
+                /** @description The revision to compare with; the published one when omitted */
+                against?: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What a revision changes against another one, in every catalog (global admin)
+         * @description Read from `against` to this revision: a policy only in this revision is added.
+         */
+        get: operations["compareDataPolicyRevisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/data-policies/revisions/{id}/rollback-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Every catalog and policy a rollback to the revision would change (global admin)
+         * @description From what is published now to what the rollback would publish, with each catalog under the names it has today. `review` names the change; send it back to roll back. 422 when a catalog cannot carry policies today (the rollback would be refused).
+         */
+        get: operations["previewDataPolicyRollback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/data-policies/revisions/{id}/rollback": {
         parameters: {
             query?: never;
@@ -4212,7 +4543,7 @@ export interface paths {
         put?: never;
         /**
          * Publish an earlier revision's policies again with a fresh lease (global admin)
-         * @description The earlier revision stays as it is; the new revision copies its policies with today's subjects. Refused like a publish (422 data_policy_invalid).
+         * @description The earlier revision stays as it is; the new revision copies its policies with today's subjects. Refused like a publish (422 data_policy_invalid). With a `review` (from GET .../rollback-preview) it makes exactly the change that was read: 409 concurrent_change when the published revision, a catalog's names or the revision are no longer the ones reviewed. Without one it rolls back whatever is current.
          */
         post: operations["rollbackDataPolicyRevision"];
         delete?: never;
@@ -4243,11 +4574,11 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @enum {string} */
-        ErrorCode: "account_suspended" | "agent_token_not_allowed" | "assistant_disabled" | "bad_request" | "binding_busy" | "binding_disabled" | "binding_exists" | "binding_is_primary" | "binding_not_managed" | "binding_unsupported" | "cancel_failed" | "cancelled" | "catalog_not_managed" | "catalog_read_only" | "concurrent_change" | "conflict" | "connection_error" | "connection_in_use" | "credentials_unreadable" | "custom_sql_forbidden" | "custom_sql_requires_read_only" | "data_policies_disabled" | "data_policies_unenforced" | "data_policies_unsupported" | "data_policy_invalid" | "destination_not_eligible" | "drop_failed" | "encryption_failed" | "encryption_unavailable" | "engine_error" | "engine_in_use" | "engine_required" | "engine_unavailable" | "engine_unreachable" | "engine_unsupported" | "executions_running" | "folder_cycle" | "forbidden" | "grain_not_allowed" | "idp_unavailable" | "internal" | "internal_error" | "invalid_bundle" | "invalid_credentials" | "invalid_definition" | "invalid_identifier" | "invalid_sql" | "invalid_time_range" | "maintenance_external" | "name_conflict" | "name_in_use" | "not_direct" | "not_found" | "not_running" | "not_supported" | "permission_denied" | "property_not_overridable" | "provider_in_use" | "provider_unsupported" | "queue_full" | "queue_timeout" | "rate_limited" | "read_only_unsupported" | "refused" | "reserved_name" | "resource_exhausted" | "service_unavailable" | "slug_conflict" | "space_missing" | "space_not_found" | "sync_in_progress" | "syntax" | "target_not_granted" | "target_required" | "target_unavailable" | "timeout" | "turn_running" | "unauthorized" | "unsupported_bundle_version" | "unsupported_syntax" | "user_in_use" | "user_owns_workspace" | "validation_error" | "version_conflict" | "workspace_member_not_in_team" | "workspace_not_found" | "workspace_owner_role_fixed" | "workspace_personal";
+        ErrorCode: "account_suspended" | "agent_token_not_allowed" | "assistant_disabled" | "bad_request" | "binding_busy" | "binding_disabled" | "binding_exists" | "binding_is_primary" | "binding_not_managed" | "binding_unsupported" | "cancel_failed" | "cancelled" | "catalog_not_managed" | "catalog_read_only" | "concurrent_change" | "conflict" | "connection_error" | "connection_in_use" | "credentials_unreadable" | "custom_sql_forbidden" | "custom_sql_requires_read_only" | "data_policies_disabled" | "data_policies_unenforced" | "data_policies_unsupported" | "data_policy_invalid" | "destination_not_eligible" | "destination_table_exists" | "drop_failed" | "encryption_failed" | "encryption_unavailable" | "engine_error" | "engine_in_use" | "engine_required" | "engine_unavailable" | "engine_unreachable" | "engine_unsupported" | "executions_running" | "folder_cycle" | "forbidden" | "grain_not_allowed" | "idp_unavailable" | "internal" | "internal_error" | "invalid_bundle" | "invalid_credentials" | "invalid_definition" | "invalid_identifier" | "invalid_sql" | "invalid_time_range" | "maintenance_external" | "name_conflict" | "name_in_use" | "not_direct" | "not_found" | "not_running" | "not_supported" | "permission_denied" | "property_not_overridable" | "provider_in_use" | "provider_unsupported" | "queue_full" | "queue_timeout" | "rate_limited" | "read_only_unsupported" | "refused" | "reserved_name" | "resource_exhausted" | "service_unavailable" | "slug_conflict" | "snapshot_expired" | "space_missing" | "space_not_found" | "sync_in_progress" | "syntax" | "target_not_granted" | "target_required" | "target_unavailable" | "timeout" | "turn_running" | "unauthorized" | "unsupported_bundle_version" | "unsupported_syntax" | "user_in_use" | "user_owns_workspace" | "validation_error" | "version_conflict" | "workspace_member_not_in_team" | "workspace_not_found" | "workspace_owner_role_fixed" | "workspace_personal";
         /** @enum {string} */
         Locale: "en" | "pt-BR";
         /** @enum {string} */
-        FieldCode: "required" | "too_long" | "invalid_format" | "out_of_range" | "not_unique" | "not_allowed";
+        FieldCode: "required" | "too_long" | "invalid_format" | "out_of_range" | "not_unique" | "not_allowed" | "single_statement" | "select_only";
         FieldError: {
             field: string;
             code: components["schemas"]["FieldCode"];
@@ -4654,6 +4985,11 @@ export interface components {
             ldap?: components["schemas"]["LDAPConfig"];
             /** @description Directory username to look up. The probe never binds as this user. */
             test_username?: string;
+            /**
+             * Format: uuid
+             * @description A stored provider the draft edits (#1261). Leave `client_secret` (OIDC) or `bind_password` (LDAP) empty to test with the stored one; it is never returned. When the draft moves the destination (the issuer or directory URL, or the private CA), the stored secret is not sent: the request is refused with a `required` field error until the secret is entered again.
+             */
+            provider_id?: string;
         };
         /** @description Groups and mapping rules evaluated exactly as login does. */
         IdentityMappingPreviewRequest: {
@@ -4693,6 +5029,13 @@ export interface components {
             expires_at?: string | null;
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: date-time
+             * @description When a request last authenticated with this credential, to the nearest few minutes: the time is written at most once every 5 minutes, so it is approximate and a use inside that window may not show. Failed attempts are not recorded. The write is best effort, so a successful use whose write failed may be missing. Null with `usage_tracked` true means no use was recorded since the credential was created (never used, as far as is known); null with it false means nobody can say.
+             */
+            last_used_at?: string | null;
+            /** @description False for a credential created before uses were recorded, that has not been used since: its use before then is unknown, so a null `last_used_at` does not mean "never used". */
+            usage_tracked: boolean;
         };
         ApiKeyCreated: components["schemas"]["ApiKey"] & {
             /** @description Displayed only once upon creation */
@@ -4979,8 +5322,39 @@ export interface components {
             /** Format: uuid */
             workspace_id: string;
         };
+        RenameAssistantConversationRequest: {
+            title: string;
+        };
+        AssistantContextRef: {
+            /** @enum {string} */
+            kind: "table" | "query" | "model" | "execution";
+            /** Format: uuid */
+            id: string;
+        };
+        AssistantContextItem: {
+            /** @enum {string} */
+            kind: "table" | "query" | "model" | "execution";
+            /** Format: uuid */
+            id: string;
+            label: string;
+            /** @description What the model receives, as untrusted data */
+            text: string;
+            truncated: boolean;
+        };
+        PreviewAssistantContextRequest: {
+            /** Format: uuid */
+            workspace_id: string;
+            items: components["schemas"]["AssistantContextRef"][];
+        };
+        AssistantContextPreview: {
+            /** @enum {string} */
+            data_sharing: "metadata_only" | "metadata_and_samples";
+            items: components["schemas"]["AssistantContextItem"][];
+        };
         SendAssistantMessageRequest: {
             text: string;
+            /** @description Items the person chose to share; the server resolves them again for the caller */
+            context?: components["schemas"]["AssistantContextRef"][];
         };
         SendAssistantMessageResponse: {
             seq: number;
@@ -5021,9 +5395,13 @@ export interface components {
          */
         WorkspaceAllowedAction: "view" | "update" | "delete" | "manage_grants" | "set_defaults" | "run" | "create_space" | "edit_content" | "manage_members";
         /** @enum {string} */
-        GlobalAction: "create_connection" | "create_workspace" | "create_shared_workspace" | "manage_users" | "manage_identity" | "view_all_audit" | "view_system" | "manage_assistant" | "manage_workload" | "manage_data_policies";
+        GlobalAction: "create_connection" | "create_workspace" | "create_shared_workspace" | "manage_users" | "manage_identity" | "view_all_audit" | "view_system" | "manage_assistant" | "manage_workload" | "manage_data_policies" | "view_all_queries";
         Features: {
             agents: boolean;
+            /**
+             * @deprecated
+             * @description Deprecated and always false. Whether the assistant is on is GET /assistant/status; permission to configure it is the manage_assistant global action (#1237).
+             */
             assistant: boolean;
             /** @description The BI gateway listener and public URL are configured, so the BI data-source files can be generated (ADR 0017) */
             bi_gateway: boolean;
@@ -5249,7 +5627,9 @@ export interface components {
             owner_team_id?: string | null;
         };
         UpdateWorkspaceRequest: {
+            /** @description Omitted, unchanged. */
             name?: string;
+            /** @description Omitted, unchanged. An empty string clears the description. */
             description?: string;
             /** @description Sets the workspace default target ({"binding_id": null} clears it). The binding must be a target of the workspace (GET /workspaces/{id}/targets). Omitted, the default is unchanged. */
             default_target?: {
@@ -5633,7 +6013,10 @@ export interface components {
             config?: {
                 [key: string]: string;
             };
-            credentials?: Record<string, never>;
+            /** @description Secret values by field name; an empty value keeps the stored one */
+            credentials?: {
+                [key: string]: unknown;
+            };
             /** @description The administrator asserts these credentials cannot modify data (#11/#13/#59) */
             credentials_read_only?: boolean;
         };
@@ -5773,6 +6156,29 @@ export interface components {
             supported: boolean;
             sql?: string | null;
         };
+        GenerateViewRequest: {
+            /** @description The query the view is defined by */
+            sql: string;
+            /** @description The engine's catalog name; ignored where one connection sees one catalog */
+            catalog?: string;
+            /** @description The schema path, outermost first */
+            schema?: string[];
+            /** @description The view's name, unquoted */
+            name: string;
+            /** @description Replace an existing view of that name (CREATE OR REPLACE) */
+            replace?: boolean;
+        };
+        GenerateViewResult: {
+            supported: boolean;
+            /**
+             * @description Why the engine cannot, when supported is false
+             * @enum {string|null}
+             */
+            reason?: "views_unsupported" | "replace_unsupported" | null;
+            sql?: string | null;
+            /** @description The quoted, qualified name the statement creates */
+            object?: string | null;
+        };
         /** @description One statement, as offsets into the submitted SQL in UTF-16 code units (JavaScript string indices), end exclusive */
         StatementSpan: {
             start: number;
@@ -5837,6 +6243,19 @@ export interface components {
         AuditResolvedUser: {
             name: string;
             email?: string;
+        };
+        /** @enum {string} */
+        LookupKind: "workspace" | "team" | "user" | "agent" | "engine" | "saved_query";
+        LookupItem: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description Tells similar names apart; empty for a kind that has none */
+            detail?: string;
+        };
+        LookupPage: {
+            data: components["schemas"]["LookupItem"][];
+            next_cursor?: string | null;
         };
         AuditResolvedName: {
             name: string;
@@ -6011,12 +6430,27 @@ export interface components {
             synonyms: string[];
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: date-time
+             * @description When the entry last changed; an edit sends the value it read as `expected_updated_at`
+             */
+            updated_at: string;
         };
         SearchGlossaryEntryCreate: {
             /** @description At most 64 characters as typed, and at least one letter or digit: the search ignores punctuation, so a word of punctuation could never match */
             term: string;
             /** @description 1 to 20 words or short phrases, up to 64 characters each as typed, each with at least one letter or digit. Compared without case or accents, a synonym cannot equal the term or repeat another one; any of these answers 422. */
             synonyms: string[];
+        };
+        /** @description The whole entry as it should be: the same words and limits as a new one */
+        SearchGlossaryEntryUpdate: {
+            term: string;
+            synonyms: string[];
+            /**
+             * Format: date-time
+             * @description The `updated_at` of the entry the editor read; another value answers 409 `version_conflict` and nothing is written
+             */
+            expected_updated_at: string;
         };
         SearchGlossary: {
             entries: components["schemas"]["SearchGlossaryEntry"][];
@@ -6251,6 +6685,18 @@ export interface components {
             /** Format: uuid */
             binding_id?: string | null;
             grain?: string | null;
+            /**
+             * Format: date-time
+             * @description Render only: keeps the rows of the time column at or after this moment; needs a grain
+             */
+            from?: string | null;
+            /**
+             * Format: date-time
+             * @description Render only: keeps the rows of the time column before this moment; needs a grain
+             */
+            to?: string | null;
+            /** @description Render only: caps the rows of the query, in the dialect's own syntax, for a preview */
+            limit?: number | null;
         };
         SemanticMetricRenderResult: {
             sql: string;
@@ -6647,6 +7093,127 @@ export interface components {
             /** @description The revision the published pointer names */
             published: boolean;
         };
+        ReviewedDataPolicyChanges: {
+            /** @description The `review` of the changes that were read */
+            review: string;
+        };
+        /** @description A policy as a revision holds it: the compiled expression that is enforced */
+        DataPolicyPublished: {
+            kind: components["schemas"]["DataPolicyKind"];
+            schema: string;
+            table: string;
+            /** @description A mask's column */
+            column?: string | null;
+            name: string;
+            /** @description A row filter's mode */
+            mode?: components["schemas"]["DataPolicyMode"] | null;
+            /**
+             * Format: int32
+             * @description A mask's priority
+             */
+            priority?: number | null;
+            subjects: components["schemas"]["DataPolicySubject"][];
+            expression: string;
+        };
+        DataPolicyChange: {
+            change: components["schemas"]["DataPolicyChangeKind"];
+            /** @description Absent when added */
+            before?: components["schemas"]["DataPolicyPublished"] | null;
+            /** @description Absent when removed */
+            after?: components["schemas"]["DataPolicyPublished"] | null;
+            /** @description What a changed policy differs in */
+            fields: components["schemas"]["DataPolicyChangeField"][];
+        };
+        /** @enum {string} */
+        DataPolicyChangeKind: "added" | "removed" | "changed";
+        /** @enum {string} */
+        DataPolicyChangeField: "mode" | "priority" | "subjects" | "expression";
+        DataPolicyCatalogChanges: {
+            /** Format: uuid */
+            catalog_id: string;
+            /** @description Null when the catalog no longer exists */
+            catalog_name?: string | null;
+            /** @description The catalog's names on the enforcing engines before; empty unless they differ */
+            names_from: string[];
+            names_to: string[];
+            policies: components["schemas"]["DataPolicyChange"][];
+        };
+        DataPolicyChanges: {
+            /** @description Names this change; send it back to publish or roll back exactly it */
+            review: string;
+            /** @description Only the catalogs that change */
+            catalogs: components["schemas"]["DataPolicyCatalogChanges"][];
+        };
+        DataPolicyPreviewRequest: {
+            subject: components["schemas"]["DataPolicySubject"];
+            /** @description Identity-provider groups to treat the subject as a member of; the preview does not read their real membership */
+            assumed_groups?: string[];
+        };
+        /**
+         * @description groups: the subject's identity-provider groups are not read; only assumed_groups count. teams: the subject belongs to teams the caller cannot read, which the preview leaves out as the team routes would hide them
+         * @enum {string}
+         */
+        DataPolicyPreviewMissing: "groups" | "teams";
+        DataPolicyPreviewIdentity: {
+            /** @description The teams of a user subject, read from Baleia; the team itself for a team subject */
+            teams: string[];
+            assumed_groups: string[];
+            missing: components["schemas"]["DataPolicyPreviewMissing"][];
+        };
+        /**
+         * @description unfiltered: no row policy; filtered: the subject sees the rows `filter` keeps; none: row policies exist and none grants the subject a row
+         * @enum {string}
+         */
+        DataPolicyPreviewRows: "unfiltered" | "filtered" | "none";
+        DataPolicyPreviewMask: {
+            column: string;
+            /** @description Several masks match at the highest priority: the engine cannot choose and a publish is refused. expression is empty; policy and shadowed name the tied masks */
+            conflict: boolean;
+            /** @description The compiled mask expression the engine applies */
+            expression: string;
+            /** @description The policy that wins */
+            policy: string;
+            /** @description Other matching masks a higher priority hides */
+            shadowed: string[];
+        };
+        DataPolicyPreviewTable: {
+            schema: string;
+            table: string;
+            rows: components["schemas"]["DataPolicyPreviewRows"];
+            /** @description The expression the engine receives, as the Rego builds it; absent when unfiltered */
+            filter?: string | null;
+            /** @description Names of the row policies that apply */
+            row_policies: string[];
+            masks: components["schemas"]["DataPolicyPreviewMask"][];
+        };
+        DataPolicyPreviewEffect: {
+            /** @description Only tables where something applies or that are filtered */
+            tables: components["schemas"]["DataPolicyPreviewTable"][];
+            /** @description Enabled policies a publish leaves out because they are not valid; empty for the published side */
+            excluded: string[];
+        };
+        DataPolicyPreview: {
+            identity: components["schemas"]["DataPolicyPreviewIdentity"];
+            /** @description Groups the draft or published policies name */
+            referenced_groups: string[];
+            draft: components["schemas"]["DataPolicyPreviewEffect"];
+            /** @description Null while nothing is published for this catalog */
+            published?: components["schemas"]["DataPolicyPreviewEffect"] | null;
+            /** Format: uuid */
+            published_revision_id?: string | null;
+        };
+        DataPolicyRevisionCatalog: {
+            /** Format: uuid */
+            catalog_id: string;
+            /** @description Null when the catalog no longer exists */
+            catalog_name?: string | null;
+            names: string[];
+            policies: components["schemas"]["DataPolicyPublished"][];
+        };
+        DataPolicyRevisionDetail: {
+            revision: components["schemas"]["DataPolicyRevision"];
+            catalogs: components["schemas"]["DataPolicyRevisionCatalog"][];
+        };
         DataPolicyProblem: {
             /** @enum {string} */
             code: "invalid" | "not_checked" | "duplicate_priority" | "catalog_name_conflict" | "trusted_definer_view" | "views_not_inspectable";
@@ -6711,6 +7278,8 @@ export interface components {
             label: string;
             /** @description User-facing explanation of the connection type (ADR 0021 D.1) */
             description?: string;
+            /** @description Where the docs site keeps this type's page, relative to the docs root (for example connections/postgresql). Absent for a type with no page. */
+            docs_path?: string;
             /** @enum {string} */
             family: "iceberg" | "metastore" | "database" | "engine";
             /**
@@ -7096,6 +7665,52 @@ export interface components {
             ok: boolean;
             items: components["schemas"]["ImportItem"][];
         };
+        /**
+         * @description What can be a favorite. More kinds of content are added here.
+         * @enum {string}
+         */
+        FavoriteKind: "saved_query" | "table";
+        Favorite: {
+            kind: components["schemas"]["FavoriteKind"];
+            /** Format: uuid */
+            resource_id: string;
+            /** @description The item's own name */
+            name: string;
+            /**
+             * Format: uuid
+             * @description The space of a saved query
+             */
+            space_id?: string;
+            /**
+             * Format: uuid
+             * @description The catalog of a table
+             */
+            catalog_id?: string;
+            /** @description The namespace of a table, one entry per level */
+            namespace?: string[];
+            /** Format: date-time */
+            created_at: string;
+        };
+        FavoriteList: {
+            data: components["schemas"]["Favorite"][];
+        };
+        /** @enum {string} */
+        QueryParameterType: "text" | "number" | "boolean" | "date" | "timestamp";
+        /** @description A named parameter of a saved query (#1216): ":name" in its SQL. The definition keeps the type and an optional default; values are never stored with the query. A sensitive parameter cannot have a default. */
+        QueryParameter: {
+            name: string;
+            type: components["schemas"]["QueryParameterType"];
+            /** @description Text of the value used when none is typed; absent or null for no default. Dates are YYYY-MM-DD, timestamps ISO 8601, booleans true or false. */
+            default?: string | null;
+            /** @description The value is not remembered by the browser and the definition holds no default */
+            sensitive?: boolean;
+        };
+        /** @description The value of one parameter for a run (#1216). The server renders it as a typed literal for the target's dialect, so it can never change the structure of the statement. A null value is NULL. */
+        QueryParameterValue: {
+            name: string;
+            type: components["schemas"]["QueryParameterType"];
+            value?: string | null;
+        };
         SavedQuery: {
             /** Format: uuid */
             id: string;
@@ -7113,6 +7728,7 @@ export interface components {
             updated_by?: string | null;
             sql: string;
             target?: components["schemas"]["SavedQueryTarget"];
+            parameters?: components["schemas"]["QueryParameter"][];
             /** @description Latest content version (#34); send it as expected_version on PATCH */
             version: number;
             /** Format: date-time */
@@ -7133,6 +7749,7 @@ export interface components {
             folder_id?: string | null;
             sql: string;
             target?: components["schemas"]["SavedQueryTarget"];
+            parameters?: components["schemas"]["QueryParameter"][];
         };
         UpdateSavedQueryRequest: {
             name?: string;
@@ -7145,6 +7762,8 @@ export interface components {
             move_to_root?: boolean;
             sql?: string;
             target?: components["schemas"]["SavedQueryTarget"];
+            /** @description Replaces the definitions; omitted keeps them */
+            parameters?: components["schemas"]["QueryParameter"][];
             /** @description Reject with 409 version_conflict when the latest content version differs */
             expected_version?: number | null;
         };
@@ -7154,6 +7773,8 @@ export interface components {
             /** Format: uuid */
             saved_query_id?: string | null;
             sql: string;
+            /** @description Values for the ":name" parameters of sql (#1216). Every name in the SQL needs one; a missing or invalid value is a 422 with a field error per parameter (field "parameters.<name>"). SQL without parameters is run as sent. A re-run copies the statements of the earlier execution, which already hold their values. */
+            parameters?: components["schemas"]["QueryParameterValue"][];
             target?: components["schemas"]["TargetRequest"];
             /**
              * @description Ask for a lower workload class (#399). It can only lower the class a rule chose, never raise it; the default is one click, interactive.
@@ -7166,6 +7787,45 @@ export interface components {
                 execution_id: string;
                 from_position: number;
             };
+        };
+        TableSnapshotRef: {
+            name: string;
+            /** @enum {string} */
+            type: "branch" | "tag";
+        };
+        TableSnapshot: {
+            /** @description Decimal string: keeps all 64 bits */
+            snapshot_id: string;
+            /** Format: date-time */
+            committed_at: string;
+            /** @description append, overwrite, replace or delete */
+            operation?: string | null;
+            parent_snapshot_id?: string | null;
+            /** @description The snapshot the main branch points at */
+            current: boolean;
+            /** @description Branches and tags that point at this snapshot */
+            refs: components["schemas"]["TableSnapshotRef"][];
+            /** @description Allow-listed summary entries: file counts and sizes, never record counts */
+            summary: {
+                [key: string]: string;
+            };
+        };
+        TableSnapshotPage: {
+            data: components["schemas"]["TableSnapshot"][];
+            /** @description Pass as cursor for the next page; null on the last one */
+            next_cursor?: string | null;
+            /**
+             * Format: uuid
+             * @description The binding the snapshots were read through
+             */
+            binding_id?: string;
+        };
+        TableSnapshotQuery: {
+            snapshot_id: string;
+            /** @description A read of the table as of the snapshot, in the binding's dialect */
+            sql: string;
+            /** Format: uuid */
+            binding_id: string;
         };
         Execution: {
             /** Format: uuid */
@@ -7245,6 +7905,8 @@ export interface components {
             rows_returned?: number | null;
             result_bytes?: number | null;
             duration_ms?: number | null;
+            /** @description Affected rows for DML/DDL when the engine reports it; null when it does not, which is not zero */
+            update_count?: number | null;
             profile?: components["schemas"]["ExecutionProfile"];
         };
         /** @description What the engine reported about one statement; null for a direct engine. */
@@ -7268,6 +7930,67 @@ export interface components {
             table?: string;
             input_bytes?: number | null;
             input_rows?: number | null;
+        };
+        /** @description What the engine measured, stage by stage, for one executed statement (#1212). */
+        StatementPlan: {
+            /** @enum {string} */
+            availability: "available" | "unavailable";
+            /**
+             * @description Why there are no stages. `engine_unsupported`: the engine reports none. `not_retained`: the engine no longer keeps this run (a Trino coordinator forgets a finished query after query.min-expire-age or query.max-history). `no_engine_query`: the statement never reached the engine. `no_stages`: the engine keeps the run but reports no stages for it (a statement that is not executed in stages, such as a metadata statement). `engine_error`: the engine could not be read.
+             * @enum {string|null}
+             */
+            reason?: "engine_unsupported" | "not_retained" | "no_engine_query" | "no_stages" | "engine_error" | null;
+            /**
+             * @description Every number here was measured on this run. Estimated values are never mixed in.
+             * @enum {string}
+             */
+            basis: "measured";
+            /** @description The output stage first, then what feeds each stage */
+            stages: components["schemas"]["PlanStage"][];
+            /** @description The query has more stages than were returned */
+            stages_truncated: boolean;
+        };
+        PlanStage: {
+            id: string;
+            /** @description The stage this one feeds; null for the output stage */
+            parent_id?: string | null;
+            state: string;
+            tasks: number;
+            measured: components["schemas"]["PlanStageMeasures"];
+            /** @description The most expensive operators first */
+            operators: components["schemas"]["PlanOperator"][];
+            /** @description The stage has more operators than were returned */
+            operators_truncated: boolean;
+        };
+        /** @description A null value was not reported by the engine */
+        PlanStageMeasures: {
+            cpu_ms?: number | null;
+            scheduled_ms?: number | null;
+            blocked_ms?: number | null;
+            input_rows?: number | null;
+            input_bytes?: number | null;
+            output_rows?: number | null;
+            output_bytes?: number | null;
+            peak_memory_bytes?: number | null;
+            spilled_bytes?: number | null;
+            /** @description CPU time of the task that used the least; with the maximum it shows skew */
+            task_cpu_ms_min?: number | null;
+            /** @description CPU time of the task that used the most */
+            task_cpu_ms_max?: number | null;
+        };
+        PlanOperator: {
+            /** @description The operator's type, such as TableScanOperator */
+            type: string;
+            plan_node_id?: string | null;
+            cpu_ms?: number | null;
+            wall_ms?: number | null;
+            blocked_ms?: number | null;
+            input_rows?: number | null;
+            input_bytes?: number | null;
+            output_rows?: number | null;
+            output_bytes?: number | null;
+            peak_memory_bytes?: number | null;
+            spilled_bytes?: number | null;
         };
         EngineQueues: {
             /** Format: uuid */
@@ -7424,8 +8147,12 @@ export interface components {
             error_code?: string | null;
             /** @description The engine's own error identifier (SQLSTATE, Trino errorName, gRPC status) */
             error_native?: string | null;
-            /** @description Affected rows for DML/DDL when the engine reports it */
+            /** @description Affected rows for DML/DDL when the engine reports it; null when it does not, which is not zero */
             update_count?: number | null;
+            /** @description The 1-based line the engine reported for a failure, counted in this statement's `sql`; null when it reported none */
+            error_line?: number | null;
+            /** @description The 1-based column on `error_line`, in characters; null when the engine reported no position */
+            error_column?: number | null;
             /** @description Number of result sets produced */
             result_count?: number;
             /** Format: date-time */
@@ -7486,6 +8213,9 @@ export interface components {
             result_count?: number;
             truncated?: boolean;
             duration_ms?: number | null;
+            update_count?: number | null;
+            error_line?: number | null;
+            error_column?: number | null;
         };
         StatementProgressEvent: {
             /** @enum {string} */
@@ -7905,6 +8635,8 @@ export interface components {
              * @enum {string}
              */
             refresh_type: "incremental" | "full";
+            /** @description Confirms that the first refresh replaces the destination table when the catalog's stored metadata already lists it. Without it the request is refused with destination_table_exists. The check reads the last metadata sync, so a table created since is replaced all the same. */
+            confirm_replace?: boolean;
         };
         UpdateRetrieverRequest: {
             name?: string;
@@ -7919,6 +8651,8 @@ export interface components {
             refresh_type?: "incremental" | "full";
             /** @enum {string} */
             status?: "active" | "paused";
+            /** @description Needed when the destination binding, namespace or table changes to one the catalog's stored metadata already lists (destination_table_exists otherwise). */
+            confirm_replace?: boolean;
         };
         RetrieverDestination: {
             /** Format: uuid */
@@ -7950,6 +8684,11 @@ export interface components {
         };
         CronPreviewResult: {
             valid: boolean;
+            /**
+             * @description IANA zone the five fields are read in: the CRON_TZ prefix, UTC without one. The runs in next are instants, so a client shows them in this zone and in its own.
+             * @example America/Sao_Paulo
+             */
+            time_zone: string;
             error?: string | null;
             next: string[];
             min_interval_ok: boolean;
@@ -9186,6 +9925,62 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    renameAssistantConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameAssistantConversationRequest"];
+            };
+        };
+        responses: {
+            /** @description Conversation renamed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantConversation"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    previewAssistantContext: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewAssistantContextRequest"];
+            };
+        };
+        responses: {
+            /** @description The context as the model would receive it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantContextPreview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
     sendAssistantMessage: {
         parameters: {
             query?: never;
@@ -9511,6 +10306,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             422: components["responses"]["UnprocessableEntity"];
         };
     };
@@ -10308,6 +11104,36 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
         };
     };
+    lookupResources: {
+        parameters: {
+            query: {
+                kind: components["schemas"]["LookupKind"];
+                q?: string;
+                /** @description Return exactly these (at most 50); no search, no paging */
+                ids?: string[];
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of results */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LookupPage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
     exportAuditCSV: {
         parameters: {
             query?: {
@@ -10474,6 +11300,68 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    listTableSnapshots: {
+        parameters: {
+            query?: {
+                /** @description The binding to read through. Default: the catalog's first enabled binding */
+                binding_id?: string;
+                /** @description next_cursor of the previous page */
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+                table_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of snapshots, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TableSnapshotPage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    getTableSnapshotQuery: {
+        parameters: {
+            query?: {
+                binding_id?: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+                table_id: string;
+                /** @description The snapshot id as a decimal string: a 64-bit id does not fit a JSON number */
+                snapshot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The editable query */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TableSnapshotQuery"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
     searchMetadata: {
         parameters: {
             query: {
@@ -10623,6 +11511,38 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    updateSearchGlossaryEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchGlossaryEntryUpdate"];
+            };
+        };
+        responses: {
+            /** @description The entry as saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchGlossaryEntry"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
         };
     };
     deleteSearchGlossaryEntry: {
@@ -10883,12 +11803,15 @@ export interface operations {
     };
     searchSemanticDocs: {
         parameters: {
-            query: {
-                q: string;
+            query?: {
+                /** @description Text to match; omit it to browse */
+                q?: string;
                 tag?: string;
                 certified?: boolean;
                 owner_id?: string;
+                catalog_id?: string;
                 limit?: number;
+                offset?: number;
             };
             header?: never;
             path: {
@@ -10898,7 +11821,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Best match first */
+            /** @description Best match first, or newest first when browsing */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11119,6 +12042,8 @@ export interface operations {
                 grain?: "second" | "minute" | "hour" | "day" | "week" | "month" | "quarter" | "year";
                 from?: string;
                 to?: string;
+                /** @description Caps the rows of the query, in the dialect's own syntax, for a preview */
+                limit?: number;
             };
             header?: never;
             path: {
@@ -12559,6 +13484,45 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    testCatalogConnectionChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCatalogConnectionRequest"];
+            };
+        };
+        responses: {
+            /** @description Test result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestCatalogConnectionResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            /** @description Too many tests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     listEngines: {
         parameters: {
             query?: never;
@@ -12775,6 +13739,35 @@ export interface operations {
             422: components["responses"]["UnprocessableEntity"];
         };
     };
+    generateViewSQL: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerateViewRequest"];
+            };
+        };
+        responses: {
+            /** @description The statement, or why the engine cannot */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenerateViewResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
     listEngineBindings: {
         parameters: {
             query?: never;
@@ -12809,6 +13802,9 @@ export interface operations {
                 provider_kind?: string;
                 attention?: boolean;
                 action?: string;
+                /** @description Order of the whole filtered list, applied before limit and offset. Ties break by name, then id. */
+                sort?: "name" | "origin" | "provider" | "connection" | "metadata_synced_at" | "attention";
+                order?: "asc" | "desc";
                 limit?: number;
                 offset?: number;
             };
@@ -12828,6 +13824,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            422: components["responses"]["UnprocessableEntity"];
         };
     };
     getCatalogDetail: {
@@ -14088,6 +15085,75 @@ export interface operations {
             422: components["responses"]["UnprocessableEntity"];
         };
     };
+    listFavorites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Favorites */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavoriteList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    addFavorite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+                kind: components["schemas"]["FavoriteKind"];
+                resource_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The favorite */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Favorite"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    removeFavorite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+                kind: components["schemas"]["FavoriteKind"];
+                resource_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: components["responses"]["NoContent"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     listExecutions: {
         parameters: {
             query?: {
@@ -14104,6 +15170,8 @@ export interface operations {
                 q?: string;
                 catalog_id?: string;
                 engine_id?: string;
+                /** @description Only executions with a statement that read or wrote this table, from the table references parsed out of each statement (not a text match on the SQL). The table must be one of the workspace's granted catalogs (404 otherwise). A reference names the catalog, the last namespace level and the table, so same-named tables under namespaces that differ only above the last level are not told apart. */
+                table_id?: string;
                 /** @description next_cursor of the previous page */
                 cursor?: string;
                 limit?: number;
@@ -14130,6 +15198,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
             422: components["responses"]["UnprocessableEntity"];
         };
     };
@@ -14262,6 +15331,32 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    getStatementPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+                execution_id: string;
+                position: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stage tree, or why there is none */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementPlan"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     getStatementResults: {
         parameters: {
             query?: {
@@ -14273,6 +15368,8 @@ export interface operations {
                 offset?: number;
                 /** @description Maximum rows to return when paging; 0 returns the whole result. */
                 limit?: number;
+                /** @description A JSON object that sorts, filters and searches the stored result before it is paged or exported: `sort` (`[{"column", "desc"}]`), `filters` (`[{"column", "op", "value"}]`, every one must hold) and `search` (`{"query", "columns"}`, text anywhere in the named columns, ignoring case). Operators: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `contains`, `starts_with`, `ends_with`, `is_null`, `not_null`. Values are compared as the column's type (numbers exactly, dates and timestamps in UTC, text byte by byte); comparing with NULL is never true, and NULL sorts last in either direction. It covers the whole stored result, not the pages loaded so far; `offset` and `limit` then page the view, `X-Total-Rows` is the number of rows it keeps, and an export writes the view. */
+                view?: string;
             };
             header?: never;
             path: {
@@ -14429,6 +15526,8 @@ export interface operations {
                 q?: string;
                 limit?: number;
                 offset?: number;
+                /** @description Field the whole result is ordered by, largest first, across every page. Queries without a value for the field come last, newest first. Pages reflect current values: a running query's value can change between two requests, so a row may repeat or be skipped at a page boundary until the list is read again. */
+                sort?: "created_at" | "elapsed_ms" | "cpu_ms";
             };
             header?: never;
             path: {
@@ -14450,6 +15549,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
         };
     };
     streamMonitoringEvents: {
@@ -14531,6 +15631,8 @@ export interface operations {
         parameters: {
             query?: {
                 ns?: string;
+                /** @description Only this table (its exact name); combine with `ns` to read one table's health */
+                table?: string;
                 needs?: string;
                 max_score?: number;
                 limit?: number;
@@ -15420,7 +16522,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReviewedDataPolicyChanges"];
+            };
+        };
         responses: {
             /** @description Published */
             201: {
@@ -15437,6 +16543,64 @@ export interface operations {
             409: components["responses"]["Conflict"];
             422: components["responses"]["DataPolicyRefused"];
             503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getCatalogDataPolicyChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataPolicyChanges"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    previewCatalogDataPolicies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DataPolicyPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The effect, draft and published */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataPolicyPreview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
         };
     };
     listCatalogDefinerViews: {
@@ -15561,7 +16725,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
-    rollbackDataPolicyRevision: {
+    getDataPolicyRevision: {
         parameters: {
             query?: never;
             header?: never;
@@ -15571,6 +16735,90 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Revision */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataPolicyRevisionDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    compareDataPolicyRevisions: {
+        parameters: {
+            query?: {
+                /** @description The revision to compare with; the published one when omitted */
+                against?: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataPolicyChanges"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    previewDataPolicyRollback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataPolicyChanges"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    rollbackDataPolicyRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReviewedDataPolicyChanges"];
+            };
+        };
         responses: {
             /** @description Published */
             201: {

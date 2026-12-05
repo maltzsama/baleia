@@ -213,3 +213,21 @@ func TestMonitoringQuery_DetailCarriesResources(t *testing.T) {
 		t.Errorf("forgotten query = %T %v, want 200 without resources", resp, err)
 	}
 }
+
+// TestListMonitoringQueries_RejectsUnknownSort: the router does not enforce the
+// sort enum, so a misspelled field is a 422 and never a page in the default order.
+func TestListMonitoringQueries_RejectsUnknownSort(t *testing.T) {
+	t.Parallel()
+	h, _, _ := newAuthzHandlers(t)
+	admin := ctxAs(adminID, "admin")
+	scope := "all"
+	for _, sort := range []ListMonitoringQueriesParamsSort{"elapsed", "", "created_at;drop"} {
+		resp, err := h.ListMonitoringQueries(admin, ListMonitoringQueriesRequestObject{
+			Id:     [16]byte{0xE1},
+			Params: ListMonitoringQueriesParams{Scope: &scope, Sort: &sort},
+		})
+		if err != nil || !isType[ListMonitoringQueries422JSONResponse](resp) {
+			t.Errorf("sort %q = %T, %v; want 422", sort, resp, err)
+		}
+	}
+}

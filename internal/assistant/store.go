@@ -40,6 +40,9 @@ type Store interface {
 	HeartbeatConversation(ctx context.Context, id db.UUID, turnOwner string) error
 	InterruptStaleConversations(ctx context.Context) ([]db.UUID, error)
 	SetConversationTitle(ctx context.Context, arg adb.SetConversationTitleParams) error
+	// RenameConversation replaces the title of the user's own conversation and
+	// reports how many rows it changed.
+	RenameConversation(ctx context.Context, arg adb.RenameConversationParams) (int64, error)
 
 	// Messages
 	AppendMessage(ctx context.Context, arg adb.AppendMessageParams) (adb.AssistantMessage, error)

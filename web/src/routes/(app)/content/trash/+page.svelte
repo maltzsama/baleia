@@ -1,24 +1,37 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
-	import { restorableKinds, restorableKindsText } from '$lib/content/kinds';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { restorableKinds, restorableKindsText } from '#lib/content/kinds.js';
 	import { onMount } from 'svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import HistoryDrawer from '$lib/content/HistoryDrawer.svelte';
-	import { listTrash, restoreVersion, type TrashItem } from '$lib/content/history';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	import { page } from '$app/state';
+	import { readUrlState, useUrlState, type UrlSpec } from '#lib/util/urlState.svelte.js';
+	import { watchWorkspace } from '#lib/stores/workspaceScope.svelte.js';
+	import { createLatest } from '#lib/util/latest.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import HistoryDrawer from '#lib/content/HistoryDrawer.svelte';
+	import { listTrash, restoreVersion, type TrashItem } from '#lib/content/history.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	let items = $state<TrashItem[]>([]);
 	let loading = $state(true);
 	let error = $state('');
-	let kind = $state<'' | 'saved_query' | 'semantic_metric' | 'semantic_model'>('');
+	// The kind filter is in the URL (#1265); a kind that is not restorable is none.
+	type TrashKind = '' | 'saved_query' | 'semantic_metric' | 'semantic_model';
+	const VIEW = {
+		kind: { param: 'kind', allowed: restorableKinds.map((entry) => entry.kind) }
+	} satisfies UrlSpec;
+	let kind = $state(readUrlState(page.url, VIEW).kind as TrashKind);
+	const urlState = useUrlState(VIEW, (next) => {
+		kind = next.kind as TrashKind;
+		void load();
+	});
 	let busy = $state('');
 	let actionError = $state('');
 
@@ -26,29 +39,36 @@
 	let historyKind = $state<'saved_query' | 'semantic_metric' | 'semantic_model'>('saved_query');
 	let historyId = $state('');
 
+	const latest = createLatest();
+
 	async function load() {
-		if (!workspaceId) return;
+		const id = workspaceId;
+		if (!id) return;
+		const current = latest.begin();
 		loading = true;
 		error = '';
+		urlState.commit({ kind });
 		try {
-			items = await listTrash(workspaceId, kind || undefined);
+			const next = await listTrash(id, kind || undefined);
+			if (current()) items = next;
 		} catch (e) {
-			error = apiErrorMessage(e);
+			if (current()) error = apiErrorMessage(e);
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
 	}
 
 	async function restore(item: TrashItem) {
+		const id = workspaceId;
 		busy = item.entity_id;
 		actionError = '';
 		try {
-			await restoreVersion(workspaceId, item.entity_type, item.entity_id, item.restore_version);
-			items = items.filter((row) => row.entity_id !== item.entity_id);
+			await restoreVersion(id, item.entity_type, item.entity_id, item.restore_version);
+			if (id === workspaceId) items = items.filter((row) => row.entity_id !== item.entity_id);
 		} catch (e) {
-			actionError = apiErrorMessage(e);
+			if (id === workspaceId) actionError = apiErrorMessage(e);
 		} finally {
-			busy = '';
+			if (id === workspaceId) busy = '';
 		}
 	}
 
@@ -58,9 +78,18 @@
 		historyOpen = true;
 	}
 
-	onMount(async () => {
-		await workspaceStore.load();
-		await load();
+	onMount(() => workspaceStore.load());
+
+	watchWorkspace((id) => {
+		latest.cancel();
+		items = [];
+		error = '';
+		actionError = '';
+		busy = '';
+		historyOpen = false;
+		historyId = '';
+		if (id) void load();
+		else loading = true;
 	});
 </script>
 
@@ -116,13 +145,13 @@
 					{#each items as item (item.entity_type + item.entity_id)}
 						<tr class="border-b border-border/60 last:border-b-0">
 							<td class="px-3 py-1.5">
-								<Badge tone="neutral"
-									>{item.entity_type === 'saved_query'
+								<Badge tone="neutral">
+									{item.entity_type === 'saved_query'
 										? m.content_trash_query()
 										: item.entity_type === 'semantic_model'
 											? m.content_trash_model()
-											: m.content_trash_metric()}</Badge
-								>
+											: m.content_trash_metric()}
+								</Badge>
 							</td>
 							<td class="px-3 py-1.5">{item.name ?? item.slug}</td>
 							<td class="px-3 py-1.5">{item.space?.name ?? '—'}</td>
@@ -158,5 +187,6 @@
 	kind={historyKind}
 	entityId={historyId}
 	{workspaceId}
+	canRestore
 	onrestored={load}
 />

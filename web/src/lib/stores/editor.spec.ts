@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('$lib/workbench/drafts', () => ({
+vi.mock('#lib/workbench/drafts.js', () => ({
 	loadDrafts: vi.fn(),
 	saveDrafts: vi.fn(),
 	MAX_DRAFT_TABS: 30,
 	MAX_DRAFT_SQL: 1 << 20
 }));
 
-import { loadDrafts, saveDrafts } from '$lib/workbench/drafts';
+import { loadDrafts, saveDrafts } from '#lib/workbench/drafts.js';
 import { editor } from './editor.svelte';
 
 const query = {
@@ -46,6 +46,35 @@ describe('editor store', () => {
 		expect(editor.referenceScope).toBe(kept);
 		editor.setReferenceScope(null);
 		expect(editor.referenceScope).toBeNull();
+	});
+
+	it('carries a generate-SQL request, records its tab and consumes it once (#1190)', () => {
+		const target = {
+			tableId: 't1',
+			tableName: 'orders',
+			namespace: ['sales'],
+			catalogId: 'c1',
+			catalog: 'lake'
+		};
+		editor.generateSql('delete', target);
+		expect(editor.pendingGenerate).toMatchObject({
+			kind: 'delete',
+			target,
+			tabId: editor.activeId
+		});
+		const seq = editor.pendingGenerate?.seq ?? 0;
+		editor.generateSql('select', target);
+		expect(editor.pendingGenerate?.seq).toBe(seq + 1);
+
+		// Applying the current request clears it; an older seq does not.
+		editor.consumeGenerate(seq);
+		expect(editor.pendingGenerate?.seq).toBe(seq + 1);
+		editor.consumeGenerate(seq + 1);
+		expect(editor.pendingGenerate).toBeNull();
+
+		editor.generateSql('delete', target);
+		editor.resetTabs();
+		expect(editor.pendingGenerate).toBeNull();
 	});
 
 	it('opens a saved query in a new tab and focuses it', () => {
@@ -175,8 +204,60 @@ describe('editor store', () => {
 				savedSchema: ''
 			}
 		]);
+		editor.resetTabs();
 		await editor.hydrate('u1', 'ws1');
 		expect(editor.tabs.find((item) => item.id === '8')?.dirty).toBe(false);
+	});
+
+	// #1271: a tab another page opened (History, the assistant) must survive the
+	// workbench mounting, which hydrates the drafts.
+	it('keeps the tabs in memory when the workbench hydrates the same workspace again', async () => {
+		vi.mocked(loadDrafts).mockResolvedValue([
+			{
+				id: '7',
+				name: 'Draft',
+				sql: 'SELECT 9',
+				savedRef: null,
+				bindingId: 'b1',
+				schema: '',
+				readOnly: false,
+				savedSql: 'SELECT 9',
+				savedBindingId: '',
+				savedSchema: ''
+			}
+		]);
+		expect(await editor.hydrate('u1', 'w1')).toBe(true);
+		editor.addTab({ name: 'From the assistant', sql: 'SELECT 1' });
+
+		expect(await editor.hydrate('u1', 'w1')).toBe(false);
+		expect(editor.tabs.map((tab) => tab.name)).toEqual(['Draft', 'From the assistant']);
+
+		// Another workspace loads its own drafts.
+		expect(await editor.hydrate('u1', 'w2')).toBe(true);
+	});
+
+	it('keeps a tab opened before the drafts arrived and shows it', async () => {
+		vi.mocked(loadDrafts).mockResolvedValueOnce([
+			{
+				id: '1',
+				name: 'Draft',
+				sql: 'SELECT 9',
+				savedRef: null,
+				bindingId: 'b1',
+				schema: '',
+				readOnly: false,
+				savedSql: 'SELECT 9',
+				savedBindingId: '',
+				savedSchema: ''
+			}
+		]);
+		editor.addTab({ name: 'From the assistant', sql: 'SELECT 1' });
+
+		expect(await editor.hydrate('u1', 'w1')).toBe(true);
+		expect(editor.tabs.map((tab) => tab.name)).toEqual(['Draft', 'From the assistant']);
+		expect(editor.activeTab.sql).toBe('SELECT 1');
+		// Ids stay unique even when a draft used the one the opened tab had.
+		expect(new Set(editor.tabs.map((tab) => tab.id)).size).toBe(2);
 	});
 
 	it('hydrates the drafts of a user and workspace', async () => {
@@ -197,6 +278,108 @@ describe('editor store', () => {
 		await editor.hydrate('u1', 'w1');
 		expect(editor.tabs[0].name).toBe('Draft');
 		expect(editor.tabs[0].sql).toBe('SELECT 9');
+	});
+
+	// #1206: names that tell new tabs apart, and a rename that is only the tab's.
+	it('names new tabs so they can be told apart, using the lowest free number', () => {
+		expect(editor.tabs[0].name).toBe('Untitled 1');
+		editor.addTab();
+		editor.addTab();
+		expect(editor.tabs.map((tab) => tab.name)).toEqual(['Untitled 1', 'Untitled 2', 'Untitled 3']);
+
+		editor.closeTab(editor.tabs[1].id);
+		editor.addTab();
+		expect(editor.tabs.map((tab) => tab.name)).toEqual(['Untitled 1', 'Untitled 3', 'Untitled 2']);
+	});
+
+	it('renames a tab, trimmed and limited, and refuses an empty name', () => {
+		const id = editor.activeId;
+		expect(editor.renameTab(id, '  Revenue  ')).toBe(true);
+		expect(editor.tabs[0].name).toBe('Revenue');
+		expect(editor.renameTab(id, '   ')).toBe(false);
+		expect(editor.tabs[0].name).toBe('Revenue');
+		editor.renameTab(id, 'x'.repeat(200));
+		expect(editor.tabs[0].name).toHaveLength(80);
+	});
+
+	it('renaming a tab with a saved query leaves the saved query alone', () => {
+		const tab = editor.openSavedQuery(query);
+		editor.renameTab(tab.id, 'My copy');
+		expect(tab.name).toBe('My copy');
+		expect(tab.savedRef?.slug).toBe('revenue');
+		expect(tab.savedId).toBe('q1');
+		expect(tab.dirty).toBe(false);
+	});
+
+	it("moves a tab, clamps the place, and keeps the active tab and each tab's own state", () => {
+		editor.addTab({ sql: 'SELECT 2' });
+		editor.addTab({ sql: 'SELECT 3' });
+		const [a, b, c] = editor.tabs.map((tab) => tab.id);
+		editor.setExecution(a, 'run-a', 'h-a');
+		editor.activate(b);
+
+		editor.moveTab(a, 99);
+		expect(editor.tabs.map((tab) => tab.id)).toEqual([b, c, a]);
+		editor.moveTab(a, -1);
+		expect(editor.tabs.map((tab) => tab.id)).toEqual([a, b, c]);
+		editor.moveTab('missing', 1);
+		expect(editor.tabs.map((tab) => tab.id)).toEqual([a, b, c]);
+
+		expect(editor.activeId).toBe(b);
+		expect(editor.tabs[0]).toMatchObject({ id: a, executionId: 'run-a', runSqlHash: 'h-a' });
+		expect(editor.tabs.find((tab) => tab.id === c)?.sql).toBe('SELECT 3');
+	});
+
+	// #1205: a tab keeps where its last run is, and forgets it on request.
+	it('points a tab at its run with the hash of the SQL it ran from, and clears it', () => {
+		const id = editor.activeId;
+		editor.setExecution(id, 'run-1', 'hash-1');
+		editor.tabs[0].explain = true;
+		editor.tabs[0].runStatus = 'finished';
+		editor.tabs[0].runLost = 'missing';
+		editor.setExecution(id, 'run-2', 'hash-2');
+		expect(editor.tabs[0]).toMatchObject({
+			executionId: 'run-2',
+			runSqlHash: 'hash-2',
+			runLost: ''
+		});
+
+		editor.clearExecution(id);
+		expect(editor.tabs[0]).toMatchObject({
+			executionId: '',
+			explain: false,
+			runSqlHash: '',
+			runStatus: '',
+			runLost: ''
+		});
+	});
+
+	it('restores the last run of a draft as an id, and treats an older draft as having none', async () => {
+		const base = {
+			name: 'Draft',
+			sql: 'SELECT 9',
+			savedRef: null,
+			bindingId: 'b1',
+			schema: 's',
+			readOnly: false,
+			savedSql: 'SELECT 9',
+			savedBindingId: '',
+			savedSchema: ''
+		};
+		vi.mocked(loadDrafts).mockResolvedValueOnce([
+			{ ...base, id: '7', executionId: 'run-7', explain: true, runSqlHash: 'h7' },
+			{ ...base, id: '8' }
+		]);
+		await editor.hydrate('u1', 'w1');
+
+		expect(editor.tabs[0]).toMatchObject({
+			executionId: 'run-7',
+			explain: true,
+			runSqlHash: 'h7',
+			runStatus: '',
+			runLost: ''
+		});
+		expect(editor.tabs[1]).toMatchObject({ executionId: '', explain: false, runSqlHash: '' });
 	});
 
 	it('persists through the drafts module', async () => {

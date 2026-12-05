@@ -1,8 +1,8 @@
 // Settings navigation metadata (#262). Each settings slice appends its own
 // entry; access comes from /auth/me's global_actions, never from the role.
-import { m } from '$lib/paraglide/messages';
-import { canGlobal, type GlobalAction } from '$lib/authz/can';
-import type { AuthUser, Features } from '$lib/stores/auth.svelte';
+import { m } from '#lib/paraglide/messages.js';
+import { canGlobal, type GlobalAction } from '#lib/authz/can.js';
+import type { AuthUser, Features } from '#lib/stores/auth.svelte.js';
 
 /** Settings is administration only; personal pages live under /profile. */
 export type SettingsGroup = 'platform' | 'access' | 'activity';
@@ -49,7 +49,9 @@ export const settingsSections: SettingsSection[] = [
 			return m.settings_sections_assistant();
 		},
 		group: 'platform',
-		feature: 'assistant'
+		// Configuring the assistant is a permission, not a feature flag: an
+		// administrator can open the page to turn the assistant on (#1237).
+		action: 'manage_assistant'
 	},
 	{
 		href: '/settings/workload',

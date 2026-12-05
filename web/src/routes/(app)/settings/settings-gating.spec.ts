@@ -1,25 +1,24 @@
 import { render, screen } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
-import Forbidden from '$lib/components/Forbidden.svelte';
-import SettingsNav from '$lib/components/SettingsNav.svelte';
+import Forbidden from '#lib/components/Forbidden.svelte';
+import SettingsNav from '#lib/components/SettingsNav.svelte';
 import {
 	canAccessSection,
 	filterSections,
 	sectionForPath,
 	settingsSections,
 	type SettingsSection
-} from '$lib/settings/sections';
-import { authStore } from '$lib/stores/auth.svelte';
+} from '#lib/settings/sections.js';
+import { authStore } from '#lib/stores/auth.svelte.js';
 import { makeMe } from '../../../test/factories';
 import { http, server } from '../../../test/server';
 
 const nav = vi.hoisted(() => ({ path: '/settings' }));
-vi.mock('$app/stores', () => ({
+vi.mock('$app/state', () => ({
 	page: {
-		subscribe(run: (value: { url: URL }) => void) {
-			run({ url: new URL(`http://localhost${nav.path}`) });
-			return () => {};
+		get url() {
+			return new URL(`http://localhost${nav.path}`);
 		}
 	}
 }));
@@ -117,11 +116,8 @@ describe('settings gating', () => {
 
 		const page = createRawSnippet(() => ({ render: () => '<p>agents page</p>' }));
 
-		it.each([
-			['/settings/agents', 'agents'],
-			['/settings/assistant', 'assistant']
-		])('does not mount %s with its flag off', async (path) => {
-			nav.path = path;
+		it('does not mount /settings/agents with its flag off', async () => {
+			nav.path = '/settings/agents';
 			await signIn(
 				makeMe({
 					features: { agents: false, assistant: false, bi_gateway: false, retrievers: true }
@@ -131,6 +127,41 @@ describe('settings gating', () => {
 
 			expect(screen.getByText('This feature is turned off')).toBeTruthy();
 			expect(screen.queryByText('agents page')).toBeNull();
+		});
+
+		// #1237: the assistant settings follow the manage_assistant permission, so
+		// an administrator can open them to turn the assistant on.
+		describe('assistant settings', () => {
+			const assistant = settingsSections.find((section) => section.href === '/settings/assistant');
+			const off = { agents: false, assistant: false, bi_gateway: false, retrievers: true };
+
+			it('is open to manage_assistant while the assistant is off', async () => {
+				nav.path = '/settings/assistant';
+				const me = makeMe({ features: off, global_actions: ['manage_assistant'] });
+				expect(canAccessSection(assistant, me)).toBe(true);
+				expect(filterSections(settingsSections, me).map((section) => section.href)).toContain(
+					'/settings/assistant'
+				);
+
+				await signIn(me);
+				render(SettingsLayout, { props: { children: page } });
+
+				expect(screen.getByText('agents page')).toBeTruthy();
+			});
+
+			it('stays closed without manage_assistant, however the flag reads', async () => {
+				nav.path = '/settings/assistant';
+				const me = makeMe({
+					features: { ...off, assistant: true },
+					global_actions: ['view_system']
+				});
+				expect(canAccessSection(assistant, me)).toBe(false);
+
+				await signIn(me);
+				render(SettingsLayout, { props: { children: page } });
+
+				expect(screen.queryByText('agents page')).toBeNull();
+			});
 		});
 
 		it('mounts the section with its flag on', async () => {

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import Tabs from '../Tabs.svelte';
 	import Textarea from '../Textarea.svelte';
 	import MarkdownView from './MarkdownView.svelte';

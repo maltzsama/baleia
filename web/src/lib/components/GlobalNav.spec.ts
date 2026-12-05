@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
-import { authStore } from '$lib/stores/auth.svelte';
+import { authStore } from '#lib/stores/auth.svelte.js';
 import { makeMe } from '../../test/factories';
 
 const nav = vi.hoisted(() => ({ url: new URL('http://localhost/sql') }));
@@ -26,7 +26,7 @@ function renderAt(path: string) {
 describe('GlobalNav', () => {
 	it('lists the areas by name', () => {
 		const rail = renderAt('/sql');
-		for (const name of ['SQL', 'Data', 'Explore', 'Content', 'Connections', 'Monitoring']) {
+		for (const name of ['Home', 'SQL', 'Data', 'Explore', 'Content', 'Connections', 'Monitoring']) {
 			expect(rail.getByRole('link', { name })).toBeTruthy();
 		}
 		expect(rail.getByRole('link', { name: 'Settings' })).toBeTruthy();

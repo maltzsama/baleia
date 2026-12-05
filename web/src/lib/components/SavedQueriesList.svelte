@@ -3,20 +3,39 @@
 	import EllipsisVerticalIcon from '@lucide/svelte/icons/ellipsis-vertical';
 	import FileIcon from '@lucide/svelte/icons/file';
 	import LockIcon from '@lucide/svelte/icons/lock';
-	import { m } from '$lib/paraglide/messages';
-	import { editor } from '$lib/stores/editor.svelte';
-	import { savedQueries, type SavedQuery, type Space } from '$lib/stores/savedQueries.svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { editor } from '#lib/stores/editor.svelte.js';
+	import { savedQueries, type SavedQuery, type Space } from '#lib/stores/savedQueries.svelte.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import FavoriteButton from '#lib/favorites/FavoriteButton.svelte';
+	import { mayCreateRetriever, startRetrieverFromQuery } from '#lib/retrievers/start.js';
 	import MoveToSpaceDialog from './MoveToSpaceDialog.svelte';
 	import SpaceAccessDialog from './SpaceAccessDialog.svelte';
 	import SpaceDialog from './SpaceDialog.svelte';
 
+	let { search = '' }: { search?: string } = $props();
+
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const spaces = $derived(savedQueries.spaces);
+	const needle = $derived(search.trim().toLowerCase());
+	const searching = $derived(needle !== '');
+	/** The saved queries of a space that the search keeps (all of them without one). */
+	function visibleIn(spaceId: string): SavedQuery[] {
+		const all = savedQueries.queriesIn(spaceId);
+		if (!searching) return all;
+		return all.filter(
+			(q) => q.name.toLowerCase().includes(needle) || q.slug.toLowerCase().includes(needle)
+		);
+	}
+	// Searching with saved queries to search: spaces without a match leave the list.
+	const hasQueries = $derived(spaces.some((space) => savedQueries.queriesIn(space.id).length > 0));
+	const noMatch = $derived(
+		searching && hasQueries && !spaces.some((s) => visibleIn(s.id).length > 0)
+	);
 	const loading = $derived(savedQueries.loading);
 	const loadError = $derived(savedQueries.error);
 	const canCreateSpace = $derived(
@@ -119,13 +138,13 @@
 
 <div class="flex min-h-0 flex-1 flex-col" bind:this={menuRoot}>
 	<div class="flex items-center gap-2 border-b border-border px-2 py-1.5">
-		<span class="flex-1 text-[10px] font-bold tracking-wide text-text-muted uppercase"
-			>{m.common_content()}</span
-		>
+		<span class="flex-1 text-[10px] font-bold tracking-wide text-text-muted uppercase">
+			{m.common_content()}
+		</span>
 		{#if canCreateSpace}
-			<Button variant="ghost" size="sm" onclick={startSpaceCreate}
-				>{m.components_savedquerieslist_space()}</Button
-			>
+			<Button variant="ghost" size="sm" onclick={startSpaceCreate}>
+				{m.components_savedquerieslist_space()}
+			</Button>
 		{/if}
 	</div>
 	{#if actionError}
@@ -152,180 +171,212 @@
 			<p class="px-2 py-6 text-center text-xs text-text-muted">
 				{m.components_savedquerieslist_no_spaces_yet()}
 			</p>
+		{:else if noMatch}
+			<p class="px-2 py-6 text-center text-xs text-text-muted" role="status">
+				{m.components_savedquerieslist_no_match({ search: search.trim() })}
+			</p>
 		{:else}
 			{#each spaces as space (space.id)}
-				{@const spaceQueries = savedQueries.queriesIn(space.id)}
-				{@const editable = savedQueries.canEdit(space.id)}
-				<section class="mb-1.5">
-					<div class="group relative flex items-center gap-1">
-						<button
-							class="flex min-w-0 flex-1 items-center gap-1.5 rounded-md border-none bg-none px-2 py-1.5 text-left text-inherit hover:bg-slate-100 dark:hover:bg-[#1c2128]"
-							onclick={() => toggle(space.id)}
-							aria-expanded={!collapsed[space.id]}
-						>
-							<ChevronDownIcon
-								class="h-3 w-3 shrink-0 text-text-muted transition-transform {collapsed[space.id]
-									? '-rotate-90'
-									: ''}"
-							/>
-							<span class="truncate text-xs font-semibold">{space.name}</span>
-							{#if space.is_default}<Badge>{m.components_savedquerieslist_default()}</Badge>{/if}
-							{#if space.visibility === 'restricted'}
-								<LockIcon
-									class="h-3 w-3 shrink-0 text-text-muted"
-									aria-label={m.components_savedquerieslist_restricted()}
-								/>
-							{/if}
-							<span class="ml-auto text-[10px] text-text-muted">{spaceQueries.length}</span>
-							{#if !editable}
-								<LockIcon
-									class="h-3 w-3 text-text-muted"
-									aria-label={m.components_savedquerieslist_read_only()}
-								/>
-							{/if}
-						</button>
-						{#if savedQueries.canManage(space.id)}
+				{@const spaceQueries = visibleIn(space.id)}
+				{#if !searching || !hasQueries || spaceQueries.length > 0}
+					{@const editable = savedQueries.canEdit(space.id)}
+					<section class="mb-1.5">
+						<div class="group relative flex items-center gap-1">
 							<button
-								class="flex h-5 w-5 items-center justify-center rounded border-none bg-none text-text-muted opacity-0 group-hover:opacity-100 hover:bg-border hover:text-text-main"
-								onclick={(e) => {
-									e.stopPropagation();
-									menuOpen = menuOpen === space.id ? null : space.id;
-								}}
-								aria-label={m.components_savedquerieslist_manage({ name: space.name })}
+								class="flex min-w-0 flex-1 items-center gap-1.5 rounded-md border-none bg-none px-2 py-1.5 text-left text-inherit hover:bg-slate-100 dark:hover:bg-[#1c2128]"
+								onclick={() => toggle(space.id)}
+								aria-expanded={searching || !collapsed[space.id]}
 							>
-								<EllipsisVerticalIcon class="h-3 w-3" />
+								<ChevronDownIcon
+									class="h-3 w-3 shrink-0 text-text-muted transition-transform {collapsed[
+										space.id
+									] && !searching
+										? '-rotate-90'
+										: ''}"
+								/>
+								<span class="truncate text-xs font-semibold">{space.name}</span>
+								{#if space.is_default}<Badge>{m.components_savedquerieslist_default()}</Badge>{/if}
+								{#if space.visibility === 'restricted'}
+									<LockIcon
+										class="h-3 w-3 shrink-0 text-text-muted"
+										aria-label={m.components_savedquerieslist_restricted()}
+									/>
+								{/if}
+								<span class="ml-auto text-[10px] text-text-muted">{spaceQueries.length}</span>
+								{#if !editable}
+									<LockIcon
+										class="h-3 w-3 text-text-muted"
+										aria-label={m.components_savedquerieslist_read_only()}
+									/>
+								{/if}
 							</button>
-							{#if menuOpen === space.id}
-								<div
-									class="absolute right-0 top-7 z-50 min-w-[120px] overflow-hidden rounded-lg border border-border bg-bg-panel shadow-[0_8px_24px_rgba(0,0,0,.1)]"
+							{#if savedQueries.canManage(space.id)}
+								<button
+									class="flex h-5 w-5 items-center justify-center rounded border-none bg-none text-text-muted opacity-0 group-hover:opacity-100 hover:bg-border hover:text-text-main"
+									onclick={(e) => {
+										e.stopPropagation();
+										menuOpen = menuOpen === space.id ? null : space.id;
+									}}
+									aria-label={m.components_savedquerieslist_manage({ name: space.name })}
 								>
-									<button
-										class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-text-main hover:bg-slate-50 dark:hover:bg-[#1c2128]"
-										onclick={() => startSpaceRename(space)}
+									<EllipsisVerticalIcon class="h-3 w-3" />
+								</button>
+								{#if menuOpen === space.id}
+									<div
+										class="absolute right-0 top-7 z-50 min-w-[120px] overflow-hidden rounded-lg border border-border bg-bg-panel shadow-[0_8px_24px_rgba(0,0,0,.1)]"
 									>
-										{m.components_savedquerieslist_rename()}
-									</button>
-									<button
-										class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-text-main hover:bg-slate-50 dark:hover:bg-[#1c2128]"
-										onclick={() => {
-											accessSpace = space;
-											accessSpaceOpen = true;
-											menuOpen = null;
-										}}
-									>
-										{m.components_savedquerieslist_access()}
-									</button>
-									{#if !space.is_default}
 										<button
-											class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-red-600 hover:bg-red-50 dark:hover:bg-[#1f0f0f]"
+											class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-text-main hover:bg-slate-50 dark:hover:bg-[#1c2128]"
+											onclick={() => startSpaceRename(space)}
+										>
+											{m.components_savedquerieslist_rename()}
+										</button>
+										<button
+											class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-text-main hover:bg-slate-50 dark:hover:bg-[#1c2128]"
 											onclick={() => {
-												deletingSpace = space;
-												deleteSpaceOpen = true;
+												accessSpace = space;
+												accessSpaceOpen = true;
 												menuOpen = null;
 											}}
 										>
-											{m.components_savedquerieslist_delete()}
+											{m.components_savedquerieslist_access()}
 										</button>
-									{/if}
-								</div>
+										{#if !space.is_default}
+											<button
+												class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-red-600 hover:bg-red-50 dark:hover:bg-[#1f0f0f]"
+												onclick={() => {
+													deletingSpace = space;
+													deleteSpaceOpen = true;
+													menuOpen = null;
+												}}
+											>
+												{m.components_savedquerieslist_delete()}
+											</button>
+										{/if}
+									</div>
+								{/if}
 							{/if}
-						{/if}
-					</div>
+						</div>
 
-					{#if !collapsed[space.id]}
-						{#if spaceQueries.length === 0}
-							<p class="px-5 py-2 text-[11px] text-text-muted">
-								{m.components_savedquerieslist_no_saved_queries()}
-							</p>
-						{:else}
-							{#each spaceQueries as q (q.id)}
-								{@const canEdit = savedQueries.canEdit(space.id)}
-								<div class="group relative">
-									<button
-										class="mb-px flex w-full items-center gap-2 rounded-md border-none bg-none px-2 py-1.5 pl-6 text-left text-inherit hover:bg-slate-100 dark:hover:bg-[#1c2128]"
-										onclick={() => openQuery(q)}
-									>
-										<FileIcon class="h-3.5 w-3.5 shrink-0 text-text-muted" />
-										<div class="min-w-0 flex-1">
-											{#if renameId === q.id}
-												<input
-													class="h-6 w-full rounded border border-primary bg-bg-toolbar px-1.5 text-xs outline-none"
-													type="text"
-													bind:value={renameValue}
-													aria-label={m.components_savedquerieslist_rename_2({ name: q.name })}
-													onkeydown={(e) => e.key === 'Enter' && void renameQuery(q)}
-													onblur={() => (renameId = null)}
-													use:focusOnMount
+						{#if searching || !collapsed[space.id]}
+							{#if spaceQueries.length === 0}
+								<p class="px-5 py-2 text-[11px] text-text-muted">
+									{m.components_savedquerieslist_no_saved_queries()}
+								</p>
+							{:else}
+								{#each spaceQueries as q (q.id)}
+									{@const canEdit = savedQueries.canEdit(space.id)}
+									<div class="group relative">
+										<button
+											class="mb-px flex w-full items-center gap-2 rounded-md border-none bg-none px-2 py-1.5 pl-6 pr-12 text-left text-inherit hover:bg-slate-100 dark:hover:bg-[#1c2128]"
+											onclick={() => openQuery(q)}
+										>
+											<FileIcon class="h-3.5 w-3.5 shrink-0 text-text-muted" />
+											<div class="min-w-0 flex-1">
+												{#if renameId === q.id}
+													<input
+														class="h-6 w-full rounded border border-primary bg-bg-toolbar px-1.5 text-xs outline-none"
+														type="text"
+														bind:value={renameValue}
+														aria-label={m.components_savedquerieslist_rename_2({ name: q.name })}
+														onkeydown={(e) => e.key === 'Enter' && void renameQuery(q)}
+														onblur={() => (renameId = null)}
+														use:focusOnMount
+													/>
+												{:else}
+													<div
+														class="overflow-hidden text-ellipsis whitespace-nowrap text-xs font-medium"
+													>
+														{q.name}
+													</div>
+													<div class="mt-px text-[10px] text-text-muted">
+														{q.sql.substring(0, 40)}{q.sql.length > 40 ? '...' : ''}
+													</div>
+												{/if}
+											</div>
+											{#if !canEdit}
+												<LockIcon
+													class="h-3 w-3 text-text-muted"
+													aria-label={m.components_savedquerieslist_read_only()}
 												/>
-											{:else}
+											{/if}
+										</button>
+										<FavoriteButton
+											{workspaceId}
+											kind="saved_query"
+											id={q.id}
+											name={q.name}
+											class="absolute top-1 h-5 w-5 {canEdit || mayCreateRetriever()
+												? 'right-6'
+												: 'right-0'}"
+										/>
+										{#if canEdit || mayCreateRetriever()}
+											<button
+												class="absolute right-0 top-1 flex h-5 w-5 items-center justify-center rounded border-none bg-none text-text-muted opacity-0 group-hover:opacity-100 hover:bg-border hover:text-text-main"
+												onclick={(e) => {
+													e.stopPropagation();
+													menuOpen = menuOpen === q.id ? null : q.id;
+												}}
+												aria-label={m.components_savedquerieslist_actions_for({ name: q.name })}
+											>
+												<EllipsisVerticalIcon class="h-3 w-3" />
+											</button>
+											{#if menuOpen === q.id}
 												<div
-													class="overflow-hidden text-ellipsis whitespace-nowrap text-xs font-medium"
+													class="absolute right-0 top-7 z-50 min-w-[130px] overflow-hidden rounded-lg border border-border bg-bg-panel shadow-[0_8px_24px_rgba(0,0,0,.1)]"
 												>
-													{q.name}
-												</div>
-												<div class="mt-px text-[10px] text-text-muted">
-													{q.sql.substring(0, 40)}{q.sql.length > 40 ? '...' : ''}
+													{#if canEdit}
+														<button
+															class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-text-main hover:bg-slate-50 dark:hover:bg-[#1c2128]"
+															onclick={() => startRename(q)}
+														>
+															{m.components_savedquerieslist_rename()}
+														</button>
+													{/if}
+													{#if mayCreateRetriever()}
+														<button
+															class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-text-main hover:bg-slate-50 dark:hover:bg-[#1c2128]"
+															onclick={() => {
+																menuOpen = null;
+																void startRetrieverFromQuery(workspaceId, q);
+															}}
+														>
+															{m.retrievers_create_from_query()}
+														</button>
+													{/if}
+													{#if canEdit && spaces.length > 1}
+														<button
+															class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-text-main hover:bg-slate-50 dark:hover:bg-[#1c2128]"
+															onclick={() => {
+																movingQuery = q;
+																movingQueryOpen = true;
+																menuOpen = null;
+															}}
+														>
+															{m.components_savedquerieslist_move_to_space()}
+														</button>
+													{/if}
+													{#if canEdit}
+														<button
+															class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-red-600 hover:bg-red-50 dark:hover:bg-[#1f0f0f]"
+															onclick={() => {
+																deletingQuery = q;
+																deleteQueryOpen = true;
+																menuOpen = null;
+															}}
+														>
+															{m.components_savedquerieslist_delete()}
+														</button>
+													{/if}
 												</div>
 											{/if}
-										</div>
-										{#if !canEdit}
-											<LockIcon
-												class="h-3 w-3 text-text-muted"
-												aria-label={m.components_savedquerieslist_read_only()}
-											/>
 										{/if}
-									</button>
-									{#if canEdit}
-										<button
-											class="absolute right-0 top-1 flex h-5 w-5 items-center justify-center rounded border-none bg-none text-text-muted opacity-0 group-hover:opacity-100 hover:bg-border hover:text-text-main"
-											onclick={(e) => {
-												e.stopPropagation();
-												menuOpen = menuOpen === q.id ? null : q.id;
-											}}
-											aria-label={m.components_savedquerieslist_actions_for({ name: q.name })}
-										>
-											<EllipsisVerticalIcon class="h-3 w-3" />
-										</button>
-										{#if menuOpen === q.id}
-											<div
-												class="absolute right-0 top-7 z-50 min-w-[130px] overflow-hidden rounded-lg border border-border bg-bg-panel shadow-[0_8px_24px_rgba(0,0,0,.1)]"
-											>
-												<button
-													class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-text-main hover:bg-slate-50 dark:hover:bg-[#1c2128]"
-													onclick={() => startRename(q)}
-												>
-													{m.components_savedquerieslist_rename()}
-												</button>
-												{#if spaces.length > 1}
-													<button
-														class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-text-main hover:bg-slate-50 dark:hover:bg-[#1c2128]"
-														onclick={() => {
-															movingQuery = q;
-															movingQueryOpen = true;
-															menuOpen = null;
-														}}
-													>
-														{m.components_savedquerieslist_move_to_space()}
-													</button>
-												{/if}
-												<button
-													class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-red-600 hover:bg-red-50 dark:hover:bg-[#1f0f0f]"
-													onclick={() => {
-														deletingQuery = q;
-														deleteQueryOpen = true;
-														menuOpen = null;
-													}}
-												>
-													{m.components_savedquerieslist_delete()}
-												</button>
-											</div>
-										{/if}
-									{/if}
-								</div>
-							{/each}
+									</div>
+								{/each}
+							{/if}
 						{/if}
-					{/if}
-				</section>
+					</section>
+				{/if}
 			{/each}
 		{/if}
 	</div>

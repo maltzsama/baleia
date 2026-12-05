@@ -17,6 +17,21 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
+// ErrNotFound reports that the object does not exist in the bucket. It is
+// matched with errors.Is; a missing bucket or any other failure is not it.
+var ErrNotFound = errors.New("s3 object not found")
+
+// objectErr wraps a failed object read. The store's own NoSuchKey answer also
+// carries ErrNotFound: minio.ToErrorResponse only sees an unwrapped error, so
+// the code is looked up through the chain here, before the caller wraps it again.
+func objectErr(op string, err error) error {
+	var resp minio.ErrorResponse
+	if errors.As(err, &resp) && resp.Code == "NoSuchKey" {
+		return fmt.Errorf("%s: %w: %w", op, ErrNotFound, err)
+	}
+	return fmt.Errorf("%s: %w", op, err)
+}
+
 // S3Client is the storage adapter for query results. It talks to any
 // S3-compatible object store (AWS S3, MinIO, Ceph RGW, RustFS) through the
 // minio-go client. Multipart upload for streaming readers (PutStream) is
@@ -180,13 +195,13 @@ func (c *S3Client) GetReader(ctx context.Context, key string) (_ io.ReadCloser, 
 func (c *S3Client) getReader(ctx context.Context, key string) (io.ReadCloser, string, error) {
 	obj, err := c.client.GetObject(ctx, c.bucket, key, minio.GetObjectOptions{})
 	if err != nil {
-		return nil, "", fmt.Errorf("s3 get: %w", err)
+		return nil, "", objectErr("s3 get", err)
 	}
 
 	st, err := obj.Stat()
 	if err != nil {
 		obj.Close()
-		return nil, "", fmt.Errorf("s3 get stat: %w", err)
+		return nil, "", objectErr("s3 get stat", err)
 	}
 
 	return obj, st.ContentType, nil
@@ -220,7 +235,7 @@ type ObjectReaderAt struct {
 func (c *S3Client) NewReaderAt(ctx context.Context, key string) (*ObjectReaderAt, error) {
 	st, err := c.client.StatObject(ctx, c.bucket, key, minio.StatObjectOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("s3 stat: %w", err)
+		return nil, objectErr("s3 stat", err)
 	}
 	return &ObjectReaderAt{ctx: ctx, client: c.client, bucket: c.bucket, key: key, size: st.Size}, nil
 }

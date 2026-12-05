@@ -196,6 +196,17 @@ func (s *Service) Table(ctx context.Context, ws, tableID, bindingID db.UUID) (Ta
 	return out, nil
 }
 
+// TableRef returns a live table of a catalog granted to ws without its columns,
+// binding or docs: what is needed to name it. A table the source dropped is as
+// absent as one that never existed.
+func (s *Service) TableRef(ctx context.Context, ws, tableID db.UUID) (db.GetGrantedMetadataTableRow, error) {
+	t, err := s.store.GetGrantedMetadataTable(ctx, db.GetGrantedMetadataTableParams{WorkspaceID: ws, TableID: tableID})
+	if errors.Is(err, db.ErrNoRows) || (err == nil && t.RemovedAt.Valid) {
+		return db.GetGrantedMetadataTableRow{}, ErrTableNotFound
+	}
+	return t, err
+}
+
 // Search kinds.
 const (
 	KindTable  = "table"

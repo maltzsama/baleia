@@ -1,19 +1,21 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
-	import type { components } from '$lib/api/schema';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import ApiKeyUsage from '$lib/ui/patterns/ApiKeyUsage.svelte';
-	import OneTimeSecret from '$lib/ui/patterns/OneTimeSecret.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
+	import type { components } from '#lib/api/schema.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import ApiKeyUsage from '#lib/ui/patterns/ApiKeyUsage.svelte';
+	import OneTimeSecret from '#lib/ui/patterns/OneTimeSecret.svelte';
+	import CredentialReplaceGuide from '#lib/ui/patterns/CredentialReplaceGuide.svelte';
+	import CredentialUsage from '#lib/ui/patterns/CredentialUsage.svelte';
+	import { usedRecently } from '#lib/ui/patterns/credentialState.js';
+	import { toasts } from '#lib/ui/toast.svelte.js';
 
 	type ApiKey = components['schemas']['ApiKey'];
 
@@ -102,9 +104,9 @@
 					{m.settings_api_keys_keys_authenticate_scripts_and_agents_as_yo()}
 				</p>
 			</div>
-			<Button variant="primary" onclick={() => (createOpen = true)}
-				>{m.settings_api_keys_create_key()}</Button
-			>
+			<Button variant="primary" onclick={() => (createOpen = true)}>
+				{m.settings_api_keys_create_key()}
+			</Button>
 		</div>
 
 		{#if loading}
@@ -128,25 +130,22 @@
 				/>
 			</div>
 		{:else}
-			<div class="mt-6 overflow-hidden rounded-lg border border-border bg-bg-panel">
+			<div class="mt-6"><CredentialReplaceGuide /></div>
+			<div class="mt-3 overflow-hidden rounded-lg border border-border bg-bg-panel">
 				{#each keys as key (key.id)}
 					<div
 						class="flex flex-wrap items-center justify-between gap-3 border-b border-border p-3 last:border-0"
 					>
 						<div>
 							<div class="font-medium">{key.name}</div>
-							<div class="text-[11px] text-text-muted">
-								<code>{key.key_prefix}…</code>
-								{m.settings_api_keys_created()}
-								<RelativeTime at={key.created_at} />
-								{#if key.expires_at}
-									{m.settings_api_keys_expires()} <RelativeTime at={key.expires_at} />
-								{/if}
+							<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+								<code class="text-[11px] text-text-muted">{key.key_prefix}…</code>
+								<CredentialUsage credential={key} />
 							</div>
 						</div>
-						<Button size="sm" variant="danger" onclick={() => askRevoke(key)}
-							>{m.settings_api_keys_revoke()}</Button
-						>
+						<Button size="sm" variant="danger" onclick={() => askRevoke(key)}>
+							{m.settings_api_keys_revoke()}
+						</Button>
 					</div>
 				{/each}
 			</div>
@@ -167,9 +166,9 @@
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
 			<Button onclick={() => (createOpen = false)}>{m.common_cancel()}</Button>
-			<Button variant="primary" loading={creating} onclick={createKey}
-				>{m.settings_api_keys_create_key()}</Button
-			>
+			<Button variant="primary" loading={creating} onclick={createKey}>
+				{m.settings_api_keys_create_key()}
+			</Button>
 		</div>
 	{/snippet}
 </Modal>
@@ -191,6 +190,7 @@
 	resourceName={revokeTarget?.name ?? ''}
 	consequences={[
 		m.settings_api_keys_any_script_or_agent_using_this(),
+		...(usedRecently(revokeTarget?.last_used_at) ? [m.credential_revoke_recently_used()] : []),
 		m.settings_api_keys_the_key_cannot_be_recovered_create_a_new_o()
 	]}
 	confirmLabel={m.settings_api_keys_revoke_key()}

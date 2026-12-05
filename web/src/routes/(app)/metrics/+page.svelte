@@ -1,48 +1,101 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
+	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { savedQueries } from '$lib/stores/savedQueries.svelte';
-	import { listMetrics, type MetricDefinition, type SemanticMetric } from '$lib/metrics/client';
-	import { describeDefinition } from '$lib/metrics/definition';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	import { can } from '#lib/authz/can.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { watchWorkspace } from '#lib/stores/workspaceScope.svelte.js';
+	import { createLatest } from '#lib/util/latest.js';
+	import { onEnter } from '#lib/util/onEnter.js';
+	import { savedQueries } from '#lib/stores/savedQueries.svelte.js';
+	import { listMetrics, type MetricDefinition, type SemanticMetric } from '#lib/metrics/client.js';
+	import { describeDefinition } from '#lib/metrics/definition.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+
+	import { page } from '$app/state';
+	import { readUrlState, useUrlState, type UrlSpec } from '#lib/util/urlState.svelte.js';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const spaces = $derived(savedQueries.spaces);
+	// A new metric goes into a space the caller can edit (#1230).
+	const mayCreate = $derived(spaces.some((space) => can(space, 'edit_content')));
 
 	let metrics = $state<SemanticMetric[]>([]);
 	let loading = $state(true);
 	let error = $state('');
-	let q = $state('');
-	let certified = $state<'' | 'yes' | 'no'>('');
-	let spaceId = $state('');
+	// The filters the list was read with are in the URL (#1265).
+	const VIEW = {
+		q: { param: 'q' },
+		space: { param: 'space', max: 64 },
+		certified: { param: 'certified', allowed: ['yes', 'no'] }
+	} satisfies UrlSpec;
+	const initial = readUrlState(page.url, VIEW);
+	let q = $state(initial.q);
+	let certified = $state(initial.certified as '' | 'yes' | 'no');
+	let spaceId = $state(initial.space);
+	const urlState = useUrlState(VIEW, (next) => {
+		q = next.q;
+		spaceId = next.space;
+		certified = next.certified as '' | 'yes' | 'no';
+		void load();
+	});
+	// Whether the list on screen was read with a filter: an empty one then means
+	// "nothing matches", not "there are no metrics".
+	let filtered = $state(false);
+
+	const latest = createLatest();
 
 	async function load() {
-		if (!workspaceId) return;
+		const id = workspaceId;
+		if (!id) return;
+		const current = latest.begin();
+		// One snapshot of the filters, used for the request and for what it means.
+		const search = q.trim();
+		const status = certified;
+		let space = spaceId;
 		loading = true;
 		error = '';
 		try {
-			await savedQueries.reload(workspaceId);
-			metrics = await listMetrics(workspaceId, {
-				q: q.trim() || undefined,
-				space_id: spaceId || undefined,
-				certified: certified === '' ? undefined : certified === 'yes'
+			await savedQueries.reload(id);
+			if (!current()) return;
+			// A space the link names but this workspace does not have is no filter;
+			// a failed spaces list proves nothing, so it keeps the one asked for.
+			if (space && !savedQueries.error && !savedQueries.spaces.some((item) => item.id === space)) {
+				if (spaceId === space) spaceId = '';
+				space = '';
+			}
+			const hasFilter = !!(search || space || status);
+			urlState.commit({ q: search, space, certified: status });
+			const next = await listMetrics(id, {
+				q: search || undefined,
+				space_id: space || undefined,
+				certified: status === '' ? undefined : status === 'yes'
 			});
+			if (current()) {
+				metrics = next;
+				filtered = hasFilter;
+			}
 		} catch (e) {
-			error = apiErrorMessage(e);
+			if (current()) error = apiErrorMessage(e);
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
+	}
+
+	function clearFilters() {
+		q = '';
+		spaceId = '';
+		certified = '';
+		void load();
 	}
 
 	function definition(metric: SemanticMetric): MetricDefinition {
@@ -50,12 +103,19 @@
 	}
 
 	function openMetric(metric: SemanticMetric) {
-		void goto(resolve(`/metrics/${metric.id}`));
+		void goto(resolve(`metrics/${metric.id}`));
 	}
 
-	onMount(async () => {
-		await workspaceStore.load();
-		await load();
+	onMount(() => workspaceStore.load());
+
+	// A space of the previous workspace is no filter of this one (#1226).
+	watchWorkspace((id, previous) => {
+		latest.cancel();
+		metrics = [];
+		error = '';
+		if (previous !== null && previous !== id) spaceId = '';
+		if (id) void load();
+		else loading = true;
 	});
 </script>
 
@@ -67,15 +127,22 @@
 				{m.metrics_named_aggregations_over_one_table_rendered()}
 			</p>
 		</div>
-		<Button variant="primary" onclick={() => goto(resolve('/metrics/new'))}
-			>{m.common_new_metric()}</Button
-		>
+		{#if mayCreate}
+			<Button variant="primary" onclick={() => goto(resolve('metrics/new'))}>
+				{m.common_new_metric()}
+			</Button>
+		{/if}
 	</div>
 
 	<div
 		class="mb-3 grid gap-2 rounded-lg border border-border bg-bg-panel p-3 sm:grid-cols-2 lg:grid-cols-4"
 	>
-		<Input label={m.common_search()} bind:value={q} placeholder={m.common_orders()} />
+		<Input
+			label={m.common_search()}
+			bind:value={q}
+			placeholder={m.common_orders()}
+			onkeydown={onEnter(load)}
+		/>
 		<Select
 			label={m.common_space()}
 			bind:value={spaceId}
@@ -111,6 +178,15 @@
 		</div>
 	{:else if error}
 		<ErrorState title={m.metrics_could_not_load_metrics()} message={error} onretry={load} />
+	{:else if metrics.length === 0 && filtered}
+		<EmptyState
+			title={m.metrics_no_matching_metrics()}
+			description={m.common_nothing_matches_filters()}
+		>
+			<Button size="sm" variant="secondary" onclick={clearFilters}>
+				{m.common_clear_filters()}
+			</Button>
+		</EmptyState>
 	{:else if metrics.length === 0}
 		<EmptyState
 			title={m.metrics_no_metrics()}

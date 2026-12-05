@@ -142,7 +142,7 @@ Workspace/catalog/namespace/table/tab selection is URL-backed through
   `global_actions` on `/auth/me` (helpers in `src/lib/authz/can.ts`). Never
   compare roles in the client.
 - User-facing text goes through Paraglide: `import { m } from
-  '$lib/paraglide/messages'`. `npm run check` enforces key parity between
+  '#lib/paraglide/messages.js'`. `npm run check` enforces key parity between
   `messages/en.json` and `messages/pt-BR.json`; the generated
   `src/lib/paraglide/` is never edited or committed.
 - `scripts/check-i18n.mjs` (part of `npm run check`) fails on hard-coded copy
@@ -152,7 +152,7 @@ Workspace/catalog/namespace/table/tab selection is URL-backed through
   identifiers are not copy.
 - Labels in module-level tables are getters (`get label() { return m.x(); }`)
   so a language switch re-renders them. Counts use `plural(n, m.x_one,
-  m.x_other)` from `$lib/i18n/plural`.
+  m.x_other)` from `#lib/i18n/plural.js`.
 - pt-BR glossary: engine → motor, binding → vínculo, connector → conector,
   catalog → catálogo, grant → concessão, sync → sincronização, read-only →
   somente leitura, space → espaço; workspace, query, retriever, token,
@@ -208,8 +208,8 @@ Workspace/catalog/namespace/table/tab selection is URL-backed through
   `npm run check`.
 
 ```ts
-import { http, server } from '$lib/test/server';
-import { makeWorkspace } from '$lib/test/factories';
+import { http, server } from '#lib/test/server.js';
+import { makeWorkspace } from '#lib/test/factories.js';
 
 server.use(http.get('/workspaces', ({ response }) => response(200).json([makeWorkspace()])));
 ```

@@ -2,26 +2,31 @@
 	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
 	import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
 	import XIcon from '@lucide/svelte/icons/x';
-	import { browser } from '$app/environment';
-	import PanelResizer from '$lib/ui/PanelResizer.svelte';
-	import { loadWidth } from '$lib/ui/panelWidth';
+	import { browser } from '$app/env';
+	import PanelResizer from '#lib/ui/PanelResizer.svelte';
+	import { loadWidth } from '#lib/ui/panelWidth.js';
 
 	// The field panel can be widened for long field names (#468).
 	const FIELDS = { min: 240, max: 560, initial: 288 };
 	let fieldsWidth = $state(browser ? loadWidth('explore-fields', FIELDS) : FIELDS.initial);
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onDestroy, onMount } from 'svelte';
+	import { watchWorkspace } from '#lib/stores/workspaceScope.svelte.js';
+	import { createLatest } from '#lib/util/latest.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import { poll, type PollController } from '$lib/util/poll';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { savedQueries } from '$lib/stores/savedQueries.svelte';
-	import { editor, type EditorTab } from '$lib/stores/editor.svelte';
-	import ResultsPanel from '$lib/components/ResultsPanel.svelte';
-	import SaveQueryDialog from '$lib/workbench/SaveQueryDialog.svelte';
-	import ExploreFieldTree from '$lib/semantic/ExploreFieldTree.svelte';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import { poll, type PollController } from '#lib/util/poll.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { savedQueries } from '#lib/stores/savedQueries.svelte.js';
+	import { can } from '#lib/authz/can.js';
+	import { editor, type EditorTab } from '#lib/stores/editor.svelte.js';
+	import ResultsPanel from '#lib/components/ResultsPanel.svelte';
+	import SaveQueryDialog from '#lib/workbench/SaveQueryDialog.svelte';
+	import ExploreFieldTree from '#lib/semantic/ExploreFieldTree.svelte';
+	import FilterValueEditor from '#lib/semantic/FilterValueEditor.svelte';
+	import { reconcileValues } from '#lib/semantic/filterValues.js';
 	import {
 		MAX_EXPLORE_LIMIT,
 		SemanticRequestError,
@@ -36,7 +41,6 @@
 		listModels,
 		offendingFields,
 		operatorsFor,
-		parseFilterValues,
 		withExploreComment,
 		type BindingOption,
 		type ExploreCompileResult,
@@ -44,19 +48,19 @@
 		type FieldNode,
 		type FilterOp,
 		type SemanticModel
-	} from '$lib/semantic/explore';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import Tabs from '$lib/ui/Tabs.svelte';
-	import CodeBlock from '$lib/ui/patterns/CodeBlock.svelte';
-	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
-	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
+	} from '#lib/semantic/explore.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import Tabs from '#lib/ui/Tabs.svelte';
+	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
+	import CopyButton from '#lib/ui/patterns/CopyButton.svelte';
+	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 
@@ -64,8 +68,6 @@
 	let loading = $state(true);
 	let loadError = $state('');
 	let query = $state<ExploreQuery>({ model: '' });
-	// Raw text of each filter's value input; the query holds the typed values.
-	let filterText = $state<string[]>([]);
 	let search = $state('');
 	let bindings = $state<BindingOption[]>([]);
 	let bindingId = $state('');
@@ -127,17 +129,14 @@
 
 	function commit(next: ExploreQuery) {
 		query = canonicalQuery(next);
-		const url = query.model
-			? `${resolve('/explore')}?q=${encodeShare(query)}`
-			: resolve('/explore');
+		const url = query.model ? `${resolve('explore')}?q=${encodeShare(query)}` : resolve('explore');
 		// The query string is the explore query itself, not a route.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+		void goto(url, { replace: true, reset: false });
 		scheduleCompile();
 	}
 
 	function selectModel(slug: string) {
-		filterText = [];
 		compiled = null;
 		compileError = null;
 		resetRun();
@@ -186,7 +185,6 @@
 	function addFilter() {
 		const first = [...fields.values()][0];
 		if (!first) return;
-		filterText = [...filterText, ''];
 		commit({
 			...query,
 			filters: [
@@ -196,25 +194,22 @@
 		});
 	}
 
-	function updateFilter(index: number, patch: { field?: string; op?: FilterOp; text?: string }) {
+	function updateFilter(
+		index: number,
+		patch: { field?: string; op?: FilterOp; values?: unknown[] }
+	) {
 		const filters = [...(query.filters ?? [])];
 		const current = filters[index];
 		const field = fields.get(patch.field ?? current.field);
 		let op = patch.op ?? current.op;
 		if (patch.field && !operatorsFor(field).includes(op)) op = operatorsFor(field)[0];
-		const text = patch.text ?? filterText[index] ?? '';
-		if (patch.field) filterText[index] = '';
-		else if (patch.text !== undefined) filterText[index] = patch.text;
-		filters[index] = {
-			field: patch.field ?? current.field,
-			op,
-			values: parseFilterValues(field, op, patch.field ? '' : text)
-		};
+		// A new field starts without values; a new operator keeps what still fits it.
+		const values = patch.field ? [] : (patch.values ?? reconcileValues(current.values ?? [], op));
+		filters[index] = { field: patch.field ?? current.field, op, values };
 		commit({ ...query, filters });
 	}
 
 	function removeFilter(index: number) {
-		filterText = filterText.filter((_, i) => i !== index);
 		commit({ ...query, filters: (query.filters ?? []).filter((_, i) => i !== index) });
 	}
 
@@ -277,7 +272,13 @@
 		}
 	}
 
+	// The run in flight; resetting or switching workspace makes it stale, so its
+	// answers neither start a poll nor set a status on another workspace's page.
+	const runs = createLatest();
+	const TERMINAL = new Set(['finished', 'failed', 'cancelled']);
+
 	function resetRun() {
+		runs.cancel();
 		poller?.stop();
 		poller = undefined;
 		executionId = '';
@@ -287,17 +288,20 @@
 
 	async function run() {
 		if (!compiled || !bindingId || !workspaceId) return;
+		const ws = workspaceId;
 		resetRun();
+		const current = runs.begin();
 		runStatus = 'running';
 		tab = 'results';
 		const { data, error } = await client.POST('/workspaces/{id}/executions', {
-			params: { path: { id: workspaceId } },
+			params: { path: { id: ws } },
 			body: {
-				workspace_id: workspaceId,
+				workspace_id: ws,
 				sql: compiled.sql,
 				target: { binding_id: bindingId }
 			}
 		});
+		if (!current()) return;
 		if (error || !data) {
 			runStatus = 'failed';
 			const body = error as { code?: string } | undefined;
@@ -311,27 +315,31 @@
 		poller = poll(
 			async () => {
 				const res = await client.GET('/workspaces/{id}/executions/{execution_id}', {
-					params: { path: { id: workspaceId, execution_id: id } }
+					params: { path: { id: ws, execution_id: id } }
 				});
 				if (res.error || !res.data) throw new Error('poll');
 				return res.data.status;
 			},
-			{ until: (status) => status !== 'running' }
+			// A queued run is still on its way: only an end state stops the poll.
+			{ until: (status) => TERMINAL.has(status) }
 		);
 		const result = await poller.done;
-		if (result === 'stopped') return;
+		if (result === 'stopped' || !current()) return;
 		if (result === 'timeout') {
 			runStatus = 'timeout';
 			return;
 		}
 		executionId = id;
 		runStatus = result as typeof runStatus;
-		if (result === 'failed') runError = await statementError(id);
+		if (result === 'failed') {
+			const failure = await statementError(ws, id);
+			if (current()) runError = failure;
+		}
 	}
 
-	async function statementError(id: string) {
+	async function statementError(ws: string, id: string) {
 		const { data } = await client.GET('/workspaces/{id}/executions/{execution_id}/statements', {
-			params: { path: { id: workspaceId, execution_id: id } }
+			params: { path: { id: ws, execution_id: id } }
 		});
 		const failed = (data ?? []).find((statement) => statement.status === 'failed');
 		return {
@@ -349,7 +357,7 @@
 			sql: withExploreComment(compiled.sql, query),
 			bindingId
 		});
-		void goto(resolve('/sql'));
+		void goto(resolve('sql'));
 	}
 
 	let bindingsSeq = 0;
@@ -372,32 +380,68 @@
 		bindingId = model.binding_id ?? options[0]?.id ?? '';
 	}
 
+	const loads = createLatest();
+
+	// The share link is read once per workspace; a failed first load keeps it for
+	// the retry, and a workspace switch drops it.
+	let shareLinkPending = true;
+
 	async function load() {
-		if (!workspaceId) return;
+		const id = workspaceId;
+		if (!id) return;
+		const current = loads.begin();
 		loading = true;
 		loadError = '';
 		try {
-			await savedQueries.reload(workspaceId);
-			models = await listModels(workspaceId);
-			const shared = decodeShare(page.url.searchParams.get('q'));
+			await savedQueries.reload(id);
+			const next = await listModels(id);
+			if (!current()) return;
+			models = next;
+			// A share link names a model of the workspace it was made in; after a
+			// switch it does not apply (#1226).
+			const shared = shareLinkPending ? decodeShare(page.url.searchParams.get('q')) : null;
+			shareLinkPending = false;
 			if (shared && models.some((model) => model.slug === shared.model)) {
 				query = shared;
-				filterText = (shared.filters ?? []).map((f) => (f.values ?? []).join(', '));
 				await loadBindings();
 				await doCompile();
 			} else if (shared) {
 				loadError = m.explore_unknown_model({ model: shared.model });
 			}
 		} catch (e) {
-			loadError = apiErrorMessage(e);
+			if (current()) loadError = apiErrorMessage(e);
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
 	}
 
-	onMount(async () => {
-		await workspaceStore.load();
-		await load();
+	onMount(() => workspaceStore.load());
+
+	// Models, the query, its compiled SQL, the run and the save dialog belong to
+	// one workspace; a switch starts from nothing and drops late answers.
+	watchWorkspace((id, previous) => {
+		const switched = previous !== null && previous !== id;
+		loads.cancel();
+		if (switched) {
+			clearTimeout(compileTimer);
+			compileSeq++;
+			bindingsSeq++;
+			resetRun();
+			models = [];
+			query = { model: '' };
+			search = '';
+			bindings = [];
+			bindingId = '';
+			compiled = null;
+			compileError = null;
+			compiling = false;
+			saveOpen = false;
+			loadError = '';
+			void goto(resolve('explore'), { replace: true, reset: false });
+		}
+		if (switched) shareLinkPending = false;
+		if (id) void load();
+		else loading = true;
 	});
 
 	onDestroy(() => {
@@ -437,7 +481,7 @@
 					/>
 				{/if}
 			{/if}
-			<a class="text-[12px] text-primary hover:underline" href={resolve('/models')}>
+			<a class="text-[12px] text-primary hover:underline" href={resolve('models')}>
 				{m.explore_manage_models()}
 			</a>
 		{/if}
@@ -479,9 +523,11 @@
 			<Skeleton class="h-24 w-full" />
 		{:else if models.length === 0}
 			<EmptyState title={m.explore_no_models()} description={m.explore_no_models_hint()}>
-				<Button variant="primary" onclick={() => goto(resolve('/models/new'))}>
-					{m.models_new()}
-				</Button>
+				{#if savedQueries.spaces.some((space) => can(space, 'edit_content'))}
+					<Button variant="primary" onclick={() => goto(resolve('models/new'))}>
+						{m.models_new()}
+					</Button>
+				{/if}
 			</EmptyState>
 		{:else if !query.model}
 			<EmptyState title={m.explore_pick_a_model()} description={m.explore_pick_hint()} />
@@ -508,16 +554,18 @@
 											aria-label={m.explore_move_earlier({ field: name })}
 											disabled={index === 0}
 											onclick={() => moveChip(list.key, index, -1)}
-											><ArrowLeftIcon class="h-3 w-3" /></button
 										>
+											<ArrowLeftIcon class="h-3 w-3" />
+										</button>
 										<button
 											type="button"
 											class="px-1 disabled:opacity-30"
 											aria-label={m.explore_move_later({ field: name })}
 											disabled={index === (query[list.key] ?? []).length - 1}
 											onclick={() => moveChip(list.key, index, 1)}
-											><ArrowRightIcon class="h-3 w-3" /></button
 										>
+											<ArrowRightIcon class="h-3 w-3" />
+										</button>
 										<button
 											type="button"
 											class="px-1"
@@ -525,8 +573,10 @@
 											onclick={() => {
 												const f = fields.get(name);
 												if (f) toggleField(f);
-											}}><XIcon class="h-3 w-3" /></button
+											}}
 										>
+											<XIcon class="h-3 w-3" />
+										</button>
 									</li>
 								{:else}
 									<li class="text-[11px] text-text-muted">{m.explore_none_selected()}</li>
@@ -568,12 +618,17 @@
 							{#if filter.op === 'is_null' || filter.op === 'is_not_null'}
 								<div></div>
 							{:else}
-								<Input
-									label={m.explore_filter_value()}
-									value={filterText[index] ?? ''}
-									oninput={(e) =>
-										updateFilter(index, { text: (e.target as HTMLInputElement).value })}
-								/>
+								{#key `${workspaceId}|${query.model}|${bindingId}|${filter.field}`}
+									<FilterValueEditor
+										{field}
+										op={filter.op}
+										values={filter.values ?? []}
+										{workspaceId}
+										model={query.model}
+										{bindingId}
+										onchange={(values, op) => updateFilter(index, { values, op })}
+									/>
+								{/key}
 							{/if}
 							<Button size="sm" onclick={() => removeFilter(index)}>{m.common_remove()}</Button>
 						</div>
@@ -696,7 +751,17 @@
 					<p class="mt-2 font-mono text-[11px] text-text-muted">{compileError.message}</p>
 				{:else if runStatus === 'running'}
 					<Skeleton class="h-32 w-full" />
-				{:else if runStatus === 'failed' || runStatus === 'cancelled' || runStatus === 'timeout'}
+				{:else if runStatus === 'timeout'}
+					<!-- Giving up on waiting does not end the run: it may still finish. -->
+					<p class="mb-1 text-[13px] font-semibold">{m.explore_run_still_waiting()}</p>
+					<p class="text-[12px] text-text-muted">{m.explore_run_still_waiting_hint()}</p>
+					<div class="mt-2 flex items-center gap-3">
+						<a class="text-[12px] text-primary hover:underline" href={resolve('history')}>
+							{m.nav_page_history()}
+						</a>
+						<Button onclick={run}>{m.explore_run_again()}</Button>
+					</div>
+				{:else if runStatus === 'failed' || runStatus === 'cancelled'}
 					<p class="mb-2 text-[13px] font-semibold">{m.explore_run_failed()}</p>
 					{#if runError}
 						<ErrorPanel error={runError} />

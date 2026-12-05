@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import MetricBuilder from '$lib/metrics/MetricBuilder.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import MetricBuilder from '#lib/metrics/MetricBuilder.svelte';
 </script>
 
 <div class="flex-1 overflow-y-auto p-7">

@@ -1,7 +1,7 @@
 // Typed engine-aware monitoring calls (#117). The server decides which
 // engines, catalogs and queries the caller may see.
-import { apiErrorMessage, client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
 
 export type MonitoringEngine = components['schemas']['MonitoringEngine'];
 export type ClusterSeries = components['schemas']['ClusterSeries'];
@@ -53,7 +53,14 @@ export async function getCluster(engineId: string, window: string): Promise<Clus
 
 export async function listQueries(
 	engineId: string,
-	params: { state?: string; scope: string; q?: string; limit?: number; offset?: number }
+	params: {
+		state?: string;
+		scope: string;
+		q?: string;
+		sort?: 'created_at' | 'elapsed_ms' | 'cpu_ms';
+		limit?: number;
+		offset?: number;
+	}
 ): Promise<MonitoringQueryPage> {
 	return fail(
 		await client.GET('/engines/{id}/monitoring/queries', {

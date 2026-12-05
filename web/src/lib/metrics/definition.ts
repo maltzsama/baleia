@@ -1,4 +1,5 @@
 // Definitions in words and slugs (#115). Pure helpers, table-tested.
+import { m } from '#lib/paraglide/messages.js';
 import type { MetricDefinition } from './client';
 
 const AGGREGATION_LABELS: Record<string, string> = {
@@ -12,6 +13,19 @@ const AGGREGATION_LABELS: Record<string, string> = {
 
 function quote(value: unknown): string {
 	return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+/** The filters of a definition, one phrase each, for the provenance of a result. */
+export function describeFilters(def: MetricDefinition): string[] {
+	return (def.filters ?? []).map((filter) => {
+		const column = filter.column;
+		const values = (filter.values ?? []).map(quote).join(', ');
+		if (filter.op === 'is_null') return m.metrics_filter_is_null({ column });
+		if (filter.op === 'is_not_null') return m.metrics_filter_is_not_null({ column });
+		if (filter.op === 'in') return m.metrics_filter_in({ column, values });
+		if (filter.op === 'not_in') return m.metrics_filter_not_in({ column, values });
+		return m.metrics_filter_compare({ column, op: filter.op, values });
+	});
 }
 
 export function describeDefinition(
@@ -31,20 +45,8 @@ export function describeDefinition(
 				? `\`${def.column}\``
 				: 'all rows';
 	let out = `${aggregation} of ${measure} from ${table}`;
-	const filters = def.filters ?? [];
-	if (filters.length > 0) {
-		const parts = filters.map((filter) => {
-			const values = filter.values ?? [];
-			if (filter.op === 'is_null') return `\`${filter.column}\` is null`;
-			if (filter.op === 'is_not_null') return `\`${filter.column}\` is not null`;
-			if (filter.op === 'in')
-				return `\`${filter.column}\` is one of ${values.map(quote).join(', ')}`;
-			if (filter.op === 'not_in')
-				return `\`${filter.column}\` is not one of ${values.map(quote).join(', ')}`;
-			return `\`${filter.column}\` ${filter.op} ${values.map(quote).join(', ')}`;
-		});
-		out += `, where ${parts.join(' and ')}`;
-	}
+	const filters = describeFilters(def);
+	if (filters.length > 0) out += `, where ${filters.join(' and ')}`;
 	if (def.time_column) {
 		const grains = (def.time_grains ?? []).join(', ');
 		out += `; time column \`${def.time_column}\`${grains ? ` (${grains})` : ''}`;

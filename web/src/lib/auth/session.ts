@@ -2,8 +2,8 @@
 // token is the HttpOnly `baleia_refresh` cookie. Refreshes are serialized with
 // the Web Locks API so two tabs never present the same rotating token at the
 // same time, and logout propagates across tabs through BroadcastChannel.
-import { API_ROOT } from '$lib/api/base';
-import type { components } from '$lib/api/schema';
+import { API_ROOT } from '#lib/api/base.js';
+import type { components } from '#lib/api/schema.js';
 
 type LoginRequest = components['schemas']['LoginRequest'];
 type LoginResponse = components['schemas']['LoginResponse'];
@@ -236,8 +236,11 @@ export async function logout(): Promise<void> {
 	}
 }
 
-/** Only same-origin relative paths are honoured after login (#263). */
-export function safeNext(next: string | null | undefined, fallback = '/sql'): string {
+/**
+ * Only same-origin relative paths are honoured after login (#263). Without one, the
+ * person goes to `/`, which opens the home page or the start page they chose (#1213).
+ */
+export function safeNext(next: string | null | undefined, fallback = '/'): string {
 	const hasUnsafeCharacter =
 		next?.split('').some((character) => {
 			const code = character.charCodeAt(0);

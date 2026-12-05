@@ -20,6 +20,7 @@ const apiCodes = [
 	'property_not_overridable',
 	'invalid_time_range',
 	'not_supported',
+	'snapshot_expired',
 	'version_conflict'
 ];
 

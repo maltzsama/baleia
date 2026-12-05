@@ -1,7 +1,7 @@
 // Typed retriever calls (#118). The scheduler, cron preview and destination
 // eligibility are server decisions; the UI never evaluates cron itself.
-import { apiErrorMessage, client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
 
 export type Retriever = components['schemas']['Retriever'];
 export type RetrieverDestination = components['schemas']['RetrieverDestination'];
@@ -14,7 +14,11 @@ export class RetrieverRequestError extends Error {
 	constructor(
 		message: string,
 		readonly status?: number,
-		readonly code?: string
+		readonly code?: string,
+		/** The request fields the server rejected (#1269), so the form marks them. */
+		readonly fields: readonly { field: string; code: string }[] = [],
+		/** The server's own wording of the refusal: a detail, never the headline. */
+		readonly detail?: string
 	) {
 		super(message);
 		this.name = 'RetrieverRequestError';
@@ -25,11 +29,14 @@ type Result<T> = { data?: T; error?: unknown; response?: Response };
 
 function fail<T>(result: Result<T>, fallback: string): T {
 	if (result.error || result.data === undefined) {
-		const body = result.error as { code?: string; message?: string } | undefined;
+		const body = result.error as
+			{ code?: string; message?: string; fields?: { field: string; code: string }[] } | undefined;
 		throw new RetrieverRequestError(
 			apiErrorMessage(result.error, fallback),
 			result.response?.status,
-			body?.code
+			body?.code,
+			(body?.fields ?? []).map((item) => ({ field: item.field, code: item.code })),
+			body?.message
 		);
 	}
 	return result.data;

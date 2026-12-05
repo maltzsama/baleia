@@ -11,11 +11,11 @@ import type {
 import type { EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { keywordCompletionSource, type SQLDialect } from '@maltzsama/lang-sql';
-import { m } from '$lib/paraglide/messages';
-import { plural } from '$lib/i18n/plural';
-import { formatRelativeTime } from '$lib/util/time';
-import { startsWithFolded } from '$lib/search/fold';
-import { loadBindingFunctions, type DialectFunction } from '$lib/engines/client';
+import { m } from '#lib/paraglide/messages.js';
+import { plural } from '#lib/i18n/plural.js';
+import { formatRelativeTime } from '#lib/util/time.js';
+import { startsWithFolded } from '#lib/search/fold.js';
+import { loadBindingFunctions, type DialectFunction } from '#lib/engines/client.js';
 import {
 	joinSuggestions,
 	loadNamespaces,
@@ -26,7 +26,7 @@ import {
 	type JoinSuggestion,
 	type MetadataColumn,
 	type MetadataTableSummary
-} from '$lib/metadata/client';
+} from '#lib/metadata/client.js';
 import { sqlContextAt, type SqlContext, type StatementTable } from './sqlContext';
 
 /** What the active tab runs against. */
@@ -157,7 +157,7 @@ function withoutCatalog(scope: CompletionScope, path: string[]): string[] | null
 }
 
 /** The metadata of a table named in the statement, or null if unknown. */
-async function resolveTable(scope: CompletionScope, table: StatementTable) {
+export async function resolveTable(scope: CompletionScope, table: StatementTable) {
 	if (table.path.length === 0) return null;
 	const name = table.path[table.path.length - 1];
 	const qualifier = withoutCatalog(scope, table.path.slice(0, -1));

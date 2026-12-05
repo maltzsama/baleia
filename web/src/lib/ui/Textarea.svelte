@@ -55,6 +55,6 @@
 		aria-invalid={error ? 'true' : undefined}
 		aria-describedby={error ? errorId : undefined}></textarea>
 	{#if error}
-		<p id={errorId} class="text-[11px] text-danger">{error}</p>
+		<p id={errorId} class="text-[11px] text-danger" role="alert">{error}</p>
 	{/if}
 </div>

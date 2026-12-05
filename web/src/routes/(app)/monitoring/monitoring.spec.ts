@@ -1,26 +1,42 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { HttpResponse, http as mswHttp } from 'msw';
+import { HttpResponse, delay, http as mswHttp } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const nav = vi.hoisted(() => ({ goto: vi.fn() }));
+vi.mock('$app/navigation', () => ({ goto: nav.goto }));
+vi.mock('$app/state', async () => ({ page: (await import('../../../test/nav.svelte')).testPage }));
 import { http, server } from '../../../test/server';
 import {
+	makeMaintenancePlan,
+	makeMaintenanceRun,
 	makeMe,
 	makeMetadataCatalog,
+	makeTableHealth,
 	makeTableMaintenance,
 	makeWorkspace
 } from '../../../test/factories';
 import { renderPage } from '../../../test/render';
-import { clearMetadataCache } from '$lib/metadata/client';
-import { authStore } from '$lib/stores/auth.svelte';
-import { toasts } from '$lib/ui/toast.svelte';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { clearMetadataCache } from '#lib/metadata/client.js';
+import { authStore } from '#lib/stores/auth.svelte.js';
+import { toasts } from '#lib/ui/toast.svelte.js';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+import { setTestUrl } from '../../../test/nav.svelte';
 import MonitoringPage from './+page.svelte';
-import type { TableHealth } from '$lib/monitoring/client';
+import type { TableHealth } from '#lib/monitoring/client.js';
 
 const ENGINE = '00000000-0000-0000-0000-0000000000e1';
 const WORKSPACE = '00000000-0000-0000-0000-000000000001';
 
+/** The Load more button, once it can be used (a refresh is not under way). */
+async function loadMoreButton() {
+	const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'Load more' });
+	await waitFor(() => expect(button.disabled).toBe(false));
+	return button;
+}
+
 describe('monitoring page', () => {
 	beforeEach(() => {
+		setTestUrl('/monitoring');
 		clearMetadataCache();
 		authStore.set(makeMe());
 		workspaceStore.select(makeWorkspace({ id: WORKSPACE }));
@@ -78,8 +94,30 @@ describe('monitoring page', () => {
 		expect(await screen.findByText('Workers')).toBeTruthy();
 		// The tile and, now that a single snapshot is drawn, the chart legend.
 		expect(screen.getAllByText('Running').length).toBeGreaterThan(0);
-		await waitFor(() => expect(screen.getByText('3')).toBeTruthy());
+		// The tile and the workers chart's axis both read 3.
+		await waitFor(() => expect(screen.getAllByText('3').length).toBeGreaterThan(0));
 		expect(screen.queryByLabelText('Engine')).toBeNull();
+	});
+
+	// #1239: Retry after a failed engine list runs the page's whole loading sequence.
+	it('loads the cluster after a failed engine list is retried', async () => {
+		let failing = true;
+		server.use(
+			http.get('/monitoring/engines', ({ response }) =>
+				failing
+					? (HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 }) as never)
+					: response(200).json([{ id: ENGINE, name: 'trino', kind: 'trino', class: 'federated' }])
+			)
+		);
+		render(MonitoringPage);
+
+		await screen.findByRole('button', { name: 'Try again' });
+		expect(screen.queryByText('Workers')).toBeNull();
+		failing = false;
+		await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+		expect(await screen.findByText('Workers')).toBeTruthy();
+		expect(screen.queryByText('No cluster snapshot')).toBeNull();
 	});
 
 	it('offers a five-minute window and pauses live updates', async () => {
@@ -134,22 +172,64 @@ describe('monitoring page', () => {
 		await waitFor(() => expect(second.getAttribute('aria-pressed')).toBe('true'));
 	});
 
-	it('sorts the query page by duration', async () => {
+	// #1233: the execution link of a query opens that execution in History.
+	it('links a query to its execution in History', async () => {
+		const EXECUTION = '00000000-0000-0000-0000-0000000000e9';
+		const query = {
+			trino_query_id: 'q-linked',
+			execution_id: EXECUTION,
+			state: 'finished',
+			user: 'ada',
+			sql_first_line: 'SELECT linked',
+			catalog: 'lake',
+			created_at: '2026-10-01T12:00:00Z',
+			elapsed_ms: 100
+		};
+		server.use(
+			http.get('/engines/{id}/monitoring/queries', ({ response }) =>
+				response(200).json({ items: [query] })
+			),
+			http.get('/engines/{id}/monitoring/queries/{query_id}', ({ response }) =>
+				response(200).json({ ...query, sql: 'SELECT linked' })
+			)
+		);
+		render(MonitoringPage);
+
+		await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+		await fireEvent.click(await screen.findByText('SELECT linked'));
+		await fireEvent.click(await screen.findByRole('button', { name: EXECUTION }));
+
+		expect(nav.goto).toHaveBeenCalledWith(`/history?execution=${EXECUTION}`);
+	});
+
+	// #1238: duration and CPU are ordered by the server across every page, and a
+	// costly query that is not on the first page can be loaded.
+	it('asks the server to sort by duration and shows its order', async () => {
 		const base = {
 			state: 'finished',
 			user: 'ada',
 			catalog: 'lake',
 			created_at: '2026-10-01T12:00:00Z'
 		};
+		const sorts: (string | null)[] = [];
 		server.use(
-			http.get('/engines/{id}/monitoring/queries', ({ response }) =>
-				response(200).json({
-					items: [
-						{ ...base, trino_query_id: 'fast', sql_first_line: 'SELECT fast', elapsed_ms: 100 },
-						{ ...base, trino_query_id: 'slow', sql_first_line: 'SELECT slow', elapsed_ms: 5000 }
-					]
-				})
-			)
+			http.get('/engines/{id}/monitoring/queries', ({ request, response }) => {
+				const sort = new URL(request.url).searchParams.get('sort');
+				sorts.push(sort);
+				const fast = {
+					...base,
+					trino_query_id: 'fast',
+					sql_first_line: 'SELECT fast',
+					elapsed_ms: 100
+				};
+				const slow = {
+					...base,
+					trino_query_id: 'slow',
+					sql_first_line: 'SELECT slow',
+					elapsed_ms: 5000
+				};
+				return response(200).json({ items: sort === 'elapsed_ms' ? [slow, fast] : [fast, slow] });
+			})
 		);
 		render(MonitoringPage);
 
@@ -157,8 +237,291 @@ describe('monitoring page', () => {
 		await screen.findByText('SELECT fast');
 		await fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'elapsed' } });
 
-		const rows = screen.getAllByRole('row');
-		expect(within(rows[1]).getByText('SELECT slow')).toBeTruthy();
+		await waitFor(() => expect(sorts).toContain('elapsed_ms'));
+		await waitFor(() =>
+			expect(within(screen.getAllByRole('row')[1]).getByText('SELECT slow')).toBeTruthy()
+		);
+	});
+
+	it('loads more queries, including a costly one beyond the first page', async () => {
+		const row = (id: string, elapsed: number) => ({
+			trino_query_id: id,
+			state: 'finished',
+			user: 'ada',
+			sql_first_line: `SELECT ${id}`,
+			catalog: 'lake',
+			created_at: '2026-10-01T12:00:00Z',
+			elapsed_ms: elapsed
+		});
+		const offsets: string[] = [];
+		server.use(
+			http.get('/engines/{id}/monitoring/queries', ({ request, response }) => {
+				const params = new URL(request.url).searchParams;
+				offsets.push(params.get('offset') ?? '');
+				return Number(params.get('offset')) > 0
+					? response(200).json({ items: [row('costly', 90_000)], next_offset: null })
+					: response(200).json({ items: [row('cheap', 5)], next_offset: 1 });
+			})
+		);
+		render(MonitoringPage);
+
+		await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+		await screen.findByText('SELECT cheap');
+		expect(screen.queryByText('SELECT costly')).toBeNull();
+
+		await fireEvent.click(await loadMoreButton());
+
+		expect(await screen.findByText('SELECT costly')).toBeTruthy();
+		expect(offsets).toContain('1');
+		expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+	});
+
+	describe('long lists (#1238)', () => {
+		const row = (id: string) => ({
+			trino_query_id: id,
+			state: 'finished',
+			user: 'ada',
+			sql_first_line: `SELECT ${id}`,
+			catalog: 'lake',
+			created_at: '2026-10-01T12:00:00Z',
+			elapsed_ms: 10
+		});
+		const ids = (from: number, to: number) =>
+			Array.from({ length: to - from }, (_, i) => row(`q${from + i}`));
+
+		it('counts one query in the singular', async () => {
+			server.use(
+				http.get('/engines/{id}/monitoring/queries', ({ response }) =>
+					response(200).json({ items: [row('only')] })
+				)
+			);
+			render(MonitoringPage);
+
+			await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+			expect(await screen.findByText('1 query shown')).toBeTruthy();
+		});
+
+		it('continues with the filters the list was read with, not the ones typed since', async () => {
+			const asked: (string | null)[] = [];
+			server.use(
+				http.get('/engines/{id}/monitoring/queries', ({ request, response }) => {
+					const params = new URL(request.url).searchParams;
+					asked.push(params.get('q'));
+					return Number(params.get('offset')) > 0
+						? response(200).json({ items: [row('second')], next_offset: null })
+						: response(200).json({ items: [row('first')], next_offset: 1 });
+				})
+			);
+			render(MonitoringPage);
+			await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+			await screen.findByText('SELECT first');
+
+			await fireEvent.input(screen.getByLabelText('SQL contains'), {
+				target: { value: 'customers' }
+			});
+			await fireEvent.click(await loadMoreButton());
+
+			expect(await screen.findByText('SELECT second')).toBeTruthy();
+			expect(asked.at(-1)).toBeNull();
+		});
+
+		it('does not offer more while the list is being read again', async () => {
+			let slow = false;
+			server.use(
+				http.get('/engines/{id}/monitoring/queries', async ({ request, response }) => {
+					if (slow && new URL(request.url).searchParams.get('sort') === 'cpu_ms') await delay(300);
+					return response(200).json({ items: [row('first')], next_offset: 1 });
+				})
+			);
+			render(MonitoringPage);
+			await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+			await screen.findByText('SELECT first');
+			await loadMoreButton();
+
+			slow = true;
+			await fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'cpu' } });
+
+			await waitFor(() =>
+				expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Load more' }).disabled).toBe(
+					true
+				)
+			);
+			await waitFor(() =>
+				expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Load more' }).disabled).toBe(
+					false
+				)
+			);
+		});
+
+		it('does not carry a slow Load more over to another engine', async () => {
+			const B = '00000000-0000-0000-0000-0000000000e2';
+			server.use(
+				http.get('/monitoring/engines', ({ response }) =>
+					response(200).json([
+						{ id: ENGINE, name: 'trino', kind: 'trino', class: 'federated' },
+						{ id: B, name: 'trino-b', kind: 'trino', class: 'federated' }
+					])
+				),
+				http.get('/engines/{id}/queues', ({ params, response }) =>
+					response(200).json({ engine_id: params.id, classes: [] })
+				),
+				http.get('/engines/{id}/monitoring/queries', async ({ params, request, response }) => {
+					const offset = Number(new URL(request.url).searchParams.get('offset'));
+					if (offset > 0) await delay(params.id === ENGINE ? 300 : 900);
+					return response(200).json({ items: [row(`of-${params.id}`)], next_offset: 1 });
+				})
+			);
+			render(MonitoringPage);
+			await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+			await screen.findByText(`SELECT of-${ENGINE}`);
+			// Engine A's Load more is slow; the user moves on to engine B.
+			await fireEvent.click(await loadMoreButton());
+			await fireEvent.change(await screen.findByLabelText('Engine'), { target: { value: B } });
+			await screen.findByText(`SELECT of-${B}`);
+
+			// B can load more right away, not when A answers...
+			await fireEvent.click(await loadMoreButton());
+			expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Load more' }).disabled).toBe(
+				true
+			);
+			// ...and A answering must not release B's own request in progress.
+			await new Promise((resolve) => setTimeout(resolve, 450));
+			expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Load more' }).disabled).toBe(
+				true
+			);
+			await waitFor(() =>
+				expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Load more' }).disabled).toBe(
+					false
+				)
+			);
+		});
+
+		it('stops reading pages once another engine has taken over', async () => {
+			const B = '00000000-0000-0000-0000-0000000000e2';
+			let slowRefresh = false;
+			const reads: string[] = [];
+			server.use(
+				http.get('/monitoring/engines', ({ response }) =>
+					response(200).json([
+						{ id: ENGINE, name: 'trino', kind: 'trino', class: 'federated' },
+						{ id: B, name: 'trino-b', kind: 'trino', class: 'federated' }
+					])
+				),
+				http.get('/engines/{id}/queues', ({ params, response }) =>
+					response(200).json({ engine_id: params.id, classes: [] })
+				),
+				http.get('/engines/{id}/monitoring/queries', async ({ params, request, response }) => {
+					const query = new URL(request.url).searchParams;
+					const offset = Number(query.get('offset'));
+					const limit = Number(query.get('limit'));
+					if (slowRefresh && params.id === ENGINE) {
+						reads.push(`${params.id}:${offset}`);
+						await delay(300);
+					}
+					return response(200).json({
+						items: ids(offset, offset + limit),
+						next_offset: offset + limit
+					});
+				})
+			);
+			render(MonitoringPage);
+			await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+			await screen.findByText('SELECT q0');
+			await fireEvent.click(await loadMoreButton());
+			await screen.findByText('100 queries shown');
+			await fireEvent.click(await loadMoreButton());
+			await screen.findByText('150 queries shown');
+
+			// A refresh of engine A reads three pages of 50; the user leaves after the first.
+			slowRefresh = true;
+			await fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+			await waitFor(() => expect(reads).toHaveLength(1));
+			await fireEvent.change(await screen.findByLabelText('Engine'), { target: { value: B } });
+			await new Promise((resolve) => setTimeout(resolve, 800));
+
+			expect(reads).toHaveLength(1);
+		});
+
+		it('lists a query once when a refresh reads it on two pages', async () => {
+			let refreshing = false;
+			let refreshReads = 0;
+			server.use(
+				http.get('/engines/{id}/monitoring/queries', ({ request, response }) => {
+					const offset = Number(new URL(request.url).searchParams.get('offset'));
+					if (!refreshing) {
+						return offset === 0
+							? response(200).json({ items: ids(0, 50), next_offset: 50 })
+							: response(200).json({ items: ids(50, 110), next_offset: null });
+					}
+					refreshReads++;
+					// A running query moved up between the two reads: q99 is at the end of
+					// the first page and at the start of the next one.
+					return offset === 0
+						? response(200).json({ items: ids(0, 100), next_offset: 100 })
+						: response(200).json({ items: ids(99, 110), next_offset: null });
+				})
+			);
+			render(MonitoringPage);
+			await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+			await screen.findByText('SELECT q0');
+			await fireEvent.click(await loadMoreButton());
+			expect(await screen.findByText('110 queries shown')).toBeTruthy();
+
+			refreshing = true;
+			await fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+
+			await waitFor(() => expect(refreshReads).toBe(2));
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			expect(screen.getAllByText('SELECT q99')).toHaveLength(1);
+			expect(screen.getByText('110 queries shown')).toBeTruthy();
+		});
+	});
+
+	it('says that a peak memory sort only covers the loaded queries', async () => {
+		server.use(
+			http.get('/engines/{id}/monitoring/queries', ({ response }) =>
+				response(200).json({
+					items: [
+						{
+							trino_query_id: 'q1',
+							state: 'finished',
+							user: 'ada',
+							sql_first_line: 'SELECT one',
+							catalog: 'lake',
+							created_at: '2026-10-01T12:00:00Z'
+						}
+					],
+					next_offset: 1
+				})
+			)
+		);
+		render(MonitoringPage);
+		await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+		await screen.findByText('SELECT one');
+		expect(screen.queryByText(/loaded so far/)).toBeNull();
+
+		await fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'memory' } });
+
+		expect(await screen.findByText(/loaded so far/)).toBeTruthy();
+	});
+
+	// #1230: everyone's queries follow view_all_queries, never the role.
+	it.each([
+		['view_all_queries', true],
+		['create_connection', false]
+	])('offers Everyone with %s: %s, whatever the role says', async (action, offered) => {
+		authStore.set(makeMe({ role: 'admin', global_actions: [action] as never }));
+		server.use(
+			http.get('/engines/{id}/monitoring/queries', ({ response }) =>
+				response(200).json({ items: [] })
+			)
+		);
+		render(MonitoringPage);
+
+		await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+		const scope = (await screen.findByLabelText('Scope')) as HTMLSelectElement;
+
+		expect([...scope.options].some((option) => option.text === 'Everyone')).toBe(offered);
 	});
 
 	it('marks a read-only catalog and disables its maintenance buttons (#996)', async () => {
@@ -259,11 +622,390 @@ describe('monitoring page', () => {
 		expect(within(dialog).getByText('Optimize')).toBeTruthy();
 	});
 
+	// #1236: the maintenance drawer asks before Escape or the close button throws
+	// away an edited policy, and not when nothing was changed.
+	it('asks before the maintenance drawer closes with edits', async () => {
+		const CATALOG = '00000000-0000-0000-0000-0000000000c1';
+		server.use(
+			http.get('/workspaces/{id}/metadata/catalogs', ({ response }) =>
+				response(200).json([
+					makeMetadataCatalog({ id: CATALOG, origin: 'source', table_health: true })
+				])
+			),
+			http.get('/catalogs/{catalog_id}/table-health', ({ response }) =>
+				response(200).json([
+					{
+						catalog_id: CATALOG,
+						catalog_name: 'lake',
+						namespace: 'sales',
+						table_name: 'orders',
+						health_score: 80,
+						needs_compaction: false,
+						needs_snapshot_expiry: false,
+						due_operations: []
+					}
+				])
+			),
+			http.get('/catalogs/{catalog_id}/maintenance-runs', ({ response }) => response(200).json([])),
+			http.get('/catalogs/{catalog_id}/tables/{namespace}/{table}/maintenance', ({ response }) =>
+				response(200).json(makeTableMaintenance({ properties: {} }))
+			)
+		);
+		render(MonitoringPage);
+		await fireEvent.click(await screen.findByRole('tab', { name: 'Iceberg health' }));
+		await screen.findByText('sales.orders');
+		await fireEvent.click(screen.getByRole('button', { name: 'Configure' }));
+		const drawer = await screen.findByRole('dialog');
+		const form = within(drawer);
+		await form.findByLabelText('Writer commit interval (seconds)');
+		const cancel = () => {
+			const event = new Event('cancel', { cancelable: true });
+			drawer.dispatchEvent(event);
+			return event;
+		};
+
+		// Untouched: Escape closes the drawer.
+		await waitFor(() => expect(cancel().defaultPrevented).toBe(false));
+	});
+
+	it('keeps the maintenance drawer open and asks once the policy was edited', async () => {
+		const CATALOG = '00000000-0000-0000-0000-0000000000c1';
+		server.use(
+			http.get('/workspaces/{id}/metadata/catalogs', ({ response }) =>
+				response(200).json([
+					makeMetadataCatalog({ id: CATALOG, origin: 'source', table_health: true })
+				])
+			),
+			http.get('/catalogs/{catalog_id}/table-health', ({ response }) =>
+				response(200).json([
+					{
+						catalog_id: CATALOG,
+						catalog_name: 'lake',
+						namespace: 'sales',
+						table_name: 'orders',
+						health_score: 80,
+						needs_compaction: false,
+						needs_snapshot_expiry: false,
+						due_operations: []
+					}
+				])
+			),
+			http.get('/catalogs/{catalog_id}/maintenance-runs', ({ response }) => response(200).json([])),
+			http.get('/catalogs/{catalog_id}/tables/{namespace}/{table}/maintenance', ({ response }) =>
+				response(200).json(makeTableMaintenance({ properties: {} }))
+			)
+		);
+		render(MonitoringPage);
+		await fireEvent.click(await screen.findByRole('tab', { name: 'Iceberg health' }));
+		await screen.findByText('sales.orders');
+		await fireEvent.click(screen.getByRole('button', { name: 'Configure' }));
+		const drawer = await screen.findByRole('dialog');
+		const form = within(drawer);
+		const interval = (await form.findByLabelText(
+			'Writer commit interval (seconds)'
+		)) as HTMLInputElement;
+
+		await fireEvent.input(interval, { target: { value: '120' } });
+		const event = new Event('cancel', { cancelable: true });
+		drawer.dispatchEvent(event);
+		expect(event.defaultPrevented).toBe(true);
+		expect(await form.findByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeTruthy();
+		expect(interval.value).toBe('120');
+	});
+
 	// #1025: the cluster chart is part of the page whatever the window holds.
+	// #1220: Run now starts the next due operation, which can expire snapshots or
+	// delete files, so it asks first and sends nothing until confirmed.
+	const DUE_CATALOG = '00000000-0000-0000-0000-0000000000c1';
+	const MAINTENANCE = '/catalogs/{catalog_id}/tables/{namespace}/{table}/maintenance';
+
+	function dueTablePage(plan: 'due' | 'none' | 'fails') {
+		const runs: { operation?: string }[] = [];
+		let failRun = false;
+		server.use(
+			http.get('/workspaces/{id}/metadata/catalogs', ({ response }) =>
+				response(200).json([
+					makeMetadataCatalog({ id: DUE_CATALOG, origin: 'source', table_health: true })
+				])
+			),
+			http.get('/catalogs/{catalog_id}/table-health', ({ response }) =>
+				response(200).json([
+					{
+						catalog_id: DUE_CATALOG,
+						catalog_name: 'lake',
+						namespace: 'sales',
+						table_name: 'orders',
+						health_score: 80,
+						needs_compaction: false,
+						needs_snapshot_expiry: true,
+						due_operations: ['expire_snapshots'],
+						maintenance_mode: 'managed'
+					}
+				])
+			),
+			http.get('/catalogs/{catalog_id}/maintenance-runs', ({ response }) => response(200).json([])),
+			http.post(`${MAINTENANCE}/dry-run`, ({ response }) =>
+				plan === 'fails'
+					? HttpResponse.json({ code: 'service_unavailable', message: 'down' }, { status: 503 })
+					: response(200).json(
+							plan === 'none'
+								? makeMaintenancePlan({
+										plan: makeMaintenancePlan().plan.map((step) => ({
+											...step,
+											would_run: false
+										}))
+									})
+								: makeMaintenancePlan()
+						)
+			),
+			http.post(`${MAINTENANCE}/runs`, async ({ request, response }) => {
+				runs.push((await request.json()) as { operation?: string });
+				return failRun
+					? HttpResponse.json({ code: 'service_unavailable', message: 'down' }, { status: 503 })
+					: response(202).json(makeMaintenanceRun());
+			})
+		);
+		return {
+			runs,
+			failRuns() {
+				failRun = true;
+			}
+		};
+	}
+
+	async function openRunNow() {
+		render(MonitoringPage);
+		await fireEvent.click(await screen.findByRole('tab', { name: 'Iceberg health' }));
+		await screen.findByText('sales.orders');
+		await fireEvent.click(screen.getByRole('button', { name: 'Run now' }));
+		return within(await screen.findByRole('dialog', { name: 'Run now' }));
+	}
+
+	it('names the table and the due operation before Run now starts it (#1220)', async () => {
+		const page = dueTablePage('due');
+		const dialog = await openRunNow();
+
+		expect(dialog.getByText('lake.sales.orders')).toBeTruthy();
+		expect(await dialog.findByText(/This starts Expire snapshots on the table now/)).toBeTruthy();
+		expect(dialog.getByText(/time travel to them stops working/)).toBeTruthy();
+		expect(page.runs).toEqual([]);
+
+		await fireEvent.click(dialog.getByRole('button', { name: 'Run now' }));
+		await waitFor(() => expect(page.runs).toEqual([{ operation: 'expire_snapshots' }]));
+	});
+
+	// CodeRabbit on #1283: a plan that answers late, after another table's dialog
+	// opened, must not choose that table's operation or lock its confirmation.
+	it('ignores a plan that answers after another table was opened (#1220)', async () => {
+		const runs: { path: string; operation?: string }[] = [];
+		const row = (table: string) =>
+			makeTableHealth({
+				catalog_id: DUE_CATALOG,
+				table_name: table,
+				needs_snapshot_expiry: true,
+				due_operations: ['expire_snapshots'],
+				maintenance_mode: 'managed'
+			});
+		const nothingDue = makeMaintenancePlan({
+			plan: makeMaintenancePlan().plan.map((step) => ({ ...step, would_run: false }))
+		});
+		server.use(
+			http.get('/workspaces/{id}/metadata/catalogs', ({ response }) =>
+				response(200).json([
+					makeMetadataCatalog({ id: DUE_CATALOG, origin: 'source', table_health: true })
+				])
+			),
+			http.get('/catalogs/{catalog_id}/table-health', ({ response }) =>
+				response(200).json([row('orders'), row('payments')])
+			),
+			http.get('/catalogs/{catalog_id}/maintenance-runs', ({ response }) => response(200).json([])),
+			http.post(`${MAINTENANCE}/dry-run`, async ({ params, response }) => {
+				// The first table answers late, and with "nothing due".
+				if (params.table === 'orders') {
+					await delay(300);
+					return response(200).json(nothingDue);
+				}
+				return response(200).json(makeMaintenancePlan());
+			}),
+			http.post(`${MAINTENANCE}/runs`, async ({ params, request, response }) => {
+				runs.push({
+					path: String(params.table),
+					...((await request.json()) as { operation?: string })
+				});
+				return response(202).json(makeMaintenanceRun());
+			})
+		);
+		render(MonitoringPage);
+		await fireEvent.click(await screen.findByRole('tab', { name: 'Iceberg health' }));
+		await screen.findByText('sales.payments');
+
+		const [ordersRun, paymentsRun] = screen.getAllByRole('button', { name: 'Run now' });
+		await fireEvent.click(ordersRun);
+		await fireEvent.click(
+			within(await screen.findByRole('dialog', { name: 'Run now' })).getByRole('button', {
+				name: 'Cancel'
+			})
+		);
+		await fireEvent.click(paymentsRun);
+		const dialog = within(await screen.findByRole('dialog', { name: 'Run now' }));
+		await dialog.findByText(/This starts Expire snapshots/);
+
+		// The first answer lands now and changes nothing.
+		await delay(400);
+		expect(dialog.queryByText(/No operation is due/)).toBeNull();
+		await fireEvent.click(dialog.getByRole('button', { name: 'Run now' }));
+		await waitFor(() =>
+			expect(runs).toEqual([{ path: 'payments', operation: 'expire_snapshots' }])
+		);
+	});
+
+	it('sends nothing when Run now is cancelled (#1220)', async () => {
+		const page = dueTablePage('due');
+		const dialog = await openRunNow();
+		await dialog.findByText(/This starts Expire snapshots/);
+
+		await fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+		expect(page.runs).toEqual([]);
+	});
+
+	it('says the operation is unknown and lists what could start (#1220)', async () => {
+		const page = dueTablePage('fails');
+		const dialog = await openRunNow();
+
+		expect(
+			await dialog.findByText(/could not tell in advance which operation is due/)
+		).toBeTruthy();
+		expect(dialog.getByText(/Optimize rewrites the table's small data files/)).toBeTruthy();
+		expect(dialog.getByText(/Expire snapshots permanently removes/)).toBeTruthy();
+		expect(dialog.getByText(/Remove orphan files permanently deletes/)).toBeTruthy();
+
+		await fireEvent.click(dialog.getByRole('button', { name: 'Run now' }));
+		await waitFor(() => expect(page.runs).toEqual([{ operation: 'next_due' }]));
+	});
+
+	it('blocks Run now when nothing is due (#1220)', async () => {
+		const page = dueTablePage('none');
+		const dialog = await openRunNow();
+
+		expect(await dialog.findByText(/No operation is due on this table now/)).toBeTruthy();
+		expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Run now' }).disabled).toBe(true);
+		expect(page.runs).toEqual([]);
+	});
+
+	it('keeps the dialog open with the error when the run is refused (#1220)', async () => {
+		const page = dueTablePage('due');
+		page.failRuns();
+		const dialog = await openRunNow();
+		await dialog.findByText(/This starts Expire snapshots/);
+
+		await fireEvent.click(dialog.getByRole('button', { name: 'Run now' }));
+		expect(await dialog.findByText('The service is unavailable.')).toBeTruthy();
+		expect(screen.getByRole('dialog', { name: 'Run now' })).toBeTruthy();
+	});
+
 	it('draws the cluster chart for a window with a single snapshot', async () => {
 		render(MonitoringPage);
 
 		expect(await screen.findByRole('slider', { name: 'Queries' })).toBeTruthy();
+	});
+
+	// #1266: memory and workers have their own charts over the queries chart's time axis.
+	describe('memory and worker history (#1266)', () => {
+		const at = (minute: number) => `2026-10-28T12:0${minute}:00Z`;
+		const point = (minute: number, extra: Record<string, unknown> = {}) => ({
+			captured_at: at(minute),
+			active_workers: 3,
+			running_queries: 1,
+			queued_queries: 0,
+			blocked_queries: 0,
+			total_memory_bytes: 100,
+			free_memory_bytes: 40,
+			...extra
+		});
+		const cluster = (series: ReturnType<typeof point>[]) =>
+			server.use(
+				http.get('/engines/{id}/monitoring/cluster', ({ response }) =>
+					response(200).json({ latest: series[series.length - 1] ?? null, series })
+				)
+			);
+
+		it('draws memory used and active workers beside the queries chart', async () => {
+			cluster([point(0), point(1, { free_memory_bytes: 0, active_workers: 4 }), point(2)]);
+			render(MonitoringPage);
+
+			const memory = await screen.findByRole('slider', { name: 'Memory used over time' });
+			expect(memory.getAttribute('aria-valuetext')).toContain('Memory used 60 %');
+			const workers = await screen.findByRole('slider', { name: 'Active workers over time' });
+			expect(workers.getAttribute('aria-valuetext')).toContain('Workers 3 workers');
+			// A full engine is 100%, not a missing value.
+			await fireEvent.keyDown(memory, { key: 'Home' });
+			await fireEvent.keyDown(memory, { key: 'ArrowRight' });
+			expect(memory.getAttribute('aria-valuetext')).toContain('Memory used 100 %');
+			// All three charts span the same instants.
+			const spans = ['Queries', 'Memory used over time', 'Active workers over time'].map((name) =>
+				screen.getByRole('slider', { name }).getAttribute('aria-valuemax')
+			);
+			expect(new Set(spans)).toEqual(new Set(['2']));
+		});
+
+		it('reads a full engine as 100% used on the tile, not as missing', async () => {
+			cluster([point(0, { free_memory_bytes: 0 })]);
+			render(MonitoringPage);
+
+			await screen.findByRole('slider', { name: 'Memory used over time' });
+			expect(screen.getByText('100%')).toBeTruthy();
+		});
+
+		it('shows a missing memory sample as a gap and keeps the time axis', async () => {
+			cluster([
+				point(0),
+				point(1, { total_memory_bytes: null, free_memory_bytes: null }),
+				point(2)
+			]);
+			render(MonitoringPage);
+
+			const memory = await screen.findByRole('slider', { name: 'Memory used over time' });
+			// Three instants, the middle one without a value.
+			expect(memory.getAttribute('aria-valuemax')).toBe('2');
+			await fireEvent.keyDown(memory, { key: 'Home' });
+			await fireEvent.keyDown(memory, { key: 'ArrowRight' });
+			expect(memory.getAttribute('aria-valuetext')).not.toContain('0 %');
+			// The two samples either side are lone dots, not joined across the gap.
+			expect(memory.querySelectorAll('circle').length).toBe(2);
+			expect(memory.querySelectorAll('path').length).toBe(1);
+			expect(memory.querySelector('path')?.getAttribute('d')?.match(/M/g)).toHaveLength(2);
+		});
+
+		it('says when the engine reports no memory at all', async () => {
+			cluster([
+				point(0, { total_memory_bytes: null, free_memory_bytes: null }),
+				point(1, { total_memory_bytes: null, free_memory_bytes: null })
+			]);
+			render(MonitoringPage);
+
+			expect(await screen.findByRole('img', { name: 'Memory used over time' })).toBeTruthy();
+			expect(
+				screen.getAllByText('This engine did not report memory in this window.').length
+			).toBeGreaterThan(0);
+			// Workers are still drawn.
+			expect(screen.getByRole('slider', { name: 'Active workers over time' })).toBeTruthy();
+		});
+
+		it('names one worker in the singular', async () => {
+			cluster([point(0, { active_workers: 1 })]);
+			render(MonitoringPage);
+
+			const workers = await screen.findByRole('slider', { name: 'Active workers over time' });
+			expect(workers.getAttribute('aria-valuetext')).toContain('Workers 1 worker.');
+		});
+
+		it('draws one sample as a dot', async () => {
+			cluster([point(0)]);
+			render(MonitoringPage);
+
+			const memory = await screen.findByRole('slider', { name: 'Memory used over time' });
+			expect(memory.querySelectorAll('circle').length).toBe(1);
+		});
 	});
 
 	it('keeps the cluster chart, with a note, for a window with no snapshot', async () => {
@@ -652,6 +1394,158 @@ describe('monitoring page', () => {
 				await fireEvent.click(screen.getByRole('button', { name: 'Analyze now' }));
 				expect(analyzed).toBe(true);
 			});
+		});
+
+		// #1239: a failure, a filter with no match and an empty catalog are different things.
+		it('says the catalogs could not be loaded, and retries them', async () => {
+			let failing = true;
+			mockTables([]);
+			server.use(
+				http.get('/workspaces/{id}/metadata/catalogs', ({ response }) =>
+					failing
+						? (HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 }) as never)
+						: response(200).json([
+								makeMetadataCatalog({ id: CATALOG, origin: 'source', table_health: true })
+							])
+				)
+			);
+			await openTables();
+
+			expect(await screen.findByText('Could not load the catalogs')).toBeTruthy();
+			expect(screen.queryByText('No catalogs')).toBeNull();
+
+			failing = false;
+			clearMetadataCache();
+			await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+			expect(await screen.findByText('sales.orders')).toBeTruthy();
+			expect(screen.queryByText('Could not load the catalogs')).toBeNull();
+		});
+
+		it('says no table matches a filter, and clears it', async () => {
+			const asked: (string | null)[] = [];
+			mockTables([]);
+			server.use(
+				http.get('/catalogs/{catalog_id}/table-health', ({ request, response }) => {
+					const ns = new URL(request.url).searchParams.get('ns');
+					asked.push(ns);
+					return response(200).json(ns ? [] : [healthRow]);
+				})
+			);
+			await openTables();
+			await screen.findByText('sales.orders');
+
+			await fireEvent.input(screen.getByLabelText('Schema'), { target: { value: 'nothing' } });
+			await fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+
+			expect(await screen.findByText('No tables match these filters')).toBeTruthy();
+			expect(screen.queryByText('No table health rows')).toBeNull();
+			expect(screen.queryByText('No analysis has run for this catalog yet.')).toBeNull();
+
+			await fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+			expect(await screen.findByText('sales.orders')).toBeTruthy();
+			expect((screen.getByLabelText('Schema') as HTMLInputElement).value).toBe('');
+		});
+
+		it('offers Analyze now when health rows already exist, whatever the filters show', async () => {
+			let analyzed = 0;
+			let captured = '2026-10-01T12:00:00Z';
+			mockTables([]);
+			server.use(
+				http.get('/catalogs/{catalog_id}/table-health', ({ request, response }) => {
+					const filtered = new URL(request.url).searchParams.get('ns');
+					return response(200).json(filtered ? [] : [{ ...healthRow, captured_at: captured }]);
+				}),
+				http.post('/catalogs/{catalog_id}/table-health/analyze', ({ response }) => {
+					analyzed++;
+					// The pass writes its rows a moment later.
+					captured = '2026-10-02T12:00:00Z';
+					return response(202).json({ analysis_id: 'analysis-1' });
+				})
+			);
+			await openTables();
+			await screen.findByText('sales.orders');
+			// A filter with no match: the analysis is still reported complete.
+			await fireEvent.input(screen.getByLabelText('Schema'), { target: { value: 'nothing' } });
+			await fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+			await screen.findByText('No tables match these filters');
+
+			await fireEvent.click(screen.getByRole('button', { name: 'Analyze now' }));
+
+			await waitFor(() => expect(analyzed).toBe(1));
+			await waitFor(() =>
+				expect(
+					screen.getByRole<HTMLButtonElement>('button', { name: 'Analyze now' }).disabled
+				).toBe(false)
+			);
+			expect(screen.queryByText(/still pending/)).toBeNull();
+		});
+
+		// A pass that publishes between two reads must not leave the old rows on screen.
+		it('shows the rows of a new analysis as soon as its capture is seen', async () => {
+			let analyzed = false;
+			let readsAfter = 0;
+			mockTables([]);
+			server.use(
+				http.get('/catalogs/{catalog_id}/table-health', ({ response }) => {
+					if (analyzed) readsAfter++;
+					// The pass publishes while the first poll is reading.
+					const published = analyzed && readsAfter >= 2;
+					return response(200).json(
+						published
+							? [
+									{
+										...healthRow,
+										table_name: 'fresh',
+										captured_at: '2026-10-02T12:00:00Z'
+									}
+								]
+							: [{ ...healthRow, captured_at: '2026-10-01T12:00:00Z' }]
+					);
+				}),
+				http.post('/catalogs/{catalog_id}/table-health/analyze', ({ response }) => {
+					analyzed = true;
+					return response(202).json({ analysis_id: 'analysis-1' });
+				})
+			);
+			await openTables();
+			await screen.findByText('sales.orders');
+
+			await fireEvent.click(screen.getByRole('button', { name: 'Analyze now' }));
+
+			expect(await screen.findByText('sales.fresh')).toBeTruthy();
+		});
+
+		it('shows loading, not an empty list, while the catalogs are read again', async () => {
+			let failing = true;
+			let release!: () => void;
+			const gate = new Promise<void>((resolve) => (release = resolve));
+			mockTables([]);
+			server.use(
+				http.get('/workspaces/{id}/metadata/catalogs', async ({ response }) => {
+					if (failing) {
+						return HttpResponse.json(
+							{ code: 'internal', message: 'down' },
+							{ status: 500 }
+						) as never;
+					}
+					await gate;
+					return response(200).json([
+						makeMetadataCatalog({ id: CATALOG, origin: 'source', table_health: true })
+					]);
+				})
+			);
+			await openTables();
+			await screen.findByText('Could not load the catalogs');
+
+			failing = false;
+			clearMetadataCache();
+			await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+			await waitFor(() => expect(screen.queryByText('Could not load the catalogs')).toBeNull());
+			expect(screen.queryByText('No catalogs')).toBeNull();
+			release();
+			expect(await screen.findByText('sales.orders')).toBeTruthy();
 		});
 
 		it('lists a run started from the modal without a reload', async () => {
@@ -1096,5 +1990,107 @@ describe('monitoring page', () => {
 			operations: ['optimize', 'expire_snapshots'],
 			retention: '30d'
 		});
+	});
+});
+
+// #1245: Enter submits the query search and the table health text filters, and an
+// answer for an earlier filter is ignored.
+describe('monitoring filters by keyboard', () => {
+	const CATALOG = '00000000-0000-0000-0000-0000000000c1';
+
+	beforeEach(() => {
+		clearMetadataCache();
+		authStore.set(makeMe());
+		workspaceStore.select(makeWorkspace({ id: WORKSPACE }));
+		server.use(
+			http.get('/workspaces', ({ response }) =>
+				response(200).json([makeWorkspace({ id: WORKSPACE })])
+			),
+			http.get('/monitoring/engines', ({ response }) =>
+				response(200).json([{ id: ENGINE, name: 'trino', kind: 'trino', class: 'federated' }])
+			),
+			http.get('/engines/{id}/monitoring/cluster', ({ response }) =>
+				response(200).json({ latest: null, series: [] } as never)
+			),
+			mswHttp.get(
+				'/api/v1/engines/:id/monitoring/events',
+				() =>
+					new HttpResponse(new ReadableStream({ start() {} }), {
+						status: 200,
+						headers: { 'Content-Type': 'text/event-stream' }
+					})
+			)
+		);
+	});
+
+	it('searches the queries on Enter', async () => {
+		const asked: (string | null)[] = [];
+		server.use(
+			http.get('/engines/{id}/monitoring/queries', ({ request, response }) => {
+				asked.push(new URL(request.url).searchParams.get('q'));
+				return response(200).json({ items: [] });
+			})
+		);
+		render(MonitoringPage);
+		await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+		await waitFor(() => expect(asked.length).toBeGreaterThan(0));
+		// Let the loads the tab itself starts finish, so the next one is Enter's.
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		const before = asked.length;
+
+		const field = screen.getByLabelText('SQL contains');
+		await fireEvent.input(field, { target: { value: 'orders' } });
+		expect(asked).toHaveLength(before);
+		await fireEvent.keyDown(field, { key: 'Enter' });
+
+		await waitFor(() => expect(asked).toHaveLength(before + 1));
+		expect(asked.at(-1)).toBe('orders');
+	});
+
+	it('applies the table health filters on Enter and drops an earlier answer', async () => {
+		const asked: (string | null)[] = [];
+		let releaseFirst = () => {};
+		const first = new Promise<void>((resolve) => (releaseFirst = resolve));
+		const row = (table: string) => ({
+			catalog_id: CATALOG,
+			catalog_name: 'lake',
+			namespace: 'sales',
+			table_name: table,
+			health_score: 80,
+			needs_compaction: false,
+			needs_snapshot_expiry: false,
+			due_operations: []
+		});
+		server.use(
+			http.get('/workspaces/{id}/metadata/catalogs', ({ response }) =>
+				response(200).json([
+					makeMetadataCatalog({ id: CATALOG, origin: 'source', table_health: true })
+				])
+			),
+			http.get('/catalogs/{catalog_id}/table-health', async ({ request, response }) => {
+				const ns = new URL(request.url).searchParams.get('ns');
+				asked.push(ns);
+				if (asked.length === 1) {
+					await first;
+					return response(200).json([row('stale_table')]);
+				}
+				return response(200).json([row('fresh_table')]);
+			}),
+			http.get('/catalogs/{catalog_id}/maintenance-runs', ({ response }) => response(200).json([]))
+		);
+		render(MonitoringPage);
+		await fireEvent.click(await screen.findByRole('tab', { name: 'Iceberg health' }));
+		await waitFor(() => expect(asked).toHaveLength(1));
+
+		const field = screen.getByLabelText('Schema');
+		await fireEvent.input(field, { target: { value: 'sales' } });
+		await fireEvent.keyDown(field, { key: 'Enter' });
+		expect(await screen.findByText('sales.fresh_table')).toBeTruthy();
+		expect(asked.at(-1)).toBe('sales');
+
+		releaseFirst();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(screen.queryByText('sales.stale_table')).toBeNull();
+		expect(screen.getByText('sales.fresh_table')).toBeTruthy();
 	});
 });

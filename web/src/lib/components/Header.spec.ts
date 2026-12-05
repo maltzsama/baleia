@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { authStore } from '$lib/stores/auth.svelte';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { authStore } from '#lib/stores/auth.svelte.js';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { http, server } from '../../test/server';
 import { makeMe, makeWorkspace } from '../../test/factories';
 
@@ -170,7 +170,7 @@ describe('Header', () => {
 			await fireEvent.click(within(panel).getByRole('button', { name: 'Finance' }));
 			expect(gotoMock).toHaveBeenCalledWith(
 				'/sql?ws=w2',
-				expect.objectContaining({ replaceState: true })
+				expect.objectContaining({ replace: true })
 			);
 		});
 	});

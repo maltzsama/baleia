@@ -1,0 +1,43 @@
+meta {
+  name: Run Query With A Missing Parameter
+  type: http
+  seq: 23
+}
+
+post {
+  url: {{base_url}}/workspaces/{{workspace_id}}/executions
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "workspace_id": "{{workspace_id}}",
+    "sql": "SELECT :region, :day",
+    "parameters": [
+      { "name": "day", "type": "date", "value": "2026-02-30" }
+    ]
+  }
+}
+
+script:pre-request {
+  const catalog = bru.getVar("explorer_catalog_id");
+  const binding = bru.getVar("binding_id");
+  if (catalog || binding) {
+    const body = req.getBody();
+    body.target = catalog ? { catalog_id: catalog } : { binding_id: binding };
+    req.setBody(body);
+  }
+}
+
+assert {
+  res.status: eq 422
+  res.body.fields[0].field: eq parameters.region
+  res.body.fields[0].code: eq required
+  res.body.fields[1].field: eq parameters.day
+  res.body.fields[1].code: eq invalid_format
+}

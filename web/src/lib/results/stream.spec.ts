@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setAccessToken } from '$lib/api/client';
+import { setAccessToken } from '#lib/api/client.js';
 import { http, server } from '../../test/server';
 import { subscribeExecution, terminalStatus, type ExecutionEvent } from './stream';
 

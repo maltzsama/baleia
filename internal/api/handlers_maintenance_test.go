@@ -414,6 +414,17 @@ func TestTableMaintenance_RunsAndPlans(t *testing.T) {
 	if rows := health.(ListTableHealth200JSONResponse); len(rows) != 1 || rows[0].MaintenanceMode == nil || *rows[0].MaintenanceMode != "managed" {
 		t.Fatalf("health = %+v", rows)
 	}
+	// One table's health (#1210): the exact name narrows the list.
+	missing := tb + "_missing"
+	for name, want := range map[string]int{tb: 1, missing: 0} {
+		one, err := f.h.ListTableHealth(f.admin, ListTableHealthRequestObject{CatalogId: c, Params: ListTableHealthParams{Ns: &ns, Table: &name}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rows := one.(ListTableHealth200JSONResponse); len(rows) != want {
+			t.Fatalf("health of %q = %d rows, want %d", name, len(rows), want)
+		}
+	}
 
 	two := int64(1)
 	elsewhere := expiryParams(3600)

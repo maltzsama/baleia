@@ -148,6 +148,19 @@ func (h *OpsHandlers) ListMonitoringQueries(ctx context.Context, request ListMon
 		state := string(*request.Params.State)
 		filter.State = &state
 	}
+	if request.Params.Sort != nil {
+		switch *request.Params.Sort {
+		case CreatedAt:
+		case ElapsedMs, CpuMs:
+			filter.Sort = string(*request.Params.Sort)
+		default:
+			// The enum is not enforced by the router: a misspelled field must not
+			// come back as a page in the wrong order.
+			return ListMonitoringQueries422JSONResponse{UnprocessableEntityJSONResponse: unprocessableFields(
+				"sort must be created_at, elapsed_ms or cpu_ms", FieldError{Field: "sort", Code: FieldCodeNotAllowed},
+			)}, nil
+		}
+	}
 	rows, err := h.monitor.Queries(ctx, engineID, filter)
 	if err != nil {
 		return nil, err
@@ -443,7 +456,7 @@ func (h *OpsHandlers) ListTableHealth(ctx context.Context, request ListTableHeal
 	if !ok {
 		return ListTableHealth404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "catalog not found"}}, nil
 	}
-	filter := monitoring.HealthFilter{Namespace: request.Params.Ns, MaxScore: request.Params.MaxScore, Limit: request.Params.Limit, Offset: request.Params.Offset}
+	filter := monitoring.HealthFilter{Namespace: request.Params.Ns, Table: request.Params.Table, MaxScore: request.Params.MaxScore, Limit: request.Params.Limit, Offset: request.Params.Offset}
 	if request.Params.Needs != nil {
 		needs := string(*request.Params.Needs)
 		filter.Needs = &needs

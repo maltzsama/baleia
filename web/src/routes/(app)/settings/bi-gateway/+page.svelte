@@ -1,18 +1,18 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
-	import type { components } from '$lib/api/schema';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import SetupGuide from '$lib/bi/SetupGuide.svelte';
+	import type { components } from '#lib/api/schema.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import SetupGuide from '#lib/bi/SetupGuide.svelte';
 
 	type GatewayStatus = components['schemas']['BIGatewayStatus'];
 	type GatewayState = GatewayStatus['state'];
@@ -206,8 +206,9 @@
 								{#if status.public_url}
 									<code
 										class="inline-block max-w-full break-all rounded bg-bg-toolbar px-1.5 py-0.5 font-mono text-[11px]"
-										>{status.public_url}</code
 									>
+										{status.public_url}
+									</code>
 								{:else}
 									<span class="text-text-muted">{m.settings_bi_gateway_none()}</span>
 								{/if}
@@ -260,8 +261,10 @@
 								class="text-primary hover:underline"
 								href={deploymentGuide}
 								target="_blank"
-								rel="noreferrer">{m.settings_bi_gateway_deployment_guide()}</a
+								rel="noreferrer"
 							>
+								{m.settings_bi_gateway_deployment_guide()}
+							</a>
 						</p>
 					</div>
 					<Button

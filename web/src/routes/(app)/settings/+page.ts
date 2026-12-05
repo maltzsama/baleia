@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import { firstVisibleSection } from '$lib/settings/sections';
+import { firstVisibleSection } from '#lib/settings/sections.js';
 import type { PageLoad } from './$types';
 
 // The landing page has no content of its own: it resolves to the first section

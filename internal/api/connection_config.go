@@ -215,18 +215,33 @@ func legacyCredentials(body *CreateCatalogConnectionRequest, polarisDefault map[
 
 // updateConfig merges a PATCH into the stored config and validates the result.
 func (h *core) updateConfig(conn db.CatalogConnection, body UpdateCatalogConnectionRequest) (connections.Config, error) {
-	p, err := h.provider(conn.Type)
+	p, cur, err := h.storedConfig(conn)
 	if err != nil {
 		return connections.Config{}, err
+	}
+	return h.mergeConfig(p, cur, body)
+}
+
+// storedConfig is the provider of a stored connection and its decrypted
+// config, as the connection holds it now.
+func (h *core) storedConfig(conn db.CatalogConnection) (connections.Provider, connections.Config, error) {
+	p, err := h.provider(conn.Type)
+	if err != nil {
+		return nil, connections.Config{}, err
 	}
 	plain, err := catalogs.OpenCredentials(conn, h.keyring)
 	if err != nil {
-		return connections.Config{}, err
+		return nil, connections.Config{}, err
 	}
 	cur, err := providers.FromStored(h.connections, p.Kind(), conn.ID, conn.Url, conn.Config, plain)
 	if err != nil {
-		return connections.Config{}, err
+		return nil, connections.Config{}, err
 	}
+	return p, cur, nil
+}
+
+// mergeConfig applies the update body to cur and validates the result.
+func (h *core) mergeConfig(p connections.Provider, cur connections.Config, body UpdateCatalogConnectionRequest) (connections.Config, error) {
 	var values map[string]string
 	if body.Config != nil {
 		values = *body.Config
@@ -267,6 +282,94 @@ func (h *core) updateConfig(conn db.CatalogConnection, body UpdateCatalogConnect
 		return out, nil
 	}
 	return refuseReferences(out, changed...)
+}
+
+// isDestinationKey reports whether a config key says where the connection
+// dials: a url or uri, a host, a port, an endpoint or a broker list.
+func isDestinationKey(key string) bool {
+	k := strings.ToLower(key)
+	if k == "port" || strings.HasSuffix(k, ".port") || strings.HasSuffix(k, "_port") {
+		return true
+	}
+	for _, part := range []string{"url", "uri", "host", "endpoint", "broker", "server"} {
+		if strings.Contains(k, part) {
+			return true
+		}
+	}
+	return false
+}
+
+// destinationChanged reports whether merged dials somewhere other than cur.
+func destinationChanged(cur, merged connections.Config) bool {
+	keys := map[string]struct{}{}
+	for k := range cur.Values {
+		keys[k] = struct{}{}
+	}
+	for k := range merged.Values {
+		keys[k] = struct{}{}
+	}
+	for k := range keys {
+		if isDestinationKey(k) && cur.Values[k] != merged.Values[k] {
+			return true
+		}
+	}
+	return false
+}
+
+// draftConfig is the config a test of unsaved changes runs with: the stored
+// connection with the draft applied (#1259). A secret never follows the
+// connection to a new destination: when the draft moves it, every stored
+// secret must come with the request again, and each one missing is reported
+// as a required field instead of being sent along.
+func (h *core) draftConfig(conn db.CatalogConnection, body UpdateCatalogConnectionRequest) (connections.Provider, connections.Config, error) {
+	p, cur, err := h.storedConfig(conn)
+	if err != nil {
+		return nil, connections.Config{}, err
+	}
+	merged, err := h.mergeConfig(p, cur, body)
+	if err != nil {
+		return nil, connections.Config{}, err
+	}
+	if !destinationChanged(cur, merged) {
+		return p, merged, nil
+	}
+	var missing []string
+	for key := range cur.Secrets {
+		if v, ok := suppliedSecret(body.Credentials, key); !ok || v == "" {
+			missing = append(missing, key)
+		}
+	}
+	if len(missing) > 0 {
+		sort.Strings(missing)
+		return nil, connections.Config{}, &credentialsRequiredError{keys: missing}
+	}
+	return p, merged, nil
+}
+
+// credentialsRequiredError is a draft that moves the destination without the
+// credentials the stored connection holds: the answer names each one as a
+// required field, so the UI can ask for it again.
+type credentialsRequiredError struct{ keys []string }
+
+func (e *credentialsRequiredError) Error() string {
+	return "credentials are required again for a new destination: " + strings.Join(e.keys, ", ")
+}
+
+func (e *credentialsRequiredError) response() UnprocessableEntityJSONResponse {
+	fields := make([]FieldError, 0, len(e.keys))
+	for _, k := range e.keys {
+		fields = append(fields, FieldError{Field: k, Code: FieldCodeRequired})
+	}
+	return unprocessableFields("enter the credentials again to test a new destination", fields...)
+}
+
+// suppliedSecret is the string value a request carries for a credential key.
+func suppliedSecret(creds *map[string]any, key string) (string, bool) {
+	if creds == nil {
+		return "", false
+	}
+	v, ok := (*creds)[key].(string)
+	return v, ok
 }
 
 // storedColumns is a validated config as catalog_connections columns: config
@@ -334,6 +437,9 @@ func providerToPublic(p connections.Provider) ConnectionProvider {
 	if meta.Description != "" {
 		d := meta.Description
 		cp.Description = &d
+	}
+	if path := providers.DocsPath(p); path != "" {
+		cp.DocsPath = &path
 	}
 	if meta.Category != "" {
 		c := ConnectionProviderCategory(meta.Category)

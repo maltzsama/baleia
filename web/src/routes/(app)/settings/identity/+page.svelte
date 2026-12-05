@@ -1,15 +1,16 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
-	import type { components } from '$lib/api/schema';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import IdentityProviderForm from '$lib/identity/IdentityProviderForm.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
+	import type { components } from '#lib/api/schema.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import IdentityProviderForm from '#lib/identity/IdentityProviderForm.svelte';
+	import IdentityTestResult from '#lib/identity/IdentityTestResult.svelte';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
 
 	type Provider = components['schemas']['IdentityProvider'];
 	type Detail = components['schemas']['IdentityProviderDetail'];
@@ -19,26 +20,43 @@
 
 	let providers = $state<Provider[]>([]);
 	let loading = $state(true);
+	// Why the list could not be read; nothing is listed then.
 	let error = $state('');
+	// A failed action or refresh is said above the list, which stays.
+	let actionError = $state('');
+	// A failed reload keeps the providers and offers to repeat only the read, never
+	// the action that already went through (#1250).
+	let reloadError = $state('');
 	let formOpen = $state(false);
 	let editing = $state<Detail | null>(null);
 	let deleteOpen = $state(false);
 	let deleting = $state<Provider | null>(null);
+	// Disabling stops sign-in through the provider, so it asks first (#1221).
+	let disableOpen = $state(false);
+	let disabling = $state<Provider | null>(null);
 	let testResults = $state<Record<string, TestResult>>({});
 	let testing = $state<string | null>(null);
 
+	// With providers already on screen a failed reload must not remove them.
+	function fail(message: string) {
+		if (providers.length > 0) reloadError = message;
+		else error = message;
+	}
+
 	async function load() {
+		actionError = '';
+		reloadError = '';
 		loading = true;
 		error = '';
 		try {
 			const { data, error: err } = await client.GET('/admin/identity-providers');
 			if (err || !data) {
-				error = apiErrorMessage(err, m.settings_identity_could_not_load_identity_providers());
+				fail(apiErrorMessage(err, m.settings_identity_could_not_load_identity_providers()));
 				return;
 			}
 			providers = data;
-		} catch {
-			error = m.settings_identity_could_not_load_identity_providers();
+		} catch (e) {
+			fail(apiErrorMessage(e, m.settings_identity_could_not_load_identity_providers()));
 		} finally {
 			loading = false;
 		}
@@ -52,15 +70,20 @@
 	}
 
 	async function openEdit(provider: Provider) {
-		const { data, error: err } = await client.GET('/admin/identity-providers/{id}', {
-			params: { path: { id: provider.id } }
-		});
-		if (err || !data) {
-			error = apiErrorMessage(err, m.settings_identity_could_not_load_the_provider());
-			return;
+		actionError = '';
+		try {
+			const { data, error: err } = await client.GET('/admin/identity-providers/{id}', {
+				params: { path: { id: provider.id } }
+			});
+			if (err || !data) {
+				actionError = apiErrorMessage(err, m.settings_identity_could_not_load_the_provider());
+				return;
+			}
+			editing = data;
+			formOpen = true;
+		} catch (e) {
+			actionError = apiErrorMessage(e, m.settings_identity_could_not_load_the_provider());
 		}
-		editing = data;
-		formOpen = true;
 	}
 
 	async function save(body: Create | Update) {
@@ -81,16 +104,33 @@
 		await load();
 	}
 
-	async function toggle(provider: Provider) {
+	// A failure throws: the disable dialog shows it, and enable reports it on the page.
+	async function setEnabled(provider: Provider, enabled: boolean) {
 		const { error: err } = await client.PATCH('/admin/identity-providers/{id}', {
 			params: { path: { id: provider.id } },
-			body: { enabled: !provider.enabled }
+			body: { enabled }
 		});
-		if (err) {
-			error = apiErrorMessage(err, m.settings_identity_could_not_update_the_provider());
-			return;
-		}
+		if (err)
+			throw new Error(apiErrorMessage(err, m.settings_identity_could_not_update_the_provider()));
 		await load();
+	}
+
+	async function enable(provider: Provider) {
+		actionError = '';
+		try {
+			await setEnabled(provider, true);
+		} catch (e) {
+			actionError = apiErrorMessage(e, m.settings_identity_could_not_update_the_provider());
+		}
+	}
+
+	function askDisable(provider: Provider) {
+		disabling = provider;
+		disableOpen = true;
+	}
+
+	async function confirmDisable() {
+		if (disabling) await setEnabled(disabling, false);
 	}
 
 	async function test(provider: Provider) {
@@ -116,6 +156,20 @@
 				return;
 			}
 			testResults = { ...testResults, [provider.id]: data };
+		} catch (e) {
+			testResults = {
+				...testResults,
+				[provider.id]: {
+					ok: false,
+					checks: [
+						{
+							name: 'request',
+							status: 'failed',
+							message: apiErrorMessage(e, m.settings_identity_probe_failed())
+						}
+					]
+				}
+			};
 		} finally {
 			testing = null;
 		}
@@ -153,7 +207,26 @@
 			<Button variant="primary" onclick={openCreate}>{m.settings_identity_add_provider()}</Button>
 		</div>
 
-		{#if loading}
+		{#if reloadError}
+			<div
+				class="mt-4 flex flex-wrap items-center gap-2 rounded-md border border-danger/40 bg-danger/5 px-3 py-2 text-[12px] text-danger"
+				role="alert"
+			>
+				<span>{reloadError}</span>
+				<Button size="sm" onclick={load}>{m.common_retry()}</Button>
+			</div>
+		{/if}
+
+		{#if actionError}
+			<p
+				class="mt-4 rounded-md border border-danger/40 bg-danger/5 px-3 py-2 text-[12px] text-danger"
+				role="alert"
+			>
+				{actionError}
+			</p>
+		{/if}
+
+		{#if loading && providers.length === 0}
 			<div class="mt-6 flex flex-col gap-3">
 				<Skeleton height="4rem" />
 				<Skeleton height="4rem" />
@@ -201,41 +274,28 @@
 								</p>
 							</div>
 							<div class="flex flex-wrap gap-2">
-								<Button size="sm" loading={testing === provider.id} onclick={() => test(provider)}
-									>{m.settings_identity_test()}</Button
+								<Button size="sm" loading={testing === provider.id} onclick={() => test(provider)}>
+									{m.settings_identity_test()}
+								</Button>
+								<Button size="sm" onclick={() => openEdit(provider)}>
+									{m.settings_identity_edit()}
+								</Button>
+								<Button
+									size="sm"
+									onclick={() => (provider.enabled ? askDisable(provider) : enable(provider))}
 								>
-								<Button size="sm" onclick={() => openEdit(provider)}
-									>{m.settings_identity_edit()}</Button
-								>
-								<Button size="sm" onclick={() => toggle(provider)}>
 									{provider.enabled ? m.settings_identity_disable() : m.settings_identity_enable()}
 								</Button>
-								<Button size="sm" variant="danger" onclick={() => askDelete(provider)}
-									>{m.settings_identity_delete()}</Button
-								>
+								<Button size="sm" variant="danger" onclick={() => askDelete(provider)}>
+									{m.settings_identity_delete()}
+								</Button>
 							</div>
 						</div>
 
 						{#if testResults[provider.id]}
-							<ul class="mt-3 flex flex-col gap-1 border-t border-border pt-3">
-								{#each testResults[provider.id].checks as check (check.name)}
-									<li class="flex items-center gap-2 text-[12px]">
-										<Badge
-											tone={check.status === 'ok'
-												? 'success'
-												: check.status === 'failed'
-													? 'danger'
-													: 'neutral'}
-										>
-											{check.status}
-										</Badge>
-										<span class="font-medium">{check.name}</span>
-										{#if check.message}
-											<span class="text-text-muted">{check.message}</span>
-										{/if}
-									</li>
-								{/each}
-							</ul>
+							<div class="mt-3 border-t border-border pt-3">
+								<IdentityTestResult result={testResults[provider.id]} />
+							</div>
 						{/if}
 					</article>
 				{/each}
@@ -245,6 +305,18 @@
 </div>
 
 <IdentityProviderForm bind:open={formOpen} provider={editing} onsubmit={save} />
+
+<ConfirmDialog
+	bind:open={disableOpen}
+	title={m.settings_identity_disable_identity_provider()}
+	resourceName={disabling?.name ?? ''}
+	consequences={[
+		m.settings_identity_disable_consequence_sign_in(),
+		m.settings_identity_disable_consequence_kept()
+	]}
+	confirmLabel={m.settings_identity_disable()}
+	onconfirm={confirmDisable}
+/>
 
 <ConfirmDialog
 	bind:open={deleteOpen}

@@ -531,7 +531,7 @@ func (h *DataPolicyHandlers) PublishCatalogDataPolicies(ctx context.Context, req
 			Code: ErrorCodeServiceUnavailable, Message: "the catalog managers' views could not be read",
 		}}, nil
 	}
-	rev, err := h.publisher.PublishCatalog(ctx, uuid.UUID(cat.ID.Bytes), names, views, uuid.UUID(principal.UserID.Bytes))
+	rev, err := h.publisher.PublishCatalogReviewed(ctx, uuid.UUID(cat.ID.Bytes), names, views, uuid.UUID(principal.UserID.Bytes), reviewOf(request.Body))
 	if resp, ok := catalogTargetRefusal(err); ok {
 		// An engine stopped enforcing between the check above and the commit.
 		h.audited(ctx, ev.Failed(audit.ReasonValidation))
@@ -542,6 +542,10 @@ func (h *DataPolicyHandlers) PublishCatalogDataPolicies(ctx context.Context, req
 	if refused, ok := publishRefusal(err); ok {
 		h.audited(ctx, ev.Failed(audit.ReasonValidation))
 		return PublishCatalogDataPolicies422JSONResponse{DataPolicyRefusedJSONResponse: refused}, nil
+	}
+	if errors.Is(err, datapolicy.ErrReviewStale) {
+		h.audited(ctx, ev.Failed(audit.ReasonConflict))
+		return PublishCatalogDataPolicies409JSONResponse{ConflictJSONResponse: staleReview()}, nil
 	}
 	if errors.Is(err, datapolicy.ErrVersionConflict) {
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
@@ -705,7 +709,7 @@ func (h *DataPolicyHandlers) RollbackDataPolicyRevision(ctx context.Context, req
 			Code: ErrorCodeServiceUnavailable, Message: "the catalog managers' views could not be read",
 		}}, nil
 	}
-	rev, err := h.publisher.Rollback(ctx, request.Id, views, uuid.UUID(principal.UserID.Bytes), h.rollbackNames)
+	rev, err := h.publisher.RollbackReviewed(ctx, request.Id, views, uuid.UUID(principal.UserID.Bytes), h.rollbackNames, reviewOf(request.Body))
 	if resp, ok := catalogTargetRefusal(err); ok {
 		h.audited(ctx, ev.Failed(audit.ReasonValidation))
 		return RollbackDataPolicyRevision422JSONResponse{DataPolicyRefusedJSONResponse: DataPolicyRefusedJSONResponse{
@@ -719,6 +723,10 @@ func (h *DataPolicyHandlers) RollbackDataPolicyRevision(ctx context.Context, req
 	if refused, ok := publishRefusal(err); ok {
 		h.audited(ctx, ev.Failed(audit.ReasonValidation))
 		return RollbackDataPolicyRevision422JSONResponse{DataPolicyRefusedJSONResponse: refused}, nil
+	}
+	if errors.Is(err, datapolicy.ErrReviewStale) {
+		h.audited(ctx, ev.Failed(audit.ReasonConflict))
+		return RollbackDataPolicyRevision409JSONResponse{ConflictJSONResponse: staleReview()}, nil
 	}
 	if errors.Is(err, datapolicy.ErrVersionConflict) {
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))

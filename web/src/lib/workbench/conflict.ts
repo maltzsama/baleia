@@ -1,4 +1,4 @@
-import type { components } from '$lib/api/schema';
+import type { components } from '#lib/api/schema.js';
 
 /** The 409 version_conflict details shown by the save dialogs (#112). */
 export type Conflict = {

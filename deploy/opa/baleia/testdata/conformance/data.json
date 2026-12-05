@@ -1,0 +1,320 @@
+{
+	"description": "Cases the Go preview (internal/datapolicy/preview.go) and the Rego core (core.rego) must answer identically: one identity's subject entry, one table's policies, the expected row filter (null: no row policy) and column masks (column to expression; unmasked lists columns that stay clear).",
+	"cases": {
+		"permissive_policies_are_ored": {
+			"identity": {
+				"teams": [
+					"br",
+					"us"
+				],
+				"groups": [],
+				"user": "u"
+			},
+			"table": {
+				"row_policies": [
+					{
+						"name": "br",
+						"mode": "permissive",
+						"to": [
+							{
+								"team": "br"
+							}
+						],
+						"using": "region = 'BR'"
+					},
+					{
+						"name": "us",
+						"mode": "permissive",
+						"to": [
+							{
+								"team": "us"
+							}
+						],
+						"using": "region = 'US'"
+					}
+				]
+			},
+			"filter": "((region = 'BR') OR (region = 'US'))",
+			"masks": {}
+		},
+		"restrictive_policies_are_anded": {
+			"identity": {
+				"teams": [
+					"br"
+				],
+				"groups": [],
+				"user": "u"
+			},
+			"table": {
+				"row_policies": [
+					{
+						"name": "br",
+						"mode": "permissive",
+						"to": [
+							{
+								"team": "br"
+							}
+						],
+						"using": "region = 'BR'"
+					},
+					{
+						"name": "live",
+						"mode": "restrictive",
+						"to": [
+							{
+								"everyone": true
+							}
+						],
+						"using": "status <> 'void'"
+					}
+				]
+			},
+			"filter": "((region = 'BR')) AND (status <> 'void')",
+			"masks": {}
+		},
+		"no_permissive_match_is_default_deny": {
+			"identity": {
+				"teams": [],
+				"groups": [],
+				"user": "u"
+			},
+			"table": {
+				"row_policies": [
+					{
+						"name": "br",
+						"mode": "permissive",
+						"to": [
+							{
+								"team": "br"
+							}
+						],
+						"using": "region = 'BR'"
+					},
+					{
+						"name": "live",
+						"mode": "restrictive",
+						"to": [
+							{
+								"everyone": true
+							}
+						],
+						"using": "status <> 'void'"
+					}
+				]
+			},
+			"filter": "false AND (status <> 'void')",
+			"masks": {}
+		},
+		"everyone_except_a_group_that_matches": {
+			"identity": {
+				"teams": [],
+				"groups": [
+					"auditors"
+				],
+				"user": "u"
+			},
+			"table": {
+				"row_policies": [
+					{
+						"name": "open",
+						"mode": "permissive",
+						"to": [
+							{
+								"everyone": true,
+								"except": [
+									{
+										"group": "auditors"
+									}
+								]
+							}
+						],
+						"using": "true"
+					}
+				]
+			},
+			"filter": "false",
+			"masks": {}
+		},
+		"everyone_except_a_group_that_does_not_match": {
+			"identity": {
+				"teams": [],
+				"groups": [
+					"analysts"
+				],
+				"user": "u"
+			},
+			"table": {
+				"row_policies": [
+					{
+						"name": "open",
+						"mode": "permissive",
+						"to": [
+							{
+								"everyone": true,
+								"except": [
+									{
+										"group": "auditors"
+									}
+								]
+							}
+						],
+						"using": "true"
+					}
+				]
+			},
+			"filter": "((true))",
+			"masks": {}
+		},
+		"a_user_and_a_service_account_are_named_by_id": {
+			"identity": {
+				"teams": [],
+				"groups": [],
+				"service_account": "etl"
+			},
+			"table": {
+				"row_policies": [
+					{
+						"name": "ana",
+						"mode": "permissive",
+						"to": [
+							{
+								"user": "ana"
+							}
+						],
+						"using": "owner = 'ana'"
+					},
+					{
+						"name": "etl",
+						"mode": "permissive",
+						"to": [
+							{
+								"service_account": "etl"
+							}
+						],
+						"using": "true"
+					}
+				]
+			},
+			"filter": "((true))",
+			"masks": {}
+		},
+		"the_highest_priority_mask_wins": {
+			"identity": {
+				"teams": [],
+				"groups": [
+					"analysts"
+				],
+				"user": "u"
+			},
+			"table": {
+				"column_masks": {
+					"email": [
+						{
+							"name": "hide",
+							"priority": 1,
+							"to": [
+								{
+									"everyone": true
+								}
+							],
+							"expression": "'***'"
+						},
+						{
+							"name": "analysts",
+							"priority": 5,
+							"to": [
+								{
+									"group": "analysts"
+								}
+							],
+							"expression": "substr(email, 1, 2) || '***'"
+						},
+						{
+							"name": "auditors",
+							"priority": 9,
+							"to": [
+								{
+									"group": "auditors"
+								}
+							],
+							"expression": "email"
+						}
+					]
+				}
+			},
+			"filter": null,
+			"masks": {
+				"email": "substr(email, 1, 2) || '***'"
+			}
+		},
+		"a_mask_that_matches_nobody_leaves_the_column_unmasked": {
+			"identity": {
+				"teams": [],
+				"groups": [],
+				"user": "u"
+			},
+			"table": {
+				"column_masks": {
+					"email": [
+						{
+							"name": "analysts",
+							"priority": 5,
+							"to": [
+								{
+									"group": "analysts"
+								}
+							],
+							"expression": "'***'"
+						}
+					]
+				}
+			},
+			"filter": null,
+			"masks": {},
+			"unmasked": [
+				"email"
+			]
+		},
+		"rows_and_masks_together": {
+			"identity": {
+				"teams": [
+					"br"
+				],
+				"groups": [],
+				"user": "u"
+			},
+			"table": {
+				"row_policies": [
+					{
+						"name": "br",
+						"mode": "permissive",
+						"to": [
+							{
+								"team": "br"
+							}
+						],
+						"using": "region = 'BR'"
+					}
+				],
+				"column_masks": {
+					"ssn": [
+						{
+							"name": "hide",
+							"priority": 1,
+							"to": [
+								{
+									"team": "br"
+								}
+							],
+							"expression": "NULL"
+						}
+					]
+				}
+			},
+			"filter": "((region = 'BR'))",
+			"masks": {
+				"ssn": "NULL"
+			}
+		}
+	}
+}

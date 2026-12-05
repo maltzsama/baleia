@@ -1,15 +1,21 @@
 <script lang="ts">
 	import XIcon from '@lucide/svelte/icons/x';
-	import { m } from '$lib/paraglide/messages';
-	import type { components } from '$lib/api/schema';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import Button from '$lib/ui/Button.svelte';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
-	import IconButton from '$lib/ui/IconButton.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Textarea from '$lib/ui/Textarea.svelte';
+	import { untrack } from 'svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import type { components } from '#lib/api/schema.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import IdentityTestResult from './IdentityTestResult.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
+	import IconButton from '#lib/ui/IconButton.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import ResourcePicker from '#lib/ui/patterns/ResourcePicker.svelte';
+	import { resolveResources } from '#lib/lookup/client.js';
+	import { createLatest } from '#lib/util/latest.js';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Textarea from '#lib/ui/Textarea.svelte';
+	import { trackChanges } from '#lib/util/changes.svelte.js';
 
 	type Detail = components['schemas']['IdentityProviderDetail'];
 	type Create = components['schemas']['CreateIdentityProviderRequest'];
@@ -19,6 +25,7 @@
 	type WorkspaceRole = components['schemas']['WorkspaceRole'];
 	type WorkspaceMapping = { group: string; workspace_id: string; role: WorkspaceRole };
 	type Preview = components['schemas']['IdentityMappingPreview'];
+	type TestResult = components['schemas']['IdentityProviderTestResult'];
 
 	let {
 		open = $bindable(false),
@@ -120,6 +127,79 @@
 	let previewError = $state('');
 	let previewing = $state(false);
 
+	// Test of the configuration as typed, before it is saved (#1261).
+	const testRun = createLatest();
+	let testUsername = $state('');
+	let testResult = $state<TestResult | null>(null);
+	let testing = $state(false);
+	let testError = $state('');
+
+	// What the probe reads: editing any of it makes the last result stale.
+	const probedSettings = $derived(
+		JSON.stringify([
+			provider?.id ?? null,
+			type,
+			issuerUrl,
+			clientId,
+			clientSecret,
+			autoCreate,
+			allowedDomains,
+			url,
+			startTls,
+			caPem,
+			bindDn,
+			bindPassword,
+			baseDn,
+			userFilter,
+			groupAttribute,
+			emailAttribute,
+			nameAttribute,
+			nestedGroups,
+			requiredGroup,
+			timeoutSeconds,
+			testUsername
+		])
+	);
+	$effect(() => {
+		void probedSettings;
+		untrack(() => {
+			testRun.cancel();
+			testing = false;
+			testResult = null;
+			testError = '';
+		});
+	});
+
+	// Secrets count as a change without being copied into the baseline (#1236).
+	const changes = trackChanges(() => ({
+		name,
+		type,
+		enabled,
+		issuerUrl,
+		clientId,
+		hasClientSecret: clientSecret !== '',
+		autoCreate,
+		allowedDomains,
+		oidcDefaultRole,
+		url,
+		startTls,
+		caPem,
+		bindDn,
+		hasBindPassword: bindPassword !== '',
+		baseDn,
+		userFilter,
+		groupAttribute,
+		emailAttribute,
+		nameAttribute,
+		nestedGroups,
+		requiredGroup,
+		timeoutSeconds,
+		ldapDefaultRole,
+		roleMappings,
+		teamMappings,
+		workspaceMappings
+	}));
+
 	let loadedKey = '';
 
 	function populate(source: Detail | null) {
@@ -169,6 +249,7 @@
 			workspace_id: m.workspace_id,
 			role: m.role
 		}));
+		changes.markClean();
 	}
 
 	$effect(() => {
@@ -239,6 +320,46 @@
 		};
 	}
 
+	async function runTest() {
+		const current = testRun.begin();
+		testing = true;
+		testResult = null;
+		testError = '';
+		try {
+			const body = {
+				type,
+				provider_id: provider?.id
+			} as components['schemas']['TestIdentityProviderRequest'];
+			if (type === 'oidc') body.oidc = config() as components['schemas']['OIDCConfig'];
+			else {
+				body.ldap = config() as components['schemas']['LDAPConfig'];
+				if (testUsername.trim()) body.test_username = testUsername.trim();
+			}
+			const { data, error: err } = await client.POST('/admin/identity-providers/test', { body });
+			if (!current()) return;
+			if (err || !data) {
+				const asksAgain =
+					typeof err === 'object' &&
+					err !== null &&
+					'fields' in err &&
+					Array.isArray(err.fields) &&
+					err.fields.some(
+						(f: { field?: string; code?: string }) =>
+							(f.field === 'client_secret' || f.field === 'bind_password') && f.code === 'required'
+					);
+				testError = asksAgain
+					? m.idtest_enter_secret_again()
+					: apiErrorMessage(err, m.idtest_request_failed());
+				return;
+			}
+			testResult = data;
+		} catch (err) {
+			if (current()) testError = apiErrorMessage(err, m.idtest_request_failed());
+		} finally {
+			if (current()) testing = false;
+		}
+	}
+
 	async function submit() {
 		if (busy) return;
 		busy = true;
@@ -275,10 +396,38 @@
 		}
 	}
 
+	// The preview names the teams and workspaces it matched; until the names
+	// arrive, or when they cannot be read, it shows their ids (#1257).
+	const previewRun = createLatest();
+	let previewNames = $state.raw<Record<string, string>>({});
+	async function nameThePreview(
+		result: { teams: { team_id: string }[]; workspaces: { workspace_id: string }[] },
+		current: () => boolean
+	) {
+		const [teams, workspaces] = await Promise.allSettled([
+			resolveResources(
+				'team',
+				result.teams.map((t) => t.team_id)
+			),
+			resolveResources(
+				'workspace',
+				result.workspaces.map((w) => w.workspace_id)
+			)
+		]);
+		const names: Record<string, string> = {};
+		for (const answer of [teams, workspaces]) {
+			if (answer.status !== 'fulfilled') continue;
+			for (const item of Object.values(answer.value)) names[item.id] = item.name;
+		}
+		if (current()) previewNames = names;
+	}
+
 	async function runPreview() {
+		const current = previewRun.begin();
 		previewing = true;
 		previewError = '';
 		preview = null;
+		previewNames = {};
 		try {
 			const { data, error: err } = await client.POST('/admin/identity-providers/mapping-preview', {
 				body: {
@@ -300,6 +449,7 @@
 				return;
 			}
 			preview = data;
+			void nameThePreview(data, current);
 		} catch {
 			previewError = m.identity_identityproviderform_could_not_preview_the_mapping();
 		} finally {
@@ -314,6 +464,7 @@
 	title={provider
 		? m.identity_identityproviderform_edit_identity_provider()
 		: m.identity_identityproviderform_add_identity_provider()}
+	dirty={changes.dirty}
 >
 	<!-- The modal body is the one scroll region (#468). -->
 	<div class="flex flex-col gap-3">
@@ -344,6 +495,11 @@
 		</div>
 
 		<Checkbox label={m.common_enabled()} bind:checked={enabled} />
+		{#if enabled && !testResult?.ok}
+			<p class="text-[12px] text-warning" role="status">
+				{testResult ? m.idtest_failed_enable() : m.idtest_untested_enable()}
+			</p>
+		{/if}
 
 		{#if type === 'oidc'}
 			<div class="grid grid-cols-2 gap-3">
@@ -439,14 +595,33 @@
 			/>
 		{/if}
 
+		<div class="flex flex-col gap-2 rounded-md border border-border p-3">
+			{#if type === 'ldap'}
+				<Input
+					label={m.idtest_username()}
+					bind:value={testUsername}
+					hint={m.idtest_username_help()}
+				/>
+			{/if}
+			<div>
+				<Button loading={testing} disabled={testing} onclick={runTest}>{m.idtest_button()}</Button>
+			</div>
+			{#if testError}
+				<p class="text-[12px] text-danger" role="alert">{testError}</p>
+			{/if}
+			{#if testResult}
+				<IdentityTestResult result={testResult} />
+			{/if}
+		</div>
+
 		<div class="rounded-md border border-border p-3">
 			<div class="mb-2 flex items-center justify-between">
 				<p class="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
 					{m.identity_identityproviderform_role_mapping()}
 				</p>
-				<Button size="sm" variant="ghost" onclick={addRole}
-					>{m.identity_identityproviderform_add_rule()}</Button
-				>
+				<Button size="sm" variant="ghost" onclick={addRole}>
+					{m.identity_identityproviderform_add_rule()}
+				</Button>
 			</div>
 			{#each roleMappings as rule, index (index)}
 				<div class="mb-2 grid grid-cols-[1fr_140px_32px] items-end gap-2">
@@ -457,8 +632,10 @@
 					<Select label={m.common_role()} bind:value={rule.role} options={roleOptions} />
 					<IconButton
 						label={m.identity_identityproviderform_remove_rule()}
-						onclick={() => removeRole(index)}><XIcon class="h-3.5 w-3.5" /></IconButton
+						onclick={() => removeRole(index)}
 					>
+						<XIcon class="h-3.5 w-3.5" />
+					</IconButton>
 				</div>
 			{/each}
 			{#if roleMappings.length === 0}
@@ -473,9 +650,9 @@
 				<p class="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
 					{m.identity_identityproviderform_team_mapping()}
 				</p>
-				<Button size="sm" variant="ghost" onclick={addTeam}
-					>{m.identity_identityproviderform_add_rule()}</Button
-				>
+				<Button size="sm" variant="ghost" onclick={addTeam}>
+					{m.identity_identityproviderform_add_rule()}
+				</Button>
 			</div>
 			{#each teamMappings as rule, index (index)}
 				<div class="mb-2 grid grid-cols-[1fr_1fr_120px_32px] items-end gap-2">
@@ -483,7 +660,11 @@
 						label={m.identity_identityproviderform_directory_group()}
 						bind:value={rule.group}
 					/>
-					<Input label={m.identity_identityproviderform_team_id()} bind:value={rule.team_id} />
+					<ResourcePicker
+						kind="team"
+						label={m.identity_identityproviderform_team_id()}
+						bind:value={rule.team_id}
+					/>
 					<Select
 						label={m.identity_identityproviderform_team_role()}
 						bind:value={rule.team_role}
@@ -491,8 +672,10 @@
 					/>
 					<IconButton
 						label={m.identity_identityproviderform_remove_rule()}
-						onclick={() => removeTeam(index)}><XIcon class="h-3.5 w-3.5" /></IconButton
+						onclick={() => removeTeam(index)}
 					>
+						<XIcon class="h-3.5 w-3.5" />
+					</IconButton>
 				</div>
 			{/each}
 		</div>
@@ -502,9 +685,9 @@
 				<p class="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
 					{m.identity_identityproviderform_workspace_mapping()}
 				</p>
-				<Button size="sm" variant="ghost" onclick={addWorkspace}
-					>{m.identity_identityproviderform_add_rule()}</Button
-				>
+				<Button size="sm" variant="ghost" onclick={addWorkspace}>
+					{m.identity_identityproviderform_add_rule()}
+				</Button>
 			</div>
 			<p class="mb-2 text-[11px] text-text-muted">
 				{m.identity_identityproviderform_workspace_mapping_hint()}
@@ -515,7 +698,8 @@
 						label={m.identity_identityproviderform_directory_group()}
 						bind:value={rule.group}
 					/>
-					<Input
+					<ResourcePicker
+						kind="workspace"
 						label={m.identity_identityproviderform_workspace_id()}
 						bind:value={rule.workspace_id}
 					/>
@@ -526,8 +710,10 @@
 					/>
 					<IconButton
 						label={m.identity_identityproviderform_remove_rule()}
-						onclick={() => removeWorkspace(index)}><XIcon class="h-3.5 w-3.5" /></IconButton
+						onclick={() => removeWorkspace(index)}
 					>
+						<XIcon class="h-3.5 w-3.5" />
+					</IconButton>
 				</div>
 			{/each}
 		</div>
@@ -541,9 +727,9 @@
 					label={m.identity_identityproviderform_test_groups_comma_separated()}
 					bind:value={previewGroups}
 				/>
-				<Button size="sm" loading={previewing} onclick={runPreview}
-					>{m.identity_identityproviderform_preview()}</Button
-				>
+				<Button size="sm" loading={previewing} onclick={runPreview}>
+					{m.identity_identityproviderform_preview()}
+				</Button>
 			</div>
 			{#if previewError}
 				<p class="mt-2 text-[11px] text-danger">{previewError}</p>
@@ -553,14 +739,16 @@
 					{m.identity_identityproviderform_role()} <strong>{preview.role}</strong>
 					{#if preview.teams.length > 0}
 						{m.identity_identityproviderform_teams()}
-						{preview.teams.map((t) => `${t.team_id} (${t.team_role})`).join(', ')}
+						{preview.teams
+							.map((t) => `${previewNames[t.team_id] ?? t.team_id} (${t.team_role})`)
+							.join(', ')}
 					{/if}
 					{#if preview.workspaces.length > 0}
 						{m.identity_identityproviderform_workspaces()}
 						{preview.workspaces
 							.map(
 								(w) =>
-									`${w.workspace_id} (${workspaceRoleOptions.find((o) => o.value === w.role)?.label ?? w.role})`
+									`${previewNames[w.workspace_id] ?? w.workspace_id} (${workspaceRoleOptions.find((o) => o.value === w.role)?.label ?? w.role})`
 							)
 							.join(', ')}
 					{/if}
@@ -569,9 +757,9 @@
 		</div>
 	</div>
 
-	{#snippet footer()}
+	{#snippet footer({ requestClose })}
 		<div class="flex justify-end gap-2">
-			<Button onclick={() => (open = false)}>{m.common_cancel()}</Button>
+			<Button onclick={requestClose}>{m.common_cancel()}</Button>
 			<Button variant="primary" loading={busy} onclick={submit}>
 				{provider
 					? m.retrievers_retrieverform_save_changes()

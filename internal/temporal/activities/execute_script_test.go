@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -26,6 +27,9 @@ type stmtRow struct {
 	code   string
 	handle []byte
 	result string
+	// What the statement recorded about itself (#1209, #1204).
+	updated      *int64
+	line, column *int32
 }
 
 // statementStore keeps an execution's statements in memory with the same
@@ -103,6 +107,7 @@ func (st *statementStore) UpdateQueryStatement(_ context.Context, p db.UpdateQue
 		if p.ResultKey != nil {
 			r.result = *p.ResultKey
 		}
+		r.updated, r.line, r.column = p.UpdateCount, p.ErrorLine, p.ErrorColumn
 		return db.QueryStatement{}, nil
 	}
 	return db.QueryStatement{}, db.ErrNoRows
@@ -327,6 +332,96 @@ func TestExecuteScript_StopsOnFailure(t *testing.T) {
 	}
 	if len(fake.sqls) != 2 {
 		t.Fatalf("statements sent to the engine = %v", fake.sqls)
+	}
+}
+
+// TestExecuteScript_RecordsUpdateCount: what a write reports it affected is
+// stored with the statement; zero is stored, and a count the engine did not
+// report stays unset (#1209).
+func TestExecuteScript_RecordsUpdateCount(t *testing.T) {
+	zero, twelve := int64(0), int64(12)
+	for _, tt := range []struct {
+		name    string
+		updated *int64
+		want    *int64
+	}{
+		{"many", &twelve, &twelve},
+		{"zero", &zero, &zero},
+		{"not reported", nil, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := &fakeEngine{Engine: testTrino, noColumns: true, updated: tt.updated}
+			store := newStatementStore(1)
+			if _, err := runScript(t, &Activities{dialects: dialect.NewRegistry(), store: store, engines: fake, s3: &fakeS3{}, cfg: testActivitiesConfig()},
+				scriptParams("DELETE FROM t")); err != nil {
+				t.Fatal(err)
+			}
+			got := store.row(1).updated
+			if (got == nil) != (tt.want == nil) || (got != nil && *got != *tt.want) {
+				t.Errorf("update count = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestExecuteScript_RecordsErrorPosition: the position the engine reported for
+// a failure is stored with the statement; half a position is not (#1204).
+func TestExecuteScript_RecordsErrorPosition(t *testing.T) {
+	for _, tt := range []struct {
+		name         string
+		err          error
+		line, column int32
+	}{
+		{"reported", queryengine.NewError(queryengine.CodeNotFound, "fake", "COLUMN_NOT_FOUND", "m").WithPosition(2, 8), 2, 8},
+		{"not reported", queryengine.NewError(queryengine.CodeNotFound, "fake", "", "m"), 0, 0},
+		{"a line without a column", &queryengine.Error{Code: queryengine.CodeNotFound, Message: "m", Line: 2}, 0, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := &fakeEngine{Engine: testTrino, err: tt.err}
+			store := newStatementStore(1)
+			if _, err := runScript(t, &Activities{dialects: dialect.NewRegistry(), store: store, engines: fake, s3: &fakeS3{}, cfg: testActivitiesConfig()},
+				scriptParams("SELECT regionn FROM t")); err != nil {
+				t.Fatal(err)
+			}
+			row := store.row(1)
+			if row.status != "failed" {
+				t.Fatalf("status = %s", row.status)
+			}
+			if tt.line == 0 {
+				if row.line != nil || row.column != nil {
+					t.Errorf("position = %v:%v, want none", row.line, row.column)
+				}
+				return
+			}
+			if row.line == nil || row.column == nil || *row.line != tt.line || *row.column != tt.column {
+				t.Errorf("position = %v:%v, want %d:%d", row.line, row.column, tt.line, tt.column)
+			}
+		})
+	}
+}
+
+// TestPositive: a position is stored whole or not at all.
+func TestPositive(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name     string
+		v, other int
+		want     bool
+	}{
+		{"both set", 2, 8, true},
+		{"no column", 2, 0, false},
+		{"no line", 0, 8, false},
+		{"neither", 0, 0, false},
+		{"negative", -1, 8, false},
+		{"too large to store", math.MaxInt32 + 1, 8, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := positive(tt.v, tt.other)
+			if (got != nil) != tt.want || (got != nil && int(*got) != tt.v) {
+				t.Errorf("positive(%d, %d) = %v, want set=%v", tt.v, tt.other, got, tt.want)
+			}
+		})
 	}
 }
 

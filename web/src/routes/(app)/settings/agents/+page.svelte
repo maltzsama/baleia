@@ -1,25 +1,27 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
+	import { plural } from '#lib/i18n/plural.js';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import type { components } from '$lib/api/schema';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import { canGlobal } from '$lib/authz/can';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import DataTable from '$lib/ui/patterns/DataTable.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
+	import type { components } from '#lib/api/schema.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import { canGlobal } from '#lib/authz/can.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import DataTable from '#lib/ui/patterns/DataTable.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
 
 	type Agent = components['schemas']['Agent'];
 	type AgentWorkspace = components['schemas']['AgentWorkspace'];
+	type Row = Record<string, unknown>;
 	type Workspace = components['schemas']['Workspace'];
 
 	let agents = $state<Agent[]>([]);
@@ -104,19 +106,68 @@
 
 	const rows = $derived(agents.map((agent) => ({ ...agent, key: agent.id })));
 
+	// Every column sorts, by what the cell shows (#1267).
 	const columns = [
-		{ key: 'name', label: m.common_name(), sortable: true },
-		{ key: 'status', label: m.history_status() },
-		{ key: 'workspaces', label: m.settings_agents_workspaces() },
+		{
+			key: 'name',
+			get label() {
+				return m.common_name();
+			},
+			sortable: true,
+			primary: true
+		},
+		{
+			key: 'status',
+			get label() {
+				return m.history_status();
+			},
+			sortable: true
+		},
+		{
+			key: 'workspaces',
+			get label() {
+				return m.settings_agents_workspaces();
+			},
+			sortable: true
+		},
 		{
 			key: 'tokens',
 			get label() {
 				return m.settings_agents_tokens();
-			}
+			},
+			sortable: true,
+			align: 'right' as const
 		},
-		{ key: 'last_used', label: m.settings_agents_last_used() },
-		{ key: 'created', label: m.settings_agents_created() }
+		{
+			key: 'last_used',
+			get label() {
+				return m.settings_agents_last_used();
+			},
+			sortable: true
+		},
+		{
+			key: 'created',
+			get label() {
+				return m.settings_agents_created();
+			},
+			sortable: true
+		}
 	];
+
+	function sortValue(row: Row, key: string): unknown {
+		switch (key) {
+			case 'workspaces':
+				return (row.workspaces as AgentWorkspace[]).map((ws) => ws.name).join(', ');
+			case 'tokens':
+				return row.active_token_count ?? 0;
+			case 'last_used':
+				return row.last_used_at ? Date.parse(String(row.last_used_at)) : null;
+			case 'created':
+				return Date.parse(String(row.created_at));
+			default:
+				return row[key];
+		}
+	}
 </script>
 
 <div class="flex-1 overflow-y-auto p-7">
@@ -166,12 +217,18 @@
 			</div>
 		{:else}
 			<div class="mt-6">
-				<DataTable {columns} {rows} rowKey={(row) => String(row.key)}>
+				<DataTable
+					{columns}
+					{rows}
+					rowKey={(row) => String(row.key)}
+					rowHref={(row) => resolve(`settings/agents/${row.id}`)}
+					caption={m.settings_agents_agents()}
+					{sortValue}
+					count={plural(agents.length, m.settings_agents_count_one, m.settings_agents_count_other)}
+				>
 					{#snippet cell(row, column)}
 						{#if column.key === 'name'}
-							<a class="text-primary hover:underline" href={resolve(`/settings/agents/${row.id}`)}>
-								{String(row.name)}
-							</a>
+							{String(row.name)}
 						{:else if column.key === 'status'}
 							<Badge tone={row.status === 'active' ? 'success' : 'neutral'}>
 								{String(row.status)}
@@ -212,9 +269,9 @@
 			placeholder={m.common_optional()}
 		/>
 		<fieldset class="flex flex-col gap-2">
-			<legend class="text-[12px] font-medium text-text-muted"
-				>{m.settings_agents_workspaces()}</legend
-			>
+			<legend class="text-[12px] font-medium text-text-muted">
+				{m.settings_agents_workspaces()}
+			</legend>
 			{#each workspaces as workspace (workspace.id)}
 				<Checkbox
 					checked={selectedWorkspaces.includes(workspace.id)}
@@ -231,9 +288,9 @@
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
 			<Button onclick={() => (createOpen = false)}>{m.common_cancel()}</Button>
-			<Button variant="primary" loading={createBusy} onclick={createAgent}
-				>{m.settings_agents_create_agent()}</Button
-			>
+			<Button variant="primary" loading={createBusy} onclick={createAgent}>
+				{m.settings_agents_create_agent()}
+			</Button>
 		</div>
 	{/snippet}
 </Modal>

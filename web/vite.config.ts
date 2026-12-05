@@ -1,5 +1,7 @@
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
+import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
 import { releaseVersion } from './release-version';
@@ -20,6 +22,14 @@ export default defineConfig({
 			// Match CLI generation so tests can consume the same physical message files.
 			outputStructure: 'message-modules'
 		}),
-		sveltekit()
+		sveltekit({
+			preprocess: vitePreprocess(),
+			adapter: adapter({
+				pages: 'build',
+				assets: 'build',
+				fallback: 'app.html',
+				precompress: false
+			})
+		})
 	]
 });

@@ -1,29 +1,35 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
+	import { watchWorkspace } from '#lib/stores/workspaceScope.svelte.js';
+	import { createLatest } from '#lib/util/latest.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import EngineBadge from '$lib/ui/patterns/EngineBadge.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import { can } from '#lib/authz/can.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import EngineBadge from '#lib/ui/patterns/EngineBadge.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import StatusBadge from '#lib/ui/patterns/StatusBadge.svelte';
+	import { refreshStatus } from '#lib/retrievers/refreshStatus.js';
 	import {
 		deleteRetriever,
 		listRetrievers,
 		refreshRetriever,
 		updateRetriever,
 		type Retriever
-	} from '$lib/retrievers/client';
+	} from '#lib/retrievers/client.js';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
+	// Retrievers are workspace content: creating one needs edit_content (#1230).
+	const mayCreate = $derived(can(workspaceStore.current, 'edit_content'));
 	const enabled = $derived(authStore.user?.features?.retrievers ?? false);
 
 	let retrievers = $state<Retriever[]>([]);
@@ -33,16 +39,23 @@
 	let deleting = $state<Retriever | null>(null);
 	let deleteOpen = $state(false);
 
+	const latest = createLatest();
+	// Counts workspace visits; a completion from an earlier visit is ignored.
+	let visits = 0;
+
 	async function load() {
-		if (!workspaceId) return;
+		const id = workspaceId;
+		if (!id) return;
+		const current = latest.begin();
 		loading = true;
 		error = '';
 		try {
-			retrievers = await listRetrievers(workspaceId);
+			const next = await listRetrievers(id);
+			if (current()) retrievers = next;
 		} catch (e) {
-			error = apiErrorMessage(e);
+			if (current()) error = apiErrorMessage(e);
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
 	}
 
@@ -76,19 +89,37 @@
 	async function remove() {
 		if (!deleting) return;
 		const target = deleting;
-		await deleteRetriever(workspaceId, target.id);
+		const id = workspaceId;
+		const visit = visits;
+		await deleteRetriever(id, target.id);
+		// The user may have left this workspace (and even come back to it) while
+		// it deleted: that visit's dialog is gone.
+		if (visit !== visits) return;
 		retrievers = retrievers.filter((item) => item.id !== target.id);
 		deleting = null;
 		toasts.success(m.retrievers_retriever_removed());
 	}
 
-	onMount(() => {
-		void (async () => {
-			await workspaceStore.load();
-			if (enabled) await load();
-			else loading = false;
-		})();
-	});
+	onMount(() => workspaceStore.load());
+
+	// A retriever, a pending delete or a busy row of the previous workspace must
+	// not act on this one (#1226).
+	watchWorkspace(
+		(id) => {
+			latest.cancel();
+			visits++;
+			retrievers = [];
+			error = '';
+			busyId = '';
+			deleting = null;
+			deleteOpen = false;
+			if (!enabled) loading = false;
+			else if (id) void load();
+			else loading = true;
+			// The feature flag arrives with /auth/me, maybe after the workspace.
+		},
+		() => enabled
+	);
 </script>
 
 <div class="flex-1 overflow-y-auto p-7">
@@ -99,8 +130,8 @@
 				{m.common_run_a_select_on_a_schedule_and_keep_the_re()}
 			</p>
 		</div>
-		{#if enabled}
-			<Button variant="primary" onclick={() => goto(resolve('/retrievers/new'))}>
+		{#if enabled && mayCreate}
+			<Button variant="primary" onclick={() => goto(resolve('retrievers/new'))}>
 				{m.common_new_retriever()}
 			</Button>
 		{/if}
@@ -124,9 +155,11 @@
 			title={m.retrievers_no_retrievers()}
 			description={m.retrievers_a_retriever_needs_a_destination_an()}
 		>
-			<Button variant="primary" onclick={() => goto(resolve('/retrievers/new'))}>
-				{m.retrievers_new_retriever()}
-			</Button>
+			{#if mayCreate}
+				<Button variant="primary" onclick={() => goto(resolve('retrievers/new'))}>
+					{m.retrievers_new_retriever()}
+				</Button>
+			{/if}
 		</EmptyState>
 	{:else}
 		<div class="overflow-x-auto rounded-lg border border-border bg-bg-panel">
@@ -149,7 +182,7 @@
 							<td class="px-3 py-2">
 								<a
 									class="font-semibold text-primary hover:underline"
-									href={resolve(`/retrievers/${retriever.id}`)}
+									href={resolve(`retrievers/${retriever.id}`)}
 								>
 									{retriever.name}
 								</a>
@@ -181,19 +214,16 @@
 							<td class="px-3 py-2">
 								<StatusBadge kind="retriever" status={retriever.status} />
 								{#if retriever.error_code}
-									<span class="block font-mono text-[10px] text-danger">{retriever.error_code}</span
-									>
+									<span class="block font-mono text-[10px] text-danger">
+										{retriever.error_code}
+									</span>
 								{/if}
 							</td>
 							<td class="px-3 py-2">
 								{#if retriever.last_refresh_status}
 									<StatusBadge
-										kind="retriever"
-										status={retriever.last_refresh_status === 'failed'
-											? 'error'
-											: retriever.last_refresh_status === 'running'
-												? 'active'
-												: 'active'}
+										kind="retrieverRefresh"
+										status={refreshStatus(retriever.last_refresh_status)}
 										title={retriever.last_refresh_status}
 									/>
 								{/if}
@@ -205,34 +235,42 @@
 							</td>
 							<td class="px-3 py-2">
 								<div class="flex flex-wrap justify-end gap-1">
-									<Button
-										size="sm"
-										loading={busyId === retriever.id}
-										disabled={busyId === retriever.id}
-										onclick={() => refresh(retriever)}
-									>
-										{m.retrievers_refresh_now()}
-									</Button>
-									<Button
-										size="sm"
-										disabled={busyId === retriever.id}
-										onclick={() => togglePause(retriever)}
-									>
-										{retriever.status === 'paused' ? m.retrievers_resume() : m.retrievers_pause()}
-									</Button>
-									<Button size="sm" onclick={() => goto(resolve(`/retrievers/${retriever.id}`))}>
-										{m.retrievers_edit()}
-									</Button>
-									<Button
-										size="sm"
-										variant="danger"
-										onclick={() => {
-											deleting = retriever;
-											deleteOpen = true;
-										}}
-									>
-										{m.retrievers_delete()}
-									</Button>
+									{#if can(retriever, 'refresh')}
+										<Button
+											size="sm"
+											loading={busyId === retriever.id}
+											disabled={busyId === retriever.id}
+											onclick={() => refresh(retriever)}
+										>
+											{m.retrievers_refresh_now()}
+										</Button>
+									{/if}
+									{#if can(retriever, 'pause')}
+										<Button
+											size="sm"
+											disabled={busyId === retriever.id}
+											onclick={() => togglePause(retriever)}
+										>
+											{retriever.status === 'paused' ? m.retrievers_resume() : m.retrievers_pause()}
+										</Button>
+									{/if}
+									{#if can(retriever, 'update')}
+										<Button size="sm" onclick={() => goto(resolve(`retrievers/${retriever.id}`))}>
+											{m.retrievers_edit()}
+										</Button>
+									{/if}
+									{#if can(retriever, 'delete')}
+										<Button
+											size="sm"
+											variant="danger"
+											onclick={() => {
+												deleting = retriever;
+												deleteOpen = true;
+											}}
+										>
+											{m.retrievers_delete()}
+										</Button>
+									{/if}
 								</div>
 							</td>
 						</tr>

@@ -1,0 +1,32 @@
+meta {
+  name: Data Policies - Preview while off
+  type: http
+  seq: 15
+}
+
+post {
+  url: {{base_url}}/catalogs/{{explorer_catalog_id}}/data-policies/preview
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "subject": {"everyone": true}
+  }
+}
+
+assert {
+  res.status: eq 409
+  res.body.code: eq data_policies_disabled
+}
+
+docs {
+  POST /catalogs/{id}/data-policies/preview (ADR 0031, #1264) is refused while
+  BALEIA_DATA_POLICIES is off, the default of the dev stack. When on, it
+  returns the draft and published effect for the subject and reads no data.
+}

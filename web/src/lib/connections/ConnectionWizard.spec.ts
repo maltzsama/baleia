@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
+import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
 	makeBindingSupport,
@@ -402,5 +403,47 @@ describe('ConnectionWizard', () => {
 		expect(next.disabled).toBe(true);
 		await fireEvent.click(await screen.findByRole('checkbox', { name: /warehouse/ }));
 		expect(next.disabled).toBe(false);
+	});
+});
+
+// #1250: a grant that fails for any reason says so and can be tried again.
+describe('ConnectionWizard grant access', () => {
+	async function reachGrant() {
+		mockApi();
+		server.use(
+			http.post('/catalog-connections', ({ response }) =>
+				response(201).json(makeCreatedConnection({ catalogs: [makeCatalog()] }))
+			)
+		);
+		render(ConnectionWizard);
+		await reachTestStep();
+		await fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+		await screen.findByText('Tested');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+		return await screen.findByRole('button', { name: 'Grant' });
+	}
+
+	it('says why a rejected request failed, and lets the grant be tried again', async () => {
+		let failing = true;
+		const grant = await reachGrant();
+		server.use(
+			http.post('/workspaces/{id}/catalog-access', ({ response }) =>
+				failing
+					? (HttpResponse.error() as never)
+					: response(201).json({
+							catalog_id: '00000000-0000-0000-0000-0000000000e2',
+							granted_at: '2026-01-01T00:00:00Z'
+						})
+			)
+		);
+
+		await fireEvent.click(grant);
+		expect(await screen.findByRole('alert')).toBeTruthy();
+		expect((grant as HTMLButtonElement).disabled).toBe(false);
+
+		failing = false;
+		await fireEvent.click(grant);
+		expect(await screen.findByText(/1 grant/i)).toBeTruthy();
+		expect(screen.queryByRole('alert')).toBeNull();
 	});
 });

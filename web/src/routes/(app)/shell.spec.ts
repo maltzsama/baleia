@@ -9,8 +9,8 @@ vi.mock('$app/state', () => ({
 }));
 
 import AppLayout from './+layout.svelte';
-import LeftSidebar from '$lib/components/LeftSidebar.svelte';
-import { catalogAccessStore } from '$lib/stores/catalogAccess.svelte';
+import LeftSidebar from '#lib/components/LeftSidebar.svelte';
+import { catalogAccessStore } from '#lib/stores/catalogAccess.svelte.js';
 
 const content = createRawSnippet(() => ({ render: () => '<p>page body</p>' }));
 

@@ -1,0 +1,24 @@
+meta {
+  name: Data Policies - Changes while off
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{base_url}}/catalogs/{{explorer_catalog_id}}/data-policies/changes
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 409
+  res.body.code: eq data_policies_disabled
+}
+
+docs {
+  GET /catalogs/{id}/data-policies/changes: what publishing the draft would change; refused while data policies are off.
+}

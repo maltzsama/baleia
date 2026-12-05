@@ -1,9 +1,9 @@
 // Saved content and spaces (#40). One typed store for the workbench sidebar:
 // spaces, folders and saved queries are loaded together and every mutation
 // goes through it. Components never use window events for app state.
-import { m } from '$lib/paraglide/messages';
-import { apiErrorMessage, client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
+import { m } from '#lib/paraglide/messages.js';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
 
 export type SavedQuery = components['schemas']['SavedQuery'];
 export type Space = components['schemas']['Space'];
@@ -22,7 +22,17 @@ function createSavedQueriesStore() {
 	let error = $state('');
 	let workspaceId = $state('');
 
+	// A slower answer for a workspace the user already left must not replace the
+	// spaces and queries of the one on screen (#1226).
+	let reloadRun = 0;
+
 	async function reload(id = workspaceId) {
+		const run = ++reloadRun;
+		if (id !== workspaceId) {
+			list = [];
+			spaces = [];
+			folders = [];
+		}
 		workspaceId = id;
 		if (!id) {
 			list = [];
@@ -38,6 +48,7 @@ function createSavedQueriesStore() {
 			client.GET('/workspaces/{id}/queries', { params: { path: { id } } }),
 			client.GET('/workspaces/{id}/folders', { params: { path: { id } } })
 		]);
+		if (run !== reloadRun) return;
 		const firstError = spaceRes.error ?? queryRes.error ?? folderRes.error;
 		if (firstError)
 			error = apiErrorMessage(firstError, m.stores_savedqueriessvelte_failed_to_load_content());
@@ -213,10 +224,11 @@ function createSavedQueriesStore() {
 	}
 
 	async function deleteQuery(query: SavedQuery): Promise<Result> {
-		const { error: err } = await client.DELETE('/workspaces/{id}/queries/{query_id}', {
+		const { error: err, response } = await client.DELETE('/workspaces/{id}/queries/{query_id}', {
 			params: { path: { id: workspaceId, query_id: query.id } }
 		});
-		if (err)
+		// Gone already (a retry after a lost answer, or another tab): the aim is met.
+		if (err && response.status !== 404)
 			return {
 				error: apiErrorMessage(err, m.stores_savedqueriessvelte_failed_to_delete_the_query())
 			};

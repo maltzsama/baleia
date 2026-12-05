@@ -1,0 +1,33 @@
+meta {
+  name: List Catalogs Unknown Sort
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{base_url}}/catalogs?sort=unknown&order=descending
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 422
+  res.body.code: eq validation_error
+}
+
+tests {
+  test("each value outside its enum is named", function () {
+    const fields = res.body.fields.map((f) => f.field).sort();
+    expect(fields).to.eql(["order", "sort"]);
+    expect(res.body.fields.every((f) => f.code === "not_allowed")).to.equal(true);
+  });
+}
+
+docs {
+  sort and order accept only the values the spec lists; anything else is
+  rejected instead of silently falling back to another order.
+}

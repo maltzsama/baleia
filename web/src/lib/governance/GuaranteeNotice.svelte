@@ -1,6 +1,6 @@
 <script lang="ts">
 	import ShieldAlertIcon from '@lucide/svelte/icons/shield-alert';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 </script>
 
 <!-- ADR 0028, "Scope of the guarantee": shown next to every policy. -->

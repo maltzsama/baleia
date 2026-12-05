@@ -150,15 +150,17 @@ type QueryFilter struct {
 	UserName *string
 	State    *string
 	Q        *string
-	Limit    *int
-	Offset   *int
+	// Sort is "elapsed_ms" or "cpu_ms"; empty orders newest first.
+	Sort   string
+	Limit  *int
+	Offset *int
 }
 
 // Queries lists an engine's query snapshots.
 func (s *Service) Queries(ctx context.Context, engineID db.UUID, f QueryFilter) ([]db.TrinoQuerySnapshot, error) {
 	limit, offset := page(f.Limit, f.Offset, DefaultQueries)
 	return s.store.ListTrinoQuerySnapshotsByEngine(ctx, db.ListTrinoQuerySnapshotsByEngineParams{
-		EngineID: engineID, UserName: f.UserName, Q: f.Q, State: f.State, Lim: limit, Off: offset,
+		EngineID: engineID, UserName: f.UserName, Q: f.Q, State: f.State, Sort: f.Sort, Lim: limit, Off: offset,
 	})
 }
 
@@ -183,16 +185,18 @@ func (s *Service) Catalog(ctx context.Context, id db.UUID) (db.Catalog, error) {
 // HealthFilter narrows table health. A nil Limit is DefaultTableHealth.
 type HealthFilter struct {
 	Namespace *string
-	Needs     *string
-	MaxScore  *int
-	Limit     *int
-	Offset    *int
+	// Table narrows to one table by its exact name.
+	Table    *string
+	Needs    *string
+	MaxScore *int
+	Limit    *int
+	Offset   *int
 }
 
 // TableHealth lists a catalog's table health snapshots.
 func (s *Service) TableHealth(ctx context.Context, catalogID db.UUID, f HealthFilter) ([]db.TableHealthSnapshot, error) {
 	limit, offset := page(f.Limit, f.Offset, DefaultTableHealth)
-	params := db.ListTableHealthByCatalogParams{CatalogID: catalogID, Ns: f.Namespace, Needs: f.Needs, Lim: limit, Off: offset}
+	params := db.ListTableHealthByCatalogParams{CatalogID: catalogID, Ns: f.Namespace, Tbl: f.Table, Needs: f.Needs, Lim: limit, Off: offset}
 	if f.MaxScore != nil {
 		score := toInt32(*f.MaxScore)
 		params.MaxScore = &score

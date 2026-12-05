@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { setAppLocale } from '$lib/i18n/locale.svelte';
+import { setAppLocale } from '#lib/i18n/locale.svelte.js';
 import { errorMessage, fieldErrorMessage } from './errors';
 
 describe('errorMessage', () => {

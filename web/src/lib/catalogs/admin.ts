@@ -1,9 +1,9 @@
 // Catalog administration (#109): logical catalogs, bindings, metadata runs,
 // grants, projections and impact. Reads never filter visibility client-side.
-import { apiErrorMessage, client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
-import { m } from '$lib/paraglide/messages';
-import { catalogAccessStore } from '$lib/stores/catalogAccess.svelte';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
+import { m } from '#lib/paraglide/messages.js';
+import { catalogAccessStore } from '#lib/stores/catalogAccess.svelte.js';
 
 export type CatalogSummary = components['schemas']['CatalogSummary'];
 export type CatalogBindingRef = components['schemas']['CatalogBindingRef'];
@@ -57,6 +57,8 @@ export async function listCatalogs(
 		provider_kind?: string;
 		attention?: boolean;
 		action?: string;
+		sort?: 'name' | 'origin' | 'provider' | 'connection' | 'metadata_synced_at' | 'attention';
+		order?: 'asc' | 'desc';
 		limit?: number;
 		offset?: number;
 	} = {}

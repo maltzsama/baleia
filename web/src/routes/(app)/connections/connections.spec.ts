@@ -1,15 +1,17 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+	asViewer,
 	makeBindingSupport,
 	makeCatalog,
 	makeCatalogBinding,
 	makeConnection,
 	makeEngine,
-	makeProvider
+	makeProvider,
+	makeTestResult
 } from '../../../test/factories';
 import { http, server } from '../../../test/server';
-import { authStore } from '$lib/stores/auth.svelte';
+import { authStore } from '#lib/stores/auth.svelte.js';
 import { makeMe } from '../../../test/factories';
 import ConnectionsPage from './+page.svelte';
 
@@ -59,7 +61,8 @@ describe('connections page', () => {
 		render(ConnectionsPage);
 
 		expect(await screen.findByText('Warehouse')).toBeTruthy();
-		expect(screen.getByText(/Test Database/)).toBeTruthy();
+		// Once on the card, once as an option of the type filter.
+		expect(screen.getAllByText(/Test Database/)).toHaveLength(2);
 		// Catalogs and bindings fill each card after the list (#477).
 		expect(await screen.findByText('lake')).toBeTruthy();
 		expect(screen.getByText(/1 binding/)).toBeTruthy();
@@ -102,6 +105,110 @@ describe('connections page', () => {
 		await waitFor(() => expect(screen.queryByLabelText('Topics *')).toBeNull());
 		expect(await screen.findByText('lake')).toBeTruthy();
 		expect(await screen.findByText(/1 binding/)).toBeTruthy();
+	});
+
+	// #1259: a test from the list shows every check, as the details page does.
+	it('shows each check of a test from the list, with what to fix', async () => {
+		server.use(
+			http.post('/catalog-connections/{id}/test', ({ response }) =>
+				response(200).json(
+					makeTestResult({
+						success: false,
+						error_code: 'auth_failed',
+						checks: [
+							{ name: 'metadata', ok: true },
+							{ name: 'direct_engine', ok: false, error_code: 'auth_failed' },
+							{ name: 'bind:trino', ok: true, skipped: true }
+						]
+					})
+				)
+			)
+		);
+		render(ConnectionsPage);
+		await screen.findByText('Warehouse');
+		await fireEvent.click(screen.getByRole('button', { name: 'Test' }));
+
+		expect(await screen.findByText('direct_engine')).toBeTruthy();
+		expect(screen.getByText('bind:trino')).toBeTruthy();
+		expect(screen.getByText(/credentials were rejected/)).toBeTruthy();
+		expect(screen.getByText('Skipped')).toBeTruthy();
+	});
+
+	it('searches by name, type and host, and filters by type', async () => {
+		server.use(
+			http.get('/catalog-connections', ({ response }) =>
+				response(200).json([
+					makeConnection({
+						id: CONNECTION,
+						name: 'Warehouse',
+						config: { host: 'db.warehouse.internal' }
+					}),
+					makeConnection({
+						id: OTHER_CONNECTION,
+						name: 'Lake',
+						type: 'iceberg',
+						url: 'https://lake.example/catalog',
+						config: {}
+					})
+				])
+			)
+		);
+		render(ConnectionsPage);
+		await screen.findByText('Warehouse');
+		const search = screen.getByPlaceholderText('Search by name, type or host…');
+
+		await fireEvent.input(search, { target: { value: 'warehouse.internal' } });
+		expect(screen.queryByText('Lake')).toBeNull();
+		expect(screen.getByText('Warehouse')).toBeTruthy();
+
+		await fireEvent.input(search, { target: { value: 'lake.example' } });
+		expect(screen.queryByText('Warehouse')).toBeNull();
+		expect(screen.getByText('Lake')).toBeTruthy();
+
+		await fireEvent.input(search, { target: { value: '' } });
+		await fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'iceberg' } });
+		expect(screen.queryByText('Warehouse')).toBeNull();
+		expect(screen.getByText('Lake')).toBeTruthy();
+	});
+
+	it('drops the type filter once no connection of that type is left', async () => {
+		let lakeGone = false;
+		server.use(
+			http.get('/catalog-connections', ({ response }) =>
+				response(200).json([
+					makeConnection({ id: CONNECTION, name: 'Warehouse' }),
+					...(lakeGone
+						? []
+						: [
+								makeConnection({
+									id: OTHER_CONNECTION,
+									name: 'Lake',
+									type: 'iceberg',
+									config: {}
+								})
+							])
+				])
+			),
+			http.delete('/catalog-connections/{id}', ({ response }) => {
+				lakeGone = true;
+				return response(204).empty();
+			})
+		);
+		render(ConnectionsPage);
+		await screen.findByText('Warehouse');
+		await fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'iceberg' } });
+		expect(screen.queryByText('Warehouse')).toBeNull();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+		// The dialog waits for the catalogs and the impact before confirming.
+		await screen.findByText(/catalog\(s\) and their bindings/);
+		await fireEvent.input(await screen.findByLabelText('Type "Lake" to confirm'), {
+			target: { value: 'Lake' }
+		});
+		await fireEvent.click(screen.getByRole('button', { name: 'Remove connection' }));
+
+		expect(await screen.findByText('Warehouse')).toBeTruthy();
+		expect((screen.getByLabelText('Type') as HTMLSelectElement).value).toBe('');
 	});
 
 	it('confirms deletion with the resource name and removes the card', async () => {
@@ -169,6 +276,9 @@ describe('connections page', () => {
 
 		await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 		expect(await screen.findByText('Its engine warehouse must be deleted first.')).toBeTruthy();
+		expect(
+			screen.getByRole('link', { name: 'Go to engine warehouse' }).getAttribute('href')
+		).toContain(`/engines/${ENGINE}`);
 		await fireEvent.input(screen.getByLabelText('Type "Warehouse" to confirm'), {
 			target: { value: 'Warehouse' }
 		});
@@ -197,7 +307,7 @@ describe('connections page', () => {
 	it('says the search matched nothing and lets it be cleared', async () => {
 		render(ConnectionsPage);
 		await screen.findByText('Warehouse');
-		await fireEvent.input(screen.getByPlaceholderText('Search connections…'), {
+		await fireEvent.input(screen.getByPlaceholderText('Search by name, type or host…'), {
 			target: { value: 'nothing' }
 		});
 
@@ -290,5 +400,37 @@ describe('connections page multi-output catalogs', () => {
 		expect(sent).toHaveLength(2);
 		expect(new Set(sent).size).toBe(2);
 		for (const name of sent) expect(name).toMatch(/^[a-z][a-z0-9_]{0,61}$/);
+	});
+});
+
+// #1230: the cards offer what each connection's allowed_actions list, and
+// New connection follows the create_connection global action.
+describe('connections page actions', () => {
+	beforeEach(() => {
+		mockApi();
+		authStore.set(makeMe({ global_actions: [] }));
+	});
+
+	it('shows a view-only user the connection with Activity only', async () => {
+		server.use(
+			http.get('/catalog-connections', ({ response }) =>
+				response(200).json([asViewer(makeConnection({ id: CONNECTION, name: 'Warehouse' }))])
+			)
+		);
+		render(ConnectionsPage);
+		await screen.findByText('Warehouse');
+
+		for (const name of ['Edit', 'Test', 'Add catalog', 'Delete', 'New connection']) {
+			expect(screen.queryByRole('button', { name })).toBeNull();
+		}
+		expect(screen.getByRole('button', { name: 'Activity' })).toBeTruthy();
+	});
+
+	it('offers New connection to a user with create_connection', async () => {
+		authStore.set(makeMe({ global_actions: ['create_connection'] }));
+		render(ConnectionsPage);
+		await screen.findByText('Warehouse');
+
+		expect(screen.getByRole('button', { name: 'New connection' })).toBeTruthy();
 	});
 });

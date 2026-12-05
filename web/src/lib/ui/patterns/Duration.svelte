@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { formatDuration } from '$lib/util/time';
+	import { formatDuration } from '#lib/util/time.js';
 
 	let { ms }: { ms: number } = $props();
 </script>

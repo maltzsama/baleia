@@ -1,23 +1,23 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import type { components } from '$lib/api/schema';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import { m } from '$lib/paraglide/messages';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import OneTimeSecret from '$lib/ui/patterns/OneTimeSecret.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import { canOpenInBI } from '$lib/ui/patterns/kindIcon';
-	import SetupGuide from '$lib/bi/SetupGuide.svelte';
+	import type { components } from '#lib/api/schema.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import OneTimeSecret from '#lib/ui/patterns/OneTimeSecret.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { canOpenInBI } from '#lib/ui/patterns/kindIcon.js';
+	import SetupGuide from '#lib/bi/SetupGuide.svelte';
 
 	type BiStatus = components['schemas']['WorkspaceBIStatus'];
 	type BiKey = components['schemas']['BiKey'];
@@ -70,24 +70,37 @@
 		return list;
 	});
 
+	// A failed first read replaces the section; a failed refresh keeps what was
+	// loaded, says the data may be stale and offers a retry (#1250).
+	let refreshError = $state('');
+
+	function failLoad(message: string) {
+		if (status) refreshError = message;
+		else error = message;
+	}
+
 	async function load() {
 		loading = true;
 		error = '';
+		refreshError = '';
 		try {
 			const [statusRes, keysRes, targetsRes] = await Promise.all([
 				client.GET('/workspaces/{id}/bi-status', { params: { path: { id: workspaceId } } }),
 				client.GET('/workspaces/{id}/bi-keys', { params: { path: { id: workspaceId } } }),
 				client.GET('/workspaces/{id}/targets', { params: { path: { id: workspaceId } } })
 			]);
-			if (statusRes.error || !statusRes.data) {
-				error = apiErrorMessage(statusRes.error, m.workspace_bi_load_failed());
+			const failed = statusRes.error ?? keysRes.error ?? targetsRes.error;
+			if (failed || !statusRes.data) {
+				failLoad(apiErrorMessage(failed, m.workspace_bi_load_failed()));
 				return;
 			}
 			status = statusRes.data;
 			keys = keysRes.data ?? [];
 			targets = (targetsRes.data ?? []).filter((target) => canOpenInBI(target.engine_kind));
 		} catch {
-			error = m.workspace_bi_load_failed();
+			// A request that never answered has only runtime text ("Failed to fetch"),
+			// which is not in the user's language.
+			failLoad(m.workspace_bi_load_failed());
 		} finally {
 			loading = false;
 		}
@@ -213,6 +226,15 @@
 	{:else if error}
 		<ErrorState title={m.workspace_bi_load_failed()} message={error} onretry={load} />
 	{:else if status}
+		{#if refreshError}
+			<div
+				class="flex flex-wrap items-center gap-2 rounded-lg border border-danger/40 bg-bg-panel px-3 py-2 text-[12px] text-danger"
+				role="alert"
+			>
+				<span>{m.workspace_bi_refresh_failed()} {refreshError}</span>
+				<Button size="sm" onclick={load}>{m.common_retry()}</Button>
+			</div>
+		{/if}
 		{#if status.blocked_by.length > 0}
 			<ul
 				class="list-disc rounded-lg border border-amber-300 bg-bg-panel py-3 pl-8 pr-4 text-[12px] leading-[1.55] dark:border-amber-700"
@@ -277,9 +299,9 @@
 								<th class="whitespace-nowrap px-3 py-2">{m.workspace_bi_expires()}</th>
 								<th class="whitespace-nowrap px-3 py-2">{m.workspace_bi_last_used()}</th>
 								{#if anyRevocable}
-									<th class="w-px px-3 py-2"
-										><span class="sr-only">{m.workspace_bi_actions()}</span></th
-									>
+									<th class="w-px px-3 py-2">
+										<span class="sr-only">{m.workspace_bi_actions()}</span>
+									</th>
 								{/if}
 							</tr>
 						</thead>

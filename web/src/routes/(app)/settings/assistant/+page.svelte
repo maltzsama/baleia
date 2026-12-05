@@ -1,16 +1,16 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
-	import type { components } from '$lib/api/schema';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
+	import type { components } from '#lib/api/schema.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
 
 	type Settings = components['schemas']['AssistantSettings'];
 	type TestResult = components['schemas']['AssistantTestResult'];
@@ -43,6 +43,8 @@
 	let saveError = $state('');
 	let testing = $state(false);
 	let testResult = $state<TestResult | null>(null);
+	// A request that did not answer is not a result: it is said next to the button.
+	let testError = $state('');
 
 	async function load() {
 		loading = true;
@@ -97,6 +99,8 @@
 			settings = data;
 			apiKey = '';
 			toasts.success(m.settings_assistant_assistant_settings_saved());
+		} catch (e) {
+			saveError = apiErrorMessage(e, m.settings_assistant_could_not_save_the_settings());
 		} finally {
 			saving = false;
 		}
@@ -105,9 +109,16 @@
 	async function test() {
 		testing = true;
 		testResult = null;
+		testError = '';
 		try {
-			const { data } = await client.POST('/admin/assistant/test');
-			testResult = data ?? null;
+			const { data, error: err } = await client.POST('/admin/assistant/test');
+			if (err || !data) {
+				testError = apiErrorMessage(err, m.settings_assistant_connection_failed());
+				return;
+			}
+			testResult = data;
+		} catch (e) {
+			testError = apiErrorMessage(e, m.settings_assistant_connection_failed());
 		} finally {
 			testing = false;
 		}
@@ -144,8 +155,9 @@
 								{m.settings_assistant_the_api_process_needs_egress_to()}
 							</p>
 						</div>
-						{#if settings?.api_key_set}<Badge tone="success">{m.settings_assistant_key_set()}</Badge
-							>{/if}
+						{#if settings?.api_key_set}<Badge tone="success">
+								{m.settings_assistant_key_set()}
+							</Badge>{/if}
 					</div>
 					<div class="mt-3 grid gap-3 sm:grid-cols-2">
 						<Checkbox bind:checked={enabled} label={m.settings_assistant_enable_the_assistant()} />
@@ -213,14 +225,15 @@
 				{#if saveError}
 					<p
 						class="rounded-md border border-danger/40 bg-danger/5 px-3 py-2 text-[12px] text-danger"
+						role="alert"
 					>
 						{saveError}
 					</p>
 				{/if}
 				<div class="flex flex-wrap items-center gap-2">
-					<Button variant="primary" loading={saving} onclick={save}
-						>{m.settings_assistant_save_settings()}</Button
-					>
+					<Button variant="primary" loading={saving} onclick={save}>
+						{m.settings_assistant_save_settings()}
+					</Button>
 					<Button loading={testing} onclick={test}>{m.settings_assistant_test_connection()}</Button>
 					{#if testResult}
 						<span class="text-[12px] {testResult.ok ? 'text-success' : 'text-danger'}">
@@ -228,6 +241,9 @@
 								? m.settings_assistant_connected_in_ms({ value: testResult.latency_ms ?? 0 })
 								: (testResult.error ?? m.settings_assistant_connection_failed())}
 						</span>
+					{/if}
+					{#if testError}
+						<span class="text-[12px] text-danger" role="alert">{testError}</span>
 					{/if}
 				</div>
 			</div>

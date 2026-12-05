@@ -1,6 +1,6 @@
 // Field errors of the maintenance form (#500), in the form's units: the API
 // sends limits in seconds, bytes and ratios.
-import { m } from '$lib/paraglide/messages';
+import { m } from '#lib/paraglide/messages.js';
 
 const MB = 1024 * 1024;
 

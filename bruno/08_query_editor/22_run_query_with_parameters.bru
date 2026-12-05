@@ -1,0 +1,41 @@
+meta {
+  name: Run Query With Parameters
+  type: http
+  seq: 22
+}
+
+post {
+  url: {{base_url}}/workspaces/{{workspace_id}}/executions
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "workspace_id": "{{workspace_id}}",
+    "sql": "SELECT :region AS region, :day AS day, :n AS n",
+    "parameters": [
+      { "name": "region", "type": "text", "value": "it's; DROP TABLE t; --" },
+      { "name": "day", "type": "date", "value": "2026-01-31" },
+      { "name": "n", "type": "number", "value": null }
+    ]
+  }
+}
+
+script:pre-request {
+  const catalog = bru.getVar("explorer_catalog_id");
+  const binding = bru.getVar("binding_id");
+  if (catalog || binding) {
+    const body = req.getBody();
+    body.target = catalog ? { catalog_id: catalog } : { binding_id: binding };
+    req.setBody(body);
+  }
+}
+
+assert {
+  res.status: eq 202
+}

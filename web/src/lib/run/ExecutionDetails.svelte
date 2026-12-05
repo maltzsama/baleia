@@ -1,14 +1,16 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import type { components } from '$lib/api/schema';
-	import { formatBytes } from '$lib/util/size';
-	import { formatDuration } from '$lib/util/time';
-	import Badge from '$lib/ui/Badge.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
-	import { hasQueryProfile } from '$lib/ui/patterns/kindIcon';
+	import { m } from '#lib/paraglide/messages.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import type { components } from '#lib/api/schema.js';
+	import { formatBytes } from '#lib/util/size.js';
+	import { formatDuration } from '#lib/util/time.js';
+	import { plural } from '#lib/i18n/plural.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import StatusBadge from '#lib/ui/patterns/StatusBadge.svelte';
+	import StatementPlan from './StatementPlan.svelte';
+	import { hasQueryProfile } from '#lib/ui/patterns/kindIcon.js';
 
 	type Details = components['schemas']['ExecutionDetails'];
 
@@ -122,9 +124,9 @@
 				<li class="flex items-center gap-2 border-t border-border pt-1.5 text-[11px] font-semibold">
 					<span class="w-28 shrink-0">{m.execution_details_total()}</span>
 					<span class="flex-1"></span>
-					<span class="w-16 shrink-0 text-right font-mono"
-						>{duration(details.timeline.total_ms ?? details.duration_ms)}</span
-					>
+					<span class="w-16 shrink-0 text-right font-mono">
+						{duration(details.timeline.total_ms ?? details.duration_ms)}
+					</span>
 				</li>
 			</ul>
 		</section>
@@ -148,6 +150,15 @@
 							{/if}
 							{#if statement.rows_returned != null}
 								<span class="font-mono">{statement.rows_returned.toLocaleString()}</span>
+							{/if}
+							{#if statement.update_count != null}
+								<span class="font-mono">
+									{plural(
+										statement.update_count,
+										m.run_runpanel_rows_affected_one,
+										m.run_runpanel_rows_affected_other
+									)}
+								</span>
 							{/if}
 							{#if statement.result_bytes != null}
 								<span class="font-mono">{bytes(statement.result_bytes)}</span>
@@ -207,6 +218,9 @@
 							<p class="mt-1 text-[11px] text-text-muted">
 								{m.execution_details_no_profile()}
 							</p>
+						{/if}
+						{#if !direct && statement.engine_query_id}
+							<StatementPlan {workspaceId} {executionId} position={statement.position} />
 						{/if}
 					</article>
 				{/each}

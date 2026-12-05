@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
 	import MapPinOffIcon from '@lucide/svelte/icons/map-pin-off';
 	import type { Snippet } from 'svelte';
-	import { canGoBack } from '$lib/navigation/history';
+	import { canGoBack } from '#lib/navigation/history.js';
 	import Button from '../Button.svelte';
 
 	// Shared not-found surface (#1062): route-level errors mount it through
@@ -27,7 +27,7 @@
 		// otherwise go to the Workbench instead of leaving the button inert
 		// (#1082).
 		if (typeof window !== 'undefined' && canGoBack()) window.history.back();
-		else void goto(resolve('/sql'));
+		else void goto(resolve('sql'));
 	}
 </script>
 
@@ -48,7 +48,7 @@
 			{@render actions()}
 		{:else}
 			<a
-				href={resolve('/sql')}
+				href={resolve('sql')}
 				class="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-transparent bg-primary-solid px-4 text-[13px] font-semibold text-white transition-colors duration-150 hover:bg-primary-solid-hover"
 			>
 				{m.not_found_go_to_workbench()}

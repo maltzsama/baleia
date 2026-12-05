@@ -1,0 +1,26 @@
+meta {
+  name: Preview Assistant Context Of An Unknown Item
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{base_url}}/assistant/context/preview
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "workspace_id": "{{workspace_id}}",
+    "items": [{ "kind": "query", "id": "00000000-0000-0000-0000-000000000000" }]
+  }
+}
+
+assert {
+  res.status: eq 404
+}

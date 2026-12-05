@@ -1,10 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
-import { authStore } from '$lib/stores/auth.svelte';
+import { authStore } from '#lib/stores/auth.svelte.js';
 import { http, server } from '../../../test/server';
 import { makeEngine, makeMe, makeProvider } from '../../../test/factories';
 import EnginesPage from './+page.svelte';
-import type { EngineCapabilities } from '$lib/engines/client';
+import type { EngineCapabilities } from '#lib/engines/client.js';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 

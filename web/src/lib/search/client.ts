@@ -2,9 +2,9 @@
 // one ranked list over tables, columns, docs, saved queries, metrics, models
 // and folders; the API merges what each surface finds and says how many of
 // each kind matched.
-import { apiErrorMessage, client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
-import { m } from '$lib/paraglide/messages';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
+import { m } from '#lib/paraglide/messages.js';
 
 export type WorkspaceSearchItem = components['schemas']['WorkspaceSearchItem'];
 export type WorkspaceSearchKind = components['schemas']['WorkspaceSearchKind'];
@@ -18,7 +18,9 @@ export type SearchGlossaryInsights = components['schemas']['SearchGlossaryInsigh
 export class SearchRequestError extends Error {
 	constructor(
 		message: string,
-		readonly status?: number
+		readonly status?: number,
+		/** The server's stable error code, such as `version_conflict`. */
+		readonly code?: string
 	) {
 		super(message);
 		this.name = 'SearchRequestError';
@@ -26,7 +28,8 @@ export class SearchRequestError extends Error {
 }
 
 function fail(error: unknown, status: number | undefined, fallback: string): never {
-	throw new SearchRequestError(apiErrorMessage(error, fallback), status);
+	const code = (error as { code?: string } | undefined)?.code;
+	throw new SearchRequestError(apiErrorMessage(error, fallback), status, code);
 }
 
 /**
@@ -97,6 +100,32 @@ export function addGlossaryEntry(
 		})
 		.then(({ data, error, response }) => {
 			if (error || !data) fail(error, response?.status, m.search_glossary_add_failed());
+			return data;
+		});
+}
+
+/**
+ * Replaces the term and synonyms of an entry. `expectedUpdatedAt` is the
+ * `updated_at` the editor read: when the entry changed since, nothing is
+ * written and the error has the code `version_conflict`; a term another entry
+ * has is a 409 with the code `conflict`.
+ */
+export function updateGlossaryEntry(
+	workspaceId: string,
+	entryId: string,
+	body: { term: string; synonyms: string[]; expectedUpdatedAt: string }
+): Promise<SearchGlossaryEntry> {
+	return client
+		.PUT('/workspaces/{id}/search/glossary/{entry_id}', {
+			params: { path: { id: workspaceId, entry_id: entryId } },
+			body: {
+				term: body.term,
+				synonyms: body.synonyms,
+				expected_updated_at: body.expectedUpdatedAt
+			}
+		})
+		.then(({ data, error, response }) => {
+			if (error || !data) fail(error, response?.status, m.search_glossary_update_failed());
 			return data;
 		});
 }

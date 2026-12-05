@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { getLocale, localStorageKey } from '$lib/paraglide/runtime';
+import { getLocale, localStorageKey } from '#lib/paraglide/runtime.js';
 import { initLocale, localeStore, setAppLocale } from './locale.svelte';
 
 afterEach(() => {

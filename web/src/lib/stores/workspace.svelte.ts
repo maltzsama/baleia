@@ -1,7 +1,7 @@
 import { page } from '$app/state';
-import { client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
-import { authStore } from '$lib/stores/auth.svelte';
+import { client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
+import { authStore } from '#lib/stores/auth.svelte.js';
 
 export type Workspace = components['schemas']['Workspace'];
 
