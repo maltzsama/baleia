@@ -336,7 +336,6 @@
 							/>
 						</div>
 						<div class="mt-2 flex justify-end gap-2">
-							<CopyButton value={sql} label="SQL" />
 							<Button size="sm" onclick={openInEditor}>{m.metrics_detail_open_in_editor()}</Button>
 						</div>
 					{/if}

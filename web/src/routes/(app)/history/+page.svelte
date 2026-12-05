@@ -987,7 +987,7 @@
 
 			<CodeBlock code={selected.sql} language="sql" maxHeight="240px" />
 
-			<div class="flex flex-wrap gap-2">
+			<div class="flex flex-wrap items-center gap-2">
 				<Button variant="secondary" size="sm" onclick={() => openInEditor(false)}>
 					{m.history_open_in_editor()}
 				</Button>
@@ -999,13 +999,18 @@
 				>
 					{m.history_re_run()}
 				</Button>
-				<CopyButton value={selected.sql} label={m.common_sql()} />
 				<CopyButton
 					value={executionLink(page.url.origin, workspaceId, selected.id)}
-					label={m.history_execution_link()}
+					text={m.copybutton_copy({ label: m.history_execution_link() })}
+					size="sm"
 				/>
 				{#if selected.status === 'running'}
-					<Button variant="danger" size="sm" onclick={() => selected && askCancel(selected)}>
+					<Button
+						variant="danger"
+						size="sm"
+						class="ml-auto"
+						onclick={() => selected && askCancel(selected)}
+					>
 						{m.history_cancel_execution()}
 					</Button>
 				{/if}

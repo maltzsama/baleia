@@ -187,6 +187,7 @@
 	"assistant_panel_conversation": "Conversation",
 	"components_resultgrid_copy_cell": "Copy cell",
 	"components_resultgrid_copy_column": "Copy column",
+	"common_copy_link": "Copy link",
 	"components_resultgrid_copy_row": "Copy row",
 	"settings_api_keys_copy_this_api_key_now": "Copy this API key now",
 	"settings_agents_copy_this_token_now": "Copy this token now",

@@ -501,7 +501,7 @@
 				<p class="mt-1 text-[13px] text-text-muted">{m.explore_subtitle()}</p>
 			</div>
 			<div class="flex flex-wrap gap-2">
-				<CopyButton value={shareUrl} label={m.explore_share_link()} />
+				<CopyButton value={shareUrl} text={m.common_copy_link()} size="md" />
 				<Button onclick={openInEditor} disabled={!compiled}>{m.explore_open_in_editor()}</Button>
 				<Button onclick={() => (saveOpen = true)} disabled={!compiled}>
 					{m.explore_save_as_query()}
@@ -720,7 +720,6 @@
 					{:else if compiled}
 						<div class="mb-2 flex items-center gap-2 text-[11px]">
 							<Badge tone="info">{compiled.dialect}</Badge>
-							<CopyButton value={compiled.sql} label="SQL" />
 						</div>
 						<CodeBlock
 							code={compiled.sql}
