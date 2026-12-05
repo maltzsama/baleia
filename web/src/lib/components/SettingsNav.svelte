@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { resolve } from '$app/paths';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import { settingsGroups, visibleSections, type SettingsSection } from '$lib/settings/sections';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import { settingsGroups, visibleSections, type SettingsSection } from '#lib/settings/sections.js';
 
 	let {
 		current = '',
@@ -38,7 +38,7 @@
 			{#each group.sections as section (section.href)}
 				<li>
 					<a
-						href={resolve(section.href as '/settings/audit')}
+						href={resolve(section.href as 'settings/audit')}
 						aria-current={isActive(section.href) ? 'page' : undefined}
 						class="block rounded-md px-2 py-1.5 text-[13px] no-underline transition-colors
 							{isActive(section.href)

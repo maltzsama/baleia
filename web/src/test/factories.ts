@@ -1,6 +1,6 @@
 // Typed fixtures for page tests (#106). Every factory returns a complete object
 // with sensible defaults; pass overrides for the case under test.
-import type { components } from '$lib/api/schema';
+import type { components } from '#lib/api/schema.js';
 
 type Workspace = components['schemas']['Workspace'];
 type ApiKey = components['schemas']['ApiKey'];

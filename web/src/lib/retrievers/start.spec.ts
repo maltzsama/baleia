@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const nav = vi.hoisted(() => ({ goto: vi.fn() }));
 vi.mock('$app/navigation', () => ({ goto: nav.goto, beforeNavigate: vi.fn() }));
 
-import { authStore } from '$lib/stores/auth.svelte';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { authStore } from '#lib/stores/auth.svelte.js';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { http, server } from '../../test/server';
 import { makeMe, makeSavedQuery, makeWorkspace } from '../../test/factories';
 import { retrieverDraft } from './draft.svelte';

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { http, server } from '../../test/server';
-import { preferences } from '$lib/stores/preferences.svelte';
+import { preferences } from '#lib/stores/preferences.svelte.js';
 import LoginPage from './+page.svelte';
 
 describe('login page', () => {

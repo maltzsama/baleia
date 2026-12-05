@@ -4,15 +4,15 @@
 	// out (rows beyond the first page, sampled points, extra series) is said
 	// above the chart. The drawing is plain SVG: nothing is fetched or bundled
 	// until someone opens the Chart view.
-	import { m } from '$lib/paraglide/messages';
-	import { plural } from '$lib/i18n/plural';
-	import type { ResultsStore } from '$lib/results/store.svelte';
-	import { UNLOADED } from '$lib/results/format';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Button from '$lib/ui/Button.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { plural } from '#lib/i18n/plural.js';
+	import type { ResultsStore } from '#lib/results/store.svelte.js';
+	import { UNLOADED } from '#lib/results/format.js';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Button from '#lib/ui/Button.svelte';
 	import {
 		AGGREGATES,
 		axisFor,
@@ -410,18 +410,18 @@
 					role="img"
 					aria-labelledby="{ids}-title {ids}-desc"
 				>
-					<title id="{ids}-title"
-						>{m.chart_title({ y: columns[config.y].name, x: columns[config.x].name })}</title
-					>
-					<desc id="{ids}-desc"
-						>{m.chart_desc({
+					<title id="{ids}-title">
+						{m.chart_title({ y: columns[config.y].name, x: columns[config.x].name })}
+					</title>
+					<desc id="{ids}-desc">
+						{m.chart_desc({
 							type: typeLabels[config.type](),
 							y: columns[config.y].name,
 							x: columns[config.x].name,
 							marks: data.marks.length,
 							rows: data.notes.rowsRead
-						})}</desc
-					>
+						})}
+					</desc>
 					<defs>
 						{#each data.series.keys() as index (index)}
 							<pattern
@@ -467,8 +467,10 @@
 							dominant-baseline="middle"
 							font-size="10"
 							fill="currentColor"
-							fill-opacity="0.7">{tick.label}</text
+							fill-opacity="0.7"
 						>
+							{tick.label}
+						</text>
 					{/each}
 					<line
 						x1={pad.left}
@@ -495,8 +497,9 @@
 							fill="currentColor"
 							fill-opacity="0.7"
 							transform={view.rotate ? `rotate(-40 ${tick.at} ${pad.top + plotH + 14})` : undefined}
-							>{truncate(tick.label, view.rotate ? 16 : 12)}</text
 						>
+							{truncate(tick.label, view.rotate ? 16 : 12)}
+						</text>
 					{/each}
 					<text
 						x={pad.left + plotW / 2}
@@ -504,8 +507,10 @@
 						text-anchor="middle"
 						font-size="11"
 						font-weight="600"
-						fill="currentColor">{columns[config.x].name}</text
+						fill="currentColor"
 					>
+						{columns[config.x].name}
+					</text>
 					<text
 						x="12"
 						y={pad.top + plotH / 2}
@@ -513,8 +518,10 @@
 						font-size="11"
 						font-weight="600"
 						fill="currentColor"
-						transform="rotate(-90 12 {pad.top + plotH / 2})">{columns[config.y].name}</text
+						transform="rotate(-90 12 {pad.top + plotH / 2})"
 					>
+						{columns[config.y].name}
+					</text>
 
 					<!-- marks -->
 					{#if config.type === 'bar'}

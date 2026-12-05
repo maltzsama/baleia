@@ -8,12 +8,12 @@
 	import CircleXIcon from '@lucide/svelte/icons/circle-x';
 	import ClockIcon from '@lucide/svelte/icons/clock';
 	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
-	import { m } from '$lib/paraglide/messages';
-	import { formatKeys } from '$lib/util/keys';
-	import { hashText } from '$lib/util/hash';
+	import { m } from '#lib/paraglide/messages.js';
+	import { formatKeys } from '#lib/util/keys.js';
+	import { hashText } from '#lib/util/hash.js';
 	import { goto } from '$app/navigation';
 	import { onMount, untrack } from 'svelte';
-	import { browser } from '$app/environment';
+	import { browser } from '$app/env';
 	import { basicSetup } from 'codemirror';
 	import { EditorView, keymap } from '@codemirror/view';
 	import { EditorState, Compartment, Prec } from '@codemirror/state';
@@ -21,43 +21,43 @@
 	import { sql as sqlLanguage } from '@maltzsama/lang-sql';
 	import { autocompletion, closeCompletion, snippet } from '@codemirror/autocomplete';
 
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import { fieldErrorMessage, type ApiErrorBody } from '$lib/api/errors';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import { fieldErrorMessage, type ApiErrorBody } from '#lib/api/errors.js';
 	import {
 		editor,
 		type EditorGenerate,
 		type EditorTab,
 		type RunStatus
-	} from '$lib/stores/editor.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import { savedQueries, type SavedQuery } from '$lib/stores/savedQueries.svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { catalogAccessStore } from '$lib/stores/catalogAccess.svelte';
-	import { registerProvider, unregisterProvider } from '$lib/palette/registry';
-	import { modelPaletteProvider } from '$lib/semantic/palette';
-	import { exploreLinkOf } from '$lib/semantic/explore';
-	import { MAX_DRAFT_SQL } from '$lib/workbench/drafts';
-	import type { Conflict } from '$lib/workbench/conflict';
-	import CommandPalette from '$lib/workbench/CommandPalette.svelte';
-	import SaveConflictDialog from '$lib/workbench/SaveConflictDialog.svelte';
-	import SaveViewDialog from '$lib/workbench/SaveViewDialog.svelte';
-	import { assistantUi, type ContextOffer } from '$lib/assistant/ui.svelte';
-	import { mayCreateRetriever, startRetriever } from '$lib/retrievers/start';
-	import SaveQueryDialog from '$lib/workbench/SaveQueryDialog.svelte';
-	import SplitHandle from '$lib/workbench/SplitHandle.svelte';
-	import ParametersPanel from '$lib/workbench/ParametersPanel.svelte';
+	} from '#lib/stores/editor.svelte.js';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import { savedQueries, type SavedQuery } from '#lib/stores/savedQueries.svelte.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { catalogAccessStore } from '#lib/stores/catalogAccess.svelte.js';
+	import { registerProvider, unregisterProvider } from '#lib/palette/registry.js';
+	import { modelPaletteProvider } from '#lib/semantic/palette.js';
+	import { exploreLinkOf } from '#lib/semantic/explore.js';
+	import { MAX_DRAFT_SQL } from '#lib/workbench/drafts.js';
+	import type { Conflict } from '#lib/workbench/conflict.js';
+	import CommandPalette from '#lib/workbench/CommandPalette.svelte';
+	import SaveConflictDialog from '#lib/workbench/SaveConflictDialog.svelte';
+	import SaveViewDialog from '#lib/workbench/SaveViewDialog.svelte';
+	import { assistantUi, type ContextOffer } from '#lib/assistant/ui.svelte.js';
+	import { mayCreateRetriever, startRetriever } from '#lib/retrievers/start.js';
+	import SaveQueryDialog from '#lib/workbench/SaveQueryDialog.svelte';
+	import SplitHandle from '#lib/workbench/SplitHandle.svelte';
+	import ParametersPanel from '#lib/workbench/ParametersPanel.svelte';
 	import {
 		findParameterNames,
 		newState,
 		parameterOfField,
 		valuesFor
-	} from '$lib/workbench/queryParams';
-	import MenuButton from '$lib/ui/MenuButton.svelte';
-	import { SPLIT_DEFAULT, loadSplit } from '$lib/workbench/split';
-	import { DEFAULT_THEME, loadTheme, resolveTheme } from '$lib/workbench/theme';
-	import { editorSettings } from '$lib/workbench/editorPrefs';
-	import { preferences } from '$lib/stores/preferences.svelte';
+	} from '#lib/workbench/queryParams.js';
+	import MenuButton from '#lib/ui/MenuButton.svelte';
+	import { SPLIT_DEFAULT, loadSplit } from '#lib/workbench/split.js';
+	import { DEFAULT_THEME, loadTheme, resolveTheme } from '#lib/workbench/theme.js';
+	import { editorSettings } from '#lib/workbench/editorPrefs.js';
+	import { preferences } from '#lib/stores/preferences.svelte.js';
 	import {
 		codemirrorDialect,
 		loadDialect,
@@ -66,51 +66,51 @@
 		type Dialect,
 		type Engine,
 		type WorkspaceTarget
-	} from '$lib/engines/client';
-	import { loadNamespaces, loadTable } from '$lib/metadata/client';
-	import { searchPaletteProvider } from '$lib/search/palette';
-	import { sqlCompletionSources, type CompletionScope } from '$lib/workbench/sqlCompletion';
-	import { generateDml, stripSnippet } from '$lib/workbench/sqlTemplates';
-	import { signatureHelp } from '$lib/workbench/signatureHelp';
-	import { hoverDetails } from '$lib/workbench/hoverInfo';
-	import type { TableRef } from '$lib/metadata/client';
-	import { statementSpanAt } from '$lib/workbench/sqlContext';
-	import { TABLE_DRAG_TYPE } from '$lib/workbench/tableDrag';
+	} from '#lib/engines/client.js';
+	import { loadNamespaces, loadTable } from '#lib/metadata/client.js';
+	import { searchPaletteProvider } from '#lib/search/palette.js';
+	import { sqlCompletionSources, type CompletionScope } from '#lib/workbench/sqlCompletion.js';
+	import { generateDml, stripSnippet } from '#lib/workbench/sqlTemplates.js';
+	import { signatureHelp } from '#lib/workbench/signatureHelp.js';
+	import { hoverDetails } from '#lib/workbench/hoverInfo.js';
+	import type { TableRef } from '#lib/metadata/client.js';
+	import { statementSpanAt } from '#lib/workbench/sqlContext.js';
+	import { TABLE_DRAG_TYPE } from '#lib/workbench/tableDrag.js';
 	import {
 		DEFAULT_TARGET_DIALECT,
 		formatSQL as formatSql,
 		defaultTargetDialect,
 		SqlToolLoadError,
 		statementSpans
-	} from '$lib/workbench/sqlingo';
-	import { completionConfig, completionTheme } from '$lib/workbench/completionTheme';
-	import ConvertSqlDialog from '$lib/workbench/ConvertSqlDialog.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import Drawer from '$lib/ui/Drawer.svelte';
-	import ExecutionDetails from '$lib/run/ExecutionDetails.svelte';
-	import FavoriteButton from '$lib/favorites/FavoriteButton.svelte';
+	} from '#lib/workbench/sqlingo.js';
+	import { completionConfig, completionTheme } from '#lib/workbench/completionTheme.js';
+	import ConvertSqlDialog from '#lib/workbench/ConvertSqlDialog.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import Drawer from '#lib/ui/Drawer.svelte';
+	import ExecutionDetails from '#lib/run/ExecutionDetails.svelte';
+	import FavoriteButton from '#lib/favorites/FavoriteButton.svelte';
 	import ResultsPanel from './ResultsPanel.svelte';
-	import RunPanel from '$lib/run/RunPanel.svelte';
-	import { executionLink } from '$lib/history/link';
+	import RunPanel from '#lib/run/RunPanel.svelte';
+	import { executionLink } from '#lib/history/link.js';
 	import {
 		applyEvent,
 		engineMessage,
 		initialRunState,
 		orderedStatements,
 		type RunState
-	} from '$lib/run/reducer';
-	import { errorMarkExtension, setErrorMark, type ErrorMark } from '$lib/workbench/errorMark';
-	import { locateError } from '$lib/workbench/errorPosition';
+	} from '#lib/run/reducer.js';
+	import { errorMarkExtension, setErrorMark, type ErrorMark } from '#lib/workbench/errorMark.js';
+	import { locateError } from '#lib/workbench/errorPosition.js';
 	import {
 		terminalStatus,
 		subscribeExecution,
 		type ExecutionEvent,
 		type ExecutionStream
-	} from '$lib/results/stream';
+	} from '#lib/results/stream.js';
 
 	let editorView: EditorView;
 	// Set on unmount: a pending metadata load must not write to the detached view.
@@ -1939,9 +1939,9 @@
 						{:else if tab.runStatus === 'cancelled'}
 							<BanIcon class="h-3 w-3 shrink-0" aria-hidden="true" />
 						{/if}
-						<span class="block max-w-[120px] overflow-hidden text-ellipsis whitespace-nowrap"
-							>{tab.name}</span
-						>
+						<span class="block max-w-[120px] overflow-hidden text-ellipsis whitespace-nowrap">
+							{tab.name}
+						</span>
 						{#if tab.dirty}
 							<span aria-hidden="true" class="shrink-0 text-[10px] leading-none">●</span>
 						{/if}
@@ -1952,8 +1952,10 @@
 							aria-label={m.components_queryeditor_close_tab()}
 							tabindex={i === activeIdx ? 0 : -1}
 							class="mr-1.5 rounded-[3px] px-1 py-px text-sm text-text-muted hover:bg-border hover:text-text-main"
-							onclick={() => closeTab(i)}><XIcon class="h-3 w-3" /></button
+							onclick={() => closeTab(i)}
 						>
+							<XIcon class="h-3 w-3" />
+						</button>
 					{/if}
 				</div>
 			{/each}
@@ -1961,8 +1963,10 @@
 		<button
 			class="flex items-center justify-center w-8 text-lg text-text-muted cursor-pointer shrink-0 bg-none border-none hover:text-primary"
 			aria-label={m.components_queryeditor_new_tab()}
-			onclick={newTab}><PlusIcon class="h-4 w-4" /></button
+			onclick={newTab}
 		>
+			<PlusIcon class="h-4 w-4" />
+		</button>
 	</div>
 
 	<div class="flex items-center py-1.5 px-3 gap-1.5 border-b border-border bg-bg-toolbar shrink-0">
@@ -1983,8 +1987,9 @@
 			<button
 				onclick={cancelExecution}
 				class="flex items-center gap-[5px] py-1 px-2 text-xs font-medium rounded-[5px] cursor-pointer text-red-600 border border-transparent bg-transparent hover:bg-border whitespace-nowrap"
-				>{m.common_cancel()}</button
 			>
+				{m.common_cancel()}
+			</button>
 		{/if}
 		<button
 			onclick={explainQuery}
@@ -2001,8 +2006,9 @@
 		<button
 			onclick={formatSQL}
 			class="flex items-center gap-[5px] py-1 px-2 text-xs font-medium rounded-[5px] cursor-pointer text-text-muted border border-border bg-transparent hover:border-border-hover hover:bg-border hover:text-text-main whitespace-nowrap"
-			>{m.components_queryeditor_format()}</button
 		>
+			{m.components_queryeditor_format()}
+		</button>
 		<MenuButton
 			label={m.components_queryeditor_transform()}
 			title={m.components_queryeditor_transform_hint()}
@@ -2048,22 +2054,25 @@
 			disabled={!viewDialectName || !activeTab.bindingId}
 			title={m.saveview_action_hint()}
 			class="flex items-center gap-[5px] py-1 px-2 text-xs font-medium rounded-[5px] cursor-pointer text-text-muted border border-border bg-transparent hover:border-border-hover hover:bg-border hover:text-text-main whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
-			>{m.saveview_action()}</button
 		>
+			{m.saveview_action()}
+		</button>
 		{#if mayCreateRetriever()}
 			<button
 				onclick={() => void createRetriever()}
 				title={m.retrievers_create_hint()}
 				class="flex items-center gap-[5px] py-1 px-2 text-xs font-medium rounded-[5px] cursor-pointer text-text-muted border border-border bg-transparent hover:border-border-hover hover:bg-border hover:text-text-main whitespace-nowrap"
-				>{m.retrievers_create_from_query()}</button
 			>
+				{m.retrievers_create_from_query()}
+			</button>
 		{/if}
 		{#if exploreLink}
 			<button
 				onclick={openInExplore}
 				class="flex items-center gap-[5px] py-1 px-2 text-xs font-medium rounded-[5px] cursor-pointer text-primary border border-transparent bg-transparent hover:bg-border whitespace-nowrap"
-				>{m.explore_open_in_explore()}</button
 			>
+				{m.explore_open_in_explore()}
+			</button>
 		{/if}
 		<div class="flex-1"></div>
 
@@ -2124,8 +2133,9 @@
 					<span
 						class="text-[10px] text-text-muted"
 						title={m.components_queryeditor_this_engine_does_not_keep_a_session_schema()}
-						>{m.components_queryeditor_no_session_schema()}</span
 					>
+						{m.components_queryeditor_no_session_schema()}
+					</span>
 				{/if}
 			{/if}
 		</div>
@@ -2146,9 +2156,9 @@
 			class="flex items-center gap-2 border-b border-border bg-amber-50 px-3 py-1.5 text-[11px] text-amber-800 dark:bg-[#241a06] dark:text-amber-300"
 		>
 			<span>{m.components_queryeditor_view_only_you_can_run_this_query_or_save_a()}</span>
-			<button class="font-semibold underline" onclick={() => openSave('copy')}
-				>{m.components_queryeditor_save_a_copy()}</button
-			>
+			<button class="font-semibold underline" onclick={() => openSave('copy')}>
+				{m.components_queryeditor_save_a_copy()}
+			</button>
 		</div>
 	{/if}
 	{#if targetFallback}
@@ -2184,11 +2194,11 @@
 				: m.components_queryeditor_no_engine()}
 		</span>
 		<span>{selectedEngine?.version ?? m.components_queryeditor_version_unknown()}</span>
-		<span
-			>{m.components_queryeditor_ln()}
+		<span>
+			{m.components_queryeditor_ln()}
 			{cursorLine}{m.components_queryeditor_col()}
-			{cursorCol}</span
-		>
+			{cursorCol}
+		</span>
 		<!-- Once the run ended, its panel below says how (#393). -->
 		{#if !runEnded}<span>{activeTab.statusText}</span>{/if}
 		{#if activeTab.errorMsg}<span class="text-red-600">{activeTab.errorMsg}</span>{/if}
@@ -2284,8 +2294,9 @@
 		{#snippet footer()}
 			<div class="flex justify-end gap-2">
 				<Button onclick={() => (renameOpen = false)}>{m.common_cancel()}</Button>
-				<Button variant="primary" onclick={commitRename}>{m.components_queryeditor_rename()}</Button
-				>
+				<Button variant="primary" onclick={commitRename}>
+					{m.components_queryeditor_rename()}
+				</Button>
 			</div>
 		{/snippet}
 	</Modal>

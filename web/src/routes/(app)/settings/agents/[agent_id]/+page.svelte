@@ -1,28 +1,28 @@
 <script lang="ts">
-	import { agentStatusLabel, outcomeLabel } from '$lib/i18n/enumLabel';
-	import { m } from '$lib/paraglide/messages';
+	import { agentStatusLabel, outcomeLabel } from '#lib/i18n/enumLabel.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
-	import { createLatest } from '$lib/util/latest';
-	import { withParams } from '$lib/util/urlParams';
-	import type { components } from '$lib/api/schema';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import { noNames, resolveNames, type Names } from '$lib/audit/names';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import OneTimeSecret from '$lib/ui/patterns/OneTimeSecret.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
-	import NamedResource from '$lib/ui/patterns/NamedResource.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
+	import { createLatest } from '#lib/util/latest.js';
+	import { withParams } from '#lib/util/urlParams.js';
+	import type { components } from '#lib/api/schema.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import { noNames, resolveNames, type Names } from '#lib/audit/names.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import OneTimeSecret from '#lib/ui/patterns/OneTimeSecret.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import CopyButton from '#lib/ui/patterns/CopyButton.svelte';
+	import NamedResource from '#lib/ui/patterns/NamedResource.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
 
 	type Agent = components['schemas']['Agent'];
 	type AgentToken = components['schemas']['AgentToken'];
@@ -307,8 +307,7 @@
 		// A tab is a history entry, so Back returns to the previous one.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		void goto(withParams(page.url, { tab: next === 'overview' ? null : next }), {
-			keepFocus: true,
-			noScroll: true
+			reset: false
 		});
 	}
 
@@ -418,7 +417,7 @@
 			return;
 		}
 		toasts.success(m.settings_agents_detail_agent_deleted());
-		await goto(resolve('/settings/agents'));
+		await goto(resolve('settings/agents'));
 	}
 
 	function displayLimit(field: string): number | undefined {
@@ -452,8 +451,9 @@
 				<div>
 					<div class="flex items-center gap-2">
 						<h1 class="text-xl font-semibold tracking-[-0.3px]">{agent.name}</h1>
-						<Badge tone={isDisabled ? 'neutral' : 'success'}>{agentStatusLabel(agent.status)}</Badge
-						>
+						<Badge tone={isDisabled ? 'neutral' : 'success'}>
+							{agentStatusLabel(agent.status)}
+						</Badge>
 					</div>
 					{#if agent.description}
 						<p class="mt-1 text-[13px] text-text-muted">{agent.description}</p>
@@ -473,9 +473,9 @@
 						</Button>
 					{/if}
 					{#if agent.allowed_actions?.includes('delete')}
-						<Button size="sm" variant="danger" onclick={() => (deleteOpen = true)}
-							>{m.settings_agents_detail_delete()}</Button
-						>
+						<Button size="sm" variant="danger" onclick={() => (deleteOpen = true)}>
+							{m.settings_agents_detail_delete()}
+						</Button>
 					{/if}
 				</div>
 			</div>
@@ -526,16 +526,16 @@
 													{#if engine.status === 'ok'}
 														<Badge tone="success">{m.settings_agents_detail_ok()}</Badge>
 													{:else if engine.status === 'read_only_not_enforced'}
-														<Badge tone="warning"
-															>{m.settings_agents_detail_read_only_not_enforced()}</Badge
-														>
+														<Badge tone="warning">
+															{m.settings_agents_detail_read_only_not_enforced()}
+														</Badge>
 														<span class="text-text-muted">
 															{m.settings_agents_detail_agents_cannot_query_it_until_an()}
 														</span>
 													{:else}
-														<Badge tone="neutral"
-															>{m.settings_agents_detail_excluded_by_policy()}</Badge
-														>
+														<Badge tone="neutral">
+															{m.settings_agents_detail_excluded_by_policy()}
+														</Badge>
 													{/if}
 												</li>
 											{/each}
@@ -744,9 +744,9 @@
 						>
 							{m.settings_agents_detail_save_policy()}
 						</Button>
-						{#if policySaved}<span class="text-[12px] text-text-muted"
-								>{m.settings_agents_detail_saved()}</span
-							>{/if}
+						{#if policySaved}<span class="text-[12px] text-text-muted">
+								{m.settings_agents_detail_saved()}
+							</span>{/if}
 					</div>
 				</section>
 			{:else if tab === 'activity'}
@@ -783,9 +783,11 @@
 												<a
 													class="font-mono text-primary hover:underline"
 													href={resolve(
-														`/history?execution=${encodeURIComponent(event.resource_id)}`
-													)}>{event.resource_id}</a
+														`history?execution=${encodeURIComponent(event.resource_id)}`
+													)}
 												>
+													{event.resource_id}
+												</a>
 											{:else if event.resource_type in NAMED_KINDS}
 												<NamedResource
 													id={event.resource_id}
@@ -842,9 +844,9 @@
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
 			<Button onclick={() => (tokenOpen = false)}>{m.common_cancel()}</Button>
-			<Button variant="primary" loading={tokenBusy} onclick={createToken}
-				>{m.settings_agents_create_token()}</Button
-			>
+			<Button variant="primary" loading={tokenBusy} onclick={createToken}>
+				{m.settings_agents_create_token()}
+			</Button>
 		</div>
 	{/snippet}
 </Modal>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import ConvertSqlDialog from './ConvertSqlDialog.svelte';
-import { kindForDialect } from '$lib/ui/patterns/kindIcon';
+import { kindForDialect } from '#lib/ui/patterns/kindIcon.js';
 
 describe('kindForDialect', () => {
 	it('uses the dialect name, except T-SQL which is SQL Server', () => {

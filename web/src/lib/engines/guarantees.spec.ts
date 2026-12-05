@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { makeEngine } from '../../test/factories';
 import { describeGuarantees } from './guarantees';
-import type { EngineCapabilities } from '$lib/engines/client';
+import type { EngineCapabilities } from '#lib/engines/client.js';
 
 function caps(overrides: Partial<EngineCapabilities> = {}): EngineCapabilities {
 	return {

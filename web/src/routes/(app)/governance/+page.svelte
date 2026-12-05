@@ -6,15 +6,15 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { can, canGlobal } from '$lib/authz/can';
-	import type { CatalogSummary } from '$lib/catalogs/admin';
-	import AttributeFreshness from '$lib/governance/AttributeFreshness.svelte';
-	import EngineStates from '$lib/governance/EngineStates.svelte';
-	import GuaranteeNotice from '$lib/governance/GuaranteeNotice.svelte';
-	import ChangesReview from '$lib/governance/ChangesReview.svelte';
-	import PolicyEditor from '$lib/governance/PolicyEditor.svelte';
-	import WritesSummary from '$lib/governance/WritesSummary.svelte';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { can, canGlobal } from '#lib/authz/can.js';
+	import type { CatalogSummary } from '#lib/catalogs/admin.js';
+	import AttributeFreshness from '#lib/governance/AttributeFreshness.svelte';
+	import EngineStates from '#lib/governance/EngineStates.svelte';
+	import GuaranteeNotice from '#lib/governance/GuaranteeNotice.svelte';
+	import ChangesReview from '#lib/governance/ChangesReview.svelte';
+	import PolicyEditor from '#lib/governance/PolicyEditor.svelte';
+	import WritesSummary from '#lib/governance/WritesSummary.svelte';
 	import {
 		DataPolicyError,
 		deletePolicy,
@@ -31,26 +31,26 @@
 		type DataPolicyDefinerView,
 		type DataPolicyProblem,
 		type DataPolicyStatus
-	} from '$lib/governance/api';
+	} from '#lib/governance/api.js';
 	import {
 		emptyDirectory,
 		loadDirectory,
 		subjectSummary,
 		type Directory
-	} from '$lib/governance/directory';
-	import { invalidReasonLabel, problemLabel } from '$lib/governance/labels';
-	import { combineWrites, groupByTable, subjectKey } from '$lib/governance/policies';
-	import { m } from '$lib/paraglide/messages';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import CodeBlock from '$lib/ui/patterns/CodeBlock.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
+	} from '#lib/governance/directory.js';
+	import { invalidReasonLabel, problemLabel } from '#lib/governance/labels.js';
+	import { combineWrites, groupByTable, subjectKey } from '#lib/governance/policies.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
 
 	// Catalogs whose policies the caller manages: their connection's owner or
 	// a global admin (FD9, `manage_data_policies` on the catalog).
@@ -195,13 +195,12 @@
 	}
 
 	function selectCatalog() {
-		const params = new SvelteURLSearchParams(page.url.searchParams);
+		const params = new SvelteURLSearchParams(page.url.search);
 		params.set('catalog', catalogId);
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		void goto(`${page.url.pathname}?${params}`, {
-			replaceState: true,
-			keepFocus: true,
-			noScroll: true
+			replace: true,
+			reset: false
 		});
 		void loadCatalog();
 	}
@@ -552,9 +551,9 @@
 													{#if view.trusted}
 														<Badge tone="danger">{m.governance_view_trusted()}</Badge>
 													{:else}
-														<span class="text-text-muted"
-															>{m.governance_view_applies_owner({ owner: view.owner })}</span
-														>
+														<span class="text-text-muted">
+															{m.governance_view_applies_owner({ owner: view.owner })}
+														</span>
 													{/if}
 													{#if view.unreadable}
 														<Badge tone="warning">{m.governance_view_unreadable()}</Badge>

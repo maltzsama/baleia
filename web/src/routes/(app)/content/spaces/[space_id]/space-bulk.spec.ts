@@ -3,8 +3,8 @@ import { HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from '$app/state';
 import { goto } from '$app/navigation';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
-import { savedQueries } from '$lib/stores/savedQueries.svelte';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+import { savedQueries } from '#lib/stores/savedQueries.svelte.js';
 import { http, server } from '../../../../../test/server';
 import {
 	makeFolder,
@@ -150,14 +150,14 @@ afterEach(cleanup);
 beforeEach(async () => {
 	// The store outlives a test: start from nothing, as a first visit does.
 	await savedQueries.reload('');
-	page.url.pathname = `/content/spaces/${SPACE}`;
-	page.url.search = '';
+	(page.url as URL).pathname = `/content/spaces/${SPACE}`;
+	(page.url as URL).search = '';
 	workspaceStore.select(makeWorkspace({ id: WS }));
 	nav.mockReset();
 	nav.mockImplementation(async (url) => {
 		const next = new URL(String(url), 'http://localhost');
-		page.url.pathname = next.pathname as typeof page.url.pathname;
-		page.url.search = next.search;
+		(page.url as URL).pathname = next.pathname as typeof page.url.pathname;
+		(page.url as URL).search = next.search;
 	});
 });
 
@@ -239,7 +239,7 @@ describe('space list: selection', () => {
 		expect(screen.queryByText('1 query selected')).toBeNull();
 		await fireEvent.input(screen.getByLabelText('Search this space'), { target: { value: '' } });
 		await fireEvent.click(screen.getByRole('checkbox', { name: 'Select Beta' }));
-		page.url.search = `?folder=${F1}`;
+		(page.url as URL).search = `?folder=${F1}`;
 		await waitFor(() => expect(screen.queryByText('1 query selected')).toBeNull());
 	});
 
@@ -377,7 +377,7 @@ describe('selection across views', () => {
 
 	it('keeps the controls in a folder with nothing in it, and says one query in the singular', async () => {
 		serve();
-		page.url.search = `?folder=${OTHER_FOLDER}`;
+		(page.url as URL).search = `?folder=${OTHER_FOLDER}`;
 		await show().catch(() => undefined);
 		await fireEvent.change(await screen.findByLabelText('Show'), { target: { value: 'space' } });
 		expect(await screen.findByText('Alpha')).toBeTruthy();

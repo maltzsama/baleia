@@ -18,8 +18,8 @@ import { goto } from '$app/navigation';
 import { http, server } from '../../../test/server';
 import { makeMe, makeWorkspace } from '../../../test/factories';
 import { setTestUrl, testPage } from '../../../test/nav.svelte';
-import { authStore } from '$lib/stores/auth.svelte';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { authStore } from '#lib/stores/auth.svelte.js';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import MonitoringPage from './+page.svelte';
 
 const WS = '00000000-0000-0000-0000-000000000001';
@@ -98,7 +98,7 @@ describe('monitoring view in the URL (#1265)', () => {
 		const [tabTarget, tabOptions] = vi.mocked(goto).mock.calls[0];
 		expect(String(tabTarget)).toContain('tab=queries');
 		expect(String(tabTarget)).toContain(`ws=${WS}`);
-		expect(tabOptions).toMatchObject({ replaceState: false });
+		expect(tabOptions).toMatchObject({ replace: false });
 
 		vi.mocked(goto).mockClear();
 		await fireEvent.input(await screen.findByLabelText('SQL contains'), {
@@ -110,7 +110,7 @@ describe('monitoring view in the URL (#1265)', () => {
 		await waitFor(() => expect(goto).toHaveBeenCalledTimes(1));
 		const [filterTarget, filterOptions] = vi.mocked(goto).mock.calls[0];
 		expect(String(filterTarget)).toContain('q=orders');
-		expect(filterOptions).toMatchObject({ replaceState: true });
+		expect(filterOptions).toMatchObject({ replace: true });
 	});
 
 	it('follows Back and Forward to another view', async () => {

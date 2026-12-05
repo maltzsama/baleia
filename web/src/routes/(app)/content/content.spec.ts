@@ -13,7 +13,7 @@ vi.mock('$app/navigation', async () => {
 	};
 });
 
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { http, server } from '../../../test/server';
 import { makeMe, makeSpace, makeWorkspace } from '../../../test/factories';
 import { renderPage } from '../../../test/render';

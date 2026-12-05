@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { apiErrorMessage } from '$lib/api/client';
-	import { m } from '$lib/paraglide/messages';
-	import { createLatest } from '$lib/util/latest';
-	import { formatBytes } from '$lib/util/size';
-	import { operationLabel } from '$lib/maintenance/labels';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	import { apiErrorMessage } from '#lib/api/client.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { createLatest } from '#lib/util/latest.js';
+	import { formatBytes } from '#lib/util/size.js';
+	import { operationLabel } from '#lib/maintenance/labels.js';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 	import { loadTableHealth, TableReadError, type TableHealth } from './client';
 
 	// The table's health snapshot (#1210), read with the catalog's access in
@@ -130,8 +130,10 @@
 		<div>
 			<a
 				class="text-[12px] text-primary hover:underline"
-				href={resolve(`/monitoring?${monitoringQuery}`)}>{m.tabledetail_health_open_monitoring()}</a
+				href={resolve(`monitoring?${monitoringQuery}`)}
 			>
+				{m.tabledetail_health_open_monitoring()}
+			</a>
 		</div>
 	{/if}
 </div>

@@ -1,6 +1,6 @@
 import { setupServer } from 'msw/node';
 import { createOpenApiHttp } from 'openapi-msw';
-import type { paths } from '$lib/api/schema';
+import type { paths } from '#lib/api/schema.js';
 
 // Typed handler factory: a mock whose response does not match the OpenAPI
 // schema fails `npm run check` (openapi-msw forces the response shape).

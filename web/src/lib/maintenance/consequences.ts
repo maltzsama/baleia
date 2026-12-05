@@ -1,7 +1,7 @@
 // What starting a maintenance operation does to a table, for the confirmation
 // before a run (#1220). The operation comes from the table's own plan, so the
 // dialog names what will run; when it cannot be known the dialog lists them all.
-import { m } from '$lib/paraglide/messages';
+import { m } from '#lib/paraglide/messages.js';
 import type { MaintenanceOperation } from './client';
 
 const OPERATIONS: MaintenanceOperation[] = [

@@ -3,8 +3,8 @@
 // the completion reads; it is loaded on demand and cached.
 import { StateEffect, StateField, type Extension } from '@codemirror/state';
 import { EditorView, showTooltip } from '@codemirror/view';
-import { m } from '$lib/paraglide/messages';
-import { loadBindingFunctions } from '$lib/engines/client';
+import { m } from '#lib/paraglide/messages.js';
+import { loadBindingFunctions } from '#lib/engines/client.js';
 import { usesHashComments } from './sqlingo';
 import type { CompletionScope } from './sqlCompletion';
 

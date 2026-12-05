@@ -1,7 +1,7 @@
 // Typed retriever calls (#118). The scheduler, cron preview and destination
 // eligibility are server decisions; the UI never evaluates cron itself.
-import { apiErrorMessage, client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
 
 export type Retriever = components['schemas']['Retriever'];
 export type RetrieverDestination = components['schemas']['RetrieverDestination'];

@@ -1,51 +1,51 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
-	import { plural } from '$lib/i18n/plural';
-	import TimeSeriesChart from '$lib/monitoring/TimeSeriesChart.svelte';
-	import Sparkline from '$lib/monitoring/Sparkline.svelte';
-	import { downloadCsv, toCsv } from '$lib/util/csv';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { plural } from '#lib/i18n/plural.js';
+	import TimeSeriesChart from '#lib/monitoring/TimeSeriesChart.svelte';
+	import Sparkline from '#lib/monitoring/Sparkline.svelte';
+	import { downloadCsv, toCsv } from '#lib/util/csv.js';
 	import { onDestroy, onMount } from 'svelte';
-	import { canGlobal } from '$lib/authz/can';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import { watchWorkspace } from '$lib/stores/workspaceScope.svelte';
-	import { createLatest } from '$lib/util/latest';
-	import { onEnter } from '$lib/util/onEnter';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { loadCatalogs, type MetadataCatalog } from '$lib/metadata/client';
+	import { canGlobal } from '#lib/authz/can.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import { watchWorkspace } from '#lib/stores/workspaceScope.svelte.js';
+	import { createLatest } from '#lib/util/latest.js';
+	import { onEnter } from '#lib/util/onEnter.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { loadCatalogs, type MetadataCatalog } from '#lib/metadata/client.js';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { readUrlState, useUrlState, type UrlSpec } from '$lib/util/urlState.svelte';
+	import { readUrlState, useUrlState, type UrlSpec } from '#lib/util/urlState.svelte.js';
 	import {
 		analyzeCatalogTableHealth,
 		dryRunTableMaintenance,
 		runTableMaintenance,
 		type MaintenanceOperation
-	} from '$lib/maintenance/client';
-	import { operationConsequence, possibleConsequences } from '$lib/maintenance/consequences';
-	import TableMaintenance from '$lib/maintenance/TableMaintenance.svelte';
-	import { operationLabel, triggerLabel } from '$lib/maintenance/labels';
-	import { poll, type PollController } from '$lib/util/poll';
-	import { streamEvents } from '$lib/assistant/sse';
-	import { formatDuration } from '$lib/util/time';
-	import { formatBytes } from '$lib/util/size';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
-	import Drawer from '$lib/ui/Drawer.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
-	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
+	} from '#lib/maintenance/client.js';
+	import { operationConsequence, possibleConsequences } from '#lib/maintenance/consequences.js';
+	import TableMaintenance from '#lib/maintenance/TableMaintenance.svelte';
+	import { operationLabel, triggerLabel } from '#lib/maintenance/labels.js';
+	import { poll, type PollController } from '#lib/util/poll.js';
+	import { streamEvents } from '#lib/assistant/sse.js';
+	import { formatDuration } from '#lib/util/time.js';
+	import { formatBytes } from '#lib/util/size.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
+	import Drawer from '#lib/ui/Drawer.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import CopyButton from '#lib/ui/patterns/CopyButton.svelte';
+	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import StatusBadge from '#lib/ui/patterns/StatusBadge.svelte';
 	import {
 		createMaintenance,
 		getCluster,
@@ -63,10 +63,10 @@
 		type MonitoringQueryDetail,
 		type MonitoringQueryPage,
 		type TableHealth
-	} from '$lib/monitoring/client';
-	import { engineHealth, memoryUsedPercent, type EngineHealth } from '$lib/monitoring/health';
-	import { clusterTimeline, memorySeries, workerSeries } from '$lib/monitoring/clusterSeries';
-	import { getEngineQueues, type EngineQueue } from '$lib/workload/admin';
+	} from '#lib/monitoring/client.js';
+	import { engineHealth, memoryUsedPercent, type EngineHealth } from '#lib/monitoring/health.js';
+	import { clusterTimeline, memorySeries, workerSeries } from '#lib/monitoring/clusterSeries.js';
+	import { getEngineQueues, type EngineQueue } from '#lib/workload/admin.js';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	// Everyone's queries and the workload settings come from the global actions,
@@ -1299,8 +1299,10 @@
 						{#if mayManageWorkload}
 							<a
 								class="text-[11px] font-semibold text-primary hover:underline"
-								href={resolve('/settings/workload')}>{m.monitoring_open_workload()}</a
+								href={resolve('settings/workload')}
 							>
+								{m.monitoring_open_workload()}
+							</a>
 						{/if}
 					</div>
 					{#if overviewLoading && overview.length === 0}
@@ -1326,18 +1328,18 @@
 									<span class="mt-2 grid grid-cols-4 gap-2">
 										{#each [[m.monitoring_workers(), row.latest?.active_workers], [m.monitoring_running(), row.latest?.running_queries], [m.monitoring_queued(), row.latest?.queued_queries], [m.monitoring_blocked(), row.latest?.blocked_queries]] as [label, value] (label)}
 											<span class="block">
-												<span class="block text-[10px] uppercase tracking-wide text-text-muted"
-													>{label}</span
-												>
+												<span class="block text-[10px] uppercase tracking-wide text-text-muted">
+													{label}
+												</span>
 												<span class="block text-[12px] font-semibold">{value ?? '—'}</span>
 											</span>
 										{/each}
 									</span>
 									<span class="mt-1 block text-[10px] text-text-muted">
 										{m.monitoring_memory_used()}:
-										<span class="font-semibold text-text-main"
-											>{memory === null ? '—' : `${memory}%`}</span
-										>
+										<span class="font-semibold text-text-main">
+											{memory === null ? '—' : `${memory}%`}
+										</span>
 									</span>
 									{#if row.history.length > 1}
 										<span class="mt-1 block">
@@ -1492,8 +1494,10 @@
 						variant="secondary"
 						loading={exportingQueries}
 						disabled={exportingQueries}
-						onclick={exportQueries}>{m.monitoring_export_csv()}</Button
+						onclick={exportQueries}
 					>
+						{m.monitoring_export_csv()}
+					</Button>
 				</div>
 			</div>
 			{#if queriesLoading && queryPage.items.length === 0}
@@ -1595,13 +1599,13 @@
 					</table>
 				</div>
 				<div class="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-text-muted">
-					<span
-						>{plural(
+					<span>
+						{plural(
 							queryPage.items.length,
 							m.monitoring_queries_shown_one,
 							m.monitoring_queries_shown_other
-						)}</span
-					>
+						)}
+					</span>
 					{#if querySort === 'memory'}
 						<span>{m.monitoring_sort_memory_loaded_only()}</span>
 					{/if}
@@ -1615,8 +1619,10 @@
 							size="sm"
 							loading={loadingMoreQueries}
 							disabled={loadingMoreQueries || queriesLoading}
-							onclick={loadMoreQueries}>{m.monitoring_load_more_queries()}</Button
+							onclick={loadMoreQueries}
 						>
+							{m.monitoring_load_more_queries()}
+						</Button>
 					{/if}
 				</div>
 			{/if}
@@ -1660,9 +1666,9 @@
 					<Button onclick={applyHealthFilters}>{m.monitoring_refresh()}</Button>
 					<Button variant="secondary" onclick={exportHealth}>{m.monitoring_export_csv()}</Button>
 					{#if catalogs.length > 0}
-						<Button variant="secondary" loading={analyzing} onclick={analyzeNow}
-							>{m.maintenance_analyze_now()}</Button
-						>
+						<Button variant="secondary" loading={analyzing} onclick={analyzeNow}>
+							{m.maintenance_analyze_now()}
+						</Button>
 					{/if}
 				</div>
 			</div>
@@ -1685,9 +1691,9 @@
 					title={m.monitoring_no_catalogs()}
 					description={m.maintenance_no_iceberg_catalog()}
 				>
-					<a class="text-[12px] font-semibold text-primary" href={resolve('/connections')}
-						>{m.maintenance_go_to_connections()}</a
-					>
+					<a class="text-[12px] font-semibold text-primary" href={resolve('connections')}>
+						{m.maintenance_go_to_connections()}
+					</a>
 				</EmptyState>
 			{:else if healthLoading && health.length === 0}
 				<Skeleton class="h-32 w-full" />
@@ -1702,9 +1708,9 @@
 					title={m.monitoring_no_matching_tables()}
 					description={m.common_nothing_matches_filters()}
 				>
-					<Button size="sm" variant="secondary" onclick={clearHealthFilters}
-						>{m.common_clear_filters()}</Button
-					>
+					<Button size="sm" variant="secondary" onclick={clearHealthFilters}>
+						{m.common_clear_filters()}
+					</Button>
 				</EmptyState>
 			{:else if health.length === 0}
 				<EmptyState
@@ -1800,21 +1806,25 @@
 											<Button
 												size="sm"
 												onclick={() => openEditor(row.catalog_id, row.namespace, row.table_name)}
-												>{m.maintenance_configure()}</Button
 											>
+												{m.maintenance_configure()}
+											</Button>
 											{#if row.maintenance_mode === 'managed' || row.maintenance_mode === 'off'}
 												<Button
 													size="sm"
 													disabled={isReadOnly(row.catalog_id)}
-													onclick={() => askRunDue(row)}>{m.maintenance_run_now()}</Button
+													onclick={() => askRunDue(row)}
 												>
+													{m.maintenance_run_now()}
+												</Button>
 											{:else if !row.maintenance_mode}
 												<Button
 													size="sm"
 													disabled={isReadOnly(row.catalog_id)}
 													onclick={() => openMaintenance(row)}
-													>{m.monitoring_run_maintenance_2()}</Button
 												>
+													{m.monitoring_run_maintenance_2()}
+												</Button>
 											{/if}
 										</div>
 									</td>
@@ -1887,8 +1897,10 @@
 												class="ml-1 font-semibold text-primary hover:underline"
 												href={run.workflow_url}
 												target="_blank"
-												rel="noopener noreferrer">{m.maintenance_open_temporal()}</a
+												rel="noopener noreferrer"
 											>
+												{m.maintenance_open_temporal()}
+											</a>
 										{/if}
 										<!-- eslint-enable svelte/no-navigation-without-resolve -->
 									</td>
@@ -1955,9 +1967,9 @@
 						class="text-primary hover:underline"
 						onclick={() => {
 							if (selectedQuery) {
-								// The history route is resolve('/history') plus the execution query.
+								// The history route is resolve('history') plus the execution query.
 								// eslint-disable-next-line svelte/no-navigation-without-resolve
-								void goto(`${resolve('/history')}?execution=${selectedQuery.execution_id}`);
+								void goto(`${resolve('history')}?execution=${selectedQuery.execution_id}`);
 							}
 						}}
 					>
@@ -2036,9 +2048,9 @@
 	{/if}
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
-			<Button onclick={() => (maintainOpen = false)} disabled={maintaining}
-				>{m.common_cancel()}</Button
-			>
+			<Button onclick={() => (maintainOpen = false)} disabled={maintaining}>
+				{m.common_cancel()}
+			</Button>
 			<Button
 				variant="primary"
 				loading={maintaining}

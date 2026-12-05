@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { setAppLocale } from '$lib/i18n/locale.svelte';
+import { setAppLocale } from '#lib/i18n/locale.svelte.js';
 import type { RunState, StatementState } from './reducer';
 import RunPanel from './RunPanel.svelte';
 

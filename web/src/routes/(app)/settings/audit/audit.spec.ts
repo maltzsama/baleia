@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, server } from '../../../../test/server';
 import { makeMe } from '../../../../test/factories';
 import { setTestUrl } from '../../../../test/nav.svelte';
-import { authStore } from '$lib/stores/auth.svelte';
-import type { AuditEvent } from '$lib/audit/client';
+import { authStore } from '#lib/stores/auth.svelte.js';
+import type { AuditEvent } from '#lib/audit/client.js';
 const nav = vi.hoisted(() => ({ goto: vi.fn() }));
 vi.mock('$app/navigation', () => ({ goto: nav.goto }));
 vi.mock('$app/state', async () => ({
@@ -147,7 +147,7 @@ describe('audit page', () => {
 		await waitFor(() => expect(nav.goto).toHaveBeenCalled());
 		const [target, options] = nav.goto.mock.calls.at(-1)!;
 		expect(target).toBe('/settings/audit?ws=w1&action=connection.update');
-		expect(options).toMatchObject({ replaceState: true });
+		expect(options).toMatchObject({ replace: true });
 	});
 
 	// #1235: the filters follow the URL when it changes without leaving the page.

@@ -1,7 +1,7 @@
 // Content kind registry (#113, #121). Routes and labels per kind live here so a
 // new kind (the semantic `model`) is one more entry, not a branch per screen.
-import { m } from '$lib/paraglide/messages';
-import { getLocale } from '$lib/paraglide/runtime';
+import { m } from '#lib/paraglide/messages.js';
+import { getLocale } from '#lib/paraglide/runtime.js';
 
 export type ContentKind = 'folder' | 'saved_query' | 'semantic_metric' | 'semantic_model';
 

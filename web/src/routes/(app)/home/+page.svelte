@@ -1,23 +1,23 @@
 <script lang="ts">
 	import { onDestroy, untrack } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { m } from '$lib/paraglide/messages';
-	import { client } from '$lib/api/client';
-	import type { components } from '$lib/api/schema';
-	import FavoriteButton from '$lib/favorites/FavoriteButton.svelte';
-	import { favoritePath } from '$lib/favorites/links';
-	import { Section } from '$lib/home/section.svelte';
-	import { can, canGlobal } from '$lib/authz/can';
-	import { executionPath } from '$lib/history/link';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import { favorites, type Favorite } from '$lib/stores/favorites.svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import Duration from '$lib/ui/patterns/Duration.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { client } from '#lib/api/client.js';
+	import type { components } from '#lib/api/schema.js';
+	import FavoriteButton from '#lib/favorites/FavoriteButton.svelte';
+	import { favoritePath } from '#lib/favorites/links.js';
+	import { Section } from '#lib/home/section.svelte.js';
+	import { can, canGlobal } from '#lib/authz/can.js';
+	import { executionPath } from '#lib/history/link.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import { favorites, type Favorite } from '#lib/stores/favorites.svelte.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import Duration from '#lib/ui/patterns/Duration.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import StatusBadge from '#lib/ui/patterns/StatusBadge.svelte';
 
 	type Execution = components['schemas']['Execution'];
 
@@ -172,8 +172,10 @@
 							<li class="rounded-md border border-border bg-bg-panel p-3">
 								<a
 									class="text-xs font-semibold text-primary hover:underline"
-									href={resolve(step.href as '/')}>{step.title}</a
+									href={resolve(step.href as '')}
 								>
+									{step.title}
+								</a>
 								<p class="mt-1 text-[11px] text-text-muted">{step.description}</p>
 								{#if step.done}
 									<p class="mt-1 text-[11px] font-medium text-text-muted">
@@ -218,8 +220,10 @@
 								/>
 								<a
 									class="min-w-0 flex-1 truncate text-xs font-medium hover:underline"
-									href={resolve(favoritePath(workspaceId, item) as '/')}>{item.name}</a
+									href={resolve(favoritePath(workspaceId, item) as '/')}
 								>
+									{item.name}
+								</a>
 								<span class="text-[10px] text-text-muted">{kindLabel(item.kind)}</span>
 							</li>
 						{/each}
@@ -235,9 +239,11 @@
 							<a
 								class="text-[11px] text-primary hover:underline"
 								href={resolve(
-									(list.id === 'failed' ? '/history?status=failed' : '/history') as '/history'
-								)}>{m.home_view_history()}</a
+									(list.id === 'failed' ? 'history?status=failed' : 'history') as 'history'
+								)}
 							>
+								{m.home_view_history()}
+							</a>
 						</div>
 						{#if list.section.status === 'loading'}
 							<div class="space-y-2" role="status" aria-label={list.title}>
@@ -258,21 +264,21 @@
 									<li>
 										<a
 											class="flex items-center gap-2 rounded-md border border-border bg-bg-panel px-3 py-1.5 hover:bg-bg-toolbar"
-											href={resolve(executionPath(workspaceId, run.id) as '/history')}
+											href={resolve(executionPath(workspaceId, run.id).slice(1) as 'history')}
 										>
 											<StatusBadge kind="execution" status={run.status} />
-											<span class="min-w-0 flex-1 truncate font-mono text-[11px]"
-												>{firstLine(run.sql)}</span
-											>
+											<span class="min-w-0 flex-1 truncate font-mono text-[11px]">
+												{firstLine(run.sql)}
+											</span>
 											{#if run.duration_ms != null}
-												<span class="text-[10px] text-text-muted"
-													><Duration ms={run.duration_ms} /></span
-												>
+												<span class="text-[10px] text-text-muted">
+													<Duration ms={run.duration_ms} />
+												</span>
 											{/if}
 											{#if run.started_at}
-												<span class="text-[10px] text-text-muted"
-													><RelativeTime at={run.started_at} /></span
-												>
+												<span class="text-[10px] text-text-muted">
+													<RelativeTime at={run.started_at} />
+												</span>
 											{/if}
 										</a>
 									</li>

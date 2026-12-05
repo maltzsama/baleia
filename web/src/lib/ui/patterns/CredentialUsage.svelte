@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { m } from '$lib/paraglide/messages';
-	import Badge from '$lib/ui/Badge.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import Badge from '#lib/ui/Badge.svelte';
 	import RelativeTime from './RelativeTime.svelte';
 	import { expiryState, usageState } from './credentialState';
 

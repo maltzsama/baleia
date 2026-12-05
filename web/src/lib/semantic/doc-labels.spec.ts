@@ -1,9 +1,9 @@
 import { render, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { makeTableDetail, makeWorkspace } from '../../test/factories';
 import DocumentColumns from './DocumentColumns.svelte';
-import MarkdownEditor from '$lib/ui/patterns/MarkdownEditor.svelte';
+import MarkdownEditor from '#lib/ui/patterns/MarkdownEditor.svelte';
 
 // #475: every description and tags field has a name a screen reader reads.
 describe('documentation field labels', () => {

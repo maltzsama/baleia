@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
-import ModelEditor from '$lib/semantic/ModelEditor.svelte';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+import ModelEditor from '#lib/semantic/ModelEditor.svelte';
 import { http, server } from '../../../test/server';
 import {
 	makeCatalogBinding,

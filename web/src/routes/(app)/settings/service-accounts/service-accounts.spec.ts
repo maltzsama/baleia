@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { delay } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { http, server } from '../../../../test/server';
-import type { components } from '$lib/api/schema';
+import type { components } from '#lib/api/schema.js';
 import { makeApiKey, makeMe, makeWorkspace } from '../../../../test/factories';
 import { renderPage } from '../../../../test/render';
 import ServiceAccountsPage from './+page.svelte';

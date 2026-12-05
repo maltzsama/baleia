@@ -1,8 +1,8 @@
 // Name lookups for the administration pickers (#1257): the forms keep an id, the
 // person picks by name. Search is paged by cursor and `ids` resolves stored ids.
-import { apiErrorMessage, client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
-import { m } from '$lib/paraglide/messages';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
+import { m } from '#lib/paraglide/messages.js';
 
 export type LookupKind = components['schemas']['LookupKind'];
 export type LookupItem = components['schemas']['LookupItem'];

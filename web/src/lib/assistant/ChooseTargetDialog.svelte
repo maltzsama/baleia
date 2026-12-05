@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import Button from '$lib/ui/Button.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Select from '$lib/ui/Select.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import Button from '#lib/ui/Button.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Select from '#lib/ui/Select.svelte';
 	import type { SqlTarget } from './openSql';
 
 	// Where the assistant's SQL opens when the workspace has several targets and

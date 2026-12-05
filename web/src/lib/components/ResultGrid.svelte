@@ -1,12 +1,18 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import Modal from '#lib/ui/Modal.svelte';
 	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
-	import { UNLOADED, cellText, formatCell, fullJson, type ColumnMeta } from '$lib/results/format';
-	import { RESULT_PAGE_SIZE, type ResultsStore } from '$lib/results/store.svelte';
-	import { cycleSort, isSortable, serializeView, shownColumns } from '$lib/results/view';
+	import {
+		UNLOADED,
+		cellText,
+		formatCell,
+		fullJson,
+		type ColumnMeta
+	} from '#lib/results/format.js';
+	import { RESULT_PAGE_SIZE, type ResultsStore } from '#lib/results/store.svelte.js';
+	import { cycleSort, isSortable, serializeView, shownColumns } from '#lib/results/view.js';
 	import ResultViewBar from './ResultViewBar.svelte';
 	import type { Snippet } from 'svelte';
 
@@ -394,34 +400,43 @@
 			class="rounded border border-border px-1.5 py-0.5 font-medium text-text-muted hover:border-border-hover hover:text-text-main disabled:opacity-40"
 			disabled={!selected}
 			onclick={() => copyRange(false)}
-			>{isRange ? m.results_view_copy_selection() : m.components_resultgrid_copy_cell()}</button
 		>
+			{isRange ? m.results_view_copy_selection() : m.components_resultgrid_copy_cell()}
+		</button>
 		<button
 			type="button"
 			class="rounded border border-border px-1.5 py-0.5 font-medium text-text-muted hover:border-border-hover hover:text-text-main disabled:opacity-40"
 			disabled={!selected}
-			onclick={() => copyRange(true)}>{m.results_view_copy_headers()}</button
+			onclick={() => copyRange(true)}
 		>
+			{m.results_view_copy_headers()}
+		</button>
 		<button
 			type="button"
 			class="rounded border border-border px-1.5 py-0.5 font-medium text-text-muted hover:border-border-hover hover:text-text-main disabled:opacity-40"
 			disabled={!selected}
-			onclick={copyRow}>{m.components_resultgrid_copy_row()}</button
+			onclick={copyRow}
 		>
+			{m.components_resultgrid_copy_row()}
+		</button>
 		<button
 			type="button"
 			class="rounded border border-border px-1.5 py-0.5 font-medium text-text-muted hover:border-border-hover hover:text-text-main disabled:opacity-40"
 			disabled={!selected}
-			onclick={copyColumn}>{m.components_resultgrid_copy_column()}</button
+			onclick={copyColumn}
 		>
+			{m.components_resultgrid_copy_column()}
+		</button>
 		{#if selected && columnLayouts[selected.col]?.column.nested}
 			<button
 				type="button"
 				class="rounded px-1.5 py-0.5 text-primary hover:bg-bg-toolbar"
 				onclick={() => {
 					if (selected) void expandAt(selected.row, selected.col);
-				}}>{m.common_expand()}</button
+				}}
 			>
+				{m.common_expand()}
+			</button>
 		{/if}
 		{@render actions?.()}
 	</div>
@@ -434,17 +449,18 @@
 			role="status"
 		>
 			{#if store.pageGone}
-				<span class="flex-1"
-					>{m.components_resultspanel_results_no_longer_stored()}
-					{m.components_resultspanel_run_the_query_again_to_get_them()}</span
-				>
+				<span class="flex-1">
+					{m.components_resultspanel_results_no_longer_stored()}
+					{m.components_resultspanel_run_the_query_again_to_get_them()}
+				</span>
 			{:else}
-				<span class="flex-1"
-					>{m.components_resultgrid_could_not_load_some_rows()} {store.pageError}</span
-				>
-				<button type="button" class="font-semibold underline" onclick={() => retryTick++}
-					>{m.common_retry()}</button
-				>
+				<span class="flex-1">
+					{m.components_resultgrid_could_not_load_some_rows()}
+					{store.pageError}
+				</span>
+				<button type="button" class="font-semibold underline" onclick={() => retryTick++}>
+					{m.common_retry()}
+				</button>
 			{/if}
 		</div>
 	{/if}
@@ -499,8 +515,9 @@
 							>
 								<span
 									class="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[11px] font-semibold"
-									>{layout.column.name}</span
 								>
+									{layout.column.name}
+								</span>
 								{#if sort}
 									{#if sort.desc}
 										<ArrowDownIcon class="h-3 w-3 shrink-0 text-primary" aria-hidden="true" />
@@ -508,9 +525,9 @@
 										<ArrowUpIcon class="h-3 w-3 shrink-0 text-primary" aria-hidden="true" />
 									{/if}
 									{#if store.view.sort.length > 1}
-										<span class="shrink-0 text-[9px] text-primary" aria-hidden="true"
-											>{store.view.sort.indexOf(sort) + 1}</span
-										>
+										<span class="shrink-0 text-[9px] text-primary" aria-hidden="true">
+											{store.view.sort.indexOf(sort) + 1}
+										</span>
 									{/if}
 								{/if}
 							</button>
@@ -518,12 +535,13 @@
 							<span
 								class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-[11px] font-semibold"
 								title={`${layout.column.nativeType || layout.column.type}`}
-								>{layout.column.name}</span
 							>
+								{layout.column.name}
+							</span>
 						{/if}
-						<span class="shrink-0 font-mono text-[9px] font-normal text-text-muted"
-							>{layout.column.nativeType || layout.column.type}</span
-						>
+						<span class="shrink-0 font-mono text-[9px] font-normal text-text-muted">
+							{layout.column.nativeType || layout.column.type}
+						</span>
 						<div
 							role="separator"
 							aria-orientation="vertical"
@@ -572,8 +590,10 @@
 								class="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap {display.align ===
 								'right'
 									? 'flex-1 text-right'
-									: 'flex-1 text-left'}">{display.text}</span
+									: 'flex-1 text-left'}"
 							>
+								{display.text}
+							</span>
 						</div>
 					{/each}
 				</div>

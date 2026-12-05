@@ -3,11 +3,11 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
-	import { apiErrorMessage } from '$lib/api/errors';
-	import AttributeFreshness from '$lib/governance/AttributeFreshness.svelte';
-	import GuaranteeNotice from '$lib/governance/GuaranteeNotice.svelte';
-	import PreviewEffect from '$lib/governance/PreviewEffect.svelte';
-	import SubjectPicker from '$lib/governance/SubjectPicker.svelte';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import AttributeFreshness from '#lib/governance/AttributeFreshness.svelte';
+	import GuaranteeNotice from '#lib/governance/GuaranteeNotice.svelte';
+	import PreviewEffect from '#lib/governance/PreviewEffect.svelte';
+	import SubjectPicker from '#lib/governance/SubjectPicker.svelte';
 	import {
 		DataPolicyError,
 		listCatalogPolicies,
@@ -16,20 +16,20 @@
 		previewPolicies,
 		type DataPolicyPreview,
 		type DataPolicySubject
-	} from '$lib/governance/api';
+	} from '#lib/governance/api.js';
 	import {
 		emptyDirectory,
 		loadDirectory,
 		subjectLabel,
 		type Directory
-	} from '$lib/governance/directory';
-	import { subjectFromKey, subjectKey } from '$lib/governance/policies';
-	import { m } from '$lib/paraglide/messages';
-	import Badge from '$lib/ui/Badge.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
+	} from '#lib/governance/directory.js';
+	import { subjectFromKey, subjectKey } from '#lib/governance/policies.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
 
 	type ManagedCatalog = {
 		id: string;
@@ -128,13 +128,12 @@
 		subject = next;
 		assumed = [];
 		groupChoices = [];
-		const params = new SvelteURLSearchParams(page.url.searchParams);
+		const params = new SvelteURLSearchParams(page.url.search);
 		params.set('subject', subjectKey(next));
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		void goto(`${page.url.pathname}?${params}`, {
-			replaceState: true,
-			keepFocus: true,
-			noScroll: true
+			replace: true,
+			reset: false
 		});
 		void preview();
 	}

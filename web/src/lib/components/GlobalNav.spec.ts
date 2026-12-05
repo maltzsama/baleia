@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
-import { authStore } from '$lib/stores/auth.svelte';
+import { authStore } from '#lib/stores/auth.svelte.js';
 import { makeMe } from '../../test/factories';
 
 const nav = vi.hoisted(() => ({ url: new URL('http://localhost/sql') }));

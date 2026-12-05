@@ -1,8 +1,8 @@
 // Engine administration calls (#110) — list, register, test, discover, impact,
 // reconcile and delete. Reads that the workbench caches live in ./client.ts.
-import { m } from '$lib/paraglide/messages';
-import { apiErrorMessage, client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
+import { m } from '#lib/paraglide/messages.js';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
 
 export type Engine = components['schemas']['Engine'];
 export type EngineImpact = components['schemas']['EngineImpact'];

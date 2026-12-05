@@ -3,10 +3,10 @@
 // default or its only one; with several and no default the person picks.
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
-import { apiErrorMessage } from '$lib/api/errors';
-import { client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
-import { editor } from '$lib/stores/editor.svelte';
+import { apiErrorMessage } from '#lib/api/errors.js';
+import { client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
+import { editor } from '#lib/stores/editor.svelte.js';
 
 export type SqlTarget = components['schemas']['WorkspaceTarget'];
 
@@ -52,5 +52,5 @@ export function openInWorkbench(
 		savedBindingId: target?.binding_id ?? '',
 		savedSchema: schema
 	});
-	void goto(resolve('/sql'));
+	void goto(resolve('sql'));
 }

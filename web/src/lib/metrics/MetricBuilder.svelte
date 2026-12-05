@@ -1,13 +1,13 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
+	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
-	import { createLatest } from '$lib/util/latest';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { savedQueries } from '$lib/stores/savedQueries.svelte';
-	import { listCatalogBindings } from '$lib/connections/api';
+	import { createLatest } from '#lib/util/latest.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { savedQueries } from '#lib/stores/savedQueries.svelte.js';
+	import { listCatalogBindings } from '#lib/connections/api.js';
 	import {
 		aggregationsFor,
 		createMetric,
@@ -22,17 +22,17 @@
 		type SearchResult,
 		type SemanticMetric,
 		type TableDetail
-	} from '$lib/metrics/client';
-	import { describeDefinition, describeFilters, slugify } from '$lib/metrics/definition';
-	import MetricPreview from '$lib/metrics/MetricPreview.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Textarea from '$lib/ui/Textarea.svelte';
-	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
-	import UnsavedChanges from '$lib/ui/patterns/UnsavedChanges.svelte';
-	import { trackChanges } from '$lib/util/changes.svelte';
+	} from '#lib/metrics/client.js';
+	import { describeDefinition, describeFilters, slugify } from '#lib/metrics/definition.js';
+	import MetricPreview from '#lib/metrics/MetricPreview.svelte';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Textarea from '#lib/ui/Textarea.svelte';
+	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
+	import UnsavedChanges from '#lib/ui/patterns/UnsavedChanges.svelte';
+	import { trackChanges } from '#lib/util/changes.svelte.js';
 
 	let { metric = null }: { metric?: SemanticMetric | null } = $props();
 
@@ -321,7 +321,7 @@
 					expected_version: metric.version
 				});
 				changes.markClean();
-				void goto(resolve(`/metrics/${updated.id}`));
+				void goto(resolve(`metrics/${updated.id}`));
 			} else {
 				const created = await createMetric(workspaceId, {
 					slug,
@@ -335,7 +335,7 @@
 					definition: definition as unknown as Record<string, unknown>
 				});
 				changes.markClean();
-				void goto(resolve(`/metrics/${created.id}`));
+				void goto(resolve(`metrics/${created.id}`));
 			}
 		} catch (e) {
 			saveError = apiErrorMessage(e);
@@ -500,9 +500,9 @@
 						placeholder={m.metrics_metricbuilder_paid_shipped()}
 					/>
 				{/if}
-				<Button size="sm" variant="danger" onclick={() => removeFilter(index)}
-					>{m.metrics_metricbuilder_remove()}</Button
-				>
+				<Button size="sm" variant="danger" onclick={() => removeFilter(index)}>
+					{m.metrics_metricbuilder_remove()}
+				</Button>
 			</div>
 		{/each}
 		<div>
@@ -553,12 +553,12 @@
 			</p>
 		{/if}
 		<div class="flex justify-end gap-2">
-			<Button loading={validating} disabled={validating || !table} onclick={doValidate}
-				>{m.metrics_metricbuilder_validate()}</Button
-			>
-			<Button variant="primary" loading={saving} disabled={saving || !table} onclick={save}
-				>{m.common_save()}</Button
-			>
+			<Button loading={validating} disabled={validating || !table} onclick={doValidate}>
+				{m.metrics_metricbuilder_validate()}
+			</Button>
+			<Button variant="primary" loading={saving} disabled={saving || !table} onclick={save}>
+				{m.common_save()}
+			</Button>
 		</div>
 	</div>
 
@@ -580,9 +580,9 @@
 		<div class="rounded-lg border border-border bg-bg-panel p-4">
 			<div class="flex items-center justify-between">
 				<p class="text-[12px] font-semibold">{m.metrics_metricbuilder_sql_preview()}</p>
-				{#if rendering}<span class="text-[10px] text-slate-600 dark:text-slate-300"
-						>{m.metrics_metricbuilder_rendering()}</span
-					>{/if}
+				{#if rendering}<span class="text-[10px] text-slate-600 dark:text-slate-300">
+						{m.metrics_metricbuilder_rendering()}
+					</span>{/if}
 			</div>
 			{#if previewError}
 				<div class="mt-2">
@@ -593,9 +593,9 @@
 					class="mt-2 overflow-x-auto rounded bg-bg-toolbar p-2 font-mono text-[11px]">{preview ||
 						'—'}</pre>
 			{/if}
-			{#if validateOk && validationCurrent}<Badge tone="success"
-					>{m.metrics_metricbuilder_valid_on_this_engine()}</Badge
-				>{/if}
+			{#if validateOk && validationCurrent}<Badge tone="success">
+					{m.metrics_metricbuilder_valid_on_this_engine()}
+				</Badge>{/if}
 			{#if validateError && validationCurrent}
 				<div class="mt-2">
 					<ErrorPanel error={{ code: 'engine_error', message: validateError }} />

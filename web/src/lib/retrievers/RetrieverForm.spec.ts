@@ -15,8 +15,8 @@ vi.mock('$app/navigation', () => ({
 
 import { http, server } from '../../test/server';
 import { makeWorkspace } from '../../test/factories';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
-import { clearMetadataCache } from '$lib/metadata/client';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+import { clearMetadataCache } from '#lib/metadata/client.js';
 import RetrieverForm from './RetrieverForm.svelte';
 import { retrieverDraft } from './draft.svelte';
 

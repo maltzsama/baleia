@@ -1,23 +1,23 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import { plural } from '$lib/i18n/plural';
+	import { m } from '#lib/paraglide/messages.js';
+	import { plural } from '#lib/i18n/plural.js';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import type { components } from '$lib/api/schema';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import { canGlobal } from '$lib/authz/can';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import DataTable from '$lib/ui/patterns/DataTable.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
+	import type { components } from '#lib/api/schema.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import { canGlobal } from '#lib/authz/can.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import DataTable from '#lib/ui/patterns/DataTable.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
 
 	type Agent = components['schemas']['Agent'];
 	type AgentWorkspace = components['schemas']['AgentWorkspace'];
@@ -221,7 +221,7 @@
 					{columns}
 					{rows}
 					rowKey={(row) => String(row.key)}
-					rowHref={(row) => resolve(`/settings/agents/${row.id}`)}
+					rowHref={(row) => resolve(`settings/agents/${row.id}`)}
 					caption={m.settings_agents_agents()}
 					{sortValue}
 					count={plural(agents.length, m.settings_agents_count_one, m.settings_agents_count_other)}
@@ -269,9 +269,9 @@
 			placeholder={m.common_optional()}
 		/>
 		<fieldset class="flex flex-col gap-2">
-			<legend class="text-[12px] font-medium text-text-muted"
-				>{m.settings_agents_workspaces()}</legend
-			>
+			<legend class="text-[12px] font-medium text-text-muted">
+				{m.settings_agents_workspaces()}
+			</legend>
 			{#each workspaces as workspace (workspace.id)}
 				<Checkbox
 					checked={selectedWorkspaces.includes(workspace.id)}
@@ -288,9 +288,9 @@
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
 			<Button onclick={() => (createOpen = false)}>{m.common_cancel()}</Button>
-			<Button variant="primary" loading={createBusy} onclick={createAgent}
-				>{m.settings_agents_create_agent()}</Button
-			>
+			<Button variant="primary" loading={createBusy} onclick={createAgent}>
+				{m.settings_agents_create_agent()}
+			</Button>
 		</div>
 	{/snippet}
 </Modal>

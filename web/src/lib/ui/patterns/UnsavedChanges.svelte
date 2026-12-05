@@ -3,7 +3,7 @@
 	// reload or closing the tab triggers the browser's own prompt. It asks only
 	// while `dirty`; a page that saved calls markClean() before it navigates.
 	import { beforeNavigate, goto } from '$app/navigation';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import Button from '../Button.svelte';
 	import Modal from '../Modal.svelte';
 

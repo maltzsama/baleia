@@ -1,7 +1,7 @@
-import { m } from '$lib/paraglide/messages';
-import type { components } from '$lib/api/schema';
-import { apiErrorMessage, client } from '$lib/api/client';
-import { describeError } from '$lib/errors/catalog';
+import { m } from '#lib/paraglide/messages.js';
+import type { components } from '#lib/api/schema.js';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import { describeError } from '#lib/errors/catalog.js';
 import { streamEvents, type SseFrame } from './sse';
 
 type Conversation = components['schemas']['AssistantConversation'];

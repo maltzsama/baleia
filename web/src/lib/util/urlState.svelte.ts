@@ -3,6 +3,7 @@
 // URL holds what the page has applied; the other parameters (the workspace) and
 // the hash are kept. A value that is missing or invalid reads as its default,
 // and a default is never written, so a bare URL stays bare.
+import type { ReadonlyURL } from '$app/state';
 import { onDestroy, untrack } from 'svelte';
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
@@ -35,7 +36,7 @@ function carries(key: UrlKey, value: string | null): value is string {
 }
 
 /** The page's state as the URL says it, with defaults for what it does not. */
-export function readUrlState<S extends UrlSpec>(url: URL, spec: S): UrlState<S> {
+export function readUrlState<S extends UrlSpec>(url: ReadonlyURL, spec: S): UrlState<S> {
 	const out: Record<string, string> = {};
 	for (const [name, key] of Object.entries(spec)) {
 		const fallback = key.fallback ?? '';
@@ -50,7 +51,7 @@ export function readUrlState<S extends UrlSpec>(url: URL, spec: S): UrlState<S> 
  * parameter the spec does not name is kept.
  */
 export function urlStateHref<S extends UrlSpec>(
-	url: URL,
+	url: ReadonlyURL,
 	spec: S,
 	state: Partial<UrlState<S>>
 ): string {
@@ -139,7 +140,7 @@ export function useUrlState<S extends UrlSpec>(
 		appliedSignature = nextSignature;
 		// The path is the current one plus parameters, so resolve() cannot type it.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		void goto(href, { replaceState: !push, keepFocus: true, noScroll: true });
+		void goto(href, { replace: !push, reset: false });
 	}
 
 	return {

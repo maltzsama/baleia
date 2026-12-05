@@ -11,7 +11,7 @@ import {
 	makeTestResult
 } from '../../../test/factories';
 import { http, server } from '../../../test/server';
-import { authStore } from '$lib/stores/auth.svelte';
+import { authStore } from '#lib/stores/auth.svelte.js';
 import { makeMe } from '../../../test/factories';
 import ConnectionsPage from './+page.svelte';
 

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { authStore } from '$lib/stores/auth.svelte';
+import { authStore } from '#lib/stores/auth.svelte.js';
 import { makeEngine, makeMe } from '../../test/factories';
 import { http, server } from '../../test/server';
 import EngineSettings from './EngineSettings.svelte';

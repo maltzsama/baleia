@@ -2,8 +2,8 @@
 // error states, so a slow or failed read never holds up the others. Loading
 // again for another workspace drops the old data first, and an answer that
 // arrives after a newer load is ignored.
-import { apiErrorMessage } from '$lib/api/client';
-import { createLatest } from '$lib/util/latest';
+import { apiErrorMessage } from '#lib/api/client.js';
+import { createLatest } from '#lib/util/latest.js';
 
 export type SectionStatus = 'loading' | 'ready' | 'error';
 

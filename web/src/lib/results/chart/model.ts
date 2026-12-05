@@ -3,8 +3,8 @@
 // marks. Nothing here reads the network: a chart is drawn from the rows the
 // results store has, so changing it never runs the query again, and every
 // limit it applies is reported next to the chart instead of hidden.
-import { cellText, formatDecimal, UNLOADED, type ColumnMeta } from '$lib/results/format';
-import { RESULT_PAGE_SIZE } from '$lib/results/store.svelte';
+import { cellText, formatDecimal, UNLOADED, type ColumnMeta } from '#lib/results/format.js';
+import { RESULT_PAGE_SIZE } from '#lib/results/store.svelte.js';
 
 export type ChartType = 'bar' | 'line' | 'area' | 'scatter';
 export const CHART_TYPES: readonly ChartType[] = ['bar', 'line', 'area', 'scatter'];

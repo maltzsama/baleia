@@ -1,21 +1,21 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
-	import type { components } from '$lib/api/schema';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import ApiKeyUsage from '$lib/ui/patterns/ApiKeyUsage.svelte';
-	import OneTimeSecret from '$lib/ui/patterns/OneTimeSecret.svelte';
-	import CredentialReplaceGuide from '$lib/ui/patterns/CredentialReplaceGuide.svelte';
-	import CredentialUsage from '$lib/ui/patterns/CredentialUsage.svelte';
-	import { usedRecently } from '$lib/ui/patterns/credentialState';
-	import { toasts } from '$lib/ui/toast.svelte';
+	import type { components } from '#lib/api/schema.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import ApiKeyUsage from '#lib/ui/patterns/ApiKeyUsage.svelte';
+	import OneTimeSecret from '#lib/ui/patterns/OneTimeSecret.svelte';
+	import CredentialReplaceGuide from '#lib/ui/patterns/CredentialReplaceGuide.svelte';
+	import CredentialUsage from '#lib/ui/patterns/CredentialUsage.svelte';
+	import { usedRecently } from '#lib/ui/patterns/credentialState.js';
+	import { toasts } from '#lib/ui/toast.svelte.js';
 
 	type ApiKey = components['schemas']['ApiKey'];
 
@@ -104,9 +104,9 @@
 					{m.settings_api_keys_keys_authenticate_scripts_and_agents_as_yo()}
 				</p>
 			</div>
-			<Button variant="primary" onclick={() => (createOpen = true)}
-				>{m.settings_api_keys_create_key()}</Button
-			>
+			<Button variant="primary" onclick={() => (createOpen = true)}>
+				{m.settings_api_keys_create_key()}
+			</Button>
 		</div>
 
 		{#if loading}
@@ -143,9 +143,9 @@
 								<CredentialUsage credential={key} />
 							</div>
 						</div>
-						<Button size="sm" variant="danger" onclick={() => askRevoke(key)}
-							>{m.settings_api_keys_revoke()}</Button
-						>
+						<Button size="sm" variant="danger" onclick={() => askRevoke(key)}>
+							{m.settings_api_keys_revoke()}
+						</Button>
 					</div>
 				{/each}
 			</div>
@@ -166,9 +166,9 @@
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
 			<Button onclick={() => (createOpen = false)}>{m.common_cancel()}</Button>
-			<Button variant="primary" loading={creating} onclick={createKey}
-				>{m.settings_api_keys_create_key()}</Button
-			>
+			<Button variant="primary" loading={creating} onclick={createKey}>
+				{m.settings_api_keys_create_key()}
+			</Button>
 		</div>
 	{/snippet}
 </Modal>

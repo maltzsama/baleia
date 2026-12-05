@@ -22,7 +22,7 @@ type Entry = {
 const polls = vi.hoisted(() => [] as Entry[]);
 // The real poll() is covered by its own spec: here its options and the way the
 // page answers it are what matter.
-vi.mock('$lib/util/poll', () => ({
+vi.mock('#lib/util/poll.js', () => ({
 	poll: (fn: Entry['fn'], opts: Entry['opts']) => {
 		let end!: (result: unknown) => void;
 		const done = new Promise((resolve) => (end = resolve));

@@ -2,7 +2,7 @@
 	// A link that leaves the app (#1260): it opens in a new tab without handing
 	// the page its opener, shows an icon, and says so to a screen reader.
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { Snippet } from 'svelte';
 
 	let {

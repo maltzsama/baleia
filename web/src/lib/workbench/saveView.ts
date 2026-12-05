@@ -1,9 +1,9 @@
 // Save a query as a view (#1214): the dialect writes the CREATE VIEW, the person
 // reads it, and only then does it run, as an ordinary execution with their own
 // access (so the engine and the catalog manager decide, and History lists it).
-import { apiErrorMessage, client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
-import { m } from '$lib/paraglide/messages';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
+import { m } from '#lib/paraglide/messages.js';
 
 export type ViewDraft = {
 	/** The engine's catalog name; ignored where one connection sees one catalog. */

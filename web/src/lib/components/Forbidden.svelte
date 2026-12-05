@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { resolve } from '$app/paths';
 
 	let {
@@ -20,7 +20,7 @@
 			{m.components_forbidden_ask_an_administrator_for_the_permission_or()}
 		</p>
 		<a
-			href={resolve('/sql')}
+			href={resolve('sql')}
 			class="mt-4 inline-block rounded-md bg-primary-solid px-4 py-2 text-[13px] font-semibold text-white no-underline hover:bg-primary-solid-hover"
 		>
 			{m.components_forbidden_back_to_the_workbench()}

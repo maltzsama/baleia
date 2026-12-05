@@ -2,17 +2,17 @@
 	// Members of a workspace and their roles (#653). Admins change roles;
 	// a personal workspace is shared by e-mail, a shared one gets its members
 	// from its team.
-	import { m } from '$lib/paraglide/messages';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import type { components } from '$lib/api/schema';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import type { components } from '#lib/api/schema.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
 
 	type Member = components['schemas']['WorkspaceMember'];
 	type Role = components['schemas']['WorkspaceRole'];
@@ -204,8 +204,10 @@
 										onclick={() => {
 											removing = member;
 											removeOpen = true;
-										}}>{m.workspace_members_stop_sharing()}</Button
+										}}
 									>
+										{m.workspace_members_stop_sharing()}
+									</Button>
 								{:else if canManage && member.source === 'team' && member.role_set}
 									<Button
 										size="sm"
@@ -213,8 +215,10 @@
 										onclick={() => {
 											removing = member;
 											removeOpen = true;
-										}}>{m.workspace_members_use_default_role()}</Button
+										}}
 									>
+										{m.workspace_members_use_default_role()}
+									</Button>
 								{/if}
 							</td>
 						</tr>

@@ -1,22 +1,22 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
-	import { restorableKinds, restorableKindsText } from '$lib/content/kinds';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { restorableKinds, restorableKindsText } from '#lib/content/kinds.js';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { readUrlState, useUrlState, type UrlSpec } from '$lib/util/urlState.svelte';
-	import { watchWorkspace } from '$lib/stores/workspaceScope.svelte';
-	import { createLatest } from '$lib/util/latest';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import HistoryDrawer from '$lib/content/HistoryDrawer.svelte';
-	import { listTrash, restoreVersion, type TrashItem } from '$lib/content/history';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	import { readUrlState, useUrlState, type UrlSpec } from '#lib/util/urlState.svelte.js';
+	import { watchWorkspace } from '#lib/stores/workspaceScope.svelte.js';
+	import { createLatest } from '#lib/util/latest.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import HistoryDrawer from '#lib/content/HistoryDrawer.svelte';
+	import { listTrash, restoreVersion, type TrashItem } from '#lib/content/history.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	let items = $state<TrashItem[]>([]);
@@ -145,13 +145,13 @@
 					{#each items as item (item.entity_type + item.entity_id)}
 						<tr class="border-b border-border/60 last:border-b-0">
 							<td class="px-3 py-1.5">
-								<Badge tone="neutral"
-									>{item.entity_type === 'saved_query'
+								<Badge tone="neutral">
+									{item.entity_type === 'saved_query'
 										? m.content_trash_query()
 										: item.entity_type === 'semantic_model'
 											? m.content_trash_model()
-											: m.content_trash_metric()}</Badge
-								>
+											: m.content_trash_metric()}
+								</Badge>
 							</td>
 							<td class="px-3 py-1.5">{item.name ?? item.slug}</td>
 							<td class="px-3 py-1.5">{item.space?.name ?? '—'}</td>

@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import Button from '$lib/ui/Button.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import Button from '#lib/ui/Button.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
 
 	let { open = $bindable(false), onsignin }: { open?: boolean; onsignin: () => void } = $props();
 </script>
@@ -11,8 +11,8 @@
 		{m.components_sessionexpired_sign_in_again_to_continue_unsaved_drafts_a()}
 	</p>
 	{#snippet footer()}
-		<Button variant="primary" onclick={onsignin}
-			>{m.components_sessionexpired_sign_in_again()}</Button
-		>
+		<Button variant="primary" onclick={onsignin}>
+			{m.components_sessionexpired_sign_in_again()}
+		</Button>
 	{/snippet}
 </Modal>

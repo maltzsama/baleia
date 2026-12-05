@@ -1,8 +1,8 @@
 // "Insert from model" palette provider (#121). It registers through the same
 // registry as the other providers (#112): a model's dimension or metric is
 // compiled to SQL by the API and inserted at the cursor.
-import { m } from '$lib/paraglide/messages';
-import type { PaletteProvider } from '$lib/palette/registry';
+import { m } from '#lib/paraglide/messages.js';
+import type { PaletteProvider } from '#lib/palette/registry.js';
 import { compileExplore, definitionOf, listModels, type ExploreQuery } from './explore';
 
 export function modelPaletteProvider(options: {

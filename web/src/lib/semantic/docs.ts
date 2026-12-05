@@ -1,7 +1,7 @@
 // Table and column documentation (#116): Markdown descriptions, tags,
 // owners, certification and docs search.
-import { apiErrorMessage, client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
 
 export type SemanticDoc = components['schemas']['SemanticDoc'];
 export type SemanticDocSearchResult = components['schemas']['SemanticDocSearchResult'];

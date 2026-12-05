@@ -2,9 +2,9 @@
 // execution: it runs with the caller's own access, follows the workload rules,
 // can be cancelled and is listed in History. This module only starts, watches
 // and reads it.
-import { apiErrorMessage, client } from '$lib/api/client';
-import { m } from '$lib/paraglide/messages';
-import type { components } from '$lib/api/schema';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import { m } from '#lib/paraglide/messages.js';
+import type { components } from '#lib/api/schema.js';
 
 export type ExecutionStatus = components['schemas']['Execution']['status'];
 export type PreviewTarget = { binding_id: string } | { catalog_id: string };

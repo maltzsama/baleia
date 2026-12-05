@@ -1,7 +1,7 @@
 // Semantic metrics v1 (#33/#115). The browser never builds SQL for a metric:
 // render and validate always go through the API.
-import { apiErrorMessage, client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
 
 export type SemanticMetric = components['schemas']['SemanticMetric'];
 export type SemanticMetricCreate = components['schemas']['SemanticMetricCreate'];

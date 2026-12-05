@@ -1,22 +1,22 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
+	import { apiErrorMessage } from '#lib/api/errors.js';
 	import SearchIcon from '@lucide/svelte/icons/search';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
-	import { browser } from '$app/environment';
-	import PanelResizer from '$lib/ui/PanelResizer.svelte';
-	import { loadWidth } from '$lib/ui/panelWidth';
-	import DataSourceTree from '$lib/components/DataSourceTree.svelte';
-	import TableDetail from '$lib/components/TableDetail.svelte';
-	import PopularTables from '$lib/metadata/PopularTables.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import { selection } from '$lib/stores/selection.svelte';
-	import { findTable, loadCatalogs, type TableRef } from '$lib/metadata/client';
-	import { parseSearchFilters } from '$lib/metadata/searchFilters';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { assistantUi } from '$lib/assistant/ui.svelte';
+	import { browser } from '$app/env';
+	import PanelResizer from '#lib/ui/PanelResizer.svelte';
+	import { loadWidth } from '#lib/ui/panelWidth.js';
+	import DataSourceTree from '#lib/components/DataSourceTree.svelte';
+	import TableDetail from '#lib/components/TableDetail.svelte';
+	import PopularTables from '#lib/metadata/PopularTables.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import { selection } from '#lib/stores/selection.svelte.js';
+	import { findTable, loadCatalogs, type TableRef } from '#lib/metadata/client.js';
+	import { parseSearchFilters } from '#lib/metadata/searchFilters.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { assistantUi } from '#lib/assistant/ui.svelte.js';
 
 	let selectedTable = $state<TableRef | null>(null);
 	// The open table can be shared with the assistant, if the person chooses (#1271).
@@ -137,28 +137,32 @@
 					{#if parsedSearch.kind}
 						<span
 							class="rounded-full border border-border bg-bg-toolbar px-2 py-0.5 text-[10px] text-text-muted"
-							>{m.data_search_filter_type({ value: parsedSearch.kind })}</span
 						>
+							{m.data_search_filter_type({ value: parsedSearch.kind })}
+						</span>
 					{/if}
 					{#each parsedSearch.tags as tag (tag)}
 						<span
 							class="rounded-full border border-border bg-bg-toolbar px-2 py-0.5 text-[10px] text-text-muted"
-							>{m.data_search_filter_tag({ value: tag })}</span
 						>
+							{m.data_search_filter_tag({ value: tag })}
+						</span>
 					{/each}
 					{#if parsedSearch.certified != null}
 						<span
 							class="rounded-full border border-border bg-bg-toolbar px-2 py-0.5 text-[10px] text-text-muted"
-							>{m.data_search_filter_certified({
-								value: parsedSearch.certified ? m.engines_detail_yes() : m.engines_detail_no()
-							})}</span
 						>
+							{m.data_search_filter_certified({
+								value: parsedSearch.certified ? m.engines_detail_yes() : m.engines_detail_no()
+							})}
+						</span>
 					{/if}
 					{#if parsedSearch.namespace}
 						<span
 							class="rounded-full border border-border bg-bg-toolbar px-2 py-0.5 text-[10px] text-text-muted"
-							>{m.data_search_filter_namespace({ value: parsedSearch.namespace.join('.') })}</span
 						>
+							{m.data_search_filter_namespace({ value: parsedSearch.namespace.join('.') })}
+						</span>
 					{/if}
 				</div>
 			{/if}

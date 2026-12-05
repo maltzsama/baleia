@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { clearMetadataCache } from '$lib/metadata/client';
+import { clearMetadataCache } from '#lib/metadata/client.js';
 import { http, server } from '../../test/server';
 import { makeMetadataCatalog } from '../../test/factories';
 import { findMetadataWorkspace, loadColumns, loadTableNames } from './policyMetadata';

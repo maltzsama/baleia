@@ -1,7 +1,7 @@
 // Reads behind the table detail's Queries, Health and Snapshots tabs (#1210, #1215).
-import { apiErrorMessage, client } from '$lib/api/client';
-import { m } from '$lib/paraglide/messages';
-import type { components } from '$lib/api/schema';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import { m } from '#lib/paraglide/messages.js';
+import type { components } from '#lib/api/schema.js';
 
 export type Execution = components['schemas']['Execution'];
 export type TableHealth = components['schemas']['TableHealth'];

@@ -50,7 +50,7 @@ describe('workspace impact dialogs (#1232)', () => {
 
 	describe('revoking a catalog', () => {
 		beforeEach(() => {
-			page.url.search = '?tab=catalogs';
+			(page.url as URL).search = '?tab=catalogs';
 		});
 
 		async function openRevoke() {
@@ -137,7 +137,7 @@ describe('workspace impact dialogs (#1232)', () => {
 
 	describe('deleting the workspace', () => {
 		beforeEach(() => {
-			page.url.search = '';
+			(page.url as URL).search = '';
 			// Only a shared workspace can be deleted.
 			server.use(
 				http.get('/workspaces', ({ response }) =>

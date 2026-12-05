@@ -1,9 +1,9 @@
 // Saved content and spaces (#40). One typed store for the workbench sidebar:
 // spaces, folders and saved queries are loaded together and every mutation
 // goes through it. Components never use window events for app state.
-import { m } from '$lib/paraglide/messages';
-import { apiErrorMessage, client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
+import { m } from '#lib/paraglide/messages.js';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
 
 export type SavedQuery = components['schemas']['SavedQuery'];
 export type Space = components['schemas']['Space'];

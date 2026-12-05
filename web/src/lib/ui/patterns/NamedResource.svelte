@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import CopyButton from './CopyButton.svelte';
 
 	// A resource shown by its name, with its id one click away for support and

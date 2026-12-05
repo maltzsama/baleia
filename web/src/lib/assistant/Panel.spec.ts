@@ -6,9 +6,9 @@ const nav = vi.hoisted(() => ({ goto: vi.fn() }));
 vi.mock('$app/navigation', () => ({ goto: nav.goto, beforeNavigate: vi.fn() }));
 import { http, server } from '../../test/server';
 import Panel from './Panel.svelte';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { makeWorkspace } from '../../test/factories';
-import { editor } from '$lib/stores/editor.svelte';
+import { editor } from '#lib/stores/editor.svelte.js';
 import { assistantStore } from './store.svelte';
 import { assistantUi } from './ui.svelte';
 

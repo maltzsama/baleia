@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, server } from '../../../../test/server';
 import { makeMe } from '../../../../test/factories';
 import { setTestUrl } from '../../../../test/nav.svelte';
-import { authStore } from '$lib/stores/auth.svelte';
+import { authStore } from '#lib/stores/auth.svelte.js';
 const nav = vi.hoisted(() => ({ goto: vi.fn() }));
 vi.mock('$app/navigation', () => ({ goto: nav.goto }));
 vi.mock('$app/state', async () => ({

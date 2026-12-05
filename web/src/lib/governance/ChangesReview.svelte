@@ -3,11 +3,11 @@
 	// parent keeps `changes` and confirms only while it is set: the review
 	// named in it is what the server checks.
 	import { untrack } from 'svelte';
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
-	import { createLatest } from '$lib/util/latest';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { createLatest } from '#lib/util/latest.js';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
 	import { DataPolicyError, type DataPolicyChanges } from './api';
 	import PolicyChanges from './PolicyChanges.svelte';
 	import type { Directory } from './directory';

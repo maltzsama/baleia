@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 
 	// How to swap a credential without breaking whatever uses it (#1275).
 	const id = $props.id();

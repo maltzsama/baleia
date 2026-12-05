@@ -1,8 +1,8 @@
 <script lang="ts">
 	// Sort, filter, search and column layout of a result (#1203). Everything but
 	// the layout is asked of the server, which covers the whole stored result.
-	import { m } from '$lib/paraglide/messages';
-	import { plural } from '$lib/i18n/plural';
+	import { m } from '#lib/paraglide/messages.js';
+	import { plural } from '#lib/i18n/plural.js';
 	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
 	import Columns3Icon from '@lucide/svelte/icons/columns-3';
@@ -11,8 +11,8 @@
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { onDestroy } from 'svelte';
-	import type { ResultsStore } from '$lib/results/store.svelte';
-	import { needsValue, opsFor, type FilterOp } from '$lib/results/view';
+	import type { ResultsStore } from '#lib/results/store.svelte.js';
+	import { needsValue, opsFor, type FilterOp } from '#lib/results/view.js';
 
 	let { store, truncated = false }: { store: ResultsStore; truncated?: boolean } = $props();
 

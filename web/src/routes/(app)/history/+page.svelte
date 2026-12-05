@@ -1,14 +1,14 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import { plural } from '$lib/i18n/plural';
+	import { m } from '#lib/paraglide/messages.js';
+	import { plural } from '#lib/i18n/plural.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
-	import { createLatest } from '$lib/util/latest';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { editor } from '$lib/stores/editor.svelte';
+	import { createLatest } from '#lib/util/latest.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { editor } from '#lib/stores/editor.svelte.js';
 	import {
 		activeFilterKeys,
 		historyQuery,
@@ -16,33 +16,33 @@
 		withoutAnyFilter,
 		withoutFilters,
 		type HistoryFilters
-	} from '$lib/history/filters';
-	import { executionLink } from '$lib/history/link';
-	import { executionOriginLabel } from '$lib/i18n/enumLabel';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import { can, canGlobal } from '$lib/authz/can';
+	} from '#lib/history/filters.js';
+	import { executionLink } from '#lib/history/link.js';
+	import { executionOriginLabel } from '#lib/i18n/enumLabel.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import { can, canGlobal } from '#lib/authz/can.js';
 	import XIcon from '@lucide/svelte/icons/x';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import type { components } from '$lib/api/schema';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Drawer from '$lib/ui/Drawer.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
-	import CodeBlock from '$lib/ui/patterns/CodeBlock.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
-	import Duration from '$lib/ui/patterns/Duration.svelte';
-	import StatementPlan from '$lib/run/StatementPlan.svelte';
-	import EngineBadge from '$lib/ui/patterns/EngineBadge.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
-	import ResultsPanel from '$lib/components/ResultsPanel.svelte';
-	import { formatBytes } from '$lib/util/size';
-	import { hasQueryProfile } from '$lib/ui/patterns/kindIcon';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import type { components } from '#lib/api/schema.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Drawer from '#lib/ui/Drawer.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
+	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import CopyButton from '#lib/ui/patterns/CopyButton.svelte';
+	import Duration from '#lib/ui/patterns/Duration.svelte';
+	import StatementPlan from '#lib/run/StatementPlan.svelte';
+	import EngineBadge from '#lib/ui/patterns/EngineBadge.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import StatusBadge from '#lib/ui/patterns/StatusBadge.svelte';
+	import ResultsPanel from '#lib/components/ResultsPanel.svelte';
+	import { formatBytes } from '#lib/util/size.js';
+	import { hasQueryProfile } from '#lib/ui/patterns/kindIcon.js';
 
 	type Execution = components['schemas']['Execution'];
 	type QueryStatement = components['schemas']['QueryStatement'];
@@ -53,7 +53,7 @@
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 
 	// Filters live in the URL so a reload or a shared link restores the view.
-	const filters = $derived(parseHistoryFilters(page.url));
+	const filters = $derived(parseHistoryFilters(new URL(page.url.href)));
 	const status = $derived(filters.status);
 	const queueClass = $derived(filters.queueClass);
 	const q = $derived(filters.q);
@@ -70,12 +70,12 @@
 	function navigate(url: URL, push = false) {
 		// The URL is dynamic (query string), so resolve() cannot type it (#29).
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		void goto(url, { replaceState: !push, keepFocus: true, noScroll: true });
+		void goto(url, { replace: !push, reset: false });
 	}
 
 	// Filters replace the entry; opening an execution adds one, so Back closes it.
 	function setParams(patch: Record<string, string>, push = false) {
-		const url = new URL(page.url);
+		const url = new URL(page.url.href);
 		for (const [key, value] of Object.entries(patch)) {
 			if (value) url.searchParams.set(key, value);
 			else url.searchParams.delete(key);
@@ -95,12 +95,12 @@
 
 	function clearFilter(key: keyof HistoryFilters) {
 		if (key === 'q' && searchTimer) clearTimeout(searchTimer);
-		navigate(withoutFilters(page.url, [key]));
+		navigate(withoutFilters(new URL(page.url.href), [key]));
 	}
 
 	function clearAllFilters() {
 		if (searchTimer) clearTimeout(searchTimer);
-		navigate(withoutAnyFilter(page.url));
+		navigate(withoutAnyFilter(new URL(page.url.href)));
 	}
 
 	function onSearchInput(value: string) {
@@ -490,7 +490,7 @@
 				schema: target?.schema ?? ''
 			});
 		}
-		void goto(resolve('/sql'));
+		void goto(resolve('sql'));
 	}
 
 	// ── Cancel (#405) ────────────────────────────────────────────────────
@@ -670,8 +670,10 @@
 				<button
 					type="button"
 					class="font-semibold text-primary underline"
-					onclick={() => void loadOptions(workspaceId, canPickUser)}>{m.common_retry()}</button
+					onclick={() => void loadOptions(workspaceId, canPickUser)}
 				>
+					{m.common_retry()}
+				</button>
 			</p>
 		{/if}
 
@@ -696,9 +698,9 @@
 						</button>
 					</span>
 				{/each}
-				<Button size="sm" variant="secondary" onclick={clearAllFilters}
-					>{m.history_clear_filters()}</Button
-				>
+				<Button size="sm" variant="secondary" onclick={clearAllFilters}>
+					{m.history_clear_filters()}
+				</Button>
 			</div>
 		{/if}
 
@@ -761,9 +763,9 @@
 								<th class="px-3 py-2 font-semibold">{m.history_origin()}</th>
 								<th class="px-3 py-2 font-semibold">{m.history_engine()}</th>
 								<th class="px-3 py-2 font-semibold">SQL</th>
-								<th class="px-3 py-2 font-semibold"
-									><span class="sr-only">{m.history_actions()}</span></th
-								>
+								<th class="px-3 py-2 font-semibold">
+									<span class="sr-only">{m.history_actions()}</span>
+								</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -814,9 +816,9 @@
 										{execution.rows_returned?.toLocaleString() ?? '—'}
 									</td>
 									<td class="px-3 py-2 text-text-muted">{execution.user_name ?? '—'}</td>
-									<td class="px-3 py-2 text-text-muted"
-										>{executionOriginLabel(execution.origin) || '—'}</td
-									>
+									<td class="px-3 py-2 text-text-muted">
+										{executionOriginLabel(execution.origin) || '—'}
+									</td>
 									<td class="px-3 py-2">
 										{#if execution.target?.engine_name && execution.target.engine_kind}
 											<span class="flex flex-col gap-0.5">
@@ -839,8 +841,9 @@
 									<td class="max-w-[360px] px-3 py-2">
 										<span
 											class="block overflow-hidden text-ellipsis whitespace-nowrap font-mono text-[11px]"
-											>{firstLine(execution.sql)}</span
 										>
+											{firstLine(execution.sql)}
+										</span>
 									</td>
 									<td class="px-3 py-2 text-right">
 										{#if execution.status === 'running'}
@@ -856,8 +859,10 @@
 													e.stopPropagation();
 													askCancel(execution);
 												}}
-												onkeydown={(e) => e.stopPropagation()}>{m.common_cancel()}</button
+												onkeydown={(e) => e.stopPropagation()}
 											>
+												{m.common_cancel()}
+											</button>
 										{/if}
 									</td>
 								</tr>
@@ -904,13 +909,9 @@
 					<Duration ms={selected.duration_ms} />
 				{/if}
 				{#if selected.rows_returned != null}
-					<span
-						>{plural(
-							selected.rows_returned,
-							m.history_row_count_one,
-							m.history_row_count_other
-						)}</span
-					>
+					<span>
+						{plural(selected.rows_returned, m.history_row_count_one, m.history_row_count_other)}
+					</span>
 				{/if}
 			</div>
 
@@ -920,11 +921,11 @@
 				>
 					{m.common_ran_on()}
 					<span class="font-medium text-text-main">{selected.target.engine_name}</span> ·
-					<span class="font-mono"
-						>{selected.target.catalog_name}{selected.target.schema
+					<span class="font-mono">
+						{selected.target.catalog_name}{selected.target.schema
 							? `.${selected.target.schema}`
-							: ''}</span
-					>
+							: ''}
+					</span>
 					{#if selected.target.read_only}<Badge tone="warning">{m.common_read_only()}</Badge>{/if}
 				</div>
 			{/if}
@@ -937,44 +938,44 @@
 						</h3>
 						<div class="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-text-muted">
 							{#if details.timeline.queue_wait_ms != null}
-								<span
-									>{m.execution_details_queue_wait()}:
-									<span class="font-mono text-text-main"
-										><Duration ms={details.timeline.queue_wait_ms} /></span
-									></span
-								>
+								<span>
+									{m.execution_details_queue_wait()}:
+									<span class="font-mono text-text-main">
+										<Duration ms={details.timeline.queue_wait_ms} />
+									</span>
+								</span>
 							{/if}
 							{#if details.timeline.engine_queued_ms != null}
-								<span
-									>{m.execution_details_engine_queued()}:
-									<span class="font-mono text-text-main"
-										><Duration ms={details.timeline.engine_queued_ms} /></span
-									></span
-								>
+								<span>
+									{m.execution_details_engine_queued()}:
+									<span class="font-mono text-text-main">
+										<Duration ms={details.timeline.engine_queued_ms} />
+									</span>
+								</span>
 							{/if}
 							{#if details.timeline.planning_ms != null}
-								<span
-									>{m.execution_details_planning()}:
-									<span class="font-mono text-text-main"
-										><Duration ms={details.timeline.planning_ms} /></span
-									></span
-								>
+								<span>
+									{m.execution_details_planning()}:
+									<span class="font-mono text-text-main">
+										<Duration ms={details.timeline.planning_ms} />
+									</span>
+								</span>
 							{/if}
 							{#if details.timeline.execution_ms != null}
-								<span
-									>{m.execution_details_execution()}:
-									<span class="font-mono text-text-main"
-										><Duration ms={details.timeline.execution_ms} /></span
-									></span
-								>
+								<span>
+									{m.execution_details_execution()}:
+									<span class="font-mono text-text-main">
+										<Duration ms={details.timeline.execution_ms} />
+									</span>
+								</span>
 							{/if}
 							{#if details.timeline.total_ms != null}
-								<span
-									>{m.execution_details_total()}:
-									<span class="font-mono text-text-main"
-										><Duration ms={details.timeline.total_ms} /></span
-									></span
-								>
+								<span>
+									{m.execution_details_total()}:
+									<span class="font-mono text-text-main">
+										<Duration ms={details.timeline.total_ms} />
+									</span>
+								</span>
 							{/if}
 						</div>
 					</div>
@@ -987,24 +988,26 @@
 			<CodeBlock code={selected.sql} language="sql" maxHeight="240px" />
 
 			<div class="flex flex-wrap gap-2">
-				<Button variant="secondary" size="sm" onclick={() => openInEditor(false)}
-					>{m.history_open_in_editor()}</Button
-				>
+				<Button variant="secondary" size="sm" onclick={() => openInEditor(false)}>
+					{m.history_open_in_editor()}
+				</Button>
 				<Button
 					variant="primary"
 					size="sm"
 					disabled={!selected.target?.binding_id}
-					onclick={() => openInEditor(true)}>{m.history_re_run()}</Button
+					onclick={() => openInEditor(true)}
 				>
+					{m.history_re_run()}
+				</Button>
 				<CopyButton value={selected.sql} label={m.common_sql()} />
 				<CopyButton
 					value={executionLink(page.url.origin, workspaceId, selected.id)}
 					label={m.history_execution_link()}
 				/>
 				{#if selected.status === 'running'}
-					<Button variant="danger" size="sm" onclick={() => selected && askCancel(selected)}
-						>{m.history_cancel_execution()}</Button
-					>
+					<Button variant="danger" size="sm" onclick={() => selected && askCancel(selected)}>
+						{m.history_cancel_execution()}
+					</Button>
 				{/if}
 			</div>
 
@@ -1033,13 +1036,13 @@
 										<Duration ms={statement.duration_ms} />
 									{/if}
 									{#if statement.rows_returned != null}
-										<span
-											>{plural(
+										<span>
+											{plural(
 												statement.rows_returned,
 												m.history_row_count_one,
 												m.history_row_count_other
-											)}</span
-										>
+											)}
+										</span>
 									{/if}
 									{#if statement.truncated}
 										<Badge tone="warning">{m.history_truncated()}</Badge>
@@ -1071,25 +1074,25 @@
 										{#if profile.cpu_ms != null}
 											<div>
 												{m.execution_details_cpu()}:
-												<span class="font-mono text-text-main"
-													><Duration ms={profile.cpu_ms} /></span
-												>
+												<span class="font-mono text-text-main">
+													<Duration ms={profile.cpu_ms} />
+												</span>
 											</div>
 										{/if}
 										{#if profile.peak_memory_bytes != null}
 											<div>
 												{m.execution_details_peak_memory()}:
-												<span class="font-mono text-text-main"
-													>{formatBytes(profile.peak_memory_bytes)}</span
-												>
+												<span class="font-mono text-text-main">
+													{formatBytes(profile.peak_memory_bytes)}
+												</span>
 											</div>
 										{/if}
 										{#if profile.spilled_bytes != null}
 											<div>
 												{m.execution_details_spilled()}:
-												<span class="font-mono text-text-main"
-													>{formatBytes(profile.spilled_bytes)}</span
-												>
+												<span class="font-mono text-text-main">
+													{formatBytes(profile.spilled_bytes)}
+												</span>
 											</div>
 										{/if}
 										{#if profile.input_bytes != null}

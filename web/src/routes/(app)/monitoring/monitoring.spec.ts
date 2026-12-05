@@ -16,13 +16,13 @@ import {
 	makeWorkspace
 } from '../../../test/factories';
 import { renderPage } from '../../../test/render';
-import { clearMetadataCache } from '$lib/metadata/client';
-import { authStore } from '$lib/stores/auth.svelte';
-import { toasts } from '$lib/ui/toast.svelte';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { clearMetadataCache } from '#lib/metadata/client.js';
+import { authStore } from '#lib/stores/auth.svelte.js';
+import { toasts } from '#lib/ui/toast.svelte.js';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { setTestUrl } from '../../../test/nav.svelte';
 import MonitoringPage from './+page.svelte';
-import type { TableHealth } from '$lib/monitoring/client';
+import type { TableHealth } from '#lib/monitoring/client.js';
 
 const ENGINE = '00000000-0000-0000-0000-0000000000e1';
 const WORKSPACE = '00000000-0000-0000-0000-000000000001';

@@ -1,27 +1,27 @@
 <script lang="ts">
 	import { onDestroy, untrack } from 'svelte';
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { can, canGlobal } from '$lib/authz/can';
-	import { updateEngine, EngineAdminError, type Engine } from '$lib/engines/admin';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { can, canGlobal } from '#lib/authz/can.js';
+	import { updateEngine, EngineAdminError, type Engine } from '#lib/engines/admin.js';
 	import {
 		parseThreshold,
 		splitBytes,
 		THRESHOLD_UNITS,
 		type ThresholdUnit
-	} from '$lib/engines/costThreshold';
-	import { getStatus, type DataPolicyStatus } from '$lib/governance/api';
-	import { healthReasonLabel } from '$lib/governance/labels';
-	import { m } from '$lib/paraglide/messages';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import { createLatest } from '$lib/util/latest';
+	} from '#lib/engines/costThreshold.js';
+	import { getStatus, type DataPolicyStatus } from '#lib/governance/api.js';
+	import { healthReasonLabel } from '#lib/governance/labels.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { createLatest } from '#lib/util/latest.js';
 
 	// The engine's own settings (#1258): whether it enforces data policies, and
 	// cost routing. Both follow the engine's allowed actions: without `update` the

@@ -6,9 +6,9 @@
 		searchResources,
 		type LookupItem,
 		type LookupKind
-	} from '$lib/lookup/client';
-	import { createLatest } from '$lib/util/latest';
-	import { m } from '$lib/paraglide/messages';
+	} from '#lib/lookup/client.js';
+	import { createLatest } from '#lib/util/latest.js';
+	import { m } from '#lib/paraglide/messages.js';
 
 	// Picks a workspace, team, user, agent, engine or saved query by name and keeps
 	// its id (#1257). The search is paged on the server, never the whole list; an id

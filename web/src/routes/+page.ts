@@ -1,6 +1,6 @@
 import { redirect } from '@sveltejs/kit';
-import { client } from '$lib/api/client';
-import { readLanding } from '$lib/stores/preferences.svelte';
+import { client } from '#lib/api/client.js';
+import { readLanding } from '#lib/stores/preferences.svelte.js';
 import type { PageLoad } from './$types';
 
 // Not prerendered: the load below needs the live server.

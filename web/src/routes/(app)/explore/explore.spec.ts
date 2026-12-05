@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
-import { encodeShare, type ExploreQuery } from '$lib/semantic/explore';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+import { encodeShare, type ExploreQuery } from '#lib/semantic/explore.js';
 import { http, server } from '../../../test/server';
 import {
 	makeCatalogBinding,

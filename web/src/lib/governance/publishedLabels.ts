@@ -1,5 +1,5 @@
 // Words for a policy as a revision holds it (#1263).
-import { m } from '$lib/paraglide/messages';
+import { m } from '#lib/paraglide/messages.js';
 import type { DataPolicyPublished } from './api';
 
 export const kindLabel = (policy: DataPolicyPublished) =>

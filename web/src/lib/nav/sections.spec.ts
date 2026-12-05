@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { setAppLocale } from '$lib/i18n/locale.svelte';
+import { setAppLocale } from '#lib/i18n/locale.svelte.js';
 import { locate, navAreas, sectionTitle, visiblePages } from './sections';
 
 // #465: the header names the section of every route, in both locales.

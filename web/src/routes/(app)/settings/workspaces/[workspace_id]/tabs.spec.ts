@@ -46,9 +46,8 @@ describe('workspace settings tabs', () => {
 		await fireEvent.click(tab);
 
 		expect(nav.goto).toHaveBeenCalledWith(`/settings/workspaces/${WS}?from=menu&tab=target`, {
-			replaceState: true,
-			keepFocus: true,
-			noScroll: true
+			replace: true,
+			reset: false
 		});
 	});
 

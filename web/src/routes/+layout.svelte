@@ -20,11 +20,11 @@
 	import '@fontsource/monoton/400.css';
 	import { onMount } from 'svelte';
 	import { afterNavigate } from '$app/navigation';
-	import { configureSession } from '$lib/auth/session';
-	import { initLocale } from '$lib/i18n/locale.svelte';
-	import { recordNavigation } from '$lib/navigation/history';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import { applyMode, preferences } from '$lib/stores/preferences.svelte';
+	import { configureSession } from '#lib/auth/session.js';
+	import { initLocale } from '#lib/i18n/locale.svelte.js';
+	import { recordNavigation } from '#lib/navigation/history.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import { applyMode, preferences } from '#lib/stores/preferences.svelte.js';
 
 	let { children } = $props();
 

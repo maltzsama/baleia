@@ -1,5 +1,5 @@
 import { untrack } from 'svelte';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 
 /**
  * Runs `onChange` for the workspace on screen, now and again every time the user

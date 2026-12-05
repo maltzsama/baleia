@@ -1,13 +1,13 @@
 <script lang="ts">
-	import { healthStatusLabel } from '$lib/i18n/enumLabel';
-	import { m } from '$lib/paraglide/messages';
+	import { healthStatusLabel } from '#lib/i18n/enumLabel.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
-	import type { components } from '$lib/api/schema';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import Button from '$lib/ui/Button.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	import type { components } from '#lib/api/schema.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import Button from '#lib/ui/Button.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	type Status = components['schemas']['SystemStatus'];
 
@@ -266,9 +266,9 @@
 												{#if item.status === 'ok'}
 													<span class="sr-only">{healthStatusLabel(item.status)}</span>
 												{:else}
-													<span class="font-semibold {texts[tone(item.status)]}"
-														>{healthStatusLabel(item.status)}</span
-													>
+													<span class="font-semibold {texts[tone(item.status)]}">
+														{healthStatusLabel(item.status)}
+													</span>
 												{/if}
 											</span>
 										</li>

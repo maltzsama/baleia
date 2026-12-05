@@ -1,7 +1,7 @@
 <script lang="ts">
 	import LockIcon from '@lucide/svelte/icons/lock';
 	import XIcon from '@lucide/svelte/icons/x';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	let {
 		value = $bindable({}),
 		protectedKeys = [],
@@ -87,8 +87,9 @@
 				<span
 					class="text-[10px] text-text-muted"
 					title={m.keyvalueeditor_set_by_baleia_cannot_be_overridden()}
-					><LockIcon class="h-3 w-3" /></span
 				>
+					<LockIcon class="h-3 w-3" />
+				</span>
 			{:else}
 				<button
 					type="button"

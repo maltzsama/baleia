@@ -2,12 +2,12 @@
 	// What a publish, a rollback or a comparison changes, catalog by catalog
 	// (#1263): each policy added, removed or changed, with both sides of what
 	// changed. Subjects are spelled with the names the directory knows.
-	import { m } from '$lib/paraglide/messages';
-	import Badge from '$lib/ui/Badge.svelte';
-	import CodeBlock from '$lib/ui/patterns/CodeBlock.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
 	import PolicySummary from './PolicySummary.svelte';
 	import { modeLabel, policyTitle } from './publishedLabels';
-	import { plural } from '$lib/i18n/plural';
+	import { plural } from '#lib/i18n/plural.js';
 	import { subjectKey } from './policies';
 	import type {
 		DataPolicyChange,

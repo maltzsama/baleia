@@ -1,32 +1,32 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import { apiErrorMessage } from '$lib/api/client';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { editor } from '$lib/stores/editor.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import { canOpenInBI } from '$lib/ui/patterns/kindIcon';
-	import { loadTable, type MetadataTableDetail, type TableRef } from '$lib/metadata/client';
-	import { unsupportedReason } from '$lib/metadata/unsupported';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Loader from '$lib/ui/Skeleton.svelte';
-	import Tabs from '$lib/ui/Tabs.svelte';
-	import MarkdownView from '$lib/ui/patterns/MarkdownView.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
-	import FavoriteButton from '$lib/favorites/FavoriteButton.svelte';
-	import DocEditor from '$lib/semantic/DocEditor.svelte';
-	import DocumentColumns from '$lib/semantic/DocumentColumns.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { apiErrorMessage } from '#lib/api/client.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { editor } from '#lib/stores/editor.svelte.js';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { canOpenInBI } from '#lib/ui/patterns/kindIcon.js';
+	import { loadTable, type MetadataTableDetail, type TableRef } from '#lib/metadata/client.js';
+	import { unsupportedReason } from '#lib/metadata/unsupported.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Loader from '#lib/ui/Skeleton.svelte';
+	import Tabs from '#lib/ui/Tabs.svelte';
+	import MarkdownView from '#lib/ui/patterns/MarkdownView.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import CopyButton from '#lib/ui/patterns/CopyButton.svelte';
+	import FavoriteButton from '#lib/favorites/FavoriteButton.svelte';
+	import DocEditor from '#lib/semantic/DocEditor.svelte';
+	import DocumentColumns from '#lib/semantic/DocumentColumns.svelte';
 	import LineageGraph from './LineageGraph.svelte';
-	import TablePreview from '$lib/table/TablePreview.svelte';
-	import TableQueries from '$lib/table/TableQueries.svelte';
-	import TableHealthPanel from '$lib/table/TableHealthPanel.svelte';
-	import TableSnapshots from '$lib/table/TableSnapshots.svelte';
-	import { resolveTab, tableTabs, type TableTab } from '$lib/table/tabs';
-	import type { SemanticDoc } from '$lib/semantic/docs';
-	import BIConnectionDialog from '$lib/bi/BIConnectionDialog.svelte';
+	import TablePreview from '#lib/table/TablePreview.svelte';
+	import TableQueries from '#lib/table/TableQueries.svelte';
+	import TableHealthPanel from '#lib/table/TableHealthPanel.svelte';
+	import TableSnapshots from '#lib/table/TableSnapshots.svelte';
+	import { resolveTab, tableTabs, type TableTab } from '#lib/table/tabs.js';
+	import type { SemanticDoc } from '#lib/semantic/docs.js';
+	import BIConnectionDialog from '#lib/bi/BIConnectionDialog.svelte';
 
 	// `tab` is the section the URL names (the data explorer); without it the
 	// section is kept here (the workbench inspector). A link to a column opens
@@ -258,15 +258,17 @@
 					variant="secondary"
 					size="sm"
 					disabled={!detailCurrent || !detail.qualified_name}
-					onclick={insertName}>{m.components_tabledetail_insert_name()}</Button
+					onclick={insertName}
 				>
+					{m.components_tabledetail_insert_name()}
+				</Button>
 				{#if biAvailable && detailCurrent && !detail.unsupported}
-					<Button variant="secondary" size="sm" onclick={() => openBI('tableau')}
-						>{m.components_tabledetail_open_in_tableau()}</Button
-					>
-					<Button variant="secondary" size="sm" onclick={() => openBI('powerbi')}
-						>{m.components_tabledetail_open_in_powerbi()}</Button
-					>
+					<Button variant="secondary" size="sm" onclick={() => openBI('tableau')}>
+						{m.components_tabledetail_open_in_tableau()}
+					</Button>
+					<Button variant="secondary" size="sm" onclick={() => openBI('powerbi')}>
+						{m.components_tabledetail_open_in_powerbi()}
+					</Button>
 				{/if}
 				{#if detail.qualified_name}
 					<span class="inline-flex items-center gap-1 text-[11px] text-text-muted">
@@ -317,9 +319,9 @@
 							<p class="text-[10px] font-bold uppercase tracking-wide text-text-muted">
 								{m.components_tabledetail_about()}
 							</p>
-							{#if detail.doc?.certified}<Badge tone="success"
-									>{m.components_tabledetail_certified()}</Badge
-								>{/if}
+							{#if detail.doc?.certified}<Badge tone="success">
+									{m.components_tabledetail_certified()}
+								</Badge>{/if}
 						</div>
 						<Button
 							size="sm"
@@ -408,9 +410,9 @@
 							bind:value={colSearch}
 							class="ml-auto w-40 rounded border border-border bg-bg-panel px-2 py-1 text-[11px] outline-none focus:border-primary"
 						/>
-						<Button size="sm" onclick={() => (columnsOpen = true)}
-							>{m.components_tabledetail_document_columns()}</Button
-						>
+						<Button size="sm" onclick={() => (columnsOpen = true)}>
+							{m.components_tabledetail_document_columns()}
+						</Button>
 					</div>
 
 					{#if filteredColumns.length === 0}
@@ -433,8 +435,9 @@
 									<div class="flex items-center gap-1.5">
 										<span
 											class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap font-mono text-xs font-semibold"
-											>{column.name}</span
 										>
+											{column.name}
+										</span>
 										{#if column.nullable === false}
 											<Badge tone="neutral">{m.components_tabledetail_not_null()}</Badge>
 										{/if}
@@ -460,9 +463,9 @@
 											</p>
 										{/if}
 										<div class="mt-1 flex items-center gap-2">
-											{#if column.doc?.certified}<Badge tone="success"
-													>{m.components_tabledetail_certified()}</Badge
-												>{/if}
+											{#if column.doc?.certified}<Badge tone="success">
+													{m.components_tabledetail_certified()}
+												</Badge>{/if}
 											<Button
 												size="sm"
 												onclick={() => {

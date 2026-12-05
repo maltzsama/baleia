@@ -15,10 +15,10 @@ import {
 } from '../../../test/factories';
 import { renderPage } from '../../../test/render';
 import { EditorView } from '@codemirror/view';
-import { clearMetadataCache } from '$lib/metadata/client';
+import { clearMetadataCache } from '#lib/metadata/client.js';
 import GovernancePage from './+page.svelte';
 
-vi.mock('$lib/ui/patterns/CodeBlock.svelte', async () => ({
+vi.mock('#lib/ui/patterns/CodeBlock.svelte', async () => ({
 	default: (await import('../../../test/CodeBlockStub.svelte')).default
 }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));

@@ -1,7 +1,7 @@
 // What a statement's stages show (#1212): the tree's layout, the keyboard order
 // and the highlights with the measurements behind them. Everything here reads
 // measured values only; the API never mixes estimates in (`basis: measured`).
-import type { components } from '$lib/api/schema';
+import type { components } from '#lib/api/schema.js';
 
 export type StatementPlan = components['schemas']['StatementPlan'];
 export type PlanStage = components['schemas']['PlanStage'];

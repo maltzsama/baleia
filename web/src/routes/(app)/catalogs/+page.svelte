@@ -1,28 +1,28 @@
 <script lang="ts">
-	import { originLabel } from '$lib/i18n/enumLabel';
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
-	import { plural } from '$lib/i18n/plural';
-	import Button from '$lib/ui/Button.svelte';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import { canGlobal } from '$lib/authz/can';
+	import { originLabel } from '#lib/i18n/enumLabel.js';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { plural } from '#lib/i18n/plural.js';
+	import Button from '#lib/ui/Button.svelte';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import { canGlobal } from '#lib/authz/can.js';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { onEnter } from '$lib/util/onEnter';
-	import { readUrlState, useUrlState, type UrlSpec } from '$lib/util/urlState.svelte';
-	import { sortFromParams, type SortState } from '$lib/util/sort';
-	import Badge from '$lib/ui/Badge.svelte';
-	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
-	import DataTable from '$lib/ui/patterns/DataTable.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import EngineBadge from '$lib/ui/patterns/EngineBadge.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import { listCatalogs, type CatalogSummary } from '$lib/catalogs/admin';
-	import { listEngines, type Engine } from '$lib/engines/admin';
+	import { onEnter } from '#lib/util/onEnter.js';
+	import { readUrlState, useUrlState, type UrlSpec } from '#lib/util/urlState.svelte.js';
+	import { sortFromParams, type SortState } from '#lib/util/sort.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import StatusBadge from '#lib/ui/patterns/StatusBadge.svelte';
+	import DataTable from '#lib/ui/patterns/DataTable.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import EngineBadge from '#lib/ui/patterns/EngineBadge.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import { listCatalogs, type CatalogSummary } from '#lib/catalogs/admin.js';
+	import { listEngines, type Engine } from '#lib/engines/admin.js';
 
 	type SortKey = NonNullable<NonNullable<Parameters<typeof listCatalogs>[0]>['sort']>;
 	const SORT_KEYS: SortKey[] = [
@@ -78,7 +78,7 @@
 		origin: fromUrl.origin,
 		engineId: fromUrl.engine,
 		attention: fromUrl.attention === '1',
-		sort: sortOfUrl(page.url)
+		sort: sortOfUrl(new URL(page.url.href))
 	});
 
 	const urlState = useUrlState(VIEW, (next) => {
@@ -91,7 +91,7 @@
 			origin: next.origin,
 			engineId: next.engine,
 			attention: next.attention === '1',
-			sort: sortOfUrl(page.url)
+			sort: sortOfUrl(new URL(page.url.href))
 		};
 		void load();
 	});
@@ -308,7 +308,7 @@
 		{columns}
 		{rows}
 		rowKey={(row) => String(row.id ?? row.name)}
-		rowHref={(row) => resolve(`/catalogs/${row.id}`)}
+		rowHref={(row) => resolve(`catalogs/${row.id}`)}
 		caption={m.common_catalogs()}
 		sort={applied.sort}
 		onsort={sortBy}
@@ -332,7 +332,7 @@
 				description={m.catalogs_catalogs_come_from_connections()}
 			>
 				{#if canGlobal(authStore.user, 'create_connection')}
-					<Button variant="primary" onclick={() => goto(resolve('/connections'))}>
+					<Button variant="primary" onclick={() => goto(resolve('connections'))}>
 						{m.catalogs_go_to_connections()}
 					</Button>
 				{/if}
@@ -343,9 +343,9 @@
 			{#if column.key === 'name'}
 				{catalog.name ?? catalog.id}
 			{:else if column.key === 'origin'}
-				<Badge tone={catalog.origin === 'native' ? 'neutral' : 'info'}
-					>{originLabel(catalog.origin)}</Badge
-				>
+				<Badge tone={catalog.origin === 'native' ? 'neutral' : 'info'}>
+					{originLabel(catalog.origin)}
+				</Badge>
 			{:else if column.key === 'provider'}
 				{catalog.provider_kind ?? '—'}
 			{:else if column.key === 'connection'}

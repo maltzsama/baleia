@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { can } from '$lib/authz/can';
+	import { can } from '#lib/authz/can.js';
 	import { resolve } from '$app/paths';
-	import ActivityPanel from '$lib/audit/ActivityPanel.svelte';
+	import ActivityPanel from '#lib/audit/ActivityPanel.svelte';
 	import {
 		createCatalog,
 		deleteConnection,
@@ -21,28 +21,28 @@
 		type CatalogConnection,
 		type Engine,
 		type TestResult
-	} from '$lib/connections/api';
-	import ConnectionTestResult from '$lib/connections/ConnectionTestResult.svelte';
-	import EditConnectionDialog from '$lib/connections/EditConnectionDialog.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import { connectionDeleteImpact } from '$lib/connections/deleteImpact';
-	import ProviderForm from '$lib/connections/ProviderForm.svelte';
+	} from '#lib/connections/api.js';
+	import ConnectionTestResult from '#lib/connections/ConnectionTestResult.svelte';
+	import EditConnectionDialog from '#lib/connections/EditConnectionDialog.svelte';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { connectionDeleteImpact } from '#lib/connections/deleteImpact.js';
+	import ProviderForm from '#lib/connections/ProviderForm.svelte';
 	import {
 		catalogDefaults,
 		catalogOutputs,
 		catalogOutputsValid,
 		catalogValuesMissing,
 		type ConnectionProvider
-	} from '$lib/connections/providers';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import EngineBadge from '$lib/ui/patterns/EngineBadge.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	} from '#lib/connections/providers.js';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import EngineBadge from '#lib/ui/patterns/EngineBadge.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	let { connectionId }: { connectionId: string } = $props();
 	let active = true;
@@ -202,7 +202,7 @@
 
 	async function confirmDelete() {
 		await deleteConnection(connectionId);
-		if (active) void goto(resolve('/connections'));
+		if (active) void goto(resolve('connections'));
 	}
 
 	/**
@@ -244,8 +244,9 @@
 				<div class="flex items-center gap-2">
 					<h1 class="text-xl font-semibold tracking-[-0.3px]">{conn.name}</h1>
 					<Badge tone="neutral">{conn.type}</Badge>
-					{#if readOnly}<Badge tone="warning">{m.connections_detail_read_only_credentials()}</Badge
-						>{/if}
+					{#if readOnly}<Badge tone="warning">
+							{m.connections_detail_read_only_credentials()}
+						</Badge>{/if}
 				</div>
 				<p class="mt-1 text-[12px] text-slate-600 dark:text-slate-300">
 					{m.connections_detail_created()}
@@ -254,17 +255,17 @@
 			</div>
 			<div class="flex flex-wrap gap-2">
 				{#if can(conn, 'test')}
-					<Button loading={testing} disabled={testing} onclick={runTest}
-						>{m.connections_detail_test()}</Button
-					>
+					<Button loading={testing} disabled={testing} onclick={runTest}>
+						{m.connections_detail_test()}
+					</Button>
 				{/if}
 				{#if can(conn, 'update')}
 					<Button onclick={openEdit}>{m.connections_edit()}</Button>
 				{/if}
 				{#if can(conn, 'delete')}
-					<Button variant="danger" onclick={() => (deleteOpen = true)}
-						>{m.connections_detail_delete()}</Button
-					>
+					<Button variant="danger" onclick={() => (deleteOpen = true)}>
+						{m.connections_detail_delete()}
+					</Button>
 				{/if}
 			</div>
 		</div>
@@ -319,7 +320,7 @@
 								<button
 									type="button"
 									class="text-primary hover:underline"
-									onclick={() => goto(resolve(`/catalogs/${catalog.id}`))}
+									onclick={() => goto(resolve(`catalogs/${catalog.id}`))}
 								>
 									{catalog.name}
 								</button>
@@ -382,9 +383,9 @@
 	</div>
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
-			<Button onclick={() => (catalogOpen = false)} disabled={catalogSaving}
-				>{m.common_cancel()}</Button
-			>
+			<Button onclick={() => (catalogOpen = false)} disabled={catalogSaving}>
+				{m.common_cancel()}
+			</Button>
 			<Button
 				variant="primary"
 				loading={catalogSaving}
@@ -411,7 +412,7 @@
 		{#if deleteEngine}
 			<a
 				class="font-semibold text-primary hover:underline"
-				href={resolve(`/engines/${deleteEngine.id}`)}
+				href={resolve(`engines/${deleteEngine.id}`)}
 			>
 				{m.connections_open_engine({ name: deleteEngine.name })}
 			</a>

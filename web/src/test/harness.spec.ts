@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { client } from '$lib/api/client';
+import { client } from '#lib/api/client.js';
 import { makeWorkspace } from './factories';
 import { http, server } from './server';
 

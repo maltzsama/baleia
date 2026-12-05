@@ -2,16 +2,16 @@
 	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
 	import LogInIcon from '@lucide/svelte/icons/log-in';
 	import SendIcon from '@lucide/svelte/icons/send';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
-	import { API_ROOT, client } from '$lib/api/client';
-	import { bootstrap, login as loginSession, safeNext } from '$lib/auth/session';
-	import { describeError } from '$lib/errors/catalog';
-	import { Input, PasswordInput, Select } from '$lib/ui';
-	import Logo from '$lib/components/Logo.svelte';
-	import ThemeSwitch from '$lib/components/ThemeSwitch.svelte';
+	import { API_ROOT, client } from '#lib/api/client.js';
+	import { bootstrap, login as loginSession, safeNext } from '#lib/auth/session.js';
+	import { describeError } from '#lib/errors/catalog.js';
+	import { Input, PasswordInput, Select } from '#lib/ui/index.js';
+	import Logo from '#lib/components/Logo.svelte';
+	import ThemeSwitch from '#lib/components/ThemeSwitch.svelte';
 
 	type Provider = { id: string; name: string; type: 'oidc' | 'ldap' };
 
@@ -241,8 +241,9 @@
 			<!-- Brand header on small screens, where the left panel is hidden. -->
 			<div class="lg:hidden mb-10 flex items-center gap-3">
 				<Logo class="h-10 w-10" />
-				<span class="font-display text-[24px] leading-none text-text-main">{m.common_baleia()}</span
-				>
+				<span class="font-display text-[24px] leading-none text-text-main">
+					{m.common_baleia()}
+				</span>
 			</div>
 
 			{#if screen === 'login'}
@@ -305,8 +306,10 @@
 							<button
 								type="button"
 								class="cursor-pointer border-none bg-transparent p-0 text-[11px] font-semibold text-primary hover:text-primary-hover"
-								onclick={() => go('forgot')}>{m.login_forgot_password()}</button
+								onclick={() => go('forgot')}
 							>
+								{m.login_forgot_password()}
+							</button>
 						</div>
 					{:else}
 						<div class="mb-4"></div>
@@ -422,7 +425,7 @@
 		</div>
 
 		<a
-			href={resolve('/credits')}
+			href={resolve('credits')}
 			class="absolute bottom-4 font-mono text-[10px] tracking-[.06em] text-text-muted no-underline transition-colors duration-150 hover:text-text-main"
 		>
 			{m.common_credits()}

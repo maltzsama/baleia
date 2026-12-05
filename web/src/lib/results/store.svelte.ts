@@ -1,9 +1,9 @@
-import { apiErrorMessage } from '$lib/api/errors';
+import { apiErrorMessage } from '#lib/api/errors.js';
 // Paged Arrow results (#26, #238). Batches are decoded columnar as they arrive,
 // but only the pages the viewer actually reaches are fetched, so a large result
 // never materializes fully in the browser.
 import type { RecordBatch } from 'apache-arrow';
-import { apiFetch } from '$lib/api/client';
+import { apiFetch } from '#lib/api/client.js';
 import { UNLOADED, columnMeta, type ColumnMeta } from './format';
 import { emptyView, isViewActive, serializeView, type ResultView } from './view';
 

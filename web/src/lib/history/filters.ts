@@ -1,7 +1,7 @@
 // URL ↔ history filter math (#36, #1207). The filters live in the query string so
 // a reload or a shared link restores the view; this module is pure so it can be
 // tested without a SvelteKit runtime.
-import type { operations } from '$lib/api/schema';
+import type { operations } from '#lib/api/schema.js';
 
 /** The time presets, as they are named in the URL. `custom` shows the from/to fields. */
 export const TIME_RANGES = ['1h', '24h', '7d', 'custom'] as const;

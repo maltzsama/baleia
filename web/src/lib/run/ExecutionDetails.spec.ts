@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it } from 'vitest';
-import { setAppLocale } from '$lib/i18n/locale.svelte';
+import { setAppLocale } from '#lib/i18n/locale.svelte.js';
 import { http, server } from '../../test/server';
 import ExecutionDetails from './ExecutionDetails.svelte';
 

@@ -10,7 +10,7 @@ import {
 import { renderPage } from '../../../../test/render';
 import SubjectsPage from './+page.svelte';
 
-vi.mock('$lib/ui/patterns/CodeBlock.svelte', async () => ({
+vi.mock('#lib/ui/patterns/CodeBlock.svelte', async () => ({
 	default: (await import('../../../../test/CodeBlockStub.svelte')).default
 }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
-import { encodeShare } from '$lib/semantic/explore';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+import { encodeShare } from '#lib/semantic/explore.js';
 import { http, server } from '../../../test/server';
 import {
 	makeCatalogBinding,
@@ -24,7 +24,7 @@ vi.mock('$app/state', () => ({
 }));
 vi.mock('$app/navigation', () => ({ goto: nav.goto }));
 // The wait is over, but the run is not: the poll gives up.
-vi.mock('$lib/util/poll', () => ({
+vi.mock('#lib/util/poll.js', () => ({
 	poll: () => ({ stop: () => {}, done: Promise.resolve('timeout') })
 }));
 

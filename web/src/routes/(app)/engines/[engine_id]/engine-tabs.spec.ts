@@ -51,9 +51,8 @@ describe('engine detail tabs', () => {
 		await fireEvent.click(screen.getByRole('tab', { name: 'Catalogs' }));
 
 		expect(nav.goto).toHaveBeenCalledWith(`/engines/${ENGINE}?ws=w1&tab=catalogs`, {
-			replaceState: true,
-			keepFocus: true,
-			noScroll: true
+			replace: true,
+			reset: false
 		});
 		expect(screen.getByRole('tab', { name: 'Catalogs', selected: true })).toBeTruthy();
 	});

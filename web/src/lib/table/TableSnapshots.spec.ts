@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { editor } from '$lib/stores/editor.svelte';
+import { editor } from '#lib/stores/editor.svelte.js';
 import { http, server } from '../../test/server';
 import { makeTableSnapshot } from '../../test/factories';
 import TableSnapshots from './TableSnapshots.svelte';

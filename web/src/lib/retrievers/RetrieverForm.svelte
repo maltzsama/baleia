@@ -1,23 +1,23 @@
 <script lang="ts">
-	import { focusFirstInvalid } from '$lib/util/focusInvalid';
-	import { apiErrorMessage, fieldErrorMessage } from '$lib/api/errors';
+	import { focusFirstInvalid } from '#lib/util/focusInvalid.js';
+	import { apiErrorMessage, fieldErrorMessage } from '#lib/api/errors.js';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount, untrack } from 'svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { loadDialect } from '$lib/engines/client';
-	import { loadSchemaNames, loadTableNames } from '$lib/governance/policyMetadata';
-	import SqlSourceEditor from '$lib/semantic/SqlSourceEditor.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
-	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import UnsavedChanges from '$lib/ui/patterns/UnsavedChanges.svelte';
-	import { trackChanges } from '$lib/util/changes.svelte';
-	import { createLatest } from '$lib/util/latest';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { loadDialect } from '#lib/engines/client.js';
+	import { loadSchemaNames, loadTableNames } from '#lib/governance/policyMetadata.js';
+	import SqlSourceEditor from '#lib/semantic/SqlSourceEditor.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
+	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import UnsavedChanges from '#lib/ui/patterns/UnsavedChanges.svelte';
+	import { trackChanges } from '#lib/util/changes.svelte.js';
+	import { createLatest } from '#lib/util/latest.js';
 	import type { RetrieverDraft } from './draft.svelte';
 	import { formatInZone, viewerZone } from './zones';
 	import {
@@ -476,7 +476,7 @@
 				: await createRetriever(workspaceId, body);
 			changes.markClean();
 			ondone?.(saved);
-			if (!ondone) void goto(resolve(`/retrievers/${saved.id}`));
+			if (!ondone) void goto(resolve(`retrievers/${saved.id}`));
 		} catch (e) {
 			const failure = requestError(e);
 			// The metadata can be older than the catalog: the server knows the table is there.
@@ -653,13 +653,13 @@
 					{m.retrievers_retrieverform_validate_on_the_destination()}
 				</Button>
 				{#if shownValidation === 'valid'}
-					<span class="text-[11px] font-semibold text-success"
-						>{m.retrievers_retrieverform_valid_on_the_destination()}</span
-					>
+					<span class="text-[11px] font-semibold text-success">
+						{m.retrievers_retrieverform_valid_on_the_destination()}
+					</span>
 				{:else if shownValidation === 'invalid'}
-					<span class="text-[11px] font-semibold text-danger"
-						>{m.retrievers_retrieverform_validation_failed()}</span
-					>
+					<span class="text-[11px] font-semibold text-danger">
+						{m.retrievers_retrieverform_validation_failed()}
+					</span>
 				{/if}
 			</div>
 		</div>
@@ -701,9 +701,9 @@
 						<thead>
 							<tr>
 								<th class="pb-1 pr-4 font-semibold">{zoneOfSchedule}</th>
-								<th class="pb-1 font-semibold"
-									>{m.retrievers_schedule_your_time({ zone: yourZone })}</th
-								>
+								<th class="pb-1 font-semibold">
+									{m.retrievers_schedule_your_time({ zone: yourZone })}
+								</th>
 							</tr>
 						</thead>
 						<tbody>

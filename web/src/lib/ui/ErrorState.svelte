@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	let {
 		title = m.ui_errorstate_something_went_wrong(),
 		message,

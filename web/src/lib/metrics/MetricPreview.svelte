@@ -6,20 +6,20 @@
 	// changes afterwards it is marked out of date, never re-run.
 	import { onDestroy } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { m } from '$lib/paraglide/messages';
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { poll, type PollController } from '$lib/util/poll';
-	import { createLatest } from '$lib/util/latest';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { ResultsStore } from '$lib/results/store.svelte';
-	import { formatCell } from '$lib/results/format';
-	import ResultsPanel from '$lib/components/ResultsPanel.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { poll, type PollController } from '#lib/util/poll.js';
+	import { createLatest } from '#lib/util/latest.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { ResultsStore } from '#lib/results/store.svelte.js';
+	import { formatCell } from '#lib/results/format.js';
+	import ResultsPanel from '#lib/components/ResultsPanel.svelte';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
 	import {
 		cancelRun,
 		dayStart,
@@ -270,13 +270,13 @@
 			</div>
 		{/if}
 		{#if active}
-			<Button loading={cancelling} disabled={cancelling} onclick={cancel}
-				>{m.metrics_preview_cancel()}</Button
-			>
+			<Button loading={cancelling} disabled={cancelling} onclick={cancel}>
+				{m.metrics_preview_cancel()}
+			</Button>
 		{:else}
-			<Button variant="primary" disabled={disabled || !target || rangeInvalid} onclick={run}
-				>{m.metrics_preview_run()}</Button
-			>
+			<Button variant="primary" disabled={disabled || !target || rangeInvalid} onclick={run}>
+				{m.metrics_preview_run()}
+			</Button>
 		{/if}
 	</div>
 	{#if rangeInvalid}
@@ -364,9 +364,9 @@
 			</dl>
 			{#if result.executionId}
 				<p class="mt-2 text-[11px]">
-					<a class="text-primary underline" href={resolve('/history')}
-						>{m.metrics_preview_history()}</a
-					>
+					<a class="text-primary underline" href={resolve('history')}>
+						{m.metrics_preview_history()}
+					</a>
 				</p>
 			{/if}
 		</div>

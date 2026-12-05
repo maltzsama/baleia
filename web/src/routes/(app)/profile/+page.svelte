@@ -1,17 +1,17 @@
 <script lang="ts">
-	import { userRoleLabel } from '$lib/i18n/enumLabel';
-	import { m } from '$lib/paraglide/messages';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import { localeStore } from '$lib/i18n/locale.svelte';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import PasswordInput from '$lib/ui/PasswordInput.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import DisplayPreferences from '$lib/profile/DisplayPreferences.svelte';
-	import EditorThemeSettings from '$lib/workbench/EditorThemeSettings.svelte';
+	import { userRoleLabel } from '#lib/i18n/enumLabel.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import { localeStore } from '#lib/i18n/locale.svelte.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import Button from '#lib/ui/Button.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import PasswordInput from '#lib/ui/PasswordInput.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import DisplayPreferences from '#lib/profile/DisplayPreferences.svelte';
+	import EditorThemeSettings from '#lib/workbench/EditorThemeSettings.svelte';
 
 	const languageOptions = [
 		{ value: 'en', label: m.settings_profile_english() },

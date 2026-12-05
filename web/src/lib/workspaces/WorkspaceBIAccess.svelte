@@ -1,23 +1,23 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import type { components } from '$lib/api/schema';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import { m } from '$lib/paraglide/messages';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import OneTimeSecret from '$lib/ui/patterns/OneTimeSecret.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import { canOpenInBI } from '$lib/ui/patterns/kindIcon';
-	import SetupGuide from '$lib/bi/SetupGuide.svelte';
+	import type { components } from '#lib/api/schema.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import OneTimeSecret from '#lib/ui/patterns/OneTimeSecret.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { canOpenInBI } from '#lib/ui/patterns/kindIcon.js';
+	import SetupGuide from '#lib/bi/SetupGuide.svelte';
 
 	type BiStatus = components['schemas']['WorkspaceBIStatus'];
 	type BiKey = components['schemas']['BiKey'];
@@ -299,9 +299,9 @@
 								<th class="whitespace-nowrap px-3 py-2">{m.workspace_bi_expires()}</th>
 								<th class="whitespace-nowrap px-3 py-2">{m.workspace_bi_last_used()}</th>
 								{#if anyRevocable}
-									<th class="w-px px-3 py-2"
-										><span class="sr-only">{m.workspace_bi_actions()}</span></th
-									>
+									<th class="w-px px-3 py-2">
+										<span class="sr-only">{m.workspace_bi_actions()}</span>
+									</th>
 								{/if}
 							</tr>
 						</thead>

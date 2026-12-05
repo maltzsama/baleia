@@ -1,7 +1,7 @@
 // Where the product documentation lives (#1260). Links that leave the app are
 // built here, so the site is named once and a provider without a page of its
 // own still points somewhere useful.
-import type { ConnectionProvider } from '$lib/connections/providers';
+import type { ConnectionProvider } from '#lib/connections/providers.js';
 
 export const DOCS_URL = 'https://baleia.galileostd.io/docs';
 

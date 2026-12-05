@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { dev } from '$app/environment';
+	import { dev } from '$app/env';
 	import type { Component } from 'svelte';
 
 	// Dynamically imported so the examples never ship in the production bundle.
@@ -7,7 +7,7 @@
 
 	$effect(() => {
 		if (!dev) return;
-		void import('$lib/ui/patterns/patterns.examples.svelte').then(
+		void import('#lib/ui/patterns/patterns.examples.svelte').then(
 			(mod) => (Examples = mod.default)
 		);
 	});

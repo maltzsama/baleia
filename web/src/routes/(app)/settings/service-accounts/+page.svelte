@@ -3,27 +3,27 @@
 	// clients sign in as. A global admin manages all of them; a workspace admin
 	// those created in their workspace. The server decides; this page follows.
 	import { onMount, tick } from 'svelte';
-	import { m } from '$lib/paraglide/messages';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import type { components } from '$lib/api/schema';
-	import { canGlobal } from '$lib/authz/can';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { createLatest } from '$lib/util/latest';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import ApiKeyUsage from '$lib/ui/patterns/ApiKeyUsage.svelte';
-	import CredentialReplaceGuide from '$lib/ui/patterns/CredentialReplaceGuide.svelte';
-	import CredentialUsage from '$lib/ui/patterns/CredentialUsage.svelte';
-	import { usedRecently } from '$lib/ui/patterns/credentialState';
-	import OneTimeSecret from '$lib/ui/patterns/OneTimeSecret.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import type { components } from '#lib/api/schema.js';
+	import { canGlobal } from '#lib/authz/can.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { createLatest } from '#lib/util/latest.js';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import ApiKeyUsage from '#lib/ui/patterns/ApiKeyUsage.svelte';
+	import CredentialReplaceGuide from '#lib/ui/patterns/CredentialReplaceGuide.svelte';
+	import CredentialUsage from '#lib/ui/patterns/CredentialUsage.svelte';
+	import { usedRecently } from '#lib/ui/patterns/credentialState.js';
+	import OneTimeSecret from '#lib/ui/patterns/OneTimeSecret.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	type ServiceAccount = components['schemas']['ServiceAccount'];
 	type Token = components['schemas']['ApiKey'];
@@ -389,9 +389,9 @@
 								<span class="flex flex-col gap-0.5">
 									<span>
 										{token.name}
-										<span class="font-mono text-slate-600 dark:text-slate-300"
-											>{token.key_prefix}…</span
-										>
+										<span class="font-mono text-slate-600 dark:text-slate-300">
+											{token.key_prefix}…
+										</span>
 									</span>
 									<CredentialUsage credential={token} />
 								</span>
@@ -402,8 +402,10 @@
 										revoking = token;
 										revokingFor = selected?.id ?? '';
 										revokeOpen = true;
-									}}>{m.service_accounts_revoke()}</Button
+									}}
 								>
+									{m.service_accounts_revoke()}
+								</Button>
 							</li>
 						{/each}
 					</ul>

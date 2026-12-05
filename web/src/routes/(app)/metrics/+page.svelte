@@ -1,28 +1,28 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
+	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
-	import { can } from '$lib/authz/can';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { watchWorkspace } from '$lib/stores/workspaceScope.svelte';
-	import { createLatest } from '$lib/util/latest';
-	import { onEnter } from '$lib/util/onEnter';
-	import { savedQueries } from '$lib/stores/savedQueries.svelte';
-	import { listMetrics, type MetricDefinition, type SemanticMetric } from '$lib/metrics/client';
-	import { describeDefinition } from '$lib/metrics/definition';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	import { can } from '#lib/authz/can.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { watchWorkspace } from '#lib/stores/workspaceScope.svelte.js';
+	import { createLatest } from '#lib/util/latest.js';
+	import { onEnter } from '#lib/util/onEnter.js';
+	import { savedQueries } from '#lib/stores/savedQueries.svelte.js';
+	import { listMetrics, type MetricDefinition, type SemanticMetric } from '#lib/metrics/client.js';
+	import { describeDefinition } from '#lib/metrics/definition.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	import { page } from '$app/state';
-	import { readUrlState, useUrlState, type UrlSpec } from '$lib/util/urlState.svelte';
+	import { readUrlState, useUrlState, type UrlSpec } from '#lib/util/urlState.svelte.js';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const spaces = $derived(savedQueries.spaces);
@@ -103,7 +103,7 @@
 	}
 
 	function openMetric(metric: SemanticMetric) {
-		void goto(resolve(`/metrics/${metric.id}`));
+		void goto(resolve(`metrics/${metric.id}`));
 	}
 
 	onMount(() => workspaceStore.load());
@@ -128,9 +128,9 @@
 			</p>
 		</div>
 		{#if mayCreate}
-			<Button variant="primary" onclick={() => goto(resolve('/metrics/new'))}
-				>{m.common_new_metric()}</Button
-			>
+			<Button variant="primary" onclick={() => goto(resolve('metrics/new'))}>
+				{m.common_new_metric()}
+			</Button>
 		{/if}
 	</div>
 
@@ -183,9 +183,9 @@
 			title={m.metrics_no_matching_metrics()}
 			description={m.common_nothing_matches_filters()}
 		>
-			<Button size="sm" variant="secondary" onclick={clearFilters}
-				>{m.common_clear_filters()}</Button
-			>
+			<Button size="sm" variant="secondary" onclick={clearFilters}>
+				{m.common_clear_filters()}
+			</Button>
 		</EmptyState>
 	{:else if metrics.length === 0}
 		<EmptyState

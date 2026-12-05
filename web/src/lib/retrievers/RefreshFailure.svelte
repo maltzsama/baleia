@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import { describeError, errorCatalog } from '$lib/errors/catalog';
-	import Button from '$lib/ui/Button.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { describeError, errorCatalog } from '#lib/errors/catalog.js';
+	import Button from '#lib/ui/Button.svelte';
 	import type { RetrieverHistory } from './client';
 
 	// Why a refresh failed and what to do next (#1269): the catalog's words for the

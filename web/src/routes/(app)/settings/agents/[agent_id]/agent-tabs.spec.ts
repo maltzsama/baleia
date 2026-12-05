@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/svelte';
 import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { components } from '$lib/api/schema';
+import type { components } from '#lib/api/schema.js';
 import { http, server } from '../../../../../test/server';
 import { makeCatalog, makeEngine, makeMe } from '../../../../../test/factories';
 import { renderPage } from '../../../../../test/render';
@@ -130,12 +130,12 @@ describe('agent tabs', () => {
 		nav.goto.mockClear();
 		optionsFail = false;
 		activityFail = false;
-		page.url.href = `http://localhost/settings/agents/${A}`;
+		(page.url as URL).href = `http://localhost/settings/agents/${A}`;
 		serve();
 	});
 
 	it('loads the activity of a direct link', async () => {
-		page.url.href = `http://localhost/settings/agents/${A}?tab=activity`;
+		(page.url as URL).href = `http://localhost/settings/agents/${A}?tab=activity`;
 		renderPage(AgentPage, { me: makeMe() });
 
 		expect(await screen.findByText('query.run')).toBeTruthy();
@@ -169,7 +169,7 @@ describe('agent tabs', () => {
 		it('names a catalog, says another is unavailable and links an execution', async () => {
 			const asked: { catalogs?: string[] }[] = [];
 			serveActivity(asked);
-			page.url.href = `http://localhost/settings/agents/${A}?tab=activity`;
+			(page.url as URL).href = `http://localhost/settings/agents/${A}?tab=activity`;
 			renderPage(AgentPage, { me: makeMe() });
 
 			expect(await screen.findByText('lake')).toBeTruthy();
@@ -185,7 +185,7 @@ describe('agent tabs', () => {
 	});
 
 	it('loads the catalogs and engines of a direct policy link', async () => {
-		page.url.href = `http://localhost/settings/agents/${A}?tab=policy`;
+		(page.url as URL).href = `http://localhost/settings/agents/${A}?tab=policy`;
 		renderPage(AgentPage, { me: makeMe() });
 
 		expect(await screen.findByText('lake-catalog')).toBeTruthy();
@@ -194,7 +194,7 @@ describe('agent tabs', () => {
 
 	it('shows a failed activity load and retries it', async () => {
 		activityFail = true;
-		page.url.href = `http://localhost/settings/agents/${A}?tab=activity`;
+		(page.url as URL).href = `http://localhost/settings/agents/${A}?tab=activity`;
 		renderPage(AgentPage, { me: makeMe() });
 		expect(await screen.findByText('Could not load the activity')).toBeTruthy();
 
@@ -205,7 +205,7 @@ describe('agent tabs', () => {
 
 	it('shows failed catalogs and engines and retries them', async () => {
 		optionsFail = true;
-		page.url.href = `http://localhost/settings/agents/${A}?tab=policy`;
+		(page.url as URL).href = `http://localhost/settings/agents/${A}?tab=policy`;
 		renderPage(AgentPage, { me: makeMe() });
 		expect(await screen.findAllByText('Could not load the catalogs and engines')).toBeTruthy();
 
@@ -219,18 +219,17 @@ describe('agent tabs', () => {
 		await fireEvent.click(await screen.findByRole('button', { name: 'Activity' }));
 
 		expect(nav.goto).toHaveBeenCalledWith(`/settings/agents/${A}?tab=activity`, {
-			keepFocus: true,
-			noScroll: true
+			reset: false
 		});
 		expect(await screen.findByText('query.run')).toBeTruthy();
 	});
 
 	it('follows the URL when Back or Forward changes the tab', async () => {
-		page.url.href = `http://localhost/settings/agents/${A}?tab=activity`;
+		(page.url as URL).href = `http://localhost/settings/agents/${A}?tab=activity`;
 		renderPage(AgentPage, { me: makeMe() });
 		await screen.findByText('query.run');
 
-		page.url.href = `http://localhost/settings/agents/${A}`;
+		(page.url as URL).href = `http://localhost/settings/agents/${A}`;
 		await waitFor(() => expect(screen.queryByText('query.run')).toBeNull());
 		expect(
 			screen.getByRole('button', { name: 'Activity' }).getAttribute('aria-current')
@@ -238,11 +237,11 @@ describe('agent tabs', () => {
 	});
 
 	it("does not keep the previous agent's activity when the agent changes", async () => {
-		page.url.href = `http://localhost/settings/agents/${A}?tab=activity`;
+		(page.url as URL).href = `http://localhost/settings/agents/${A}?tab=activity`;
 		renderPage(AgentPage, { me: makeMe() });
 		await screen.findByText('query.run');
 
-		page.url.href = `http://localhost/settings/agents/${B}?tab=activity`;
+		(page.url as URL).href = `http://localhost/settings/agents/${B}?tab=activity`;
 		expect(await screen.findByText('token.create')).toBeTruthy();
 		expect(screen.queryByText('query.run')).toBeNull();
 		expect(activityCalls).toBe(2);

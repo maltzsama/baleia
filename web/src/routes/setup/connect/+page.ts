@@ -1,4 +1,4 @@
-import { requireSetupSession } from '$lib/setup/session';
+import { requireSetupSession } from '#lib/setup/session.js';
 import type { PageLoad } from './$types';
 
 export const ssr = false;

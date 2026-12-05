@@ -1,28 +1,28 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
+	import { apiErrorMessage } from '#lib/api/errors.js';
 	// Per-table Iceberg maintenance (#500) in its own page. Monitoring links
 	// here with the same ?catalog=&ns=&table= selection the data explorer uses,
 	// so the page is linkable, refreshable and shareable.
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { resolve } from '$app/paths';
-	import { selection } from '$lib/stores/selection.svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
+	import { selection } from '#lib/stores/selection.svelte.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 	import {
 		findTable,
 		loadCatalogs,
 		loadTable,
 		type MetadataTableDetail
-	} from '$lib/metadata/client';
-	import TableMaintenance from '$lib/maintenance/TableMaintenance.svelte';
-	import type { MaintenanceRun } from '$lib/maintenance/client';
-	import { operationLabel, triggerLabel } from '$lib/maintenance/labels';
-	import ActivityPanel from '$lib/audit/ActivityPanel.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	} from '#lib/metadata/client.js';
+	import TableMaintenance from '#lib/maintenance/TableMaintenance.svelte';
+	import type { MaintenanceRun } from '#lib/maintenance/client.js';
+	import { operationLabel, triggerLabel } from '#lib/maintenance/labels.js';
+	import ActivityPanel from '#lib/audit/ActivityPanel.svelte';
+	import Badge from '#lib/ui/Badge.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import StatusBadge from '#lib/ui/patterns/StatusBadge.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const catalogId = $derived(selection.catalog);
@@ -89,8 +89,10 @@
 		<div class="min-w-0">
 			<a
 				class="text-[12px] font-semibold text-primary hover:underline"
-				href={resolve('/monitoring')}>{m.maintenance_back_to_monitoring()}</a
+				href={resolve('monitoring')}
 			>
+				{m.maintenance_back_to_monitoring()}
+			</a>
 			<h1 class="mt-1 text-xl font-semibold tracking-[-0.3px]">{m.maintenance_title()}</h1>
 			{#await result then state}
 				{#if state.kind === 'found'}
@@ -135,8 +137,10 @@
 			>
 				<a
 					class="text-[12px] font-semibold text-primary hover:underline"
-					href={resolve('/monitoring')}>{m.common_monitoring()}</a
+					href={resolve('monitoring')}
 				>
+					{m.common_monitoring()}
+				</a>
 			</EmptyState>
 		{:else if state.kind === 'missing'}
 			<EmptyState

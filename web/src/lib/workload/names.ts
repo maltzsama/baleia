@@ -1,6 +1,6 @@
 // The names behind a workload rule's ids (#1257), so the list says "Team: Data"
 // and not "Team: 3f9a1c2e". One request per kind, never one per rule.
-import { resolveResources, type LookupItem, type LookupKind } from '$lib/lookup/client';
+import { resolveResources, type LookupItem, type LookupKind } from '#lib/lookup/client.js';
 import type { WorkloadRule, WorkloadRuleMatch } from './admin';
 
 /** The match field that holds an id of each kind a picker serves. */

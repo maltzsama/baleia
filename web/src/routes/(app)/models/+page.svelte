@@ -1,27 +1,27 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
-	import { watchWorkspace } from '$lib/stores/workspaceScope.svelte';
-	import { createLatest } from '$lib/util/latest';
+	import { watchWorkspace } from '#lib/stores/workspaceScope.svelte.js';
+	import { createLatest } from '#lib/util/latest.js';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { savedQueries } from '$lib/stores/savedQueries.svelte';
-	import { can } from '$lib/authz/can';
-	import { definitionOf, listModels, type SemanticModel } from '$lib/semantic/explore';
-	import MigrateV1Dialog from '$lib/semantic/MigrateV1Dialog.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { savedQueries } from '#lib/stores/savedQueries.svelte.js';
+	import { can } from '#lib/authz/can.js';
+	import { definitionOf, listModels, type SemanticModel } from '#lib/semantic/explore.js';
+	import MigrateV1Dialog from '#lib/semantic/MigrateV1Dialog.svelte';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	import { page } from '$app/state';
-	import { readUrlState, useUrlState, type UrlSpec } from '$lib/util/urlState.svelte';
+	import { readUrlState, useUrlState, type UrlSpec } from '#lib/util/urlState.svelte.js';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const spaces = $derived(savedQueries.spaces);
@@ -131,15 +131,15 @@
 			<p class="mt-1 text-[13px] text-text-muted">{m.models_subtitle()}</p>
 		</div>
 		<div class="flex gap-2">
-			<Button onclick={() => goto(resolve('/models/glossary'))}>{m.search_glossary_title()}</Button>
+			<Button onclick={() => goto(resolve('models/glossary'))}>{m.search_glossary_title()}</Button>
 			{#if mayCreate}
 				<Button onclick={() => (migrateOpen = true)}>{m.models_migrate_button()}</Button>
 			{/if}
-			<Button onclick={() => goto(resolve('/explore'))}>{m.models_open_explore()}</Button>
+			<Button onclick={() => goto(resolve('explore'))}>{m.models_open_explore()}</Button>
 			{#if mayCreate}
-				<Button variant="primary" onclick={() => goto(resolve('/models/new'))}
-					>{m.models_new()}</Button
-				>
+				<Button variant="primary" onclick={() => goto(resolve('models/new'))}>
+					{m.models_new()}
+				</Button>
 			{/if}
 		</div>
 	</div>
@@ -170,9 +170,9 @@
 			title={m.models_no_matching_models()}
 			description={m.common_nothing_matches_filters()}
 		>
-			<Button size="sm" variant="secondary" onclick={clearFilters}
-				>{m.common_clear_filters()}</Button
-			>
+			<Button size="sm" variant="secondary" onclick={clearFilters}>
+				{m.common_clear_filters()}
+			</Button>
 		</EmptyState>
 	{:else if visible.length === 0}
 		<EmptyState title={m.models_empty()} description={m.models_empty_hint()} />
@@ -193,9 +193,9 @@
 						{@const def = definitionOf(model)}
 						<tr class="border-b border-border/60 last:border-b-0 hover:bg-bg-toolbar">
 							<td class="px-3 py-2">
-								<a class="font-medium hover:underline" href={resolve(`/models/${model.id}`)}
-									>{model.label}</a
-								>
+								<a class="font-medium hover:underline" href={resolve(`models/${model.id}`)}>
+									{model.label}
+								</a>
 								{#if model.certified}<Badge tone="success">{m.models_certified()}</Badge>{/if}
 								<div class="font-mono text-[10px] text-text-muted">{model.slug}</div>
 							</td>

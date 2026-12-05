@@ -1,13 +1,13 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import { apiErrorMessage, apiFetch, client } from '$lib/api/client';
-	import { poll } from '$lib/util/poll';
-	import { columnMeta, formatCell, type ColumnMeta } from '$lib/results/format';
-	import type { MetadataTableDetail } from '$lib/metadata/client';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Loader from '$lib/ui/Skeleton.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { apiErrorMessage, apiFetch, client } from '#lib/api/client.js';
+	import { poll } from '#lib/util/poll.js';
+	import { columnMeta, formatCell, type ColumnMeta } from '#lib/results/format.js';
+	import type { MetadataTableDetail } from '#lib/metadata/client.js';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Loader from '#lib/ui/Skeleton.svelte';
 
 	// The table's first rows (#1210). It runs only when the person asks, never on
 	// opening the tab, and what it shows belongs to the table and engine it was
@@ -142,8 +142,9 @@
 			size="sm"
 			disabled={!current || !detail.preview_sql || loading}
 			onclick={runPreview}
-			>{ran ? m.tabledetail_preview_rerun() : m.tabledetail_preview_run()}</Button
 		>
+			{ran ? m.tabledetail_preview_rerun() : m.tabledetail_preview_run()}
+		</Button>
 		<p class="text-[11px] text-text-muted">
 			{detail.preview_sql ? m.tabledetail_preview_hint() : m.tabledetail_preview_unavailable()}
 		</p>
@@ -174,17 +175,18 @@
 						{#each columns as column, columnIndex (columnIndex)}
 							<th
 								class="sticky top-0 border-b border-border bg-bg-toolbar px-3 py-2 text-[11px] font-semibold uppercase text-text-muted"
-								>{column.name}</th
 							>
+								{column.name}
+							</th>
 						{/each}
 					</tr>
 				</thead>
 				<tbody>
 					{#if rows.length === 0}
 						<tr>
-							<td class="px-3 py-3 text-text-muted" colspan={columns.length}
-								>{m.components_tabledetail_the_preview_returned_no_rows()}</td
-							>
+							<td class="px-3 py-3 text-text-muted" colspan={columns.length}>
+								{m.components_tabledetail_the_preview_returned_no_rows()}
+							</td>
 						</tr>
 					{/if}
 					{#each rows as row, index (index)}

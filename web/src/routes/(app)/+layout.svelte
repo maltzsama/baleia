@@ -1,21 +1,21 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import GlobalNav from '$lib/components/GlobalNav.svelte';
-	import Header from '$lib/components/Header.svelte';
-	import SessionExpired from '$lib/components/SessionExpired.svelte';
-	import GlobalSearch from '$lib/search/GlobalSearch.svelte';
-	import AssistantPanel from '$lib/assistant/Panel.svelte';
-	import { assistantStore } from '$lib/assistant/store.svelte';
-	import { assistantUi } from '$lib/assistant/ui.svelte';
-	import Drawer from '$lib/ui/Drawer.svelte';
-	import Toaster from '$lib/ui/Toaster.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import GlobalNav from '#lib/components/GlobalNav.svelte';
+	import Header from '#lib/components/Header.svelte';
+	import SessionExpired from '#lib/components/SessionExpired.svelte';
+	import GlobalSearch from '#lib/search/GlobalSearch.svelte';
+	import AssistantPanel from '#lib/assistant/Panel.svelte';
+	import { assistantStore } from '#lib/assistant/store.svelte.js';
+	import { assistantUi } from '#lib/assistant/ui.svelte.js';
+	import Drawer from '#lib/ui/Drawer.svelte';
+	import Toaster from '#lib/ui/Toaster.svelte';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { configureAuth } from '$lib/api/client';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import { preferences } from '$lib/stores/preferences.svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { catalogAccessStore } from '$lib/stores/catalogAccess.svelte';
+	import { configureAuth } from '#lib/api/client.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import { preferences } from '#lib/stores/preferences.svelte.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { catalogAccessStore } from '#lib/stores/catalogAccess.svelte.js';
 
 	let { children } = $props();
 	let expired = $state(false);

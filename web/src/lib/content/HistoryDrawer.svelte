@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
-	import Button from '$lib/ui/Button.svelte';
-	import Drawer from '$lib/ui/Drawer.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import DiffView from '$lib/ui/patterns/DiffView.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import Button from '#lib/ui/Button.svelte';
+	import Drawer from '#lib/ui/Drawer.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import DiffView from '#lib/ui/patterns/DiffView.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 	import {
 		ContentHistoryError,
 		getVersion,
@@ -17,7 +17,7 @@
 		snapshotSQL,
 		type ContentVersion,
 		type ContentVersionDetail
-	} from '$lib/content/history';
+	} from '#lib/content/history.js';
 
 	let {
 		open = $bindable(false),
@@ -184,9 +184,9 @@
 							: 'hover:bg-bg-toolbar'}"
 						onclick={() => select(version)}
 					>
-						<span class="block"
-							>{m.content_historydrawer_v()}{version.version} · {version.change_kind}</span
-						>
+						<span class="block">
+							{m.content_historydrawer_v()}{version.version} · {version.change_kind}
+						</span>
 						<span class="block text-[10px] text-slate-600 dark:text-slate-300">
 							{version.author?.name ?? m.content_historydrawer_unknown()} · <RelativeTime
 								at={version.created_at}

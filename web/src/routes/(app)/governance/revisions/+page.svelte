@@ -1,13 +1,13 @@
 <script lang="ts">
 	import EyeIcon from '@lucide/svelte/icons/eye';
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { canGlobal } from '$lib/authz/can';
-	import { resolveNames, noNames, type Names } from '$lib/audit/names';
-	import ChangesReview from '$lib/governance/ChangesReview.svelte';
-	import EngineStates from '$lib/governance/EngineStates.svelte';
-	import RevisionDetail from '$lib/governance/RevisionDetail.svelte';
-	import { emptyDirectory, loadDirectory, type Directory } from '$lib/governance/directory';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { canGlobal } from '#lib/authz/can.js';
+	import { resolveNames, noNames, type Names } from '#lib/audit/names.js';
+	import ChangesReview from '#lib/governance/ChangesReview.svelte';
+	import EngineStates from '#lib/governance/EngineStates.svelte';
+	import RevisionDetail from '#lib/governance/RevisionDetail.svelte';
+	import { emptyDirectory, loadDirectory, type Directory } from '#lib/governance/directory.js';
 	import {
 		DataPolicyError,
 		getStatus,
@@ -18,19 +18,19 @@
 		type DataPolicyProblem,
 		type DataPolicyRevision,
 		type DataPolicyStatus
-	} from '$lib/governance/api';
-	import { problemLabel, revisionReasonLabel } from '$lib/governance/labels';
-	import { m } from '$lib/paraglide/messages';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Drawer from '$lib/ui/Drawer.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
+	} from '#lib/governance/api.js';
+	import { problemLabel, revisionReasonLabel } from '#lib/governance/labels.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Drawer from '#lib/ui/Drawer.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
 
 	let status = $state.raw<DataPolicyStatus | null>(null);
 	let revisions = $state.raw<DataPolicyRevision[]>([]);
@@ -219,8 +219,8 @@
 								<td class="px-3 py-2">
 									<code class="font-mono text-[11px]">{revision.digest.slice(0, 12)}</code>
 								</td>
-								<td class="px-3 py-2"
-									><div class="flex justify-end gap-2">
+								<td class="px-3 py-2">
+									<div class="flex justify-end gap-2">
 										<Button
 											size="sm"
 											ariaLabel={m.governance_revision_view({ number: String(revision.number) })}
@@ -239,8 +239,8 @@
 												{m.governance_rollback()}
 											</Button>
 										{/if}
-									</div></td
-								>
+									</div>
+								</td>
 							</tr>
 						{/each}
 					</tbody>

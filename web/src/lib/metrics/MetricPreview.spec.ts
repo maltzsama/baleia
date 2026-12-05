@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { http as mswHttp, HttpResponse } from 'msw';
 import { tableFromArrays, tableToIPC } from 'apache-arrow';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { http, server } from '../../test/server';
 import { makeWorkspace } from '../../test/factories';
 import MetricPreview from './MetricPreview.svelte';

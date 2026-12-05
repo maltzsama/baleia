@@ -1,11 +1,11 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { http, server } from '../../../../test/server';
 import { makeGlossaryEntry, makeMe, makeWorkspace } from '../../../../test/factories';
 import { renderPage } from '../../../../test/render';
-import type { SearchGlossaryInsights } from '$lib/search/client';
+import type { SearchGlossaryInsights } from '#lib/search/client.js';
 import SearchGlossaryPage from './+page.svelte';
 
 const ENTRY = makeGlossaryEntry();

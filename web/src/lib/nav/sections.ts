@@ -2,9 +2,9 @@
 // the pages it groups. The rail, the area tabs and the header title read this
 // one map, so a page is named the same everywhere. Routes do not change: a
 // page's href is the route it already had.
-import { m } from '$lib/paraglide/messages';
-import { sectionForPath } from '$lib/settings/sections';
-import type { Features } from '$lib/stores/auth.svelte';
+import { m } from '#lib/paraglide/messages.js';
+import { sectionForPath } from '#lib/settings/sections.js';
+import type { Features } from '#lib/stores/auth.svelte.js';
 
 export type AreaKey =
 	| 'home'

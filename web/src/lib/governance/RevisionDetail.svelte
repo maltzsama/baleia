@@ -2,14 +2,14 @@
 	// A published revision (#1263): who made it, what it holds, and what it
 	// changes against another revision. Read only.
 	import { untrack } from 'svelte';
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
-	import { createLatest } from '$lib/util/latest';
-	import Badge from '$lib/ui/Badge.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { createLatest } from '#lib/util/latest.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 	import {
 		compareRevisions,
 		DataPolicyError,

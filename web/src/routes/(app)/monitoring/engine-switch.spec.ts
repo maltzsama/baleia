@@ -3,8 +3,8 @@ import { HttpResponse, delay, http as mswHttp } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, server } from '../../../test/server';
 import { makeMe, makeWorkspace } from '../../../test/factories';
-import { authStore } from '$lib/stores/auth.svelte';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { authStore } from '#lib/stores/auth.svelte.js';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { setTestUrl } from '../../../test/nav.svelte';
 import MonitoringPage from './+page.svelte';
 

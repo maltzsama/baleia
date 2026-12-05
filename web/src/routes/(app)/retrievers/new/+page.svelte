@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { m } from '$lib/paraglide/messages';
-	import RetrieverForm from '$lib/retrievers/RetrieverForm.svelte';
-	import { retrieverDraft } from '$lib/retrievers/draft.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import RetrieverForm from '#lib/retrievers/RetrieverForm.svelte';
+	import { retrieverDraft } from '#lib/retrievers/draft.svelte.js';
 
 	// A query sent here by "Create retriever" (#1269), taken once.
 	const draft = retrieverDraft.take();
@@ -18,7 +18,7 @@
 		<RetrieverForm
 			{draft}
 			ondone={(saved) => {
-				void goto(resolve(`/retrievers/${saved.id}`));
+				void goto(resolve(`retrievers/${saved.id}`));
 			}}
 		/>
 	</div>

@@ -1,17 +1,17 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { apiErrorMessage } from '$lib/api/client';
-	import { m } from '$lib/paraglide/messages';
-	import { plural } from '$lib/i18n/plural';
-	import { createLatest } from '$lib/util/latest';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import CodeBlock from '$lib/ui/patterns/CodeBlock.svelte';
-	import Duration from '$lib/ui/patterns/Duration.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
+	import { apiErrorMessage } from '#lib/api/client.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { plural } from '#lib/i18n/plural.js';
+	import { createLatest } from '#lib/util/latest.js';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
+	import Duration from '#lib/ui/patterns/Duration.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import StatusBadge from '#lib/ui/patterns/StatusBadge.svelte';
 	import { listTableQueries, TableReadError, type Execution } from './client';
 
 	// The recent runs that used the table (#1210), from the table references
@@ -100,20 +100,22 @@
 						{#if run.user_name}<span>{m.tabledetail_queries_by({ name: run.user_name })}</span>{/if}
 						{#if run.duration_ms != null}<Duration ms={run.duration_ms} />{/if}
 						{#if run.rows_returned != null}
-							<span
-								>{plural(
+							<span>
+								{plural(
 									run.rows_returned,
 									m.tabledetail_queries_rows_one,
 									m.tabledetail_queries_rows_other
-								)}</span
-							>
+								)}
+							</span>
 						{/if}
 						<a
 							class="ml-auto text-primary hover:underline"
 							href={resolve(
-								`/history?ws=${encodeURIComponent(workspaceId)}&execution=${encodeURIComponent(run.id)}`
-							)}>{m.tabledetail_queries_open()}</a
+								`history?ws=${encodeURIComponent(workspaceId)}&execution=${encodeURIComponent(run.id)}`
+							)}
 						>
+							{m.tabledetail_queries_open()}
+						</a>
 					</div>
 					<CodeBlock
 						code={run.sql}
@@ -127,9 +129,9 @@
 		{#if moreError}<p class="text-[12px] text-danger" role="alert">{moreError}</p>{/if}
 		{#if shown.next}
 			<div>
-				<Button size="sm" loading={loadingMore} onclick={loadMore}
-					>{m.tabledetail_queries_load_more()}</Button
-				>
+				<Button size="sm" loading={loadingMore} onclick={loadMore}>
+					{m.tabledetail_queries_load_more()}
+				</Button>
 			</div>
 		{/if}
 	{/if}

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { StandardSQL } from '@maltzsama/lang-sql';
-import { clearMetadataCache } from '$lib/metadata/client';
+import { clearMetadataCache } from '#lib/metadata/client.js';
 import { http, server } from '../../test/server';
 import { makeTableDetail } from '../../test/factories';
 import type { CompletionScope } from './sqlCompletion';

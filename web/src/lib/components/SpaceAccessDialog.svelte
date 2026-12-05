@@ -1,17 +1,17 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
-	import Button from '$lib/ui/Button.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import { listPrincipals, type WorkspacePrincipal } from '$lib/content/client';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import Button from '#lib/ui/Button.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import { listPrincipals, type WorkspacePrincipal } from '#lib/content/client.js';
 	import {
 		savedQueries,
 		type PrincipalType,
 		type Space,
 		type SpaceMember,
 		type SpaceRole
-	} from '$lib/stores/savedQueries.svelte';
+	} from '#lib/stores/savedQueries.svelte.js';
 
 	let { open = $bindable(false), space }: { open?: boolean; space: Space | null } = $props();
 
@@ -182,11 +182,11 @@
 				{#each members as member (member.principal_type + ':' + member.principal_id)}
 					<li class="flex items-center gap-2 rounded-md border border-border px-2 py-1.5">
 						<span class="flex-1 truncate text-xs">
-							<span class="font-semibold"
-								>{member.principal_type === 'team'
+							<span class="font-semibold">
+								{member.principal_type === 'team'
 									? m.components_spaceaccessdialog_team()
-									: m.components_spaceaccessdialog_user()}</span
-							>
+									: m.components_spaceaccessdialog_user()}
+							</span>
 							<span class="text-text-muted"> {principalLabel(member)}</span>
 						</span>
 						<Select

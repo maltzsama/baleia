@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import Badge from '../Badge.svelte';
 
 	type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';

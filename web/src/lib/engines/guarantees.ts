@@ -1,6 +1,6 @@
 // The guarantees panel (#110) renders capabilities as consequences, never as
 // raw booleans. Kept pure so every engine kind can be table-tested.
-import { m } from '$lib/paraglide/messages';
+import { m } from '#lib/paraglide/messages.js';
 import { readOnlyGuarantee, type Engine } from './admin';
 
 export type Guarantee = {

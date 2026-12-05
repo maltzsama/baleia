@@ -1,5 +1,5 @@
 // Readable names for maintenance operations and plan reasons (#500).
-import { m } from '$lib/paraglide/messages';
+import { m } from '#lib/paraglide/messages.js';
 import type { MaintenancePlanStep } from './client';
 
 export function operationLabel(op: string): string {

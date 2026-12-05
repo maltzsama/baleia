@@ -3,14 +3,14 @@
 	// operators as the engine measured them. Nothing is loaded until it is asked
 	// for, and asking never runs the statement. Every number is a measurement of
 	// the run; there are no estimates here to confuse them with.
-	import { m } from '$lib/paraglide/messages';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import { formatBytes } from '$lib/util/size';
-	import { formatDuration } from '$lib/util/time';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import { formatBytes } from '#lib/util/size.js';
+	import { formatDuration } from '#lib/util/time.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
 	import PlanGraph from './PlanGraph.svelte';
 	import {
 		highlightsByStage,
@@ -201,17 +201,17 @@
 						<tr class="text-text-muted">
 							<th scope="col" class="py-0.5 font-semibold">{m.plan_col_stage()}</th>
 							<th scope="col" class="py-0.5 text-right font-semibold">{m.plan_col_tasks()}</th>
-							<th scope="col" class="py-0.5 text-right font-semibold"
-								>{m.execution_details_cpu()}</th
-							>
+							<th scope="col" class="py-0.5 text-right font-semibold">
+								{m.execution_details_cpu()}
+							</th>
 							<th scope="col" class="py-0.5 text-right font-semibold">{m.plan_col_input()}</th>
 							<th scope="col" class="py-0.5 text-right font-semibold">{m.plan_col_output()}</th>
 							<th scope="col" class="py-0.5 text-right font-semibold">
 								{m.execution_details_peak_memory()}
 							</th>
-							<th scope="col" class="py-0.5 text-right font-semibold"
-								>{m.execution_details_spilled()}</th
-							>
+							<th scope="col" class="py-0.5 text-right font-semibold">
+								{m.execution_details_spilled()}
+							</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -309,11 +309,12 @@
 											{m.execution_details_cpu()}
 										</th>
 										<th scope="col" class="py-0.5 text-right font-semibold">{m.plan_col_wall()}</th>
-										<th scope="col" class="py-0.5 text-right font-semibold">{m.plan_col_input()}</th
-										>
-										<th scope="col" class="py-0.5 text-right font-semibold"
-											>{m.plan_col_output()}</th
-										>
+										<th scope="col" class="py-0.5 text-right font-semibold">
+											{m.plan_col_input()}
+										</th>
+										<th scope="col" class="py-0.5 text-right font-semibold">
+											{m.plan_col_output()}
+										</th>
 										<th scope="col" class="py-0.5 text-right font-semibold">
 											{m.execution_details_peak_memory()}
 										</th>

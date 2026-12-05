@@ -1,4 +1,4 @@
-import { m } from '$lib/paraglide/messages';
+import { m } from '#lib/paraglide/messages.js';
 
 /** The words for the states a Trino stage reports; any other state reads as unknown. */
 export function stageStateLabel(state: string): string {

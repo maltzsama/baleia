@@ -6,11 +6,11 @@
 // that workspace's, so a switch can never show the previous one's items, even for
 // the moment before the next copy arrives. An answer that comes back after the
 // switch is dropped.
-import { m } from '$lib/paraglide/messages';
-import { apiErrorMessage, client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
-import { authStore } from '$lib/stores/auth.svelte';
-import { createLatest } from '$lib/util/latest';
+import { m } from '#lib/paraglide/messages.js';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
+import { authStore } from '#lib/stores/auth.svelte.js';
+import { createLatest } from '#lib/util/latest.js';
 
 export type Favorite = components['schemas']['Favorite'];
 export type FavoriteKind = components['schemas']['FavoriteKind'];

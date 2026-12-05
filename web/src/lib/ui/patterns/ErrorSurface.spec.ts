@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
-import { recordNavigation, resetNavigationHistory } from '$lib/navigation/history';
+import { recordNavigation, resetNavigationHistory } from '#lib/navigation/history.js';
 
 // #1062: the boundary reads the router status and never echoes the raw error.
 const page = vi.hoisted(() => ({
@@ -12,7 +12,9 @@ const page = vi.hoisted(() => ({
 }));
 
 vi.mock('$app/state', () => ({ page }));
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
+vi.mock('$app/paths', () => ({
+	resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)
+}));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 
 import ErrorSurface from './ErrorSurface.svelte';

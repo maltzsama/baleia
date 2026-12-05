@@ -1,45 +1,49 @@
 <script lang="ts">
-	import { importActionLabel, spaceRoleLabel } from '$lib/i18n/enumLabel';
-	import { apiErrorMessage } from '$lib/api/errors';
+	import { importActionLabel, spaceRoleLabel } from '#lib/i18n/enumLabel.js';
+	import { apiErrorMessage } from '#lib/api/errors.js';
 	import ArrowUpRightIcon from '@lucide/svelte/icons/arrow-up-right';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { goto } from '$app/navigation';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { savedQueries, type QueryFolder, type SavedQuery } from '$lib/stores/savedQueries.svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
+	import {
+		savedQueries,
+		type QueryFolder,
+		type SavedQuery
+	} from '#lib/stores/savedQueries.svelte.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 	import {
 		createFolder,
 		deleteFolder,
 		listMetrics,
 		updateFolder,
 		type SemanticMetric
-	} from '$lib/content/client';
-	import HistoryDrawer from '$lib/content/HistoryDrawer.svelte';
-	import { contentKinds, kindEntry, type ContentKind } from '$lib/content/kinds';
-	import { listModels, type SemanticModel } from '$lib/semantic/explore';
-	import { exportSpace, importSpace, type ImportReport } from '$lib/content/history';
-	import BulkQueriesDialog from '$lib/components/BulkQueriesDialog.svelte';
-	import SpaceAccessDialog from '$lib/components/SpaceAccessDialog.svelte';
-	import SpaceDialog from '$lib/components/SpaceDialog.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import FavoriteButton from '$lib/favorites/FavoriteButton.svelte';
-	import { mayCreateRetriever, startRetrieverFromQuery } from '$lib/retrievers/start';
-	import { plural } from '$lib/i18n/plural';
-	import { readUrlState, useUrlState, type UrlSpec } from '$lib/util/urlState.svelte';
-	import { sortRows } from '$lib/util/sort';
+	} from '#lib/content/client.js';
+	import HistoryDrawer from '#lib/content/HistoryDrawer.svelte';
+	import { contentKinds, kindEntry, type ContentKind } from '#lib/content/kinds.js';
+	import { listModels, type SemanticModel } from '#lib/semantic/explore.js';
+	import { exportSpace, importSpace, type ImportReport } from '#lib/content/history.js';
+	import BulkQueriesDialog from '#lib/components/BulkQueriesDialog.svelte';
+	import SpaceAccessDialog from '#lib/components/SpaceAccessDialog.svelte';
+	import SpaceDialog from '#lib/components/SpaceDialog.svelte';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import FavoriteButton from '#lib/favorites/FavoriteButton.svelte';
+	import { mayCreateRetriever, startRetrieverFromQuery } from '#lib/retrievers/start.js';
+	import { plural } from '#lib/i18n/plural.js';
+	import { readUrlState, useUrlState, type UrlSpec } from '#lib/util/urlState.svelte.js';
+	import { sortRows } from '#lib/util/sort.js';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const spaceId = $derived(page.params.space_id ?? '');
@@ -309,11 +313,11 @@
 	}
 
 	function openQuery(query: SavedQuery) {
-		void goto(resolve(`/sql/q/${query.id}`));
+		void goto(resolve(`sql/q/${query.id}`));
 	}
 
 	function selectFolder(id: string | null) {
-		const url = new URL(page.url);
+		const url = new URL(page.url.href);
 		if (id) url.searchParams.set('folder', id);
 		else url.searchParams.delete('folder');
 		if (url.href === page.url.href) return;
@@ -321,9 +325,8 @@
 		// resolve() cannot type it.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		void goto(`${url.pathname}${url.search}`, {
-			replaceState: true,
-			keepFocus: true,
-			noScroll: true
+			replace: true,
+			reset: false
 		});
 	}
 
@@ -397,7 +400,7 @@
 		if (target.kind === 'space') {
 			const res = await savedQueries.deleteSpace(target.id, true);
 			if (res.error) throw new Error(res.error);
-			void goto(resolve('/content'));
+			void goto(resolve('content'));
 			return;
 		}
 		if (target.kind === 'query') {
@@ -577,23 +580,23 @@
 					<Button onclick={() => (editOpen = true)}>{m.content_spaces_detail_edit()}</Button>
 				{/if}
 				{#if canEdit}
-					<Button variant="primary" onclick={() => (folderOpen = true)}
-						>{m.content_spaces_detail_new_folder()}</Button
-					>
+					<Button variant="primary" onclick={() => (folderOpen = true)}>
+						{m.content_spaces_detail_new_folder()}
+					</Button>
 				{/if}
-				<Button loading={exportBusy} disabled={exportBusy} onclick={doExport}
-					>{m.content_spaces_detail_export()}</Button
-				>
+				<Button loading={exportBusy} disabled={exportBusy} onclick={doExport}>
+					{m.content_spaces_detail_export()}
+				</Button>
 				{#if canEdit}
 					<Button onclick={openImport}>{m.content_spaces_detail_import()}</Button>
 				{/if}
-				<Button onclick={() => goto(resolve('/content/trash'))}
-					>{m.content_spaces_detail_trash()}</Button
-				>
+				<Button onclick={() => goto(resolve('content/trash'))}>
+					{m.content_spaces_detail_trash()}
+				</Button>
 				{#if canManage && !space.is_default}
-					<Button variant="danger" onclick={() => ask('space', space.id, space.name)}
-						>{m.content_spaces_detail_delete()}</Button
-					>
+					<Button variant="danger" onclick={() => ask('space', space.id, space.name)}>
+						{m.content_spaces_detail_delete()}
+					</Button>
 				{/if}
 			</div>
 		</div>
@@ -743,14 +746,15 @@
 								m.content_selected_count_other
 							)}
 						</span>
-						<Button size="sm" onclick={() => openBulk('move', selectedQueries)}
-							>{m.common_move()}</Button
-						>
-						<Button size="sm" variant="danger" onclick={() => openBulk('delete', selectedQueries)}
-							>{m.content_spaces_detail_delete()}</Button
-						>
-						<Button size="sm" onclick={() => toggleAll(false)}>{m.content_clear_selection()}</Button
-						>
+						<Button size="sm" onclick={() => openBulk('move', selectedQueries)}>
+							{m.common_move()}
+						</Button>
+						<Button size="sm" variant="danger" onclick={() => openBulk('delete', selectedQueries)}>
+							{m.content_spaces_detail_delete()}
+						</Button>
+						<Button size="sm" onclick={() => toggleAll(false)}>
+							{m.content_clear_selection()}
+						</Button>
 					</div>
 				{/if}
 				{#if !semanticLoaded && rows.length === 0}
@@ -832,11 +836,11 @@
 										</td>
 										<td class="px-3 py-1.5">
 											{#if row.kind === 'semantic_model'}
-												<a class="font-medium hover:underline" href={resolve(`/models/${row.id}`)}>
+												<a class="font-medium hover:underline" href={resolve(`models/${row.id}`)}>
 													{row.name}
 												</a>
 											{:else if row.kind === 'semantic_metric'}
-												<a class="font-medium hover:underline" href={resolve(`/metrics/${row.id}`)}>
+												<a class="font-medium hover:underline" href={resolve(`metrics/${row.id}`)}>
 													{row.name}
 												</a>
 											{:else if row.query}
@@ -856,9 +860,9 @@
 													class="ml-1 align-middle"
 												/>
 											{/if}
-											{#if row.certified}<Badge tone="success"
-													>{m.content_spaces_detail_certified()}</Badge
-												>{/if}
+											{#if row.certified}<Badge tone="success">
+													{m.content_spaces_detail_certified()}
+												</Badge>{/if}
 											{#if scope === 'space' && row.folderName}
 												<span class="ml-1 text-text-muted">
 													{m.content_in_folder({ folder: row.folderName })}
@@ -874,11 +878,11 @@
 												<a
 													class="text-primary hover:underline"
 													href={resolve(
-														row.kind === 'semantic_model'
-															? `/models/${row.id}`
-															: `/metrics/${row.id}`
-													)}>{m.content_spaces_detail_open()}</a
+														row.kind === 'semantic_model' ? `models/${row.id}` : `metrics/${row.id}`
+													)}
 												>
+													{m.content_spaces_detail_open()}
+												</a>
 												<button
 													type="button"
 													class="ml-2 text-primary hover:underline"
@@ -967,7 +971,7 @@
 			title={m.content_spaces_detail_space_not_found()}
 			description={m.content_spaces_detail_space_not_found_description()}
 		>
-			<Button onclick={() => goto(resolve('/content'))}>
+			<Button onclick={() => goto(resolve('content'))}>
 				{m.content_spaces_detail_back_to_content()}
 			</Button>
 		</EmptyState>
@@ -981,9 +985,9 @@
 	</div>
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
-			<Button onclick={() => (folderOpen = false)} disabled={folderSaving}
-				>{m.common_cancel()}</Button
-			>
+			<Button onclick={() => (folderOpen = false)} disabled={folderSaving}>
+				{m.common_cancel()}
+			</Button>
 			<Button
 				variant="primary"
 				loading={folderSaving}
@@ -1012,8 +1016,10 @@
 					renameFolder = null;
 					renameFolderOpen = false;
 				}}
-				disabled={folderBusy}>{m.common_cancel()}</Button
+				disabled={folderBusy}
 			>
+				{m.common_cancel()}
+			</Button>
 			<Button
 				variant="primary"
 				loading={folderBusy}
@@ -1055,8 +1061,10 @@
 					moveFolder = null;
 					moveFolderOpen = false;
 				}}
-				disabled={folderBusy}>{m.common_cancel()}</Button
+				disabled={folderBusy}
 			>
+				{m.common_cancel()}
+			</Button>
 			<Button
 				variant="primary"
 				loading={folderBusy}
@@ -1085,8 +1093,10 @@
 					renameQuery = null;
 					renameQueryOpen = false;
 				}}
-				disabled={folderBusy}>{m.common_cancel()}</Button
+				disabled={folderBusy}
 			>
+				{m.common_cancel()}
+			</Button>
 			<Button
 				variant="primary"
 				loading={folderBusy}
@@ -1162,9 +1172,9 @@
 					<tbody>
 						{#each importReport.items as item (item.kind + item.slug)}
 							<tr class="border-t border-border/60">
-								<td class="px-2 py-1"
-									>{contentKinds[item.kind as ContentKind]?.label ?? item.kind}</td
-								>
+								<td class="px-2 py-1">
+									{contentKinds[item.kind as ContentKind]?.label ?? item.kind}
+								</td>
 								<td class="px-2 py-1">{item.title ?? item.slug}</td>
 								<td class="px-2 py-1">
 									<Badge
@@ -1190,9 +1200,9 @@
 	</div>
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
-			<Button onclick={() => (importOpen = false)} disabled={importApplying}
-				>{m.common_cancel()}</Button
-			>
+			<Button onclick={() => (importOpen = false)} disabled={importApplying}>
+				{m.common_cancel()}
+			</Button>
 			<Button
 				variant="primary"
 				loading={importApplying}

@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('$lib/workbench/drafts', () => ({
+vi.mock('#lib/workbench/drafts.js', () => ({
 	loadDrafts: vi.fn(),
 	saveDrafts: vi.fn(),
 	MAX_DRAFT_TABS: 30,
 	MAX_DRAFT_SQL: 1 << 20
 }));
 
-import { loadDrafts, saveDrafts } from '$lib/workbench/drafts';
+import { loadDrafts, saveDrafts } from '#lib/workbench/drafts.js';
 import { editor } from './editor.svelte';
 
 const query = {

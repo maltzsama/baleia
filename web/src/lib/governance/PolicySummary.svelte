@@ -1,8 +1,8 @@
 <script lang="ts">
 	// One policy as a revision holds it: mode or priority, who it applies to and
 	// the compiled expression that is enforced (#1263).
-	import { m } from '$lib/paraglide/messages';
-	import CodeBlock from '$lib/ui/patterns/CodeBlock.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
 	import type { DataPolicyPublished } from './api';
 	import { subjectSummary, type Directory } from './directory';
 	import { modeLabel } from './publishedLabels';

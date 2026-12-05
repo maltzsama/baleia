@@ -2,7 +2,7 @@
 // The workbench shows it in its right sidebar; every other page in a drawer
 // opened from the header, so the same panel and store serve both.
 import { untrack } from 'svelte';
-import type { components } from '$lib/api/schema';
+import type { components } from '#lib/api/schema.js';
 
 export type ContextKind = components['schemas']['AssistantContextRef']['kind'];
 

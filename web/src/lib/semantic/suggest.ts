@@ -4,10 +4,10 @@
 // filters and column masks included), follows the workload rules, appears in
 // History and can be cancelled. Nothing is cached: an answer is only ever shown
 // to the user whose lookup produced it.
-import { apiErrorMessage } from '$lib/api/errors';
-import { poll, type PollController } from '$lib/util/poll';
-import { ResultsStore } from '$lib/results/store.svelte';
-import { cellText, type ColumnMeta } from '$lib/results/format';
+import { apiErrorMessage } from '#lib/api/errors.js';
+import { poll, type PollController } from '#lib/util/poll.js';
+import { ResultsStore } from '#lib/results/store.svelte.js';
+import { cellText, type ColumnMeta } from '#lib/results/format.js';
 import {
 	cancelRun,
 	readStatement,
@@ -16,7 +16,7 @@ import {
 	startRun,
 	TERMINAL,
 	type ExecutionStatus
-} from '$lib/metrics/previewRun';
+} from '#lib/metrics/previewRun.js';
 import { compileExplore, type FieldNode } from './explore';
 import { kindOf, type ValueKind } from './filterValues';
 

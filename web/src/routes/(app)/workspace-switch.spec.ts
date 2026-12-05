@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { delay } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { http, server } from '../../test/server';
 import { makeSemanticModel, makeWorkspace } from '../../test/factories';
 import ModelsPage from './models/+page.svelte';
@@ -9,7 +9,7 @@ import TrashPage from './content/trash/+page.svelte';
 import DocsPage from './data/docs/+page.svelte';
 import ExplorePage from './explore/+page.svelte';
 import RetrieversPage from './retrievers/+page.svelte';
-import { authStore } from '$lib/stores/auth.svelte';
+import { authStore } from '#lib/stores/auth.svelte.js';
 import { makeMe } from '../../test/factories';
 
 vi.mock('$app/state', () => ({

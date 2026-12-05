@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { checkStatusLabel } from '$lib/i18n/enumLabel';
-	import { m } from '$lib/paraglide/messages';
-	import Badge from '$lib/ui/Badge.svelte';
+	import { checkStatusLabel } from '#lib/i18n/enumLabel.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import Badge from '#lib/ui/Badge.svelte';
 	import type { TestResult } from './api';
 
 	let { result }: { result: TestResult } = $props();
@@ -42,9 +42,9 @@
 <div class="flex flex-col gap-2 text-[12px]" role="status">
 	<p class="font-semibold">
 		{result.success ? m.connections_all_checks_passed() : m.connections_checks_failed()}
-		<span class="ml-1 font-normal text-text-muted"
-			>{m.common_milliseconds({ value: result.latency_ms })}</span
-		>
+		<span class="ml-1 font-normal text-text-muted">
+			{m.common_milliseconds({ value: result.latency_ms })}
+		</span>
 	</p>
 	{#if result.error_message}<p class="text-danger">{result.error_message}</p>{/if}
 	<ul class="flex flex-col gap-2">

@@ -3,7 +3,7 @@
 // this one function, so they never disagree: the API refuses to delete a
 // connection that backs an engine (409), so the engine blocks the deletion and
 // must be deleted first.
-import { m } from '$lib/paraglide/messages';
+import { m } from '#lib/paraglide/messages.js';
 import type { CatalogConnectionImpact } from './api';
 
 export type ConnectionDeleteImpact = {

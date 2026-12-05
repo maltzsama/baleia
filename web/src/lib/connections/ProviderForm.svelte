@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Textarea from '$lib/ui/Textarea.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Textarea from '#lib/ui/Textarea.svelte';
 	import type { ConnectionProvider, ConnectionProviderField } from './providers';
 
 	let {

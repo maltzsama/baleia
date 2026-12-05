@@ -78,8 +78,8 @@ function serveEngines(slowEngineA = 0, slowDriftOfA = 0) {
 describe('engine detail when the engine changes (#1223)', () => {
 	beforeEach(() => {
 		localStorage.clear();
-		page.url.pathname = `/engines/${A}`;
-		page.url.search = '?tab=reconcile';
+		(page.url as URL).pathname = `/engines/${A}`;
+		(page.url as URL).search = '?tab=reconcile';
 	});
 
 	it("clears the previous engine's drift report and its Apply", async () => {
@@ -91,7 +91,7 @@ describe('engine detail when the engine changes (#1223)', () => {
 		expect(await screen.findByText('catalog-of-a')).toBeTruthy();
 		expect(screen.getByRole<HTMLButtonElement>('button', { name: /^Apply/ }).disabled).toBe(false);
 
-		page.url.pathname = `/engines/${B}`;
+		(page.url as URL).pathname = `/engines/${B}`;
 		await screen.findByText('engine-b');
 
 		expect(screen.queryByText('catalog-of-a')).toBeNull();
@@ -104,7 +104,7 @@ describe('engine detail when the engine changes (#1223)', () => {
 		await screen.findByText('engine-a');
 
 		await fireEvent.click(await screen.findByRole('button', { name: 'Check drift' }));
-		page.url.pathname = `/engines/${B}`;
+		(page.url as URL).pathname = `/engines/${B}`;
 		await screen.findByText('engine-b');
 
 		await delay(400);
@@ -116,7 +116,7 @@ describe('engine detail when the engine changes (#1223)', () => {
 		serveEngines(300);
 		renderPage(EngineDetailPage, { me: makeMe(), url: `/engines/${A}?tab=reconcile` });
 		// A is still loading; the user goes straight to B.
-		page.url.pathname = `/engines/${B}`;
+		(page.url as URL).pathname = `/engines/${B}`;
 		await screen.findByText('engine-b');
 
 		await delay(450);
@@ -129,8 +129,8 @@ describe('engine detail when the engine changes (#1223)', () => {
 describe('engine detail actions (#1230)', () => {
 	beforeEach(() => {
 		localStorage.clear();
-		page.url.pathname = `/engines/${A}`;
-		page.url.search = '';
+		(page.url as URL).pathname = `/engines/${A}`;
+		(page.url as URL).search = '';
 	});
 
 	function serveOne(engine: ReturnType<typeof makeEngine>) {
@@ -157,7 +157,7 @@ describe('engine detail actions (#1230)', () => {
 				allowed_actions: ['view', 'update', 'delete', 'test']
 			})
 		);
-		page.url.search = '?tab=reconcile';
+		(page.url as URL).search = '?tab=reconcile';
 		renderPage(EngineDetailPage, { me: makeMe(), url: `/engines/${A}?tab=reconcile` });
 		await screen.findByText('engine-a');
 

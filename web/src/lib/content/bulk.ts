@@ -2,8 +2,8 @@
 // query per call, so a batch is a loop that records what happened to each item:
 // a failure stops nothing, and what is left to do is whatever has not succeeded,
 // so running it again never touches an item twice.
-import { apiErrorMessage } from '$lib/api/client';
-import type { QueryFolder } from '$lib/stores/savedQueries.svelte';
+import { apiErrorMessage } from '#lib/api/client.js';
+import type { QueryFolder } from '#lib/stores/savedQueries.svelte.js';
 
 export type BulkResult = {
 	id: string;

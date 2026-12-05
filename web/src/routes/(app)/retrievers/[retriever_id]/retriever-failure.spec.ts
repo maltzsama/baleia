@@ -1,7 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { components } from '$lib/api/schema';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import type { components } from '#lib/api/schema.js';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { http, server } from '../../../../test/server';
 import { makeMe, makeWorkspace } from '../../../../test/factories';
 import { renderPage } from '../../../../test/render';

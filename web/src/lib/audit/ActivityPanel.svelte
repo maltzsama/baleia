@@ -1,13 +1,13 @@
 <script lang="ts">
-	import { outcomeLabel } from '$lib/i18n/enumLabel';
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
+	import { outcomeLabel } from '#lib/i18n/enumLabel.js';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import { resolve } from '$app/paths';
-	import { createLatest } from '$lib/util/latest';
-	import Badge from '$lib/ui/Badge.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	import { createLatest } from '#lib/util/latest.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 	import { listAuditEvents, resolveAudit, type AuditEvent } from './client';
 
 	let {
@@ -28,7 +28,7 @@
 	let error = $state('');
 
 	const viewAll = $derived(
-		`${resolve('/settings/audit')}?resource_type=${encodeURIComponent(resourceType)}&resource_id=${encodeURIComponent(resourceId)}`
+		`${resolve('settings/audit')}?resource_type=${encodeURIComponent(resourceType)}&resource_id=${encodeURIComponent(resourceId)}`
 	);
 
 	// The same panel is reused when its resource changes: only the answer for
@@ -102,9 +102,9 @@
 		<div class="flex items-center justify-between">
 			<h2 class="text-[13px] font-semibold">{title}</h2>
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the query string is built from the resource -->
-			<a class="text-[11px] font-semibold text-primary hover:underline" href={viewAll}
-				>{m.audit_activitypanel_view_all()}</a
-			>
+			<a class="text-[11px] font-semibold text-primary hover:underline" href={viewAll}>
+				{m.audit_activitypanel_view_all()}
+			</a>
 		</div>
 		{#if events.length === 0}
 			<p class="mt-2 text-[12px] text-text-muted">{m.audit_activitypanel_empty()}</p>

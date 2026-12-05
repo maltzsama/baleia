@@ -1,16 +1,16 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
-	import type { components } from '$lib/api/schema';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import IdentityProviderForm from '$lib/identity/IdentityProviderForm.svelte';
-	import IdentityTestResult from '$lib/identity/IdentityTestResult.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
+	import type { components } from '#lib/api/schema.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import IdentityProviderForm from '#lib/identity/IdentityProviderForm.svelte';
+	import IdentityTestResult from '#lib/identity/IdentityTestResult.svelte';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
 
 	type Provider = components['schemas']['IdentityProvider'];
 	type Detail = components['schemas']['IdentityProviderDetail'];
@@ -274,21 +274,21 @@
 								</p>
 							</div>
 							<div class="flex flex-wrap gap-2">
-								<Button size="sm" loading={testing === provider.id} onclick={() => test(provider)}
-									>{m.settings_identity_test()}</Button
-								>
-								<Button size="sm" onclick={() => openEdit(provider)}
-									>{m.settings_identity_edit()}</Button
-								>
+								<Button size="sm" loading={testing === provider.id} onclick={() => test(provider)}>
+									{m.settings_identity_test()}
+								</Button>
+								<Button size="sm" onclick={() => openEdit(provider)}>
+									{m.settings_identity_edit()}
+								</Button>
 								<Button
 									size="sm"
 									onclick={() => (provider.enabled ? askDisable(provider) : enable(provider))}
 								>
 									{provider.enabled ? m.settings_identity_disable() : m.settings_identity_enable()}
 								</Button>
-								<Button size="sm" variant="danger" onclick={() => askDelete(provider)}
-									>{m.settings_identity_delete()}</Button
-								>
+								<Button size="sm" variant="danger" onclick={() => askDelete(provider)}>
+									{m.settings_identity_delete()}
+								</Button>
 							</div>
 						</div>
 

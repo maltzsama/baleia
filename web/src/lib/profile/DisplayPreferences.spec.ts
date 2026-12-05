@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { preferences } from '$lib/stores/preferences.svelte';
+import { preferences } from '#lib/stores/preferences.svelte.js';
 import DisplayPreferences from './DisplayPreferences.svelte';
 
 describe('DisplayPreferences (#1274)', () => {

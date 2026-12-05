@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ExecutionEvent } from '$lib/results/stream';
+import type { ExecutionEvent } from '#lib/results/stream.js';
 import { applyEvent, initialRunState, orderedStatements } from './reducer';
 
 const snapshot = {

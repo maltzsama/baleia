@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import Badge from '$lib/ui/Badge.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import Badge from '#lib/ui/Badge.svelte';
 	import type { DataPolicyWriteEffect, DataPolicyWrites } from './api';
 
 	let { writes }: { writes: DataPolicyWrites } = $props();
@@ -26,9 +26,9 @@
 			<div class="flex items-center gap-1">
 				<dt class="font-mono">{op.sql}</dt>
 				<dd>
-					<Badge tone={op.effect === 'refused' ? 'danger' : 'warning'}
-						>{effectLabel(op.effect)}</Badge
-					>
+					<Badge tone={op.effect === 'refused' ? 'danger' : 'warning'}>
+						{effectLabel(op.effect)}
+					</Badge>
 				</dd>
 			</div>
 		{/each}

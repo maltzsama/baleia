@@ -1,7 +1,7 @@
 // Human formatting shared by the product screens (#105).
 
-import { m } from '$lib/paraglide/messages';
-import { getLocale, type Locale } from '$lib/paraglide/runtime';
+import { m } from '#lib/paraglide/messages.js';
+import { getLocale, type Locale } from '#lib/paraglide/runtime.js';
 
 export function formatDuration(ms: number): string {
 	if (!Number.isFinite(ms) || ms < 0) return '—';

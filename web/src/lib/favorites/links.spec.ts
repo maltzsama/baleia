@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Favorite } from '$lib/stores/favorites.svelte';
+import type { Favorite } from '#lib/stores/favorites.svelte.js';
 import { favoritePath } from './links';
 
 const base = { name: 'orders', created_at: '2026-01-01T00:00:00Z' };

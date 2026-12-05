@@ -2,7 +2,7 @@
 // orders the same on every page. A missing value is last in either direction,
 // text compares by the locale with numbers read as numbers (item 2 < item 10),
 // and equal values keep the order they came in.
-import { getLocale } from '$lib/paraglide/runtime';
+import { getLocale } from '#lib/paraglide/runtime.js';
 
 export type SortDirection = 'asc' | 'desc';
 export type SortState = { key: string; direction: SortDirection };

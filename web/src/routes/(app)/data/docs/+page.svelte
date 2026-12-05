@@ -1,32 +1,32 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
+	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
-	import { watchWorkspace } from '$lib/stores/workspaceScope.svelte';
-	import { createLatest } from '$lib/util/latest';
-	import { onEnter } from '$lib/util/onEnter';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { loadCatalogs } from '$lib/metadata/client';
-	import { listPrincipals } from '$lib/content/client';
+	import { watchWorkspace } from '#lib/stores/workspaceScope.svelte.js';
+	import { createLatest } from '#lib/util/latest.js';
+	import { onEnter } from '#lib/util/onEnter.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { loadCatalogs } from '#lib/metadata/client.js';
+	import { listPrincipals } from '#lib/content/client.js';
 	import {
 		listTags,
 		searchDocs,
 		type SemanticDocSearchResult,
 		type SemanticTag
-	} from '$lib/semantic/docs';
-	import Badge from '$lib/ui/Badge.svelte';
-	import NamedResource from '$lib/ui/patterns/NamedResource.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
+	} from '#lib/semantic/docs.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import NamedResource from '#lib/ui/patterns/NamedResource.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
 
 	import { page } from '$app/state';
-	import { readUrlState, useUrlState, type UrlSpec } from '$lib/util/urlState.svelte';
+	import { readUrlState, useUrlState, type UrlSpec } from '#lib/util/urlState.svelte.js';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const PAGE = 50;
@@ -224,7 +224,7 @@
 		const query = pairs.map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join('&');
 		// The query string is dynamic, so resolve() cannot type the whole URL.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		void goto(`${resolve('/data')}?${query}`);
+		void goto(`${resolve('data')}?${query}`);
 	}
 
 	function excerptParts(description: string): { text: string; match: boolean }[] {
@@ -363,9 +363,9 @@
 			{m.data_docs_certified_only()}
 		</label>
 		<div class="flex items-end gap-2">
-			<Button variant="primary" {loading} disabled={loading} onclick={() => search()}
-				>{m.common_search()}</Button
-			>
+			<Button variant="primary" {loading} disabled={loading} onclick={() => search()}>
+				{m.common_search()}
+			</Button>
 			{#if filtered}
 				<Button variant="ghost" onclick={clearFilters}>{m.common_clear_filters()}</Button>
 			{/if}
@@ -457,9 +457,9 @@
 			</div>
 		{:else if hasMore}
 			<div class="mt-3 flex justify-center">
-				<Button loading={loadingMore} disabled={loadingMore} onclick={() => search(true)}
-					>{m.datatable_load_more()}</Button
-				>
+				<Button loading={loadingMore} disabled={loadingMore} onclick={() => search(true)}>
+					{m.datatable_load_more()}
+				</Button>
 			</div>
 		{/if}
 	{/if}

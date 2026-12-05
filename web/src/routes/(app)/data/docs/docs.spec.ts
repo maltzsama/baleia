@@ -1,9 +1,9 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { http, server } from '../../../../test/server';
-import { clearMetadataCache } from '$lib/metadata/client';
+import { clearMetadataCache } from '#lib/metadata/client.js';
 import { makeMetadataCatalog, makeWorkspace } from '../../../../test/factories';
 import { renderPage } from '../../../../test/render';
 

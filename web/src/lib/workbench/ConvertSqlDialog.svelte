@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import Modal from '$lib/ui/Modal.svelte';
-	import IconSelect from '$lib/ui/patterns/IconSelect.svelte';
-	import { kindForDialect } from '$lib/ui/patterns/kindIcon';
-	import Button from '$lib/ui/Button.svelte';
-	import CodeBlock from '$lib/ui/patterns/CodeBlock.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import Modal from '#lib/ui/Modal.svelte';
+	import IconSelect from '#lib/ui/patterns/IconSelect.svelte';
+	import { kindForDialect } from '#lib/ui/patterns/kindIcon.js';
+	import Button from '#lib/ui/Button.svelte';
+	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
 	import { DEFAULT_TARGET_DIALECT, DIALECT_NAMES, optimizeSQL, transpileSQL } from './sqlingo';
 
 	// Label functions, not strings, so a language switch re-renders the options

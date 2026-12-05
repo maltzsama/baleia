@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import {
 		FONT_SIZES,
 		LANDING_CHOICES,
@@ -8,9 +8,9 @@
 		parseLanding,
 		parseTheme,
 		preferences
-	} from '$lib/stores/preferences.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Select from '$lib/ui/Select.svelte';
+	} from '#lib/stores/preferences.svelte.js';
+	import Button from '#lib/ui/Button.svelte';
+	import Select from '#lib/ui/Select.svelte';
 
 	// The profile's side of the preferences (#1274). The header and the login
 	// page change the same store, so the three controls always agree. Everything

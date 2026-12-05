@@ -1,15 +1,15 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import type { components } from '$lib/api/schema';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import { m } from '$lib/paraglide/messages';
-	import Button from '$lib/ui/Button.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import OneTimeSecret from '$lib/ui/patterns/OneTimeSecret.svelte';
+	import type { components } from '#lib/api/schema.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import Button from '#lib/ui/Button.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import OneTimeSecret from '#lib/ui/patterns/OneTimeSecret.svelte';
 
 	type BiStatus = components['schemas']['WorkspaceBIStatus'];
 	type BiKey = components['schemas']['BiKey'];
@@ -315,13 +315,13 @@
 					<div class="mt-3 flex flex-wrap gap-3 text-[11px]">
 						<a
 							class="font-medium text-primary hover:underline"
-							href={resolve(`/settings/workspaces/${workspaceId}?tab=bi`)}
+							href={resolve(`settings/workspaces/${workspaceId}?tab=bi`)}
 						>
 							{m.bi_connect_open_workspace()}
 						</a>
 						<a
 							class="font-medium text-primary hover:underline"
-							href={resolve('/settings/bi-gateway')}
+							href={resolve('settings/bi-gateway')}
 						>
 							{m.bi_connect_open_gateway()}
 						</a>

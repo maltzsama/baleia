@@ -1,5 +1,5 @@
 // Definitions in words and slugs (#115). Pure helpers, table-tested.
-import { m } from '$lib/paraglide/messages';
+import { m } from '#lib/paraglide/messages.js';
 import type { MetricDefinition } from './client';
 
 const AGGREGATION_LABELS: Record<string, string> = {

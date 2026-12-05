@@ -1,18 +1,18 @@
 <script lang="ts">
-	import { authProviderLabel, userRoleLabel, userStatusLabel } from '$lib/i18n/enumLabel';
-	import { m } from '$lib/paraglide/messages';
-	import { plural } from '$lib/i18n/plural';
+	import { authProviderLabel, userRoleLabel, userStatusLabel } from '#lib/i18n/enumLabel.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { plural } from '#lib/i18n/plural.js';
 	import { onMount } from 'svelte';
-	import type { components } from '$lib/api/schema';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import DataTable from '$lib/ui/patterns/DataTable.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
+	import type { components } from '#lib/api/schema.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import DataTable from '#lib/ui/patterns/DataTable.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
 
 	type User = components['schemas']['UserPublic'];
 
@@ -231,9 +231,9 @@
 					{m.settings_users_invite_people_change_roles_and_suspend_or()}
 				</p>
 			</div>
-			<Button variant="primary" onclick={() => (inviteOpen = true)}
-				>{m.settings_users_invite_user()}</Button
-			>
+			<Button variant="primary" onclick={() => (inviteOpen = true)}>
+				{m.settings_users_invite_user()}
+			</Button>
 		</div>
 
 		<div class="mt-4 flex flex-wrap items-end gap-2">
@@ -271,9 +271,9 @@
 						<div class="font-medium">{user.name}</div>
 						<div class="text-[11px] text-text-muted">{user.email}</div>
 					{:else if column.key === 'role'}
-						<Badge tone={user.role === 'admin' ? 'info' : 'neutral'}
-							>{userRoleLabel(user.role)}</Badge
-						>
+						<Badge tone={user.role === 'admin' ? 'info' : 'neutral'}>
+							{userRoleLabel(user.role)}
+						</Badge>
 					{:else if column.key === 'status'}
 						<Badge tone={user.status === 'suspended' ? 'warning' : 'success'}>
 							{userStatusLabel(user.status)}
@@ -291,13 +291,13 @@
 									: m.settings_users_make_admin()}
 							</Button>
 							{#if user.status === 'suspended'}
-								<Button size="sm" onclick={() => reinstate(user)}
-									>{m.settings_users_reinstate()}</Button
-								>
+								<Button size="sm" onclick={() => reinstate(user)}>
+									{m.settings_users_reinstate()}
+								</Button>
 							{:else}
-								<Button size="sm" variant="danger" onclick={() => askSuspend(user)}
-									>{m.settings_users_suspend()}</Button
-								>
+								<Button size="sm" variant="danger" onclick={() => askSuspend(user)}>
+									{m.settings_users_suspend()}
+								</Button>
 							{/if}
 						</div>
 					{/if}
@@ -325,9 +325,9 @@
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
 			<Button onclick={() => (inviteOpen = false)}>{m.common_cancel()}</Button>
-			<Button variant="primary" loading={inviteBusy} onclick={sendInvite}
-				>{m.settings_users_send_invitation()}</Button
-			>
+			<Button variant="primary" loading={inviteBusy} onclick={sendInvite}>
+				{m.settings_users_send_invitation()}
+			</Button>
 		</div>
 	{/snippet}
 </Modal>

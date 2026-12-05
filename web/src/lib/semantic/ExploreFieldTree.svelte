@@ -1,9 +1,9 @@
 <script lang="ts">
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { SvelteSet } from 'svelte/reactivity';
-	import Badge from '$lib/ui/Badge.svelte';
+	import Badge from '#lib/ui/Badge.svelte';
 	import type { FieldGroup, FieldNode } from './explore';
 
 	let {

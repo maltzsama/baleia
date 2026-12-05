@@ -11,7 +11,7 @@ import {
 	loadTable,
 	loadTables,
 	type MetadataColumn
-} from '$lib/metadata/client';
+} from '#lib/metadata/client.js';
 
 /** Workspaces asked at once while looking for one that grants the catalog. */
 const WORKSPACE_BATCH = 5;

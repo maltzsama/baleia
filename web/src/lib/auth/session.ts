@@ -2,8 +2,8 @@
 // token is the HttpOnly `baleia_refresh` cookie. Refreshes are serialized with
 // the Web Locks API so two tabs never present the same rotating token at the
 // same time, and logout propagates across tabs through BroadcastChannel.
-import { API_ROOT } from '$lib/api/base';
-import type { components } from '$lib/api/schema';
+import { API_ROOT } from '#lib/api/base.js';
+import type { components } from '#lib/api/schema.js';
 
 type LoginRequest = components['schemas']['LoginRequest'];
 type LoginResponse = components['schemas']['LoginResponse'];

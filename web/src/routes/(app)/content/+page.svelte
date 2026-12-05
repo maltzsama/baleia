@@ -1,32 +1,32 @@
 <script lang="ts">
-	import { spaceRoleLabel } from '$lib/i18n/enumLabel';
-	import { apiErrorMessage } from '$lib/api/errors';
+	import { spaceRoleLabel } from '#lib/i18n/enumLabel.js';
+	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { m } from '$lib/paraglide/messages';
-	import { plural } from '$lib/i18n/plural';
+	import { m } from '#lib/paraglide/messages.js';
+	import { plural } from '#lib/i18n/plural.js';
 	import { onMount } from 'svelte';
-	import { can } from '$lib/authz/can';
-	import { watchWorkspace } from '$lib/stores/workspaceScope.svelte';
-	import { createLatest } from '$lib/util/latest';
-	import { onEnter } from '$lib/util/onEnter';
-	import { savedQueries } from '$lib/stores/savedQueries.svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { contentHref, searchContent, type ContentSearchItem } from '$lib/content/client';
-	import { kindEntry } from '$lib/content/kinds';
-	import SpaceDialog from '$lib/components/SpaceDialog.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	import { can } from '#lib/authz/can.js';
+	import { watchWorkspace } from '#lib/stores/workspaceScope.svelte.js';
+	import { createLatest } from '#lib/util/latest.js';
+	import { onEnter } from '#lib/util/onEnter.js';
+	import { savedQueries } from '#lib/stores/savedQueries.svelte.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { contentHref, searchContent, type ContentSearchItem } from '#lib/content/client.js';
+	import { kindEntry } from '#lib/content/kinds.js';
+	import SpaceDialog from '#lib/components/SpaceDialog.svelte';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	import { page } from '$app/state';
-	import { readUrlState, useUrlState, type UrlSpec } from '$lib/util/urlState.svelte';
-	import { sortRows } from '$lib/util/sort';
+	import { readUrlState, useUrlState, type UrlSpec } from '#lib/util/urlState.svelte.js';
+	import { sortRows } from '#lib/util/sort.js';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const spaces = $derived(savedQueries.spaces);
@@ -257,7 +257,7 @@
 					<div class="flex items-start justify-between gap-2">
 						<a
 							class="text-left text-[13px] font-semibold hover:underline"
-							href={resolve(`/content/spaces/${space.id}`)}
+							href={resolve(`content/spaces/${space.id}`)}
 						>
 							{space.name}
 						</a>

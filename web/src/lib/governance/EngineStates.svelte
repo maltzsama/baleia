@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import Badge from '$lib/ui/Badge.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 	import type { DataPolicyStatus } from './api';
 	import { healthReasonLabel } from './labels';
 

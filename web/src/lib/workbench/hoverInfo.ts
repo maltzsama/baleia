@@ -14,11 +14,11 @@ import {
 } from '@codemirror/view';
 import { StateEffect, StateField, Prec, type Extension } from '@codemirror/state';
 import { mount, unmount } from 'svelte';
-import { m } from '$lib/paraglide/messages';
-import { loadCatalogs, loadTable } from '$lib/metadata/client';
-import type { MetadataColumn, MetadataTableDetail, TableRef } from '$lib/metadata/client';
-import MarkdownView from '$lib/ui/patterns/MarkdownView.svelte';
-import { formatAbsoluteTime, formatRelativeTime } from '$lib/util/time';
+import { m } from '#lib/paraglide/messages.js';
+import { loadCatalogs, loadTable } from '#lib/metadata/client.js';
+import type { MetadataColumn, MetadataTableDetail, TableRef } from '#lib/metadata/client.js';
+import MarkdownView from '#lib/ui/patterns/MarkdownView.svelte';
+import { formatAbsoluteTime, formatRelativeTime } from '#lib/util/time.js';
 import { resolveTable, type CompletionScope } from './sqlCompletion';
 import { symbolAt, type SymbolRef } from './sqlContext';
 

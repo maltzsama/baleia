@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import Badge from '$lib/ui/Badge.svelte';
-	import CodeBlock from '$lib/ui/patterns/CodeBlock.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
 	import type { DataPolicyPreviewEffect } from './api';
 
 	let {

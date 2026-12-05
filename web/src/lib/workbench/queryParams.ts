@@ -2,7 +2,7 @@
 // values typed into the workbench. Detection mirrors the server's tokenizer
 // closely enough to draw the inputs; the server is the authority and answers
 // with a field error for anything the two disagree on.
-import type { components } from '$lib/api/schema';
+import type { components } from '#lib/api/schema.js';
 
 export type ParameterType = components['schemas']['QueryParameterType'];
 export type ParameterDefinition = components['schemas']['QueryParameter'];

@@ -3,12 +3,12 @@
 	// a list, and a lookup of the values the field has. The lookup is only ever
 	// started by the user, runs as an ordinary query with their own access, can be
 	// cancelled, and never stands in the way of typing a value by hand.
-	import { m } from '$lib/paraglide/messages';
-	import { plural } from '$lib/i18n/plural';
-	import { describeError } from '$lib/errors/catalog';
-	import Button from '$lib/ui/Button.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { plural } from '#lib/i18n/plural.js';
+	import { describeError } from '#lib/errors/catalog.js';
+	import Button from '#lib/ui/Button.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
 	import type { FieldNode, FilterOp } from './explore';
 	import {
 		addValue,
@@ -259,8 +259,10 @@
 										: m.explore_value_empty_string()
 									: label.text
 							})}
-							onclick={() => onchange(removeValue(values, value))}>×</button
+							onclick={() => onchange(removeValue(values, value))}
 						>
+							×
+						</button>
 					</li>
 				{/each}
 			</ul>
@@ -295,9 +297,9 @@
 		{#if canSuggest}
 			<div class="flex flex-wrap items-center gap-1.5">
 				{#if phase === 'loading'}
-					<span role="status" class="text-[11px] text-text-muted"
-						>{m.explore_suggest_loading()}</span
-					>
+					<span role="status" class="text-[11px] text-text-muted">
+						{m.explore_suggest_loading()}
+					</span>
 					<Button size="sm" onclick={cancelLookup}>{m.common_cancel()}</Button>
 				{:else}
 					<Button size="sm" onclick={suggest} disabled={!bindingId}>

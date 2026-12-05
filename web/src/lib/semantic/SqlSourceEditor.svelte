@@ -5,9 +5,9 @@
 	import { Compartment, EditorState, Transaction } from '@codemirror/state';
 	import type { CompletionContext } from '@codemirror/autocomplete';
 	import { sql } from '@maltzsama/lang-sql';
-	import { codemirrorDialect } from '$lib/engines/client';
+	import { codemirrorDialect } from '#lib/engines/client.js';
 	import type { EditorCompletion } from './editorCompletion';
-	import { accessibleHighlight } from '$lib/ui/patterns/codeHighlight';
+	import { accessibleHighlight } from '#lib/ui/patterns/codeHighlight.js';
 
 	// The SQL source of a model (#121), highlighted in the dialect of the
 	// model's engine. It edits text only; the API validates the model.

@@ -1,6 +1,6 @@
 // The sections of the table detail (#1210). The selected one lives in the URL
 // (`?tab=`) in the data explorer and in the component elsewhere.
-import { m } from '$lib/paraglide/messages';
+import { m } from '#lib/paraglide/messages.js';
 
 export const TABLE_TABS = [
 	'overview',

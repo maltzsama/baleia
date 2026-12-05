@@ -4,12 +4,12 @@
 	import TerminalIcon from '@lucide/svelte/icons/terminal';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { m } from '$lib/paraglide/messages';
-	import { apiErrorMessage, client, setAccessToken } from '$lib/api/client';
-	import { PasswordInput } from '$lib/ui';
-	import Logo from '$lib/components/Logo.svelte';
-	import ThemeSwitch from '$lib/components/ThemeSwitch.svelte';
-	import ConnectionWizard from '$lib/connections/ConnectionWizard.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { apiErrorMessage, client, setAccessToken } from '#lib/api/client.js';
+	import { PasswordInput } from '#lib/ui/index.js';
+	import Logo from '#lib/components/Logo.svelte';
+	import ThemeSwitch from '#lib/components/ThemeSwitch.svelte';
+	import ConnectionWizard from '#lib/connections/ConnectionWizard.svelte';
 
 	// Each step has its own URL (/setup, /setup/connect, /setup/done), so a refresh
 	// stays on the step instead of starting over, and only "Skip" skips.
@@ -62,7 +62,7 @@
 				return;
 			}
 			setAccessToken(data.token);
-			await goto(resolve('/setup/connect'));
+			await goto(resolve('setup/connect'));
 		} catch {
 			error = m.setup_connection_error_is_the_server_running();
 		} finally {
@@ -115,8 +115,9 @@
 								{active ? 'text-slate-100' : done ? 'text-slate-300' : 'text-slate-400'}"
 							>
 								{s.label}{#if s.optional}
-									<span class="text-[10px] font-semibold text-slate-400">{m.setup_optional()}</span
-									>{/if}
+									<span class="text-[10px] font-semibold text-slate-400">
+										{m.setup_optional()}
+									</span>{/if}
 							</div>
 							<div class="text-[11px] text-slate-400 mt-px">{s.sub}</div>
 						</div>
@@ -131,8 +132,9 @@
 					target="_blank"
 					rel="noopener noreferrer"
 					class="text-[#ffeb87] underline underline-offset-2 hover:no-underline"
-					>{m.setup_github_com_baleia()}</a
 				>
+					{m.setup_github_com_baleia()}
+				</a>
 			</div>
 		</div>
 	</div>
@@ -169,9 +171,9 @@
 					{/if}
 					<div class="grid grid-cols-2 gap-3 mb-3.5">
 						<div class="flex flex-col gap-[5px]">
-							<label class="text-[11px] font-semibold" for="setup-first"
-								>{m.setup_first_name()}</label
-							>
+							<label class="text-[11px] font-semibold" for="setup-first">
+								{m.setup_first_name()}
+							</label>
 							<input
 								id="setup-first"
 								class={inputBase}
@@ -181,8 +183,9 @@
 							/>
 						</div>
 						<div class="flex flex-col gap-[5px]">
-							<label class="text-[11px] font-semibold" for="setup-last">{m.setup_last_name()}</label
-							>
+							<label class="text-[11px] font-semibold" for="setup-last">
+								{m.setup_last_name()}
+							</label>
 							<input
 								id="setup-last"
 								class={inputBase}
@@ -261,11 +264,11 @@
 					</div>
 				</div>
 				<div class="rounded-xl border border-border bg-bg-panel p-5">
-					<ConnectionWizard nextActions={false} ondone={() => goto(resolve('/setup/done'))} />
+					<ConnectionWizard nextActions={false} ondone={() => goto(resolve('setup/done'))} />
 				</div>
 				<div class="mt-4 text-center">
 					<button
-						onclick={() => goto(resolve('/setup/done'))}
+						onclick={() => goto(resolve('setup/done'))}
 						class="bg-transparent border-none text-slate-600 dark:text-slate-300 text-xs font-semibold cursor-pointer p-0 transition-colors duration-150 hover:text-text-main"
 					>
 						{m.setup_skip_for_now()}

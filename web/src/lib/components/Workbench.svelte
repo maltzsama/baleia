@@ -2,12 +2,12 @@
 	import LeftSidebar from './LeftSidebar.svelte';
 	import RightSidebar from './RightSidebar.svelte';
 	import QueryEditor from './QueryEditor.svelte';
-	import type { TableRef } from '$lib/metadata/client';
-	import { editor } from '$lib/stores/editor.svelte';
-	import { m } from '$lib/paraglide/messages';
-	import { browser } from '$app/environment';
-	import PanelResizer from '$lib/ui/PanelResizer.svelte';
-	import { loadWidth } from '$lib/ui/panelWidth';
+	import type { TableRef } from '#lib/metadata/client.js';
+	import { editor } from '#lib/stores/editor.svelte.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { browser } from '$app/env';
+	import PanelResizer from '#lib/ui/PanelResizer.svelte';
+	import { loadWidth } from '#lib/ui/panelWidth.js';
 
 	// Both sidebars can be widened on a large screen (#468).
 	const LEFT = { min: 200, max: 560, initial: 260 };

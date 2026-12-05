@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import { page } from '$app/state';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { createLatest } from '$lib/util/latest';
-	import { savedQueries } from '$lib/stores/savedQueries.svelte';
-	import { editor } from '$lib/stores/editor.svelte';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { createLatest } from '#lib/util/latest.js';
+	import { savedQueries } from '#lib/stores/savedQueries.svelte.js';
+	import { editor } from '#lib/stores/editor.svelte.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import {
@@ -13,8 +13,8 @@
 		listModels,
 		migratedModelOf,
 		type BindingOption
-	} from '$lib/semantic/explore';
-	import HistoryDrawer from '$lib/content/HistoryDrawer.svelte';
+	} from '#lib/semantic/explore.js';
+	import HistoryDrawer from '#lib/content/HistoryDrawer.svelte';
 	import {
 		deleteMetric,
 		getMetric,
@@ -22,22 +22,22 @@
 		updateMetric,
 		type MetricDefinition,
 		type SemanticMetric
-	} from '$lib/metrics/client';
-	import { describeDefinition, describeFilters } from '$lib/metrics/definition';
-	import MetricPreview from '$lib/metrics/MetricPreview.svelte';
-	import { noNames, resolveNames, type Names } from '$lib/audit/names';
-	import { loadCatalogs } from '$lib/metadata/client';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import CodeBlock from '$lib/ui/patterns/CodeBlock.svelte';
-	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
-	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
-	import NamedResource from '$lib/ui/patterns/NamedResource.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	} from '#lib/metrics/client.js';
+	import { describeDefinition, describeFilters } from '#lib/metrics/definition.js';
+	import MetricPreview from '#lib/metrics/MetricPreview.svelte';
+	import { noNames, resolveNames, type Names } from '#lib/audit/names.js';
+	import { loadCatalogs } from '#lib/metadata/client.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
+	import CopyButton from '#lib/ui/patterns/CopyButton.svelte';
+	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
+	import NamedResource from '#lib/ui/patterns/NamedResource.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const metricId = $derived(page.params.metric_id ?? '');
@@ -85,8 +85,8 @@
 			if (!current()) return;
 			const migrated = migratedModelOf(models, loaded);
 			if (migrated) {
-				await goto(resolve(`/models/${migrated.id}`), {
-					replaceState: true
+				await goto(resolve(`models/${migrated.id}`), {
+					replace: true
 				});
 				return;
 			}
@@ -147,7 +147,7 @@
 	function openInEditor() {
 		if (!sql || !metric) return;
 		editor.addTab({ name: metric.label, sql, bindingId });
-		void goto(resolve('/sql'));
+		void goto(resolve('sql'));
 	}
 
 	async function setCertified(certified: boolean) {
@@ -178,7 +178,7 @@
 	async function remove() {
 		if (!metric) return;
 		await deleteMetric(workspaceId, metric.id);
-		void goto(resolve('/metrics'));
+		void goto(resolve('metrics'));
 	}
 
 	// Reload when the URL id (or workspace) changes (#739): SPA navigation
@@ -234,12 +234,12 @@
 					</Button>
 				{/if}
 				{#if canEdit}
-					<Button onclick={() => goto(resolve(`/metrics/${metric?.id}/edit`))}
-						>{m.metrics_detail_edit()}</Button
-					>
-					<Button variant="danger" onclick={() => (deleteOpen = true)}
-						>{m.metrics_detail_delete()}</Button
-					>
+					<Button onclick={() => goto(resolve(`metrics/${metric?.id}/edit`))}>
+						{m.metrics_detail_edit()}
+					</Button>
+					<Button variant="danger" onclick={() => (deleteOpen = true)}>
+						{m.metrics_detail_delete()}
+					</Button>
 				{/if}
 				<Button onclick={() => (historyOpen = true)}>{m.metrics_detail_history()}</Button>
 			</div>
@@ -280,7 +280,7 @@
 								id={metric.catalog_id}
 								name={names.catalogs[metric.catalog_id]}
 								href={names.catalogs[metric.catalog_id]
-									? resolve(`/catalogs/${metric.catalog_id}`)
+									? resolve(`catalogs/${metric.catalog_id}`)
 									: undefined}
 							/>
 						</dd>

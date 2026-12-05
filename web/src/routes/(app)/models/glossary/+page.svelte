@@ -6,8 +6,8 @@
 	// it, and the server says which (allowed_actions), not the role.
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { m } from '$lib/paraglide/messages';
-	import { apiErrorMessage } from '$lib/api/errors';
+	import { m } from '#lib/paraglide/messages.js';
+	import { apiErrorMessage } from '#lib/api/errors.js';
 	import {
 		addGlossaryEntry,
 		loadGlossary,
@@ -17,19 +17,19 @@
 		updateGlossaryEntry,
 		type SearchGlossary,
 		type SearchGlossaryEntry
-	} from '$lib/search/client';
-	import type { SearchGlossaryInsights } from '$lib/search/client';
-	import { onEnter } from '$lib/util/onEnter';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	} from '#lib/search/client.js';
+	import type { SearchGlossaryInsights } from '#lib/search/client.js';
+	import { onEnter } from '#lib/util/onEnter.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	let glossary = $state.raw<SearchGlossary | null>(null);
 	let loading = $state(true);
@@ -258,7 +258,7 @@
 	<div class="mb-4">
 		<a
 			class="inline-flex items-center gap-1 text-[12px] font-semibold text-primary hover:underline"
-			href={resolve('/models')}
+			href={resolve('models')}
 		>
 			<ChevronLeftIcon class="h-3 w-3" aria-hidden="true" />
 			{m.models_title()}
@@ -343,13 +343,12 @@
 															class="rounded border border-border px-1.5 py-0.5"
 															class:border-amber-500={member.matches.length === 0}
 														>
-															<summary class="cursor-pointer"
-																>{member.value}: {member.matches.length}</summary
-															>
+															<summary class="cursor-pointer">
+																{member.value}: {member.matches.length}
+															</summary>
 															{#if member.matches.length}
 																<ul class="mt-1 list-inside list-disc">
-																	{#each member.matches as match (`${match.kind}:${match.id}:${match.label}`)}<li
-																		>
+																	{#each member.matches as match (`${match.kind}:${match.id}:${match.label}`)}<li>
 																			{match.kind === 'semantic_model'
 																				? m.search_glossary_model()
 																				: match.kind === 'semantic_field'
@@ -461,9 +460,9 @@
 		{#snippet footer({ requestClose })}
 			<div class="flex justify-end gap-2">
 				<Button onclick={requestClose}>{m.common_cancel()}</Button>
-				<Button variant="primary" loading={editBusy} onclick={saveEdit}
-					>{m.search_glossary_save()}</Button
-				>
+				<Button variant="primary" loading={editBusy} onclick={saveEdit}>
+					{m.search_glossary_save()}
+				</Button>
 			</div>
 		{/snippet}
 	</Modal>

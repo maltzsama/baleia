@@ -3,18 +3,18 @@
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import XIcon from '@lucide/svelte/icons/x';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
 	import AssistantMessage from './AssistantMessage.svelte';
 	import ChooseTargetDialog from './ChooseTargetDialog.svelte';
-	import MarkdownView from '$lib/ui/patterns/MarkdownView.svelte';
+	import MarkdownView from '#lib/ui/patterns/MarkdownView.svelte';
 	import { clearTarget, loadSqlTargets, openInWorkbench, type SqlTarget } from './openSql';
 	import { assistantStore, type ChosenContext } from './store.svelte';
 	import { assistantUi } from './ui.svelte';
@@ -287,8 +287,10 @@
 			size="sm"
 			variant="ghost"
 			ariaLabel={m.assistant_panel_new_conversation()}
-			onclick={() => assistantStore.create()}>+</Button
+			onclick={() => assistantStore.create()}
 		>
+			+
+		</Button>
 		<Button
 			size="sm"
 			variant="ghost"
@@ -431,9 +433,9 @@
 								class="inline-flex items-center gap-1 rounded border border-border bg-bg-toolbar py-0.5 pr-0.5 pl-1.5 text-[10px]"
 							>
 								<span class="text-text-muted">{kindLabel(item.kind)}</span>
-								<span class="max-w-[160px] truncate font-medium" title={item.label}
-									>{item.label}</span
-								>
+								<span class="max-w-[160px] truncate font-medium" title={item.label}>
+									{item.label}
+								</span>
 								<button
 									type="button"
 									class="rounded p-0.5 text-text-muted hover:text-text-main"
@@ -459,8 +461,8 @@
 								<p class="mt-1 font-semibold">
 									{item.label}
 									{#if item.truncated}<span class="font-normal text-text-muted">
-											({m.assistant_context_truncated()})</span
-										>{/if}
+											({m.assistant_context_truncated()})
+										</span>{/if}
 								</p>
 								<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 								<pre
@@ -504,9 +506,9 @@
 			{/if}
 			<div class="mt-1.5 flex justify-end gap-1.5">
 				{#if assistantStore.state === 'running'}
-					<Button size="sm" onclick={() => assistantStore.cancel()}
-						>{m.assistant_panel_stop()}</Button
-					>
+					<Button size="sm" onclick={() => assistantStore.cancel()}>
+						{m.assistant_panel_stop()}
+					</Button>
 				{/if}
 				<Button
 					size="sm"

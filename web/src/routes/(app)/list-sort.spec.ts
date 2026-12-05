@@ -24,8 +24,8 @@ import {
 	makeWorkspace
 } from '../../test/factories';
 import { setTestUrl, testPage } from '../../test/nav.svelte';
-import { authStore } from '$lib/stores/auth.svelte';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { authStore } from '#lib/stores/auth.svelte.js';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import ContentPage from './content/+page.svelte';
 import ConnectionsPage from './connections/+page.svelte';
 import EnginesPage from './engines/+page.svelte';

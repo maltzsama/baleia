@@ -1,8 +1,8 @@
 <script lang="ts">
-	import type { components } from '$lib/api/schema';
-	import { checkStatusLabel } from '$lib/i18n/enumLabel';
-	import { m } from '$lib/paraglide/messages';
-	import Badge from '$lib/ui/Badge.svelte';
+	import type { components } from '#lib/api/schema.js';
+	import { checkStatusLabel } from '#lib/i18n/enumLabel.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import Badge from '#lib/ui/Badge.svelte';
 
 	type Result = components['schemas']['IdentityProviderTestResult'];
 

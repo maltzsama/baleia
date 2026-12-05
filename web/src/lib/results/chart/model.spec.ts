@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ColumnMeta } from '$lib/results/format';
+import type { ColumnMeta } from '#lib/results/format.js';
 import {
 	axisFor,
 	CHART_ROW_LIMIT,
@@ -333,7 +333,7 @@ describe('exact values', () => {
 	});
 
 	it('does not count unloaded cells as empty ones', async () => {
-		const { UNLOADED } = await import('$lib/results/format');
+		const { UNLOADED } = await import('#lib/results/format.js');
 		const cols = [col('k', 'string'), col('n', 'number')];
 		const data = prepare(cols, () => UNLOADED, 3, bar('sum'));
 		expect(data.notes.skipped).toBe(0);

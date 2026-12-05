@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { engineClassLabel } from '$lib/i18n/enumLabel';
+	import { engineClassLabel } from '#lib/i18n/enumLabel.js';
 	import KindIcon from './KindIcon.svelte';
 
 	let {

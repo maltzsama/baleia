@@ -1,7 +1,7 @@
 import { fireEvent, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { setAppLocale } from '$lib/i18n/locale.svelte';
-import type { components } from '$lib/api/schema';
+import { setAppLocale } from '#lib/i18n/locale.svelte.js';
+import type { components } from '#lib/api/schema.js';
 import { http, server } from '../../../../test/server';
 import { makeMe } from '../../../../test/factories';
 import { renderPage } from '../../../../test/render';

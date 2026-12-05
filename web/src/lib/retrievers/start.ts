@@ -2,11 +2,11 @@
 // of the saved query lists share the rule for who sees the action and where it goes.
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
-import { client } from '$lib/api/client';
-import { can } from '$lib/authz/can';
-import { authStore } from '$lib/stores/auth.svelte';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
-import type { SavedQuery } from '$lib/stores/savedQueries.svelte';
+import { client } from '#lib/api/client.js';
+import { can } from '#lib/authz/can.js';
+import { authStore } from '#lib/stores/auth.svelte.js';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+import type { SavedQuery } from '#lib/stores/savedQueries.svelte.js';
 import { retrieverDraft, type RetrieverDraft, type RetrieverOrigin } from './draft.svelte';
 
 /**
@@ -22,7 +22,7 @@ export function mayCreateRetriever(): boolean {
 
 export function startRetriever(draft: RetrieverDraft): void {
 	retrieverDraft.offer(draft);
-	void goto(resolve('/retrievers/new'));
+	void goto(resolve('retrievers/new'));
 }
 
 /**

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const nav = vi.hoisted(() => ({ goto: vi.fn() }));
 vi.mock('$app/navigation', () => ({ goto: nav.goto, beforeNavigate: vi.fn() }));
 
-import { editor } from '$lib/stores/editor.svelte';
+import { editor } from '#lib/stores/editor.svelte.js';
 import { clearTarget, looksLikeSql, openInWorkbench, type SqlTarget } from './openSql';
 
 const target = (binding: string): SqlTarget => ({

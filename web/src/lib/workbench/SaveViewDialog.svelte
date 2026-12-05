@@ -1,27 +1,27 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { m } from '$lib/paraglide/messages';
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { executionPath } from '$lib/history/link';
+	import { m } from '#lib/paraglide/messages.js';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { executionPath } from '#lib/history/link.js';
 	import {
 		cancelRun,
 		readStatement,
 		runFailure,
 		runStatus,
 		TERMINAL
-	} from '$lib/metrics/previewRun';
-	import type { ExecutionStatus } from '$lib/metrics/previewRun';
-	import { createLatest } from '$lib/util/latest';
-	import { poll, type PollController } from '$lib/util/poll';
-	import Button from '$lib/ui/Button.svelte';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import CodeBlock from '$lib/ui/patterns/CodeBlock.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
+	} from '#lib/metrics/previewRun.js';
+	import type { ExecutionStatus } from '#lib/metrics/previewRun.js';
+	import { createLatest } from '#lib/util/latest.js';
+	import { poll, type PollController } from '#lib/util/poll.js';
+	import Button from '#lib/ui/Button.svelte';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
 	import { generateView, startViewRun, type GeneratedView } from './saveView';
 
 	// The destination and the statement are the person's to read before anything runs
@@ -292,9 +292,10 @@
 			{#if executionId}
 				<a
 					class="text-[12px] text-primary hover:underline"
-					href={resolve(executionPath(workspaceId, executionId) as '/history')}
-					>{m.saveview_open_history()}</a
+					href={resolve(executionPath(workspaceId, executionId).slice(1) as 'history')}
 				>
+					{m.saveview_open_history()}
+				</a>
 			{/if}
 		</div>
 	{/if}
@@ -319,9 +320,9 @@
 					{/if}
 				{/if}
 			{:else if active}
-				<Button disabled={!executionId} onclick={() => void cancel()}
-					>{m.saveview_cancel_run()}</Button
-				>
+				<Button disabled={!executionId} onclick={() => void cancel()}>
+					{m.saveview_cancel_run()}
+				</Button>
 			{:else}
 				{#if phase === 'failed' || phase === 'cancelled'}
 					<Button onclick={() => (step = 'review')}>{m.saveview_try_again()}</Button>

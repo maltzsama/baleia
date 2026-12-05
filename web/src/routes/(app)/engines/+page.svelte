@@ -1,37 +1,37 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
+	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { m } from '$lib/paraglide/messages';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import { canGlobal } from '$lib/authz/can';
+	import { m } from '#lib/paraglide/messages.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import { canGlobal } from '#lib/authz/can.js';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { readUrlState, useUrlState, type UrlSpec } from '$lib/util/urlState.svelte';
-	import { plural } from '$lib/i18n/plural';
-	import { sortFromParams, type SortState } from '$lib/util/sort';
-	import DataTable from '$lib/ui/patterns/DataTable.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import EngineBadge from '$lib/ui/patterns/EngineBadge.svelte';
-	import IconSelect from '$lib/ui/patterns/IconSelect.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
-	import ProviderForm from '$lib/connections/ProviderForm.svelte';
-	import { loadProviders } from '$lib/connections/api';
+	import { readUrlState, useUrlState, type UrlSpec } from '#lib/util/urlState.svelte.js';
+	import { plural } from '#lib/i18n/plural.js';
+	import { sortFromParams, type SortState } from '#lib/util/sort.js';
+	import DataTable from '#lib/ui/patterns/DataTable.svelte';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import EngineBadge from '#lib/ui/patterns/EngineBadge.svelte';
+	import IconSelect from '#lib/ui/patterns/IconSelect.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import StatusBadge from '#lib/ui/patterns/StatusBadge.svelte';
+	import ProviderForm from '#lib/connections/ProviderForm.svelte';
+	import { loadProviders } from '#lib/connections/api.js';
 	import {
 		initialValues,
 		missingFields,
 		normalizeEngineName,
 		type ConnectionProvider
-	} from '$lib/connections/providers';
-	import { createEngine, listEngines, readOnlyGuarantee, type Engine } from '$lib/engines/admin';
+	} from '#lib/connections/providers.js';
+	import { createEngine, listEngines, readOnlyGuarantee, type Engine } from '#lib/engines/admin.js';
 
 	let engines = $state<Engine[]>([]);
 	let providers = $state<ConnectionProvider[]>([]);
@@ -242,7 +242,7 @@
 				}
 			});
 			registerOpen = false;
-			void goto(resolve(`/engines/${engine.id}`));
+			void goto(resolve(`engines/${engine.id}`));
 		} catch (e) {
 			registerError = apiErrorMessage(e);
 		} finally {
@@ -283,7 +283,7 @@
 			{#if canRegister}
 				<Button variant="primary" onclick={openRegister}>{m.engines_register_engine()}</Button>
 			{:else if canGlobal(authStore.user, 'create_connection')}
-				<Button variant="primary" onclick={() => goto(resolve('/connections/new'))}>
+				<Button variant="primary" onclick={() => goto(resolve('connections/new'))}>
 					{m.connections_new_connection()}
 				</Button>
 			{/if}
@@ -364,7 +364,7 @@
 			{columns}
 			rows={filtered.map((engine) => ({ ...engine }) as Record<string, unknown>)}
 			rowKey={(row) => String(row.id)}
-			rowHref={(row) => resolve(`/engines/${row.id}`)}
+			rowHref={(row) => resolve(`engines/${row.id}`)}
 			caption={m.common_engines()}
 			bind:sort
 			{sortValue}
@@ -448,9 +448,9 @@
 	</div>
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
-			<Button onclick={() => (registerOpen = false)} disabled={registering}
-				>{m.common_cancel()}</Button
-			>
+			<Button onclick={() => (registerOpen = false)} disabled={registering}>
+				{m.common_cancel()}
+			</Button>
 			<Button
 				variant="primary"
 				loading={registering}

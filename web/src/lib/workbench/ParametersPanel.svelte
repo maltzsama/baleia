@@ -1,13 +1,13 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
 	import {
 		PARAMETER_TYPES,
 		type ParameterState,
 		type ParameterType
-	} from '$lib/workbench/queryParams';
+	} from '#lib/workbench/queryParams.js';
 
 	let {
 		names,
@@ -67,9 +67,9 @@
 			{@const state = params[name]}
 			{#if state}
 				<li class="flex flex-wrap items-start gap-2" data-testid="parameter-{name}">
-					<code class="w-32 shrink-0 truncate pt-2 text-xs text-text-main" title={name}
-						>:{name}</code
-					>
+					<code class="w-32 shrink-0 truncate pt-2 text-xs text-text-main" title={name}>
+						:{name}
+					</code>
 					<div class="w-28">
 						<Select
 							ariaLabel={m.params_type_of({ name })}

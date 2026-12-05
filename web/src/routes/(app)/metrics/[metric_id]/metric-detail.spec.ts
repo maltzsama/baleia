@@ -2,8 +2,8 @@ import { fireEvent, screen, waitFor } from '@testing-library/svelte';
 import { http as mswHttp, HttpResponse } from 'msw';
 import { tableFromArrays, tableToIPC } from 'apache-arrow';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearMetadataCache } from '$lib/metadata/client';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { clearMetadataCache } from '#lib/metadata/client.js';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { http, server } from '../../../../test/server';
 import {
 	makeCatalogBinding,

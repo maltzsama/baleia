@@ -1,28 +1,28 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { can } from '$lib/authz/can';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { can } from '#lib/authz/can.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import XIcon from '@lucide/svelte/icons/x';
-	import { m } from '$lib/paraglide/messages';
-	import { plural } from '$lib/i18n/plural';
+	import { m } from '#lib/paraglide/messages.js';
+	import { plural } from '#lib/i18n/plural.js';
 	import { onMount } from 'svelte';
-	import { eachLimited } from '$lib/util/limit';
-	import { providerDocs } from '$lib/links/docs';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import ExternalLink from '$lib/ui/patterns/ExternalLink.svelte';
-	import UnsavedChanges from '$lib/ui/patterns/UnsavedChanges.svelte';
-	import { trackChanges } from '$lib/util/changes.svelte';
+	import { eachLimited } from '#lib/util/limit.js';
+	import { providerDocs } from '#lib/links/docs.js';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import ExternalLink from '#lib/ui/patterns/ExternalLink.svelte';
+	import UnsavedChanges from '#lib/ui/patterns/UnsavedChanges.svelte';
+	import { trackChanges } from '#lib/util/changes.svelte.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
-	import KindIcon from '$lib/ui/patterns/KindIcon.svelte';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
+	import KindIcon from '#lib/ui/patterns/KindIcon.svelte';
 	import {
 		bindingSupport,
 		ConnectionRequestError,
@@ -585,7 +585,7 @@
 
 	function finish() {
 		if (created && ondone) ondone(created);
-		else void goto(resolve('/connections'));
+		else void goto(resolve('connections'));
 	}
 
 	function providerBadge(p: ConnectionProvider) {
@@ -636,8 +636,9 @@
 							{#if done}<span class="sr-only">({m.connections_wizard_step_completed()})</span>{/if}
 						</span>
 					{/if}
-					{#if number < stepNames.length}<span aria-hidden="true" class="text-slate-400">›</span
-						>{/if}
+					{#if number < stepNames.length}<span aria-hidden="true" class="text-slate-400">
+							›
+						</span>{/if}
 				</li>
 			{/each}
 		</ol>
@@ -849,9 +850,9 @@
 								onchange={() => (accessMode = DIRECT)}
 							/>
 							<span>
-								<span class="block text-[13px] font-semibold"
-									>{m.connections_connectionwizard_query_it_directly()}</span
-								>
+								<span class="block text-[13px] font-semibold">
+									{m.connections_connectionwizard_query_it_directly()}
+								</span>
 								<span class="block text-[11px] text-slate-600 dark:text-slate-300">
 									{m.connections_connectionwizard_register_it_as_a_query_engine()}
 								</span>
@@ -874,9 +875,9 @@
 								onchange={() => (accessMode = FEDERATED)}
 							/>
 							<span>
-								<span class="block text-[13px] font-semibold"
-									>{m.connections_connectionwizard_expose_through_a_federated_engine()}</span
-								>
+								<span class="block text-[13px] font-semibold">
+									{m.connections_connectionwizard_expose_through_a_federated_engine()}
+								</span>
 								<span class="block text-[11px] text-slate-600 dark:text-slate-300">
 									{m.connections_connectionwizard_bind_this_source_into_an_engine()}
 								</span>
@@ -962,8 +963,10 @@
 				disabled={(modes.length === 2 && accessMode === null) ||
 					(accessMode === FEDERATED && bindEngineIds.length === 0) ||
 					(accessMode === FEDERATED && catalogConfigMissing)}
-				onclick={() => (step = 4)}>{m.connections_connectionwizard_continue()}</Button
+				onclick={() => (step = 4)}
 			>
+				{m.connections_connectionwizard_continue()}
+			</Button>
 		</div>
 	{:else if step === 4 && provider}
 		{@render stepper(4)}
@@ -988,9 +991,9 @@
 				{:else if testResult && !testResult.success}
 					<Badge tone="danger">{m.connections_connectionwizard_failed()}</Badge>
 				{:else}
-					<span class="text-[11px] text-slate-600 dark:text-slate-300"
-						>{m.connections_connectionwizard_editing_a_field_invalidates_the_test()}</span
-					>
+					<span class="text-[11px] text-slate-600 dark:text-slate-300">
+						{m.connections_connectionwizard_editing_a_field_invalidates_the_test()}
+					</span>
 				{/if}
 			</div>
 
@@ -1026,12 +1029,12 @@
 							<span class="flex-1">
 								{check.name}
 								{#if check.skipped}<span class="text-slate-600 dark:text-slate-300">
-										{m.connections_connectionwizard_skipped()}</span
-									>{/if}
+										{m.connections_connectionwizard_skipped()}
+									</span>{/if}
 								{#if check.detail}
-									<span class="block text-[10px] text-slate-600 dark:text-slate-300"
-										>{check.detail}</span
-									>
+									<span class="block text-[10px] text-slate-600 dark:text-slate-300">
+										{check.detail}
+									</span>
 								{/if}
 								{#if check.error_code}
 									<span class="block font-mono text-[10px] text-danger">{check.error_code}</span>
@@ -1055,22 +1058,22 @@
 							name: created.connection.name
 						})}
 					</p>
-					<Button class="mt-2" size="sm" onclick={finish}
-						>{m.connections_connectionwizard_open_connections()}</Button
-					>
+					<Button class="mt-2" size="sm" onclick={finish}>
+						{m.connections_connectionwizard_open_connections()}
+					</Button>
 				{/if}
 			</div>
 		{/if}
 
 		<div class="flex justify-between">
-			<Button onclick={() => (step = 3)} disabled={creating}
-				>{m.connections_connectionwizard_back()}</Button
-			>
+			<Button onclick={() => (step = 3)} disabled={creating}>
+				{m.connections_connectionwizard_back()}
+			</Button>
 			<div class="flex items-center gap-2">
 				{#if !tested && !created}
-					<span class="text-[11px] text-slate-600 dark:text-slate-300"
-						>{m.connections_connectionwizard_run_the_test_first()}</span
-					>
+					<span class="text-[11px] text-slate-600 dark:text-slate-300">
+						{m.connections_connectionwizard_run_the_test_first()}
+					</span>
 				{/if}
 				<Button
 					variant="primary"
@@ -1096,7 +1099,7 @@
 					})}
 				</p>
 				{#if created}
-					<a class="text-[13px] underline" href={resolve(`/connections/${created.connection.id}`)}>
+					<a class="text-[13px] underline" href={resolve(`connections/${created.connection.id}`)}>
 						{m.connections_connectionwizard_review_the_connection()}
 					</a>
 				{/if}
@@ -1157,13 +1160,13 @@
 						{m.connections_connectionwizard_grant()}
 					</Button>
 					{#if grants.length > 0}
-						<span class="text-[11px] text-slate-600 dark:text-slate-300"
-							>{plural(
+						<span class="text-[11px] text-slate-600 dark:text-slate-300">
+							{plural(
 								grants.length,
 								m.connections_connectionwizard_grants_added_one,
 								m.connections_connectionwizard_grants_added_other
-							)}</span
-						>
+							)}
+						</span>
 					{/if}
 				</div>
 				{#if grantError}
@@ -1202,7 +1205,7 @@
 								<a
 									class="font-semibold text-primary hover:underline"
 									href={resolve(
-										`/data?ws=${encodeURIComponent(exploreTarget.id)}&catalog=${encodeURIComponent(access[exploreTarget.id][0])}`
+										`data?ws=${encodeURIComponent(exploreTarget.id)}&catalog=${encodeURIComponent(access[exploreTarget.id][0])}`
 									)}
 								>
 									{m.connections_wizard_explore()}
@@ -1221,7 +1224,7 @@
 							{#if queryTarget}
 								<a
 									class="font-semibold text-primary hover:underline"
-									href={resolve(`/sql?ws=${encodeURIComponent(queryTarget.id)}`)}
+									href={resolve(`sql?ws=${encodeURIComponent(queryTarget.id)}`)}
 								>
 									{m.connections_wizard_query()}
 								</a>

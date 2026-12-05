@@ -1,19 +1,19 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { apiErrorMessage } from '$lib/api/client';
-	import { describeError } from '$lib/errors/catalog';
-	import { m } from '$lib/paraglide/messages';
-	import { editor, MAX_TAB_NAME } from '$lib/stores/editor.svelte';
-	import { createLatest } from '$lib/util/latest';
-	import { formatBytes } from '$lib/util/size';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	import { apiErrorMessage } from '#lib/api/client.js';
+	import { describeError } from '#lib/errors/catalog.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { editor, MAX_TAB_NAME } from '#lib/stores/editor.svelte.js';
+	import { createLatest } from '#lib/util/latest.js';
+	import { formatBytes } from '#lib/util/size.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import CopyButton from '#lib/ui/patterns/CopyButton.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 	import {
 		listTableSnapshots,
 		loadSnapshotQuery,
@@ -132,7 +132,7 @@
 				sql: query.sql,
 				bindingId: query.bindingId
 			});
-			void goto(resolve('/sql'));
+			void goto(resolve('sql'));
 		} catch (e) {
 			if (generation !== openGeneration) return;
 			const code = e instanceof TableReadError ? e.code : '';
@@ -208,9 +208,9 @@
 	{:else if shown}
 		<div class="flex items-center justify-between gap-2">
 			<p class="text-[12px] text-text-muted">{m.tabledetail_snapshots_intro()}</p>
-			<Button size="sm" variant="secondary" onclick={() => tick++}
-				>{m.tabledetail_snapshots_refresh()}</Button
-			>
+			<Button size="sm" variant="secondary" onclick={() => tick++}>
+				{m.tabledetail_snapshots_refresh()}
+			</Button>
 		</div>
 		<ul class="flex flex-col divide-y divide-border rounded-md border border-border">
 			{#each shown.rows as snapshot (snapshot.snapshot_id)}
@@ -249,8 +249,10 @@
 							variant="secondary"
 							loading={opening === snapshot.snapshot_id}
 							disabled={opening !== '' && opening !== snapshot.snapshot_id}
-							onclick={() => open(snapshot)}>{m.tabledetail_snapshots_open()}</Button
+							onclick={() => open(snapshot)}
 						>
+							{m.tabledetail_snapshots_open()}
+						</Button>
 					</div>
 					{#if openFailure?.id === snapshot.snapshot_id}
 						<p class="text-[12px] text-danger" role="alert">
@@ -264,9 +266,9 @@
 		{#if moreError}<p class="text-[12px] text-danger" role="alert">{moreError}</p>{/if}
 		{#if shown.next}
 			<div>
-				<Button size="sm" loading={loadingMore} onclick={loadMore}
-					>{m.tabledetail_snapshots_load_more()}</Button
-				>
+				<Button size="sm" loading={loadingMore} onclick={loadMore}>
+					{m.tabledetail_snapshots_load_more()}
+				</Button>
 			</div>
 		{/if}
 	{/if}

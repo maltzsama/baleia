@@ -1,8 +1,8 @@
 <script lang="ts">
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import SunIcon from '@lucide/svelte/icons/sun';
-	import { m } from '$lib/paraglide/messages';
-	import { preferences } from '$lib/stores/preferences.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { preferences } from '#lib/stores/preferences.svelte.js';
 
 	let { class: className = '' }: { class?: string } = $props();
 	const dark = $derived(preferences.dark);

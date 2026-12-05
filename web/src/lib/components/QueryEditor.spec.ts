@@ -2,13 +2,13 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { EditorView } from '@codemirror/view';
 import { delay, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { editor } from '$lib/stores/editor.svelte';
-import { authStore } from '$lib/stores/auth.svelte';
-import { hashText } from '$lib/util/hash';
-import { catalogAccessStore } from '$lib/stores/catalogAccess.svelte';
-import { loadDrafts } from '$lib/workbench/drafts';
-import { clearEnginesCache } from '$lib/engines/client';
-import { clearMetadataCache } from '$lib/metadata/client';
+import { editor } from '#lib/stores/editor.svelte.js';
+import { authStore } from '#lib/stores/auth.svelte.js';
+import { hashText } from '#lib/util/hash.js';
+import { catalogAccessStore } from '#lib/stores/catalogAccess.svelte.js';
+import { loadDrafts } from '#lib/workbench/drafts.js';
+import { clearEnginesCache } from '#lib/engines/client.js';
+import { clearMetadataCache } from '#lib/metadata/client.js';
 import { http, server } from '../../test/server';
 import {
 	makeMe,
@@ -17,15 +17,15 @@ import {
 	makeTableDetail,
 	makeWorkspace
 } from '../../test/factories';
-import { formatKeys } from '$lib/util/keys';
-import { toasts } from '$lib/ui/toast.svelte';
-import { formatSQL, SqlToolLoadError, statementSpans } from '$lib/workbench/sqlingo';
-import { assistantUi } from '$lib/assistant/ui.svelte';
+import { formatKeys } from '#lib/util/keys.js';
+import { toasts } from '#lib/ui/toast.svelte.js';
+import { formatSQL, SqlToolLoadError, statementSpans } from '#lib/workbench/sqlingo.js';
+import { assistantUi } from '#lib/assistant/ui.svelte.js';
 import QueryEditor from './QueryEditor.svelte';
 import RightSidebar from './RightSidebar.svelte';
 
-vi.mock('$lib/workbench/sqlingo', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('$lib/workbench/sqlingo')>();
+vi.mock('#lib/workbench/sqlingo.js', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('#lib/workbench/sqlingo.js')>();
 	return {
 		...actual,
 		formatSQL: vi.fn(actual.formatSQL),
@@ -33,8 +33,8 @@ vi.mock('$lib/workbench/sqlingo', async (importOriginal) => {
 	};
 });
 
-vi.mock('$lib/workbench/drafts', async (importOriginal) => ({
-	...(await importOriginal<typeof import('$lib/workbench/drafts')>()),
+vi.mock('#lib/workbench/drafts.js', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/workbench/drafts.js')>()),
 	loadDrafts: vi.fn(async () => []),
 	saveDrafts: vi.fn(async () => {}),
 	clearDrafts: vi.fn(async () => {})

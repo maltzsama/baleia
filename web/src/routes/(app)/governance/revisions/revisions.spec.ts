@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
-import { authStore } from '$lib/stores/auth.svelte';
+import { authStore } from '#lib/stores/auth.svelte.js';
 import { http, server } from '../../../../test/server';
 import {
 	makeDataPolicyChanges,
@@ -14,7 +14,7 @@ import {
 import { renderPage } from '../../../../test/render';
 import RevisionsPage from './+page.svelte';
 
-vi.mock('$lib/ui/patterns/CodeBlock.svelte', async () => ({
+vi.mock('#lib/ui/patterns/CodeBlock.svelte', async () => ({
 	default: (await import('../../../../test/CodeBlockStub.svelte')).default
 }));
 

@@ -2,9 +2,9 @@
 	// The list every page shares (#1267): a titled table whose columns sort, whose
 	// main item is a real link, whose rows page, and whose loading, empty,
 	// filtered-empty and error states read the same everywhere.
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { Snippet } from 'svelte';
-	import { nextSort, sortRows, type SortState } from '$lib/util/sort';
+	import { nextSort, sortRows, type SortState } from '#lib/util/sort.js';
 	import Button from '../Button.svelte';
 	import EmptyState from '../EmptyState.svelte';
 	import ErrorState from '../ErrorState.svelte';

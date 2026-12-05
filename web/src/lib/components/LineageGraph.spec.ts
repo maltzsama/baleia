@@ -8,7 +8,7 @@ import {
 	makeMetadataCatalog,
 	makeTableDetail
 } from '../../test/factories';
-import { clearMetadataCache, type TableRef } from '$lib/metadata/client';
+import { clearMetadataCache, type TableRef } from '#lib/metadata/client.js';
 
 const WS = '00000000-0000-0000-0000-000000000001';
 const TABLE_ID = '00000000-0000-0000-0000-0000000000d1';

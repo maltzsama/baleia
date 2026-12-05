@@ -2,20 +2,20 @@
 	import { untrack } from 'svelte';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import XIcon from '@lucide/svelte/icons/x';
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
-	import Button from '$lib/ui/Button.svelte';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
-	import Drawer from '$lib/ui/Drawer.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import SuggestInput from '$lib/ui/patterns/SuggestInput.svelte';
-	import SqlSourceEditor from '$lib/semantic/SqlSourceEditor.svelte';
-	import type { EditorCompletion } from '$lib/semantic/editorCompletion';
-	import { codemirrorDialect } from '$lib/engines/client';
-	import { identifier } from '$lib/workbench/sqlCompletion';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { createLatest } from '$lib/util/latest';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import Button from '#lib/ui/Button.svelte';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
+	import Drawer from '#lib/ui/Drawer.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import SuggestInput from '#lib/ui/patterns/SuggestInput.svelte';
+	import SqlSourceEditor from '#lib/semantic/SqlSourceEditor.svelte';
+	import type { EditorCompletion } from '#lib/semantic/editorCompletion.js';
+	import { codemirrorDialect } from '#lib/engines/client.js';
+	import { identifier } from '#lib/workbench/sqlCompletion.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { createLatest } from '#lib/util/latest.js';
 	import {
 		createPolicy,
 		updatePolicy,
@@ -38,8 +38,8 @@
 		type SuggestedTable
 	} from './policyMetadata';
 	import SubjectPicker from './SubjectPicker.svelte';
-	import { focusFirstInvalid } from '$lib/util/focusInvalid';
-	import { trackChanges } from '$lib/util/changes.svelte';
+	import { focusFirstInvalid } from '#lib/util/focusInvalid.js';
+	import { trackChanges } from '#lib/util/changes.svelte.js';
 
 	let {
 		open = $bindable(false),

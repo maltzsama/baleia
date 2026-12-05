@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from '$app/state';
 import { goto } from '$app/navigation';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { http, server } from '../../../../../test/server';
 import {
 	makeFolder,
@@ -80,15 +80,15 @@ function useBackend(
 }
 
 beforeEach(() => {
-	page.url.pathname = `/content/spaces/${SPACE}`;
-	page.url.search = '';
+	(page.url as URL).pathname = `/content/spaces/${SPACE}`;
+	(page.url as URL).search = '';
 	workspaceStore.select(makeWorkspace({ id: WS }));
 	// The mocked navigation moves the mocked URL, so the view follows it.
 	nav.mockReset();
 	nav.mockImplementation(async (url) => {
 		const next = new URL(String(url), 'http://localhost');
-		page.url.pathname = next.pathname as typeof page.url.pathname;
-		page.url.search = next.search;
+		(page.url as URL).pathname = next.pathname as typeof page.url.pathname;
+		(page.url as URL).search = next.search;
 	});
 });
 
@@ -273,7 +273,7 @@ describe('space import', () => {
 describe('space not found', () => {
 	it('says so, with a way back, when the space is not in the list', async () => {
 		useBackend({});
-		page.url.pathname = '/content/spaces/00000000-0000-0000-0000-0000000000ff';
+		(page.url as URL).pathname = '/content/spaces/00000000-0000-0000-0000-0000000000ff';
 		render(SpacePage);
 
 		expect(await screen.findByText('Space not found')).toBeTruthy();
@@ -305,7 +305,7 @@ describe('space folder navigation', () => {
 			folders: [makeFolder({ id: F1, name: 'Reports', space_id: SPACE })],
 			queryRows: folderQueries
 		});
-		page.url.search = '?tab=queries';
+		(page.url as URL).search = '?tab=queries';
 		render(SpacePage);
 
 		expect(await screen.findByText('Root query')).toBeTruthy();
@@ -320,7 +320,7 @@ describe('space folder navigation', () => {
 		expect(await screen.findByText('Report query')).toBeTruthy();
 
 		// A same-route navigation (back, or a pasted link) changes the view.
-		page.url.search = '?tab=queries';
+		(page.url as URL).search = '?tab=queries';
 		expect(await screen.findByText('Root query')).toBeTruthy();
 		expect(screen.queryByText('Report query')).toBeNull();
 	});
@@ -330,7 +330,7 @@ describe('space folder navigation', () => {
 			folders: [makeFolder({ id: F1, name: 'Reports', space_id: SPACE })],
 			queryRows: folderQueries
 		});
-		page.url.search = `?folder=${F1}`;
+		(page.url as URL).search = `?folder=${F1}`;
 		render(SpacePage);
 		expect(await screen.findByText('Report query')).toBeTruthy();
 
@@ -362,7 +362,7 @@ describe('rename a query on a space page', () => {
 	const QUERY = '00000000-0000-0000-0000-0000000000a1';
 
 	beforeEach(() => {
-		page.url.search = '?tab=queries';
+		(page.url as URL).search = '?tab=queries';
 	});
 
 	it('opens with the current name and saves the new one', async () => {

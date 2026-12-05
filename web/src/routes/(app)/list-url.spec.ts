@@ -27,8 +27,8 @@ import {
 	makeWorkspace
 } from '../../test/factories';
 import { setTestUrl, testPage } from '../../test/nav.svelte';
-import { authStore } from '$lib/stores/auth.svelte';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { authStore } from '#lib/stores/auth.svelte.js';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import ConnectionsPage from './connections/+page.svelte';
 import EnginesPage from './engines/+page.svelte';
 import MetricsPage from './metrics/+page.svelte';
@@ -44,7 +44,7 @@ const SPACE = '00000000-0000-0000-0000-0000000000a5';
 function writes() {
 	return vi.mocked(goto).mock.calls.map(([target, options]) => ({
 		url: new URL(String(target), 'http://localhost'),
-		replace: (options as { replaceState?: boolean } | undefined)?.replaceState
+		replace: (options as { replace?: boolean } | undefined)?.replace
 	}));
 }
 

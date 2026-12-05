@@ -1,21 +1,21 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { listPrincipals } from '$lib/content/client';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { listPrincipals } from '#lib/content/client.js';
 	import {
 		DocRequestError,
 		normalizeTags,
 		tagValid,
 		upsertDoc,
 		type SemanticDoc
-	} from '$lib/semantic/docs';
-	import Button from '$lib/ui/Button.svelte';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import MarkdownEditor from '$lib/ui/patterns/MarkdownEditor.svelte';
+	} from '#lib/semantic/docs.js';
+	import Button from '#lib/ui/Button.svelte';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import MarkdownEditor from '#lib/ui/patterns/MarkdownEditor.svelte';
 
 	let {
 		open = $bindable(false),
@@ -170,9 +170,9 @@
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
 			<Button onclick={() => (open = false)} disabled={saving}>{m.common_cancel()}</Button>
-			<Button variant="primary" loading={saving} disabled={saving} onclick={save}
-				>{m.common_save()}</Button
-			>
+			<Button variant="primary" loading={saving} disabled={saving} onclick={save}>
+				{m.common_save()}
+			</Button>
 		</div>
 	{/snippet}
 </Modal>

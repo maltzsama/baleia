@@ -2,8 +2,8 @@
 // the token must never go into the URL. The parser follows the SSE spec:
 // blank-line separated frames, multi-line data, CRLF tolerated, comments
 // ignored.
-import { API_ROOT } from '$lib/api/base';
-import { getAccessToken, refresh } from '$lib/auth/session';
+import { API_ROOT } from '#lib/api/base.js';
+import { getAccessToken, refresh } from '#lib/auth/session.js';
 
 export type SseFrame = { event: string; data: string; id?: string };
 

@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { m } from '$lib/paraglide/messages';
-	import { plural } from '$lib/i18n/plural';
-	import { folderOptions, mergeResults, runBulk, type BulkResult } from '$lib/content/bulk';
-	import { savedQueries, type SavedQuery } from '$lib/stores/savedQueries.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Select from '$lib/ui/Select.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { plural } from '#lib/i18n/plural.js';
+	import { folderOptions, mergeResults, runBulk, type BulkResult } from '#lib/content/bulk.js';
+	import { savedQueries, type SavedQuery } from '#lib/stores/savedQueries.svelte.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Select from '#lib/ui/Select.svelte';
 
 	let {
 		open = $bindable(false),

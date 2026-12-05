@@ -1,13 +1,13 @@
 <script lang="ts">
-	import { outcomeLabel } from '$lib/i18n/enumLabel';
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
+	import { outcomeLabel } from '#lib/i18n/enumLabel.js';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { withParams } from '$lib/util/urlParams';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import { canGlobal } from '$lib/authz/can';
+	import { withParams } from '#lib/util/urlParams.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import { canGlobal } from '#lib/authz/can.js';
 	import {
 		downloadAuditCsv,
 		listAuditActions,
@@ -15,20 +15,20 @@
 		resolveAudit,
 		type AuditEvent,
 		type AuditFilters
-	} from '$lib/audit/client';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import { createLatest } from '$lib/util/latest';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Drawer from '$lib/ui/Drawer.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
-	import ResourcePicker from '$lib/ui/patterns/ResourcePicker.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	} from '#lib/audit/client.js';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { createLatest } from '#lib/util/latest.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Drawer from '#lib/ui/Drawer.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import CopyButton from '#lib/ui/patterns/CopyButton.svelte';
+	import ResourcePicker from '#lib/ui/patterns/ResourcePicker.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	type Names = {
 		users: Record<string, { name: string; email?: string }>;
@@ -115,7 +115,7 @@
 		});
 		// The pathname is the current one, so resolve() cannot type it.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		void goto(target, { replaceState: true, keepFocus: true, noScroll: true });
+		void goto(target, { replace: true, reset: false });
 	}
 
 	async function resolveNames(items: AuditEvent[]) {

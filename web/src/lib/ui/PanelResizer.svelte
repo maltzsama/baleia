@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { saveWidth, widthFromDrag, widthFromKey, type PanelBounds } from './panelWidth';
 
 	// The vertical separator beside a side panel (#468), like the workbench's

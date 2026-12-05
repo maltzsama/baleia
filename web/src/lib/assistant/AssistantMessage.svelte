@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { Lexer, type Token } from 'marked';
-	import { m } from '$lib/paraglide/messages';
-	import Button from '$lib/ui/Button.svelte';
-	import CodeBlock from '$lib/ui/patterns/CodeBlock.svelte';
-	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
-	import MarkdownView from '$lib/ui/patterns/MarkdownView.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import Button from '#lib/ui/Button.svelte';
+	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
+	import CopyButton from '#lib/ui/patterns/CopyButton.svelte';
+	import MarkdownView from '#lib/ui/patterns/MarkdownView.svelte';
 	import { looksLikeSql } from './openSql';
 
 	// An answer of the assistant (#1271): the markdown as written, except that a

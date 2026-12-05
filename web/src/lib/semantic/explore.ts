@@ -1,10 +1,10 @@
 // Explore and model helpers for the semantic layer v2 (#91, #121). The browser
 // never builds SQL: the explore query is the only state, it is serialized into
 // ?q= as base64url(canonical JSON) (FD5) and compiled by the API.
-import { apiErrorMessage, client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
-import { listCatalogBindings } from '$lib/connections/api';
-import { loadEngines } from '$lib/engines/client';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
+import { listCatalogBindings } from '#lib/connections/api.js';
+import { loadEngines } from '#lib/engines/client.js';
 
 export type SemanticModel = components['schemas']['SemanticModel'];
 export type SemanticModelCreate = components['schemas']['SemanticModelCreate'];

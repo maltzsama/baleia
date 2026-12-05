@@ -16,7 +16,7 @@ vi.mock('$app/navigation', async () => {
 import { http, server } from '../../../test/server';
 import { makeCatalog, makeMe } from '../../../test/factories';
 import { setTestUrl, testPage } from '../../../test/nav.svelte';
-import { authStore } from '$lib/stores/auth.svelte';
+import { authStore } from '#lib/stores/auth.svelte.js';
 import CatalogsPage from './+page.svelte';
 
 const summary = (id: string, name: string) => ({

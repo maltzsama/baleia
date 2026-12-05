@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
-	import Button from '$lib/ui/Button.svelte';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import Button from '#lib/ui/Button.svelte';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
 	import { untrack } from 'svelte';
 	import {
 		ConnectionRequestError,
@@ -189,9 +189,9 @@
 	{#snippet footer()}
 		<div class="flex items-center justify-between gap-2">
 			<div class="flex items-center gap-2">
-				<Button size="sm" loading={testing} disabled={testing || !provider} onclick={test}
-					>{m.conntest_test_changes()}</Button
-				>
+				<Button size="sm" loading={testing} disabled={testing || !provider} onclick={test}>
+					{m.conntest_test_changes()}
+				</Button>
 				<span class="text-[11px] text-text-muted">{m.conntest_changes_hint()}</span>
 			</div>
 			<div class="flex gap-2">

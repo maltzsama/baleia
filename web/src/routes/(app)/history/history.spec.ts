@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { HttpResponse, delay } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
-import { authStore } from '$lib/stores/auth.svelte';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+import { authStore } from '#lib/stores/auth.svelte.js';
 import { http, server } from '../../../test/server';
 import { makeMe, makeWorkspace } from '../../../test/factories';
 import { renderPage } from '../../../test/render';
@@ -824,7 +824,7 @@ describe('history execution address', () => {
 		const opened = vi
 			.mocked(goto)
 			.mock.calls.find(([target]) => String(target).includes(`execution=${EXEC}`));
-		expect(opened?.[1]).toMatchObject({ replaceState: false });
+		expect(opened?.[1]).toMatchObject({ replace: false });
 	});
 
 	// #1212: the stages of a Trino run, read only when asked for.

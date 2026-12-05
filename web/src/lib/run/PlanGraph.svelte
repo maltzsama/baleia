@@ -4,8 +4,8 @@
 	// along the tree and the table next to it lists the same stages. A stage called
 	// out for cost, skew or spill says so in words on the node, not by color alone.
 	import { stageStateLabel } from './stageState';
-	import { m } from '$lib/paraglide/messages';
-	import { formatDuration } from '$lib/util/time';
+	import { m } from '#lib/paraglide/messages.js';
+	import { formatDuration } from '#lib/util/time.js';
 	import { cpuFraction, layout, moveTo, stageNumber, type Highlight, type PlanStage } from './plan';
 
 	let {
