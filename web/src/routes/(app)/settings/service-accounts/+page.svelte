@@ -275,138 +275,142 @@
 	});
 </script>
 
-<div class="flex flex-col gap-4 p-4 text-[12px]">
-	<div class="flex items-start justify-between gap-3">
-		<div>
-			<h1 class="text-[15px] font-semibold">{m.settings_sections_service_accounts()}</h1>
-			<p class="max-w-2xl text-slate-600 dark:text-slate-300">{m.service_accounts_intro()}</p>
+<div class="flex-1 overflow-y-auto p-7">
+	<div class="flex flex-col gap-4 text-[12px]">
+		<div class="flex items-start justify-between gap-3">
+			<div>
+				<h1 class="text-xl font-semibold tracking-[-0.3px]">
+					{m.settings_sections_service_accounts()}
+				</h1>
+				<p class="mt-1 max-w-2xl text-[13px] text-text-muted">{m.service_accounts_intro()}</p>
+			</div>
+			{#if isAdmin || adminWorkspaces.length > 0}
+				<Button variant="primary" onclick={openCreate}>{m.service_accounts_new()}</Button>
+			{/if}
 		</div>
-		{#if isAdmin || adminWorkspaces.length > 0}
-			<Button variant="primary" onclick={openCreate}>{m.service_accounts_new()}</Button>
+
+		{#if loading}
+			<Skeleton height="6rem" />
+		{:else if loadError}
+			<ErrorState message={loadError} onretry={load} />
+		{:else if accounts.length === 0}
+			<EmptyState title={m.service_accounts_none()} description={m.service_accounts_none_hint()} />
+		{:else}
+			<div class="overflow-x-auto rounded-lg border border-border bg-bg-panel">
+				<table class="w-full text-left text-[11px]">
+					<thead
+						class="border-b border-border text-[10px] uppercase tracking-wide text-slate-600 dark:text-slate-300"
+					>
+						<tr>
+							<th class="px-3 py-2">{m.service_accounts_name()}</th>
+							<th class="px-3 py-2">{m.service_accounts_signs_in_as()}</th>
+							<th class="px-3 py-2">{m.service_accounts_created()}</th>
+							<th class="px-3 py-2"><span class="sr-only">{m.common_action()}</span></th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each accounts as account (account.id)}
+							<tr class="border-b border-border/60 last:border-b-0">
+								<td class="px-3 py-1.5">
+									<div class="font-medium">{account.name}</div>
+									<div class="font-mono text-[10px] text-slate-600 dark:text-slate-300">
+										{account.email}
+									</div>
+								</td>
+								<td class="px-3 py-1.5">
+									{account.client_id
+										? m.service_accounts_idp_client({ client: account.client_id })
+										: m.service_accounts_baleia_tokens_only()}
+								</td>
+								<td class="px-3 py-1.5"><RelativeTime at={account.created_at} /></td>
+								<td class="px-3 py-1.5 text-right">
+									<Button size="sm" variant="primary" onclick={() => select(account)}>
+										{m.service_accounts_manage()}
+									</Button>
+								</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		{/if}
+
+		{#if selected}
+			<section
+				bind:this={details}
+				tabindex="-1"
+				aria-labelledby="service-account-details-title"
+				class="flex flex-col gap-3 rounded-lg border border-border bg-bg-panel p-3 outline-none focus-visible:ring-2 focus-visible:ring-primary"
+			>
+				<div class="flex items-center justify-between gap-2">
+					<h2 id="service-account-details-title" class="text-[14px] font-semibold">
+						{selected.name}
+					</h2>
+					<Button size="sm" variant="danger" onclick={() => (deleteOpen = true)}>
+						{m.service_accounts_delete()}
+					</Button>
+				</div>
+				<p class="text-slate-600 dark:text-slate-300">
+					{m.service_accounts_membership_hint({ email: selected.email })}
+				</p>
+
+				<form class="flex flex-wrap items-end gap-2" onsubmit={saveLink}>
+					<Select
+						label={m.service_accounts_identity_provider()}
+						bind:value={providerId}
+						options={[
+							{ value: '', label: m.service_accounts_no_identity_provider() },
+							...oidcProviders.map((p) => ({ value: p.id, label: p.name }))
+						]}
+					/>
+					{#if providerId}
+						<Input label={m.service_accounts_client_id()} bind:value={clientId} required />
+					{/if}
+					<Button type="submit">{m.common_save()}</Button>
+				</form>
+
+				<h3 class="text-[12px] font-semibold">{m.service_accounts_tokens()}</h3>
+				<form class="flex flex-wrap items-end gap-2" onsubmit={issueToken}>
+					<Input label={m.service_accounts_token_name()} bind:value={tokenName} required />
+					<Button type="submit" variant="primary" disabled={!tokenName.trim()}>
+						{m.service_accounts_issue_token()}
+					</Button>
+				</form>
+				{#if tokenError}<p class="text-danger" role="alert">{tokenError}</p>{/if}
+				{#if tokensLoading && tokens.length === 0}
+					<Skeleton height="2rem" />
+				{:else if tokens.length === 0}
+					<p class="text-slate-600 dark:text-slate-300">{m.service_accounts_no_tokens()}</p>
+				{:else}
+					<CredentialReplaceGuide />
+					<ul class="flex flex-col gap-2">
+						{#each tokens as token (token.id)}
+							<li class="flex items-center justify-between gap-2">
+								<span class="flex flex-col gap-0.5">
+									<span>
+										{token.name}
+										<span class="font-mono text-slate-600 dark:text-slate-300"
+											>{token.key_prefix}…</span
+										>
+									</span>
+									<CredentialUsage credential={token} />
+								</span>
+								<Button
+									size="sm"
+									variant="ghost"
+									onclick={() => {
+										revoking = token;
+										revokingFor = selected?.id ?? '';
+										revokeOpen = true;
+									}}>{m.service_accounts_revoke()}</Button
+								>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			</section>
 		{/if}
 	</div>
-
-	{#if loading}
-		<Skeleton height="6rem" />
-	{:else if loadError}
-		<ErrorState message={loadError} onretry={load} />
-	{:else if accounts.length === 0}
-		<EmptyState title={m.service_accounts_none()} description={m.service_accounts_none_hint()} />
-	{:else}
-		<div class="overflow-x-auto rounded-lg border border-border bg-bg-panel">
-			<table class="w-full text-left text-[11px]">
-				<thead
-					class="border-b border-border text-[10px] uppercase tracking-wide text-slate-600 dark:text-slate-300"
-				>
-					<tr>
-						<th class="px-3 py-2">{m.service_accounts_name()}</th>
-						<th class="px-3 py-2">{m.service_accounts_signs_in_as()}</th>
-						<th class="px-3 py-2">{m.service_accounts_created()}</th>
-						<th class="px-3 py-2"><span class="sr-only">{m.common_action()}</span></th>
-					</tr>
-				</thead>
-				<tbody>
-					{#each accounts as account (account.id)}
-						<tr class="border-b border-border/60 last:border-b-0">
-							<td class="px-3 py-1.5">
-								<div class="font-medium">{account.name}</div>
-								<div class="font-mono text-[10px] text-slate-600 dark:text-slate-300">
-									{account.email}
-								</div>
-							</td>
-							<td class="px-3 py-1.5">
-								{account.client_id
-									? m.service_accounts_idp_client({ client: account.client_id })
-									: m.service_accounts_baleia_tokens_only()}
-							</td>
-							<td class="px-3 py-1.5"><RelativeTime at={account.created_at} /></td>
-							<td class="px-3 py-1.5 text-right">
-								<Button size="sm" variant="primary" onclick={() => select(account)}>
-									{m.service_accounts_manage()}
-								</Button>
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
-	{/if}
-
-	{#if selected}
-		<section
-			bind:this={details}
-			tabindex="-1"
-			aria-labelledby="service-account-details-title"
-			class="flex flex-col gap-3 rounded-lg border border-border bg-bg-panel p-3 outline-none focus-visible:ring-2 focus-visible:ring-primary"
-		>
-			<div class="flex items-center justify-between gap-2">
-				<h2 id="service-account-details-title" class="text-[13px] font-semibold">
-					{selected.name}
-				</h2>
-				<Button size="sm" variant="danger" onclick={() => (deleteOpen = true)}>
-					{m.service_accounts_delete()}
-				</Button>
-			</div>
-			<p class="text-slate-600 dark:text-slate-300">
-				{m.service_accounts_membership_hint({ email: selected.email })}
-			</p>
-
-			<form class="flex flex-wrap items-end gap-2" onsubmit={saveLink}>
-				<Select
-					label={m.service_accounts_identity_provider()}
-					bind:value={providerId}
-					options={[
-						{ value: '', label: m.service_accounts_no_identity_provider() },
-						...oidcProviders.map((p) => ({ value: p.id, label: p.name }))
-					]}
-				/>
-				{#if providerId}
-					<Input label={m.service_accounts_client_id()} bind:value={clientId} required />
-				{/if}
-				<Button type="submit">{m.common_save()}</Button>
-			</form>
-
-			<h3 class="text-[12px] font-semibold">{m.service_accounts_tokens()}</h3>
-			<form class="flex flex-wrap items-end gap-2" onsubmit={issueToken}>
-				<Input label={m.service_accounts_token_name()} bind:value={tokenName} required />
-				<Button type="submit" variant="primary" disabled={!tokenName.trim()}>
-					{m.service_accounts_issue_token()}
-				</Button>
-			</form>
-			{#if tokenError}<p class="text-danger" role="alert">{tokenError}</p>{/if}
-			{#if tokensLoading && tokens.length === 0}
-				<Skeleton height="2rem" />
-			{:else if tokens.length === 0}
-				<p class="text-slate-600 dark:text-slate-300">{m.service_accounts_no_tokens()}</p>
-			{:else}
-				<CredentialReplaceGuide />
-				<ul class="flex flex-col gap-2">
-					{#each tokens as token (token.id)}
-						<li class="flex items-center justify-between gap-2">
-							<span class="flex flex-col gap-0.5">
-								<span>
-									{token.name}
-									<span class="font-mono text-slate-600 dark:text-slate-300"
-										>{token.key_prefix}…</span
-									>
-								</span>
-								<CredentialUsage credential={token} />
-							</span>
-							<Button
-								size="sm"
-								variant="ghost"
-								onclick={() => {
-									revoking = token;
-									revokingFor = selected?.id ?? '';
-									revokeOpen = true;
-								}}>{m.service_accounts_revoke()}</Button
-							>
-						</li>
-					{/each}
-				</ul>
-			{/if}
-		</section>
-	{/if}
 </div>
 
 <Modal bind:open={createOpen} title={m.service_accounts_new()}>
