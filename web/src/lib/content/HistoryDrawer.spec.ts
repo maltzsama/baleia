@@ -4,6 +4,12 @@ import { describe, expect, it } from 'vitest';
 import { http, server } from '../../test/server';
 import HistoryDrawer from './HistoryDrawer.svelte';
 
+// CodeMirror wraps highlighted SQL in token spans, so a whole line never sits in
+// one text node; read the merged content instead of matching a single node.
+function diffText(): string {
+	return document.querySelector('.cm-mergeView')?.textContent ?? '';
+}
+
 const WS = '00000000-0000-0000-0000-000000000001';
 const Q1 = '00000000-0000-0000-0000-0000000000a1';
 const Q2 = '00000000-0000-0000-0000-0000000000a2';
@@ -115,11 +121,11 @@ describe('history drawer (#1224)', () => {
 		// v2 is chosen first and is slow; the user clicks v1 meanwhile.
 		await screen.findByText(/v1 · update/);
 		await fireEvent.click(screen.getByText(/v1 · update/));
-		await screen.findByText(/SELECT 1 -- q1/);
+		await waitFor(() => expect(diffText()).toContain('SELECT 1 -- q1'));
 
 		await new Promise((resolve) => setTimeout(resolve, 450));
 		// The late v2 answer changed nothing: the diff on screen is still v1's.
-		expect(screen.queryByText(/SELECT 2 -- q1/)).toBeNull();
+		expect(diffText()).not.toContain('SELECT 2 -- q1');
 		expect(
 			screen.getByRole<HTMLButtonElement>('button', { name: 'Restore this version' }).disabled
 		).toBe(false);

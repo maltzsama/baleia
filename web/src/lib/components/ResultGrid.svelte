@@ -14,6 +14,7 @@
 	import { RESULT_PAGE_SIZE, type ResultsStore } from '#lib/results/store.svelte.js';
 	import { cycleSort, isSortable, serializeView, shownColumns } from '#lib/results/view.js';
 	import ResultViewBar from './ResultViewBar.svelte';
+	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
 	import type { Snippet } from 'svelte';
 
 	// `actions` sits at the end of the toolbar (export), so the results area
@@ -617,6 +618,6 @@
 		size="lg"
 		onclose={() => (expanded = null)}
 	>
-		<pre class="overflow-auto font-mono text-xs">{fullJson(expanded.value)}</pre>
+		<CodeBlock code={fullJson(expanded.value)} language="json" />
 	</Modal>
 {/if}

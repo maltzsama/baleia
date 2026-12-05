@@ -7,12 +7,13 @@
 	import { codemirrorDialect } from '#lib/engines/client.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import Select from '#lib/ui/Select.svelte';
-	import { DEFAULT_THEME, THEMES, loadTheme, resolveTheme, saveTheme, type ThemeId } from './theme';
+	import { THEMES, resolveTheme, type ThemeId } from './theme';
+	import { editorTheme } from './editorTheme.svelte.js';
 
 	// The workbench editor's syntax theme is a personal preference, so it is set
 	// here in the profile rather than in the workbench itself (#1188). It is
-	// remembered per browser, like the results split (#395).
-	let themeId = $state<ThemeId>(browser ? loadTheme() : DEFAULT_THEME);
+	// remembered per browser, like the results split (#395). The choice lives in
+	// the shared store (#1332) so every code surface follows it.
 	// "Follow the app" needs the app's current mode; the header toggles it on
 	// the body, so mirror that like the workbench editor does.
 	let dark = $state(browser && document.body.classList.contains('dark'));
@@ -46,7 +47,7 @@
 				doc: PREVIEW_SQL,
 				extensions: [
 					sqlLanguage({ dialect: codemirrorDialect(undefined), upperCaseKeywords: true }),
-					themeCompartment.of(resolveTheme(themeId, dark)),
+					themeCompartment.of(resolveTheme(editorTheme.themeId, dark)),
 					EditorState.readOnly.of(true),
 					EditorView.editable.of(false),
 					EditorView.lineWrapping,
@@ -64,18 +65,22 @@
 	});
 
 	$effect(() => {
-		const extension = resolveTheme(themeId, dark);
+		const extension = resolveTheme(editorTheme.themeId, dark);
 		previewView?.dispatch({ effects: themeCompartment.reconfigure(extension) });
 	});
 
 	function choose(event: Event) {
-		themeId = (event.currentTarget as HTMLSelectElement).value as ThemeId;
-		saveTheme(themeId);
+		editorTheme.set((event.currentTarget as HTMLSelectElement).value as ThemeId);
 	}
 </script>
 
 <div class="mt-3 sm:max-w-xs">
-	<Select label={m.settings_profile_syntax_theme()} {options} value={themeId} onchange={choose} />
+	<Select
+		label={m.settings_profile_syntax_theme()}
+		{options}
+		value={editorTheme.themeId}
+		onchange={choose}
+	/>
 </div>
 <p class="mt-1.5 text-[11px] text-text-muted">{m.settings_profile_syntax_theme_hint()}</p>
 <div class="mt-3 flex flex-col gap-1">

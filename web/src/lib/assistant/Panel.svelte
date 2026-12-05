@@ -12,6 +12,7 @@
 	import ErrorState from '#lib/ui/ErrorState.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
 	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
 	import AssistantMessage from './AssistantMessage.svelte';
 	import ChooseTargetDialog from './ChooseTargetDialog.svelte';
 	import MarkdownView from '#lib/ui/patterns/MarkdownView.svelte';
@@ -196,7 +197,7 @@
 
 	function pretty(value: unknown): string {
 		try {
-			return JSON.stringify(value, null, 2);
+			return JSON.stringify(value, null, 2) ?? '';
 		} catch {
 			return String(value);
 		}
@@ -381,9 +382,9 @@
 								{m.assistant_panel_tool_call()}
 								<span class="font-mono">{String(field(message.content, 'tool') ?? 'tool')}</span>
 							</summary>
-							<pre class="mt-1 overflow-auto text-[10px]">{pretty(
-									field(message.content, 'arguments')
-								)}</pre>
+							<div class="mt-1">
+								<CodeBlock code={pretty(field(message.content, 'arguments'))} language="json" />
+							</div>
 						</details>
 					{:else if message.role === 'tool_result'}
 						<details class="mb-2 rounded-md border border-border bg-bg-panel px-2 py-1 text-[11px]">
@@ -399,9 +400,9 @@
 									{outcome(message.content)}
 								</Badge>
 							</summary>
-							<pre class="mt-1 overflow-auto text-[10px]">{pretty(
-									field(message.content, 'model_view')
-								)}</pre>
+							<div class="mt-1">
+								<CodeBlock code={pretty(field(message.content, 'model_view'))} language="json" />
+							</div>
 						</details>
 					{/if}
 				{/each}
