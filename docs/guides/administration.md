@@ -85,7 +85,7 @@ Workspace webhooks are managed through the API only. The web app has no screen f
 
 - **Create** with a `url` and the `events` to send (`execution.finished`, `catalog.synced`, `audit` or `*`). The response carries the HMAC `secret` **once**; store it then.
 - **Verify** each delivery with the `X-Baleia-Signature` header: `sha256=` followed by the hex HMAC-SHA256 of the raw body under that secret. `X-Baleia-Event` names the event and `X-Baleia-Delivery` the delivery.
-- **Delete** to stop deliveries. A webhook cannot be edited: delete it and create another.
+- **Delete** to stop deliveries. Its pending and retrying deliveries are deleted with it, and a replacement has a new ID and does not resume them, so wait for the retries you care about to finish first. A webhook cannot be edited: delete it and create another.
 - Deliveries retry with backoff and end as `dead` after the last attempt (`baleia_webhook_deliveries_total` in [observability](../observability.md)). `BALEIA_WEBHOOKS_ENABLED` turns the feature off ([configuration](../configuration.md)).
 
 ## Connections, catalogs and engines
