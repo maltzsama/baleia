@@ -343,7 +343,7 @@ CI runs `promtool check rules` and `promtool test rules deploy/prometheus/alerts
 | Auth (API) | `baleia_auth_attempts_total` | `kind` (`password`, `oidc`, `refresh`), `outcome` (`success`, `invalid_credentials`, `rate_limited`, `error`) |
 | Authz (API) | `baleia_authz_denials_total` | `resource`, `reason` (`not_found`, `forbidden`) |
 | Engines (worker) | `baleia_engine_statements_total`, `baleia_engine_statement_duration_seconds`, `baleia_engine_errors_total`, `baleia_engine_rows_returned_total`, `baleia_engine_result_bytes_total` | `engine` (engine kind), `outcome`, `code` |
-| Schedules (worker) | `baleia_schedule_last_success_timestamp_seconds` | `schedule` |
+| Schedules (worker) | `baleia_schedule_last_success_timestamp_seconds`, `baleia_schedule_interval_seconds` (the two Lens pollers) | `schedule` |
 | Retention (worker) | `baleia_retention_oldest_partition_start_timestamp_seconds`, `baleia_retention_allowed_age_seconds` | `stream` (`audit`, `query_history`) |
 | Catalogs (API) | `baleia_catalog_ddl_total`, `baleia_catalogs_by_state` | `action` (`create`, `replace`, `drop`), `outcome`, `state` |
 | Audit (API, worker) | `baleia_audit_write_failures_total` | — |
@@ -978,8 +978,8 @@ A recurring job has not succeeded in three of its intervals:
 
 | Schedule | Interval |
 |---|---|
-| `lens-query-poller` | 30 s |
-| `lens-cluster-poller` | 30 s |
+| `lens-query-poller` | 30 s, or the interval set in **Settings → Monitoring** |
+| `lens-cluster-poller` | 30 s, or the interval set in **Settings → Monitoring** |
 | `retriever-scheduler` | 60 s |
 | `lens-table-health` | 1 h |
 | `metadata-sync` | `BALEIA_METADATA_SYNC_INTERVAL` (15 min) |

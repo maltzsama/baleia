@@ -45,6 +45,7 @@ Every name is prefixed `baleia_`. Label names come from a fixed allow-list
 | `baleia_metadata_sync_duration_seconds` | histogram | `outcome` | Duration of one catalog metadata pass |
 | `baleia_metadata_staleness_seconds_max` | gauge | | Age of the stalest catalog's metadata |
 | `baleia_schedule_last_success_timestamp_seconds` | gauge | `schedule` | Unix time of a schedule's last successful pass |
+| `baleia_schedule_interval_seconds` | gauge | `schedule` | Seconds between passes of `lens-query-poller` and `lens-cluster-poller`, as set in **Settings → Monitoring**; read on each pass |
 | `baleia_retention_oldest_partition_start_timestamp_seconds` | gauge | `stream` | Start of the oldest partition still in the database |
 | `baleia_retention_allowed_age_seconds` | gauge | `stream` | How old the oldest partition may get before retention is behind |
 | `baleia_audit_write_failures_total` | counter | | Audit events that could not be written |
@@ -124,7 +125,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317 make dev
 
 ## Query events (#406)
 
-The Trino query list is polled every 30 seconds (`lens-query-poller`). With
+The Trino query list is polled every 30 seconds by default (`lens-query-poller`; the interval is set in **Settings → Monitoring**). With
 `BALEIA_TRINO_EVENTS_TOKEN` set, Trino's HTTP event listener also pushes each
 completed query to `POST /internal/trino/query-events`, and the API records it
 at once, with figures the list leaves out (output rows). The poller keeps

@@ -11,6 +11,12 @@ description: "Monitor Trino from Baleia: cluster load, running queries and Icebe
 
 Workers, running, queued and blocked queries, and memory, sampled by a poller and drawn over time. Three charts share the selected time range and the same time axis: queries, memory used (as a percentage of the engine's total) and active workers, each on its own value axis. A snapshot where the engine did not report memory is a gap in the memory line, never a zero. With [workload management](workload.md) on, the same samples can hold back non-interactive runs while the cluster is saturated ([adaptive admission](workload.md#adaptive-admission-trino)).
 
+## Poll intervals
+
+Two pollers feed Monitoring: one samples the cluster (workers and running, queued and blocked queries) and one reads the engine's query list. Each runs every 30 seconds until an admin changes it in **Settings → Monitoring**, where the two intervals are set apart. An interval is a whole number of seconds from 5 to 600; the page shows the bounds and rejects a value outside them.
+
+A change applies from the next cycle and needs no restart: saving moves the Temporal schedules, and nothing is saved if that fails. A longer interval lowers the load on the coordinator and gives the charts fewer points. It also slows [adaptive admission](workload.md#adaptive-admission-trino), which decides from the latest cluster sample. A shorter one gives faster charts and a faster gate, at the cost of more requests to the coordinator.
+
 ## Queries
 
 The queries on the engine, filterable by state and text, with their detail: SQL, user, timings and statistics. You can cancel your own queries from here, and an admin can cancel anyone's. That cannot be undone: the query is stopped on the engine, its user gets an error instead of the results, and the cancellation is audited (best effort, like every audit event).
