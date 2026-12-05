@@ -7,6 +7,7 @@ import (
 
 	"github.com/maltzsama/baleia/internal/config"
 	"github.com/maltzsama/baleia/internal/db"
+	"github.com/maltzsama/baleia/internal/pollintervals"
 	"github.com/maltzsama/baleia/internal/temporal/schedulespecs"
 )
 
@@ -71,7 +72,7 @@ func (h *OpsHandlers) schedulesStatus(ctx context.Context) SystemStatusResource 
 	}
 
 	degraded := false
-	for _, spec := range schedulespecs.Core(h.metadataSyncEvery()) {
+	for _, spec := range schedulespecs.Core(h.metadataSyncEvery(), pollintervals.Intervals{}) {
 		status, detail := h.schedules.DescribeSchedule(ctx, spec.ID)
 		item := SystemStatusItem{Name: spec.ID, Status: status}
 		if detail != "" {

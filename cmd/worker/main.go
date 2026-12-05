@@ -9,6 +9,7 @@ import (
 	"github.com/maltzsama/baleia/internal/app"
 	"github.com/maltzsama/baleia/internal/command"
 	"github.com/maltzsama/baleia/internal/config"
+	"github.com/maltzsama/baleia/internal/pollintervals"
 	"github.com/maltzsama/baleia/internal/trino"
 	"github.com/maltzsama/baleia/internal/trino/monitor"
 	"github.com/maltzsama/baleia/internal/webhooks"
@@ -43,7 +44,11 @@ func run(ctx context.Context, cfg *config.Config, logger *slog.Logger) error {
 	}
 
 	if cfg.SchedulesEnabled {
-		if err := workerapp.EnsureSchedules(ctx, core.Temporal, cfg); err != nil {
+		polls, err := pollintervals.Load(ctx, core.StoreRepo)
+		if err != nil {
+			return err
+		}
+		if err := workerapp.EnsureSchedules(ctx, core.Temporal, cfg, polls); err != nil {
 			return err
 		}
 		logger.InfoContext(ctx, "temporal schedules ensured")
