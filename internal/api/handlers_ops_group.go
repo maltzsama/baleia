@@ -23,8 +23,11 @@ type OpsHandlers struct {
 	// schedules and engineStatus are the status page's probes (#291); tests
 	// give fakes so it runs without a Temporal server or an engine. A nil
 	// schedules means there is no Temporal client.
-	schedules    scheduleDescriber
-	engineStatus engineStatusProber
+	schedules scheduleDescriber
+	// pollSchedules moves the Lens poller schedules when the intervals change
+	// (#1335); nil means there is no Temporal client.
+	pollSchedules pollScheduler
+	engineStatus  engineStatusProber
 	// attentionCache caches the computed attention items for 30 s per user (#261).
 	attentionCache cacheStore[[]AttentionItem]
 	attentionOnce  sync.Once
@@ -104,6 +107,7 @@ func newOpsHandlers(c *core, schema schemaVersioner) *OpsHandlers {
 	o := &OpsHandlers{core: c, schema: schema, engineStatus: managedEngines{c: c}, monitor: monitoring.New(monitorStore), trail: trail.New(trailStore), lookup: lookup.New(lookupStore), signals: signals.New(signalStore), lineage: lineageStore}
 	if c.temporalClient != nil {
 		o.schedules = temporalSchedules{client: c.temporalClient}
+		o.pollSchedules = temporalSchedules{client: c.temporalClient}
 	}
 	return o
 }

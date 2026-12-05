@@ -817,6 +817,7 @@ const (
 	ManageAssistant       GlobalAction = "manage_assistant"
 	ManageDataPolicies    GlobalAction = "manage_data_policies"
 	ManageIdentity        GlobalAction = "manage_identity"
+	ManageMonitoring      GlobalAction = "manage_monitoring"
 	ManageUsers           GlobalAction = "manage_users"
 	ManageWorkload        GlobalAction = "manage_workload"
 	ViewAllAudit          GlobalAction = "view_all_audit"
@@ -4881,6 +4882,27 @@ type MonitoringQueryResources struct {
 	QueuedMs *int64 `json:"queued_ms"`
 }
 
+// MonitoringSettings defines model for MonitoringSettings.
+type MonitoringSettings struct {
+	// ClusterPollSeconds Seconds between cluster snapshots
+	ClusterPollSeconds int `json:"cluster_poll_seconds"`
+
+	// DefaultSeconds Interval of an install that never saved one
+	DefaultSeconds int `json:"default_seconds"`
+
+	// MaxSeconds Largest interval accepted
+	MaxSeconds int `json:"max_seconds"`
+
+	// MinSeconds Smallest interval accepted
+	MinSeconds int `json:"min_seconds"`
+
+	// QueryPollSeconds Seconds between query snapshots
+	QueryPollSeconds int `json:"query_poll_seconds"`
+
+	// UpdatedAt Absent until a value is saved
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+}
+
 // NessieCredentials defines model for NessieCredentials.
 type NessieCredentials struct {
 	// Token Bearer token optional
@@ -6266,6 +6288,12 @@ type UpdateLDAPConfig struct {
 // UpdateLDAPConfigDefaultRole defines model for UpdateLDAPConfig.DefaultRole.
 type UpdateLDAPConfigDefaultRole string
 
+// UpdateMonitoringSettingsRequest defines model for UpdateMonitoringSettingsRequest.
+type UpdateMonitoringSettingsRequest struct {
+	ClusterPollSeconds int `json:"cluster_poll_seconds"`
+	QueryPollSeconds   int `json:"query_poll_seconds"`
+}
+
 // UpdateOIDCConfig OIDC configuration update. Omitted fields keep their stored value; an empty `client_secret` clears it.
 type UpdateOIDCConfig struct {
 	AllowedEmailDomains *[]string `json:"allowed_email_domains,omitempty"`
@@ -7370,6 +7398,9 @@ type TestIdentityProviderTransientJSONRequestBody = TestIdentityProviderRequest
 
 // UpdateIdentityProviderJSONRequestBody defines body for UpdateIdentityProvider for application/json ContentType.
 type UpdateIdentityProviderJSONRequestBody = UpdateIdentityProviderRequest
+
+// PutMonitoringSettingsJSONRequestBody defines body for PutMonitoringSettings for application/json ContentType.
+type PutMonitoringSettingsJSONRequestBody = UpdateMonitoringSettingsRequest
 
 // CreateAgentJSONRequestBody defines body for CreateAgent for application/json ContentType.
 type CreateAgentJSONRequestBody = CreateAgentRequest

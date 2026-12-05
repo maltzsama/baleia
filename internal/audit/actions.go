@@ -125,6 +125,9 @@ const (
 	// gateway by a BI key (ADR 0030).
 	BISemanticCatalogRead Action = "bi_gateway.semantic_read"
 
+	// MonitoringSettingsUpdate changes how often the Lens pollers run (#1335).
+	MonitoringSettingsUpdate Action = "monitoring.settings_update"
+
 	WorkloadRuleCreate Action = "workload.rule_create"
 	WorkloadRuleUpdate Action = "workload.rule_update"
 	WorkloadRuleDelete Action = "workload.rule_delete"
@@ -161,7 +164,7 @@ var allActions = []Action{
 	SpaceCreate, SpaceUpdate, SpaceDelete, SpaceMemberSet, SpaceMemberRemove,
 	SavedQueryCreate, SavedQueryUpdate, SavedQueryDelete, FolderCreate, FolderDelete,
 	WorkloadUpdate,
-	BIGatewayUpdate, BISemanticCatalogRead,
+	BIGatewayUpdate, BISemanticCatalogRead, MonitoringSettingsUpdate,
 	WorkloadRuleCreate, WorkloadRuleUpdate, WorkloadRuleDelete,
 }
 
