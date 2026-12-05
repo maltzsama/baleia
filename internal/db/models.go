@@ -53,6 +53,8 @@ type ApiKey struct {
 	Prefix      string      `json:"prefix"`
 	Scopes      []string    `json:"scopes"`
 	LastUsedAt  Timestamptz `json:"last_used_at"`
+	// UsageUnknown: from before uses were recorded and not seen since (#1275).
+	UsageUnknown bool `json:"usage_unknown"`
 }
 
 type AssistantConversation struct {
@@ -477,6 +479,9 @@ type QueryStatement struct {
 	QueryHandle   []byte      `json:"query_handle"`
 	ResultSets    []byte      `json:"result_sets"`
 	ErrorCode     *string     `json:"error_code"`
+	UpdateCount   *int64      `json:"update_count"`
+	ErrorLine     *int32      `json:"error_line"`
+	ErrorColumn   *int32      `json:"error_column"`
 }
 
 type RefreshToken struct {
@@ -559,6 +564,8 @@ type SavedQuery struct {
 	TargetBindingID UUID        `json:"target_binding_id"`
 	TargetSchema    *string     `json:"target_schema"`
 	Slug            string      `json:"slug"`
+	// Parameters is a JSON array of parameter definitions (#1216).
+	Parameters []byte `json:"parameters"`
 }
 
 type Selector struct {

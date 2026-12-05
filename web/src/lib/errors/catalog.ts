@@ -240,6 +240,17 @@ export const errorCatalog: Record<string, ErrorEntry> = {
 			return m.errors_catalog_choose_a_supported_option();
 		}
 	},
+	snapshot_expired: {
+		get title() {
+			return m.errors_catalog_snapshot_expired();
+		},
+		get explanation() {
+			return m.errors_catalog_the_snapshot_was_removed_from_the_table();
+		},
+		get remediation() {
+			return m.errors_catalog_refresh_the_list_and_pick_a_snapshot();
+		}
+	},
 	version_conflict: {
 		get title() {
 			return m.errors_catalog_changed_elsewhere();
@@ -614,6 +625,109 @@ export const errorCatalog: Record<string, ErrorEntry> = {
 		}
 	},
 
+	// A retriever refresh that failed (#1269). The key is `retriever.<code>`, the engine
+	// code the worker stores, or `refresh_failed` when it had none; the engine's own
+	// message is the detail.
+	'retriever.syntax': {
+		get title() {
+			return m.errors_catalog_retriever_syntax_title();
+		},
+		get explanation() {
+			return m.errors_catalog_retriever_syntax_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_retriever_syntax_remediation();
+		}
+	},
+	'retriever.not_found': {
+		get title() {
+			return m.errors_catalog_retriever_not_found_title();
+		},
+		get explanation() {
+			return m.errors_catalog_retriever_not_found_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_retriever_not_found_remediation();
+		}
+	},
+	'retriever.permission_denied': {
+		get title() {
+			return m.errors_catalog_retriever_permission_denied_title();
+		},
+		get explanation() {
+			return m.errors_catalog_retriever_permission_denied_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_retriever_permission_denied_remediation();
+		}
+	},
+	'retriever.catalog_scope_missing': {
+		get title() {
+			return m.errors_catalog_retriever_catalog_scope_missing_title();
+		},
+		get explanation() {
+			return m.errors_catalog_retriever_catalog_scope_missing_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_retriever_catalog_scope_missing_remediation();
+		}
+	},
+	'retriever.timeout': {
+		get title() {
+			return m.errors_catalog_retriever_timeout_title();
+		},
+		get explanation() {
+			return m.errors_catalog_retriever_timeout_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_retriever_timeout_remediation();
+		}
+	},
+	'retriever.resource_exhausted': {
+		get title() {
+			return m.errors_catalog_retriever_resource_exhausted_title();
+		},
+		get explanation() {
+			return m.errors_catalog_retriever_resource_exhausted_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_retriever_resource_exhausted_remediation();
+		}
+	},
+	'retriever.engine_unavailable': {
+		get title() {
+			return m.errors_catalog_retriever_engine_unavailable_title();
+		},
+		get explanation() {
+			return m.errors_catalog_retriever_engine_unavailable_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_retriever_engine_unavailable_remediation();
+		}
+	},
+	'retriever.storage_error': {
+		get title() {
+			return m.errors_catalog_retriever_storage_error_title();
+		},
+		get explanation() {
+			return m.errors_catalog_retriever_storage_error_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_retriever_storage_error_remediation();
+		}
+	},
+	refresh_failed: {
+		get title() {
+			return m.errors_catalog_retriever_refresh_failed_title();
+		},
+		get explanation() {
+			return m.errors_catalog_retriever_refresh_failed_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_retriever_refresh_failed_remediation();
+		}
+	},
+
 	// A statement the engine ran (#393). The catalog key is `statement.<code>`,
 	// the engine code the worker stores; the engine's own message is the
 	// detail that names the object or the position.
@@ -756,7 +870,7 @@ export const errorCatalog: Record<string, ErrorEntry> = {
  * over the plain code: a statement's `not_found` is a missing table, not a
  * deleted resource.
  */
-export function describeError(error: unknown, scope?: 'statement'): DescribedError {
+export function describeError(error: unknown, scope?: 'statement' | 'retriever'): DescribedError {
 	let code = 'internal';
 	let requestId: string | undefined;
 	let native: string | undefined;

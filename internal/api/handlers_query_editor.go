@@ -23,6 +23,8 @@ import (
 	"github.com/maltzsama/baleia/internal/content"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/queryengine"
+	"github.com/maltzsama/baleia/internal/resultview"
+	"github.com/maltzsama/baleia/internal/storage"
 	"github.com/maltzsama/baleia/internal/workbench/executions"
 	"github.com/maltzsama/baleia/internal/workbench/folders"
 	"github.com/maltzsama/baleia/internal/workbench/savedqueries"
@@ -203,11 +205,16 @@ func (h *QueryHandlers) CreateSavedQuery(ctx context.Context, request CreateSave
 		return CreateSavedQuery404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "space not found"}}, nil
 	}
 
+	defs, badParameters := parameterDefinitions(request.Body.Parameters)
+	if len(badParameters) > 0 {
+		return CreateSavedQuery422JSONResponse{UnprocessableEntityJSONResponse: unprocessableFields("invalid query parameters", badParameters...)}, nil
+	}
 	in := savedqueries.New{
-		SpaceID: space.ID,
-		Name:    request.Body.Name,
-		SQL:     request.Body.Sql,
-		Target:  h.savedQueryTargetFunc(ws, request.Body.Target),
+		SpaceID:    space.ID,
+		Name:       request.Body.Name,
+		SQL:        request.Body.Sql,
+		Target:     h.savedQueryTargetFunc(ws, request.Body.Target),
+		Parameters: parametersJSON(defs),
 	}
 	if request.Body.FolderId != nil {
 		in.FolderID = db.UUID{Bytes: *request.Body.FolderId, Valid: true}
@@ -320,12 +327,20 @@ func (h *QueryHandlers) UpdateSavedQuery(ctx context.Context, request UpdateSave
 	if err != nil {
 		return nil, err
 	}
+	defs, badParameters := parameterDefinitions(request.Body.Parameters)
+	if len(badParameters) > 0 {
+		return UpdateSavedQuery422JSONResponse{UnprocessableEntityJSONResponse: unprocessableFields("invalid query parameters", badParameters...)}, nil
+	}
 	change := savedqueries.Change{
 		Name:       request.Body.Name,
 		SQL:        request.Body.Sql,
 		Slug:       request.Body.Slug,
 		SpaceID:    &spaceID,
 		MoveToRoot: request.Body.MoveToRoot != nil && *request.Body.MoveToRoot,
+	}
+	if request.Body.Parameters != nil {
+		raw := parametersJSON(defs)
+		change.Parameters = &raw
 	}
 	if request.Body.FolderId != nil {
 		change.FolderID = &db.UUID{Bytes: *request.Body.FolderId, Valid: true}
@@ -469,6 +484,23 @@ func (h *QueryHandlers) ListExecutions(ctx context.Context, request ListExecutio
 	}
 	if p.EngineId != nil {
 		params.EngineID = db.UUID{Bytes: *p.EngineId, Valid: true}
+	}
+	if p.TableId != nil {
+		table, err := h.queries.GetGrantedMetadataTable(ctx, db.GetGrantedMetadataTableParams{
+			WorkspaceID: params.WorkspaceID, TableID: db.UUID{Bytes: *p.TableId, Valid: true},
+		})
+		if errors.Is(err, db.ErrNoRows) {
+			return ListExecutions404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "table not found"}}, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		// A statement reference keeps the last level of the namespace.
+		last := ""
+		if n := len(table.Namespace); n > 0 {
+			last = table.Namespace[n-1]
+		}
+		params.Table = &db.HistoryTable{CatalogID: table.CatalogID, Namespace: last, Name: table.Name}
 	}
 	if p.Cursor != nil && *p.Cursor != "" {
 		at, id, ok := decodeHistoryCursor(*p.Cursor)
@@ -688,6 +720,20 @@ func (h *QueryHandlers) RunQuery(ctx context.Context, request RunQueryRequestObj
 			message: "queries on " + target.EngineKind + " engines are not available yet",
 		}).unprocessable()}, nil
 	}
+	// The parameters of the SQL become typed literals for the target's dialect
+	// (#1216). A re-run copies statements that already hold theirs.
+	sql := request.Body.Sql
+	if request.Body.Rerun == nil {
+		bound, invalid, err := h.bindRunParameters(target.EngineKind, sql, request.Body.Parameters)
+		if err != nil {
+			return nil, err
+		}
+		if invalid != nil {
+			h.audited(ctx, ev.Failed(audit.ReasonValidation))
+			return RunQuery422JSONResponse{UnprocessableEntityJSONResponse: *invalid}, nil
+		}
+		sql = bound
+	}
 	var savedQueryID db.UUID
 	if request.Body.SavedQueryId != nil {
 		savedQueryID.Bytes = *request.Body.SavedQueryId
@@ -724,7 +770,7 @@ func (h *QueryHandlers) RunQuery(ctx context.Context, request RunQueryRequestObj
 		WorkspaceID:  workspaceIDFromRequest(request.Id),
 		UserID:       uid,
 		SavedQueryID: savedQueryID,
-		SQL:          request.Body.Sql,
+		SQL:          sql,
 		Target:       target,
 		Identity:     queryengine.Identity{UserID: trinoUser, AgentID: idString(agentID), Principal: idString(uid)},
 		AgentID:      agentID,
@@ -1031,6 +1077,16 @@ func (h *QueryHandlers) GetStatementResults(ctx context.Context, request GetStat
 		return GetStatementResults422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "offset and limit must be zero or greater")}, nil
 	}
 
+	rawView := ""
+	if request.Params.View != nil {
+		rawView = *request.Params.View
+	}
+	view, err := resultview.Parse(rawView)
+	if err != nil {
+		h.audited(ctx, ev.Failed(audit.ReasonValidation))
+		return GetStatementResults422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, err.Error())}, nil
+	}
+
 	resultKey := resultKeyFor(statement.ResultSets, statement.ResultKey, resultIndex)
 	if resultKey == "" {
 		h.audited(ctx, ev.Failed(audit.ReasonNotFound))
@@ -1039,13 +1095,17 @@ func (h *QueryHandlers) GetStatementResults(ctx context.Context, request GetStat
 
 	disposition := fmt.Sprintf("attachment; filename=%q", fmt.Sprintf("%s-%d.%s", request.ExecutionId, request.Position, format.extension()))
 
+	if !view.Empty() {
+		return h.viewedResults(ctx, ev, resultKey, view, format, offset, limit, disposition)
+	}
+
 	// Paged read of the stored Arrow object: seek to the covering batches and
 	// re-emit only the requested rows, so the client never downloads the whole
 	// result (#238). The full row count travels in X-Total-Rows.
 	if format == exportArrow && limit > 0 {
 		page, err := h.pageOf(ctx, resultKey, int64(offset), int64(limit))
 		if err != nil {
-			return nil, err
+			return h.resultReadFailed(ctx, ev, err)
 		}
 		totalRows := int64(0)
 		if statement.RowsReturned != nil {
@@ -1062,7 +1122,7 @@ func (h *QueryHandlers) GetStatementResults(ctx context.Context, request GetStat
 
 	reader, contentType, err := h.s3.GetReader(ctx, resultKey)
 	if err != nil {
-		return nil, err
+		return h.resultReadFailed(ctx, ev, err)
 	}
 	if contentType == "" || format != exportArrow {
 		contentType = format.contentType()
@@ -1081,6 +1141,88 @@ func (h *QueryHandlers) GetStatementResults(ctx context.Context, request GetStat
 		pw.CloseWithError(convertResult(pw, reader, format))
 	}()
 	return arrowStreamResponse{reader: pr, contentType: contentType, disposition: disposition}, nil
+}
+
+// resultViewChunk is how many rows of a view are read and written at a time.
+// Each chunk reads again every record batch it touches, so it is large: an
+// export of a sorted view of a million rows reads the result a few times, not
+// dozens.
+const resultViewChunk = 250000
+
+// viewedResults answers a read of a stored result sorted, filtered and searched
+// by view (#1203). The whole stored object is read once to find the rows, kept
+// for the next page; the rows are then taken from it in the view's order, paged
+// or streamed whole for an export.
+func (h *QueryHandlers) viewedResults(ctx context.Context, ev audit.Event, key string, spec resultview.Spec, format exportFormat, offset, limit int, disposition string) (GetStatementResultsResponseObject, error) {
+	view, err := h.resultViews.Get(ctx, key+"\x00"+spec.Key(), func(ctx context.Context) (*resultview.View, error) {
+		ra, err := h.s3.NewReaderAt(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+		return resultview.Compute(ctx, ra, spec)
+	})
+	var bad *resultview.SpecError
+	switch {
+	case errors.As(err, &bad):
+		h.audited(ctx, ev.Failed(audit.ReasonValidation))
+		return GetStatementResults422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, bad.Message)}, nil
+	case errors.Is(err, arrowipc.ErrNotFile):
+		h.audited(ctx, ev.Failed(audit.ReasonValidation))
+		return GetStatementResults422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "this result was stored in an older format and cannot be sorted or filtered; run the query again")}, nil
+	case err != nil:
+		return h.resultReadFailed(ctx, ev, err)
+	}
+	totalRows := int64(len(view.Rows))
+
+	if format == exportArrow && limit > 0 {
+		ra, err := h.s3.NewReaderAt(ctx, key)
+		if err != nil {
+			return h.resultReadFailed(ctx, ev, err)
+		}
+		var page bytes.Buffer
+		if err := arrowipc.TakeRows(&page, ra, view.Positions(offset, limit), resultViewChunk); err != nil {
+			return h.resultReadFailed(ctx, ev, err)
+		}
+		h.audited(ctx, ev.Allowed())
+		return arrowStreamResponse{
+			reader:      io.NopCloser(&page),
+			contentType: "application/vnd.apache.arrow.stream",
+			disposition: disposition,
+			totalRows:   &totalRows,
+		}, nil
+	}
+
+	ra, err := h.s3.NewReaderAt(ctx, key)
+	if err != nil {
+		return h.resultReadFailed(ctx, ev, err)
+	}
+	h.audited(ctx, ev.Allowed())
+	rows := view.Positions(0, 0)
+	pr, pw := io.Pipe()
+	if format == exportArrow {
+		go func() { pw.CloseWithError(arrowipc.TakeRows(pw, ra, rows, resultViewChunk)) }()
+		return arrowStreamResponse{reader: pr, contentType: format.contentType(), disposition: disposition, totalRows: &totalRows}, nil
+	}
+	// Convert the view as it is read, as a stored result is.
+	arrowRead, arrowWrite := io.Pipe()
+	go func() { arrowWrite.CloseWithError(arrowipc.TakeRows(arrowWrite, ra, rows, resultViewChunk)) }()
+	go func() {
+		err := convertResult(pw, arrowRead, format)
+		_ = arrowRead.CloseWithError(err)
+		pw.CloseWithError(err)
+	}()
+	return arrowStreamResponse{reader: pr, contentType: format.contentType(), disposition: disposition}, nil
+}
+
+// resultReadFailed answers a failed read of a stored result. An object that is
+// gone (retention, a lifecycle rule) is a 404 that no retry can change; any
+// other storage failure stays an error, so a transient one can be retried.
+func (h *QueryHandlers) resultReadFailed(ctx context.Context, ev audit.Event, err error) (GetStatementResultsResponseObject, error) {
+	if !errors.Is(err, storage.ErrNotFound) {
+		return nil, err
+	}
+	h.audited(ctx, ev.Failed(audit.ReasonNotFound))
+	return GetStatementResults404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "the stored result is gone"}}, nil
 }
 
 // pageOf returns rows [offset, offset+limit) of a stored result. New results are
@@ -1195,6 +1337,7 @@ func dbSavedQueryToPublic(q db.SavedQuery, version int32) SavedQuery {
 		CreatedBy:   openapi_types.UUID(q.CreatedBy.Bytes),
 		Name:        q.Name,
 		Sql:         q.Sql,
+		Parameters:  ptr(publicParameters(q.Parameters)),
 		Version:     int(version),
 		CreatedAt:   pgTimestampToTime(q.CreatedAt),
 		UpdatedAt:   timePtr(q.UpdatedAt),
@@ -1393,6 +1536,14 @@ func dbStatementToPublic(s db.QueryStatement) QueryStatement {
 		qs.ErrorMessage = s.ErrorMessage
 	}
 	qs.ErrorCode = s.ErrorCode
+	if s.UpdateCount != nil {
+		n := int(*s.UpdateCount)
+		qs.UpdateCount = &n
+	}
+	if s.ErrorLine != nil && s.ErrorColumn != nil {
+		line, column := int(*s.ErrorLine), int(*s.ErrorColumn)
+		qs.ErrorLine, qs.ErrorColumn = &line, &column
+	}
 	return qs
 }
 

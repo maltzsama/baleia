@@ -155,6 +155,7 @@ func (r *Repo) CreateSavedQuery(ctx context.Context, arg db.CreateSavedQueryPara
 		UpdatedBy:       modelUUIDPtr(arg.UpdatedBy),
 		TargetBindingID: modelUUIDPtr(arg.TargetBindingID),
 		TargetSchema:    arg.TargetSchema,
+		Parameters:      parametersColumn(arg.Parameters),
 		Slug:            model.Text(arg.Slug),
 	}
 	if err := r.Users.db.WithContext(ctx).Create(&row).Error; err != nil {
@@ -202,6 +203,7 @@ func (r *Repo) UpdateSavedQuery(ctx context.Context, arg db.UpdateSavedQueryPara
 		"slug":              arg.Slug,
 		"target_binding_id": modelUUIDPtr(arg.TargetBindingID),
 		"target_schema":     arg.TargetSchema,
+		"parameters":        parametersColumn(arg.Parameters),
 		"updated_by":        modelUUIDPtr(arg.UpdatedBy),
 		"updated_at":        time.Now().UTC(),
 	}
@@ -238,6 +240,7 @@ func (r *Repo) RestoreSavedQuery(ctx context.Context, arg db.RestoreSavedQueryPa
 		UpdatedBy:       modelUUIDPtr(arg.UpdatedBy),
 		TargetBindingID: modelUUIDPtr(arg.TargetBindingID),
 		TargetSchema:    arg.TargetSchema,
+		Parameters:      parametersColumn(arg.Parameters),
 		Slug:            model.Text(arg.Slug),
 	}
 	if err := r.Users.db.WithContext(ctx).Create(&row).Error; err != nil {
@@ -1008,8 +1011,18 @@ func toDBSavedQuery(q model.SavedQuery) db.SavedQuery {
 		UpdatedBy:       uuidPtr(q.UpdatedBy),
 		TargetBindingID: uuidPtr(q.TargetBindingID),
 		TargetSchema:    q.TargetSchema,
+		Parameters:      []byte(q.Parameters),
 		Slug:            string(q.Slug),
 	}
+}
+
+// parametersColumn is the stored form of saved query parameter definitions: an
+// empty value is the empty array.
+func parametersColumn(raw []byte) model.JSON {
+	if len(raw) == 0 {
+		return model.JSON("[]")
+	}
+	return model.JSON(raw)
 }
 
 func toDBSemanticMetric(m model.SemanticMetric) db.SemanticMetric {

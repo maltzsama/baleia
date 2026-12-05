@@ -273,9 +273,86 @@ func (h *CatalogHandlers) ExplainSQL(ctx context.Context, request ExplainSQLRequ
 			Code: ErrorCodeValidationError, Message: fmt.Sprintf("sql is longer than %d characters", maxSplitSQL),
 		}}, nil
 	}
-	explained, supported := d.ExplainSQL(sql)
+	// Explain takes exactly one statement, split with the target dialect: the
+	// execution splits a script and runs every statement, so anything after the
+	// first would run for real behind the EXPLAIN (#1196).
+	spans, err := d.Statements(sql)
+	if err != nil {
+		code := ErrorCodeInvalidSql
+		if errors.Is(err, dialect.ErrDelimiter) {
+			code = ErrorCodeUnsupportedSyntax
+		}
+		return ExplainSQL422JSONResponse{UnprocessableEntityJSONResponse: UnprocessableEntityJSONResponse{Code: code, Message: err.Error()}}, nil
+	}
+	if len(spans) != 1 {
+		return ExplainSQL422JSONResponse{UnprocessableEntityJSONResponse: UnprocessableEntityJSONResponse{
+			Code: ErrorCodeInvalidSql, Message: fmt.Sprintf("explain takes exactly one statement, got %d", len(spans)),
+		}}, nil
+	}
+	explained, supported := d.ExplainSQL(spans[0].Text)
 	if !supported {
 		return ExplainSQL200JSONResponse{Supported: false}, nil
 	}
 	return ExplainSQL200JSONResponse{Supported: true, Sql: &explained}, nil
+}
+
+// GenerateViewSQL — POST /dialects/{name}/create-view (#1214): the dialect writes
+// the CREATE VIEW, quoting the destination; nothing runs, and the person's own
+// run (and the engine) decide whether the view may be created.
+func (h *CatalogHandlers) GenerateViewSQL(ctx context.Context, request GenerateViewSQLRequestObject) (GenerateViewSQLResponseObject, error) {
+	if _, err := authz.PrincipalFromContext(ctx); err != nil {
+		return GenerateViewSQL401JSONResponse{UnauthorizedJSONResponse: UnauthorizedJSONResponse{Code: ErrorCodeUnauthorized, Message: "invalid user"}}, nil
+	}
+	// The name is a dialect, or an engine kind: a person who cannot list engines
+	// still knows the kind of the target they run on.
+	d, ok := h.dialects.Get(request.Name)
+	if !ok {
+		d, ok = h.dialects.ForEngineKind(request.Name)
+	}
+	if !ok {
+		return GenerateViewSQL404JSONResponse{NotFoundJSONResponse: dialectNotFound()}, nil
+	}
+	refuse := func(code ErrorCode, message string) GenerateViewSQLResponseObject {
+		return GenerateViewSQL422JSONResponse{UnprocessableEntityJSONResponse: UnprocessableEntityJSONResponse{Code: code, Message: message}}
+	}
+	body := request.Body
+	if body == nil || strings.TrimSpace(body.Sql) == "" {
+		return refuse(ErrorCodeValidationError, "sql is required"), nil
+	}
+	if utf8.RuneCountInString(body.Sql) > maxSplitSQL {
+		return refuse(ErrorCodeValidationError, fmt.Sprintf("sql is longer than %d characters", maxSplitSQL)), nil
+	}
+	if strings.TrimSpace(body.Name) == "" {
+		return refuse(ErrorCodeValidationError, "name is required"), nil
+	}
+	var catalog string
+	if body.Catalog != nil {
+		catalog = *body.Catalog
+	}
+	var schema []string
+	if body.Schema != nil {
+		schema = *body.Schema
+	}
+	object, err := d.QualifyView(catalog, schema, body.Name)
+	if err != nil {
+		return refuse(ErrorCodeValidationError, err.Error()), nil
+	}
+	replace := body.Replace != nil && *body.Replace
+	statement, err := d.CreateView(object, body.Sql, replace)
+	switch {
+	case errors.Is(err, dialect.ErrUnsupported):
+		// A view or a replace the engine cannot do is an answer, not a failure.
+		reason := ViewsUnsupported
+		if replace {
+			if _, plain := d.CreateView(object, "SELECT 1", false); plain == nil {
+				reason = ReplaceUnsupported
+			}
+		}
+		return GenerateViewSQL200JSONResponse{Supported: false, Reason: &reason}, nil
+	case errors.Is(err, dialect.ErrDelimiter):
+		return refuse(ErrorCodeUnsupportedSyntax, err.Error()), nil
+	case err != nil:
+		return refuse(ErrorCodeInvalidSql, err.Error()), nil
+	}
+	return GenerateViewSQL200JSONResponse{Supported: true, Sql: &statement, Object: &object}, nil
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { bindingModeLabel, originLabel } from '#lib/i18n/enumLabel.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
@@ -39,6 +40,7 @@
 		type MetadataSyncRun
 	} from '#lib/catalogs/admin.js';
 	import { listCatalogBindings, listGrantableWorkspaces } from '#lib/connections/api.js';
+	import { focusFirstInvalid } from '#lib/util/focusInvalid.js';
 	import { listEngines, type Engine } from '#lib/engines/admin.js';
 	import { poll, type PollController } from '#lib/util/poll.js';
 	import Badge from '#lib/ui/Badge.svelte';
@@ -89,6 +91,11 @@
 
 	let deleteOpen = $state(false);
 
+	// Disabling or deleting a binding takes it off its engine: both ask first
+	// (#1219). Enabling puts it back and needs no question.
+	let bindingAction = $state<{ kind: 'disable' | 'delete'; binding: CatalogBinding } | null>(null);
+	let bindingActionOpen = $state(false);
+
 	let addOpen = $state(false);
 	let supports = $state<Record<string, Record<string, BindingSupport>>>({});
 	let addEngineId = $state('');
@@ -120,6 +127,7 @@
 
 	let grantOpen = $state(false);
 	let grantWorkspaceId = $state('');
+	let grantWorkspaceError = $state('');
 	let granting = $state(false);
 	let grantError = $state('');
 	let revokeOpen = $state(false);
@@ -388,15 +396,25 @@
 		}
 	}
 
-	async function toggleBinding(binding: CatalogBinding) {
+	async function setBindingEnabled(binding: CatalogBinding, enabled: boolean) {
+		const updated = await updateBinding(binding.id, { enabled });
+		bindings = bindings.map((item) => (item.id === updated.id ? updated : item));
+		void pollBinding(updated.id);
+	}
+
+	async function enableBinding(binding: CatalogBinding) {
 		bindingErrors.delete(binding.id);
 		try {
-			const updated = await updateBinding(binding.id, { enabled: !binding.enabled });
-			bindings = bindings.map((item) => (item.id === updated.id ? updated : item));
-			void pollBinding(updated.id);
+			await setBindingEnabled(binding, true);
 		} catch (e) {
 			if (active) bindingErrors.set(binding.id, apiErrorMessage(e));
 		}
+	}
+
+	function askBinding(kind: 'disable' | 'delete', binding: CatalogBinding) {
+		bindingErrors.delete(binding.id);
+		bindingAction = { kind, binding };
+		bindingActionOpen = true;
 	}
 
 	async function retry(binding: CatalogBinding) {
@@ -411,16 +429,39 @@
 	}
 
 	async function removeBinding(binding: CatalogBinding) {
-		bindingErrors.delete(binding.id);
-		try {
-			await deleteBinding(binding.id);
-			bindingPolls.get(binding.id)?.stop();
-			bindingPolls.delete(binding.id);
-			bindings = bindings.filter((item) => item.id !== binding.id);
-		} catch (e) {
-			if (active) bindingErrors.set(binding.id, apiErrorMessage(e));
-		}
+		await deleteBinding(binding.id);
+		bindingPolls.get(binding.id)?.stop();
+		bindingPolls.delete(binding.id);
+		bindings = bindings.filter((item) => item.id !== binding.id);
 	}
+
+	// A failure throws: the dialog stays open and shows it.
+	async function confirmBindingAction() {
+		const action = bindingAction;
+		if (!action) return;
+		if (action.kind === 'disable') await setBindingEnabled(action.binding, false);
+		else await removeBinding(action.binding);
+	}
+
+	const bindingActionEngine = $derived(
+		bindingAction ? (engineFor(bindingAction.binding)?.name ?? bindingAction.binding.engine_id) : ''
+	);
+	const bindingActionConsequences = $derived.by(() => {
+		if (!bindingAction) return [];
+		const values = {
+			engine: bindingActionEngine,
+			name: bindingAction.binding.engine_catalog_name
+		};
+		return bindingAction.kind === 'disable'
+			? [
+					m.catalogs_detail_disable_binding_engine_stops(values),
+					m.catalogs_detail_disable_binding_kept()
+				]
+			: [
+					m.catalogs_detail_delete_binding_engine_stops(values),
+					m.catalogs_detail_delete_binding_gone()
+				];
+	});
 
 	async function openProjection(binding: CatalogBinding) {
 		bindingErrors.delete(binding.id);
@@ -510,7 +551,13 @@
 	}
 
 	async function submitGrant() {
-		if (!canManageGrants || grantBusy || !grantWorkspaceId) return;
+		if (!canManageGrants || grantBusy) return;
+		if (!grantWorkspaceId) {
+			// Say what is missing instead of doing nothing (#1229).
+			grantWorkspaceError = m.field_choose_one();
+			void focusFirstInvalid();
+			return;
+		}
 		const id = catalogId;
 		granting = true;
 		grantError = '';
@@ -663,8 +710,8 @@
 			<div>
 				<h1 class="text-xl font-semibold tracking-[-0.3px]">{catalog.name ?? catalogId}</h1>
 				<p class="mt-1 text-[12px] text-slate-600 dark:text-slate-300">
-					{catalog.origin} · {catalog.provider_kind ?? '—'} · {catalog.connection?.name ??
-						m.catalogs_connection_hidden()}
+					{originLabel(catalog.origin)} · {catalog.provider_kind ?? '—'} · {catalog.connection
+						?.name ?? m.catalogs_connection_hidden()}
 					{#if catalog.needs_attention}
 						· <Badge tone="warning">{m.catalogs_detail_needs_attention()}</Badge>
 					{/if}
@@ -710,7 +757,7 @@
 						<dt class="text-slate-600 dark:text-slate-300">{m.catalogs_detail_description()}</dt>
 						<dd>{catalog.description ?? '—'}</dd>
 						<dt class="text-slate-600 dark:text-slate-300">{m.catalogs_detail_origin()}</dt>
-						<dd>{catalog.origin}</dd>
+						<dd>{originLabel(catalog.origin)}</dd>
 						<dt class="text-slate-600 dark:text-slate-300">{m.catalogs_detail_source_ref()}</dt>
 						<dd class="font-mono">{catalog.source_ref ?? '—'}</dd>
 						<dt class="text-slate-600 dark:text-slate-300">{m.catalogs_detail_namespaces()}</dt>
@@ -748,9 +795,11 @@
 						<p class="mt-2 font-mono text-[11px] text-danger">{catalog.metadata_sync_error_code}</p>
 					{/if}
 					<div class="mt-3">
-						<Button loading={syncing} disabled={syncing} onclick={syncNow}>
-							{m.catalogs_detail_sync_now()}
-						</Button>
+						{#if can(catalog, 'sync_metadata')}
+							<Button loading={syncing} disabled={syncing} onclick={syncNow}>
+								{m.catalogs_detail_sync_now()}
+							</Button>
+						{/if}
 						{#if syncError}
 							<p class="mt-2 text-[11px] text-danger" role="alert">{syncError}</p>
 						{/if}
@@ -762,7 +811,9 @@
 				<p class="text-[12px] text-slate-600 dark:text-slate-300">
 					{m.catalogs_detail_adopted_and_native_bindings_are_read()}
 				</p>
-				<Button variant="primary" onclick={openAdd}>{m.catalogs_detail_add_binding()}</Button>
+				{#if can(catalog, 'create_binding')}
+					<Button variant="primary" onclick={openAdd}>{m.catalogs_detail_add_binding()}</Button>
+				{/if}
 			</div>
 			{#if bindings.length === 0}
 				<EmptyState
@@ -794,7 +845,7 @@
 													: m.catalogs_a_catalog_of_a_direct_engine()}
 										>
 											<Badge tone={binding.mode === 'managed' ? 'info' : 'neutral'}>
-												{binding.mode}
+												{bindingModeLabel(binding.mode)}
 											</Badge>
 										</span>
 									</div>
@@ -823,18 +874,32 @@
 								</div>
 								{#if binding.mode === 'managed'}
 									<div class="flex flex-wrap gap-1.5">
-										<Button size="sm" onclick={() => retry(binding)}>
-											{m.catalogs_detail_re_apply()}
-										</Button>
-										<Button size="sm" onclick={() => openEdit(binding)}>
-											{m.catalogs_detail_edit()}
-										</Button>
-										<Button size="sm" onclick={() => toggleBinding(binding)}>
-											{binding.enabled ? m.catalogs_detail_disable() : m.catalogs_detail_enable()}
-										</Button>
-										<Button size="sm" variant="danger" onclick={() => removeBinding(binding)}>
-											{m.catalogs_detail_delete()}
-										</Button>
+										{#if can(binding, 'sync')}
+											<Button size="sm" onclick={() => retry(binding)}>
+												{m.catalogs_detail_re_apply()}
+											</Button>
+										{/if}
+										{#if can(binding, 'update')}
+											<Button size="sm" onclick={() => openEdit(binding)}>
+												{m.catalogs_detail_edit()}
+											</Button>
+											<Button
+												size="sm"
+												onclick={() =>
+													binding.enabled ? askBinding('disable', binding) : enableBinding(binding)}
+											>
+												{binding.enabled ? m.catalogs_detail_disable() : m.catalogs_detail_enable()}
+											</Button>
+										{/if}
+										{#if can(binding, 'delete')}
+											<Button
+												size="sm"
+												variant="danger"
+												onclick={() => askBinding('delete', binding)}
+											>
+												{m.catalogs_detail_delete()}
+											</Button>
+										{/if}
 									</div>
 								{/if}
 							</div>
@@ -873,9 +938,11 @@
 				<p class="text-[12px] text-slate-600 dark:text-slate-300">
 					{m.catalogs_detail_every_pass_reads_namespaces_tables_and()}
 				</p>
-				<Button loading={syncing} disabled={syncing} onclick={syncNow}>
-					{m.catalogs_detail_sync_now()}
-				</Button>
+				{#if can(catalog, 'sync_metadata')}
+					<Button loading={syncing} disabled={syncing} onclick={syncNow}>
+						{m.catalogs_detail_sync_now()}
+					</Button>
+				{/if}
 			</div>
 			{#if syncError}
 				<p class="mb-2 text-[11px] text-danger" role="alert">{syncError}</p>
@@ -933,7 +1000,16 @@
 					{m.catalogs_detail_workspaces_granted_this_catalog_owners_and()}
 				</p>
 				{#if canManageGrants}
-					<Button variant="primary" disabled={grantBusy} onclick={() => (grantOpen = true)}>
+					<Button
+						variant="primary"
+						disabled={grantBusy}
+						onclick={() => {
+							grantWorkspaceId = '';
+							grantWorkspaceError = '';
+							grantError = '';
+							grantOpen = true;
+						}}
+					>
 						{m.catalogs_detail_grant_access()}
 					</Button>
 				{/if}
@@ -1171,6 +1247,9 @@
 		<Select
 			label={m.common_workspace()}
 			bind:value={grantWorkspaceId}
+			placeholder={m.catalogs_grant_choose_workspace()}
+			error={grantWorkspaceError}
+			onchange={() => (grantWorkspaceError = '')}
 			options={workspaces.map((workspace) => ({ value: workspace.id, label: workspace.name }))}
 		/>
 		{#if grantError}<p class="text-danger" role="alert">{grantError}</p>{/if}
@@ -1223,6 +1302,24 @@
 	onconfirm={async () => {
 		if (revokeWorkspace) await revoke(revokeWorkspace.id);
 	}}
+/>
+
+<ConfirmDialog
+	bind:open={bindingActionOpen}
+	title={bindingAction?.kind === 'disable'
+		? m.catalogs_detail_disable_binding()
+		: m.catalogs_detail_delete_binding()}
+	resourceName={bindingAction
+		? m.catalogs_detail_binding_on_engine({
+				name: bindingAction.binding.engine_catalog_name,
+				engine: bindingActionEngine
+			})
+		: ''}
+	confirmLabel={bindingAction?.kind === 'disable'
+		? m.catalogs_detail_disable()
+		: m.catalogs_detail_delete()}
+	consequences={bindingActionConsequences}
+	onconfirm={confirmBindingAction}
 />
 
 <ConfirmDialog

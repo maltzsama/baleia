@@ -13,6 +13,7 @@
 		class: className = '',
 		onclick,
 		ariaLabel,
+		ariaExpanded,
 		children
 	}: {
 		variant?: Variant;
@@ -24,6 +25,8 @@
 		onclick?: (event: MouseEvent) => void;
 		/** Accessible name for an icon-only button. */
 		ariaLabel?: string;
+		/** Set on a button that shows or hides a region. */
+		ariaExpanded?: boolean;
 		children: Snippet;
 	} = $props();
 
@@ -49,6 +52,7 @@
 	class="{base} {sizes[size]} {variants[variant]} {className}"
 	aria-busy={loading}
 	aria-label={ariaLabel}
+	aria-expanded={ariaExpanded}
 	{onclick}
 >
 	{#if loading}

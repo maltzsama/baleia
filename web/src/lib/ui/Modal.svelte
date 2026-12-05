@@ -2,12 +2,15 @@
 	import XIcon from '@lucide/svelte/icons/x';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Snippet } from 'svelte';
+	import DiscardPrompt from './DiscardPrompt.svelte';
 
 	let {
 		open = $bindable(false),
 		title,
 		size = 'md',
 		flush = false,
+		dirty = false,
+		discard,
 		onclose,
 		children,
 		footer
@@ -18,9 +21,16 @@
 		size?: 'md' | 'lg' | 'xl';
 		/** The body fills a fixed height with no padding (a results panel). */
 		flush?: boolean;
+		/**
+		 * There is something to lose. Esc, the close button and requestClose() then
+		 * ask first; every other way of closing is the caller's own decision (#1236).
+		 */
+		dirty?: boolean;
+		/** The words of that question; the defaults speak of unsaved changes. */
+		discard?: { title: string; message: string; keep: string; confirm: string };
 		onclose?: () => void;
-		children: Snippet;
-		footer?: Snippet;
+		children: Snippet<[{ requestClose: () => void }]>;
+		footer?: Snippet<[{ requestClose: () => void }]>;
 	} = $props();
 
 	// The dialog is named by its title.
@@ -43,11 +53,28 @@
 		}
 	});
 
+	let confirming = $state(false);
+
 	function close() {
+		confirming = false;
 		dialogEl?.close();
 	}
 
+	// Closes at once, or asks first while there is something to lose.
+	function requestClose() {
+		if (dirty) confirming = true;
+		else close();
+	}
+
+	// Esc: ask instead of closing; Esc on the question goes back to editing.
+	function onCancel(event: Event) {
+		if (!dirty) return;
+		event.preventDefault();
+		confirming = !confirming;
+	}
+
 	function handleClose() {
+		confirming = false;
 		open = false;
 		previouslyFocused?.focus();
 		previouslyFocused = null;
@@ -58,6 +85,7 @@
 <dialog
 	bind:this={dialogEl}
 	onclose={handleClose}
+	oncancel={onCancel}
 	aria-labelledby={titleId}
 	class="m-auto w-full {widths[
 		size
@@ -70,17 +98,29 @@
 				<button
 					type="button"
 					class="flex h-[26px] w-[26px] items-center justify-center rounded-md text-text-muted hover:bg-bg-toolbar hover:text-text-main"
-					onclick={close}
+					onclick={requestClose}
 					aria-label={m.common_close()}
 				>
 					<XIcon class="h-4 w-4" />
 				</button>
 			</header>
 			<div class={flush ? 'flex min-h-0 flex-1 flex-col' : 'overflow-y-auto p-5'}>
-				{@render children()}
+				{@render children({ requestClose })}
 			</div>
 			{#if footer}
-				<footer class="border-t border-border px-5 py-3.5">{@render footer()}</footer>
+				<footer class="border-t border-border px-5 py-3.5">
+					{@render footer({ requestClose })}
+				</footer>
+			{/if}
+			{#if confirming}
+				<DiscardPrompt
+					title={discard?.title}
+					message={discard?.message}
+					keepLabel={discard?.keep}
+					discardLabel={discard?.confirm}
+					onkeep={() => (confirming = false)}
+					ondiscard={close}
+				/>
 			{/if}
 		</div>
 	{/if}

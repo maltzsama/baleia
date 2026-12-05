@@ -16,8 +16,25 @@
 	import { findTable, loadCatalogs, type TableRef } from '#lib/metadata/client.js';
 	import { parseSearchFilters } from '#lib/metadata/searchFilters.js';
 	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { assistantUi } from '#lib/assistant/ui.svelte.js';
 
 	let selectedTable = $state<TableRef | null>(null);
+	// The open table can be shared with the assistant, if the person chooses (#1271).
+	$effect(() => {
+		const table = selectedTable;
+		return assistantUi.provide(
+			'data',
+			table
+				? [
+						{
+							kind: 'table',
+							id: table.tableId,
+							label: [table.catalogName, ...table.namespace, table.tableName].join('.')
+						}
+					]
+				: []
+		);
+	});
 	// The catalog tree can be widened for long names (#468).
 	const TREE = { min: 240, max: 640, initial: 320 };
 	let treeWidth = $state(browser ? loadWidth('data-tree', TREE) : TREE.initial);
@@ -164,7 +181,12 @@
 		class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--radius)] border border-border bg-bg-panel shadow-sm"
 	>
 		{#if selectedTable}
-			<TableDetail table={selectedTable} focusColumn={selection.column} />
+			<TableDetail
+				table={selectedTable}
+				focusColumn={selection.column}
+				tab={selection.tab}
+				ontabchange={(tab) => void selection.set({ tab })}
+			/>
 		{:else if linkState === 'resolving'}
 			<div class="space-y-2 p-4" role="status" aria-label={m.data_opening_the_linked_table()}>
 				<Skeleton class="h-5 w-1/3" />

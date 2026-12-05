@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { authProviderLabel, userRoleLabel, userStatusLabel } from '#lib/i18n/enumLabel.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { plural } from '#lib/i18n/plural.js';
 	import { onMount } from 'svelte';
@@ -6,12 +7,10 @@
 	import { apiErrorMessage, client } from '#lib/api/client.js';
 	import Badge from '#lib/ui/Badge.svelte';
 	import Button from '#lib/ui/Button.svelte';
-	import EmptyState from '#lib/ui/EmptyState.svelte';
-	import ErrorState from '#lib/ui/ErrorState.svelte';
 	import Input from '#lib/ui/Input.svelte';
 	import Modal from '#lib/ui/Modal.svelte';
 	import Select from '#lib/ui/Select.svelte';
-	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import DataTable from '#lib/ui/patterns/DataTable.svelte';
 	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
 	import { toasts } from '#lib/ui/toast.svelte.js';
 
@@ -36,7 +35,6 @@
 	let loading = $state(true);
 	let error = $state('');
 	let search = $state('');
-	let page = $state(1);
 	const perPage = 20;
 
 	let inviteOpen = $state(false);
@@ -59,12 +57,66 @@
 			return (
 				u.name.toLowerCase().includes(q) ||
 				u.email.toLowerCase().includes(q) ||
-				u.status.toLowerCase().includes(q)
+				u.status.toLowerCase().includes(q) ||
+				userStatusLabel(u.status).toLowerCase().includes(q)
 			);
 		})
 	);
-	const totalPages = $derived(Math.max(1, Math.ceil(filtered.length / perPage)));
-	const visible = $derived(filtered.slice((page - 1) * perPage, page * perPage));
+	const rows = $derived(filtered.map((user) => ({ ...user }) as Record<string, unknown>));
+
+	// Every column but the actions sorts, by what the cell shows (#1267).
+	const columns = [
+		{
+			key: 'name',
+			get label() {
+				return m.settings_users_user();
+			},
+			sortable: true
+		},
+		{
+			key: 'role',
+			get label() {
+				return m.settings_users_role();
+			},
+			sortable: true
+		},
+		{
+			key: 'status',
+			get label() {
+				return m.settings_users_status();
+			},
+			sortable: true
+		},
+		{
+			key: 'provider',
+			get label() {
+				return m.settings_users_provider();
+			},
+			sortable: true
+		},
+		{
+			key: 'actions',
+			get label() {
+				return m.settings_users_actions();
+			},
+			align: 'right' as const,
+			hideLabel: true
+		}
+	];
+
+	function sortValue(row: Record<string, unknown>, key: string): unknown {
+		const user = row as unknown as User;
+		switch (key) {
+			case 'role':
+				return userRoleLabel(user.role);
+			case 'status':
+				return userStatusLabel(user.status);
+			case 'provider':
+				return authProviderLabel(user.auth_provider);
+			default:
+				return user.name;
+		}
+	}
 
 	async function load() {
 		loading = true;
@@ -189,104 +241,69 @@
 				label={m.common_search()}
 				bind:value={search}
 				placeholder={m.settings_users_name_e_mail_or_status()}
-				oninput={() => (page = 1)}
 			/>
 			<Button variant="ghost" onclick={() => (search = '')}>{m.common_clear()}</Button>
 		</div>
 
-		{#if loading}
-			<div class="mt-6 flex flex-col gap-2">
-				<Skeleton height="2.5rem" />
-				<Skeleton height="2.5rem" />
-				<Skeleton height="2.5rem" />
-			</div>
-		{:else if error}
-			<div class="mt-6">
-				<ErrorState
-					title={m.settings_users_could_not_load_users_2()}
-					message={error}
-					onretry={load}
-				/>
-			</div>
-		{:else if filtered.length === 0}
-			<div class="mt-6">
-				<EmptyState
-					title={search ? m.settings_users_no_matching_users() : m.settings_users_no_users_yet()}
-					description={search
-						? m.settings_users_try_another_name_e_mail_or_status()
-						: m.settings_users_invite_the_first_teammate_to_get_started()}
-				/>
-			</div>
-		{:else}
-			<div class="mt-4 overflow-x-auto rounded-lg border border-border bg-bg-panel">
-				<table class="w-full text-left text-[13px]">
-					<thead>
-						<tr class="border-b border-border text-[11px] uppercase text-text-muted">
-							<th class="px-3 py-2 font-semibold">{m.settings_users_user()}</th>
-							<th class="px-3 py-2 font-semibold">{m.settings_users_role()}</th>
-							<th class="px-3 py-2 font-semibold">{m.settings_users_status()}</th>
-							<th class="px-3 py-2 font-semibold">{m.settings_users_provider()}</th>
-							<th class="px-3 py-2 text-right font-semibold">{m.settings_users_actions()}</th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each visible as user (user.id)}
-							<tr class="border-b border-border last:border-0">
-								<td class="px-3 py-2">
-									<div class="font-medium">{user.name}</div>
-									<div class="text-[11px] text-text-muted">{user.email}</div>
-								</td>
-								<td class="px-3 py-2">
-									<Badge tone={user.role === 'admin' ? 'info' : 'neutral'}>{user.role}</Badge>
-								</td>
-								<td class="px-3 py-2">
-									<Badge tone={user.status === 'suspended' ? 'warning' : 'success'}>
-										{user.status}
-									</Badge>
-								</td>
-								<td class="px-3 py-2 text-text-muted">{user.auth_provider}</td>
-								<td class="px-3 py-2">
-									<div class="flex justify-end gap-2">
-										<Button
-											size="sm"
-											onclick={() => askRole(user, user.role === 'admin' ? 'member' : 'admin')}
-										>
-											{user.role === 'admin'
-												? m.settings_teams_make_member()
-												: m.settings_users_make_admin()}
-										</Button>
-										{#if user.status === 'suspended'}
-											<Button size="sm" onclick={() => reinstate(user)}>
-												{m.settings_users_reinstate()}
-											</Button>
-										{:else}
-											<Button size="sm" variant="danger" onclick={() => askSuspend(user)}>
-												{m.settings_users_suspend()}
-											</Button>
-										{/if}
-									</div>
-								</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
-
-			<div class="mt-3 flex items-center justify-between text-[12px] text-text-muted">
-				<span>
-					{plural(filtered.length, m.settings_users_count_one, m.settings_users_count_other)}
-				</span>
-				<div class="flex items-center gap-2">
-					<Button size="sm" disabled={page <= 1} onclick={() => (page -= 1)}>
-						{m.settings_users_previous()}
-					</Button>
-					<span>{m.settings_users_page_of({ page, totalPages })}</span>
-					<Button size="sm" disabled={page >= totalPages} onclick={() => (page += 1)}>
-						{m.settings_users_next()}
-					</Button>
-				</div>
-			</div>
-		{/if}
+		<div class="mt-4">
+			<DataTable
+				{columns}
+				{rows}
+				rowKey={(row) => String(row.id)}
+				caption={m.settings_users_users()}
+				{sortValue}
+				pageSize={perPage}
+				resetKey={search.trim()}
+				count={plural(filtered.length, m.settings_users_count_one, m.settings_users_count_other)}
+				{loading}
+				{error}
+				errorTitle={m.settings_users_could_not_load_users_2()}
+				onretry={load}
+				filtering={!!search.trim()}
+				onclear={() => (search = '')}
+				filteredTitle={m.settings_users_no_matching_users()}
+				emptyTitle={m.settings_users_no_users_yet()}
+				emptyDescription={m.settings_users_invite_the_first_teammate_to_get_started()}
+			>
+				{#snippet cell(row, column)}
+					{@const user = row as unknown as User}
+					{#if column.key === 'name'}
+						<div class="font-medium">{user.name}</div>
+						<div class="text-[11px] text-text-muted">{user.email}</div>
+					{:else if column.key === 'role'}
+						<Badge tone={user.role === 'admin' ? 'info' : 'neutral'}>
+							{userRoleLabel(user.role)}
+						</Badge>
+					{:else if column.key === 'status'}
+						<Badge tone={user.status === 'suspended' ? 'warning' : 'success'}>
+							{userStatusLabel(user.status)}
+						</Badge>
+					{:else if column.key === 'provider'}
+						<span class="text-text-muted">{authProviderLabel(user.auth_provider)}</span>
+					{:else}
+						<div class="flex justify-end gap-2">
+							<Button
+								size="sm"
+								onclick={() => askRole(user, user.role === 'admin' ? 'member' : 'admin')}
+							>
+								{user.role === 'admin'
+									? m.settings_teams_make_member()
+									: m.settings_users_make_admin()}
+							</Button>
+							{#if user.status === 'suspended'}
+								<Button size="sm" onclick={() => reinstate(user)}>
+									{m.settings_users_reinstate()}
+								</Button>
+							{:else}
+								<Button size="sm" variant="danger" onclick={() => askSuspend(user)}>
+									{m.settings_users_suspend()}
+								</Button>
+							{/if}
+						</div>
+					{/if}
+				{/snippet}
+			</DataTable>
+		</div>
 	</div>
 </div>
 

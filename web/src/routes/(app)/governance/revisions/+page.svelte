@@ -1,13 +1,20 @@
 <script lang="ts">
+	import EyeIcon from '@lucide/svelte/icons/eye';
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { canGlobal } from '#lib/authz/can.js';
+	import { resolveNames, noNames, type Names } from '#lib/audit/names.js';
+	import ChangesReview from '#lib/governance/ChangesReview.svelte';
 	import EngineStates from '#lib/governance/EngineStates.svelte';
+	import RevisionDetail from '#lib/governance/RevisionDetail.svelte';
+	import { emptyDirectory, loadDirectory, type Directory } from '#lib/governance/directory.js';
 	import {
 		DataPolicyError,
 		getStatus,
 		listRevisions,
+		previewRollback,
 		rollbackRevision,
+		type DataPolicyChanges,
 		type DataPolicyProblem,
 		type DataPolicyRevision,
 		type DataPolicyStatus
@@ -17,6 +24,7 @@
 	import { authStore } from '#lib/stores/auth.svelte.js';
 	import Badge from '#lib/ui/Badge.svelte';
 	import Button from '#lib/ui/Button.svelte';
+	import Drawer from '#lib/ui/Drawer.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import ErrorState from '#lib/ui/ErrorState.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
@@ -31,6 +39,15 @@
 	let target = $state.raw<DataPolicyRevision | null>(null);
 	let rollbackOpen = $state(false);
 	let problems = $state.raw<DataPolicyProblem[]>([]);
+	// The people and teams policies name, and who made each revision.
+	let directory = $state.raw<Directory>(emptyDirectory);
+	let names = $state.raw<Names>(noNames());
+	let viewing = $state.raw<DataPolicyRevision | null>(null);
+	let viewOpen = $state(false);
+	// The changes a rollback would make, which the rollback names (#1263).
+	let rollbackChanges = $state.raw<DataPolicyChanges | null>(null);
+	let rollbackKey = $state(0);
+	let rollbackNote = $state('');
 
 	// Revisions and engine state are a global admin's (FD9).
 	const known = $derived(authStore.user !== null);
@@ -41,6 +58,13 @@
 		error = '';
 		try {
 			[status, revisions] = await Promise.all([getStatus(), listRevisions()]);
+			// Names are a courtesy: without them the ids are shown.
+			const [dir, resolved] = await Promise.all([
+				loadDirectory().catch(() => emptyDirectory),
+				resolveNames({ users: revisions.map((r) => r.created_by) }).catch(() => noNames())
+			]);
+			directory = dir;
+			names = resolved;
 		} catch (e) {
 			error = apiErrorMessage(e instanceof DataPolicyError ? e.body : e);
 		} finally {
@@ -51,17 +75,41 @@
 	function askRollback(revision: DataPolicyRevision) {
 		target = revision;
 		problems = [];
+		rollbackNote = '';
+		rollbackChanges = null;
 		rollbackOpen = true;
 	}
 
+	function view(revision: DataPolicyRevision) {
+		viewing = revision;
+		viewOpen = true;
+	}
+
+	// Who made a revision: a name, that it is unavailable, or Baleia itself
+	// (re-issues and subject updates have no author).
+	function authorOf(revision: DataPolicyRevision): string {
+		if (!revision.created_by) return m.governance_revision_author_system();
+		return (
+			names.users[revision.created_by] ??
+			directory.users.find((user) => user.id === revision.created_by)?.name ??
+			m.governance_revision_author_unavailable()
+		);
+	}
+
 	async function confirmRollback() {
-		if (!target) return;
+		const review = rollbackChanges?.review;
+		if (!target || review === undefined) return;
 		try {
-			const revision = await rollbackRevision(target.id);
+			const revision = await rollbackRevision(target.id, review);
 			toasts.success(m.governance_rolled_back({ number: String(revision.number) }));
 		} catch (e) {
 			if (e instanceof DataPolicyError) {
 				problems = e.problems;
+				// What is published is not what was read: read it again first.
+				if (e.code === 'concurrent_change') {
+					rollbackNote = m.governance_changes_stale();
+					rollbackKey++;
+				}
 				throw e.body;
 			}
 			throw e;
@@ -148,6 +196,7 @@
 						<tr>
 							<th class="px-3 py-2">{m.governance_revision()}</th>
 							<th class="px-3 py-2">{m.common_reason()}</th>
+							<th class="px-3 py-2">{m.governance_revision_author()}</th>
 							<th class="px-3 py-2">{m.governance_created()}</th>
 							<th class="px-3 py-2">{m.governance_lease()}</th>
 							<th class="px-3 py-2">{m.governance_digest()}</th>
@@ -164,22 +213,33 @@
 									{/if}
 								</td>
 								<td class="px-3 py-2">{revisionReasonLabel(revision.reason)}</td>
+								<td class="px-3 py-2">{authorOf(revision)}</td>
 								<td class="px-3 py-2"><RelativeTime at={revision.created_at} /></td>
 								<td class="px-3 py-2"><RelativeTime at={revision.not_after} /></td>
 								<td class="px-3 py-2">
 									<code class="font-mono text-[11px]">{revision.digest.slice(0, 12)}</code>
 								</td>
-								<td class="px-3 py-2 text-right">
-									{#if !revision.published}
+								<td class="px-3 py-2">
+									<div class="flex justify-end gap-2">
 										<Button
 											size="sm"
-											ariaLabel={m.governance_rollback_to({ number: String(revision.number) })}
-											onclick={() => askRollback(revision)}
+											ariaLabel={m.governance_revision_view({ number: String(revision.number) })}
+											onclick={() => view(revision)}
 										>
-											<RotateCcwIcon class="h-3.5 w-3.5" aria-hidden="true" />
-											{m.governance_rollback()}
+											<EyeIcon class="h-3.5 w-3.5" aria-hidden="true" />
+											{m.governance_revision_view_button()}
 										</Button>
-									{/if}
+										{#if !revision.published}
+											<Button
+												size="sm"
+												ariaLabel={m.governance_rollback_to({ number: String(revision.number) })}
+												onclick={() => askRollback(revision)}
+											>
+												<RotateCcwIcon class="h-3.5 w-3.5" aria-hidden="true" />
+												{m.governance_rollback()}
+											</Button>
+										{/if}
+									</div>
 								</td>
 							</tr>
 						{/each}
@@ -194,8 +254,12 @@
 	<ConfirmDialog
 		bind:open={rollbackOpen}
 		title={m.governance_rollback_to({ number: String(target.number) })}
+		titleNamesResource
 		resourceName={`#${target.number}`}
 		confirmLabel={m.governance_rollback()}
+		size="lg"
+		blocked={rollbackChanges === null}
+		details={rollbackDetails}
 		consequences={[
 			m.governance_rollback_consequence_every_catalog(),
 			m.governance_rollback_consequence_subjects(),
@@ -203,4 +267,35 @@
 		]}
 		onconfirm={confirmRollback}
 	/>
+{/if}
+
+{#snippet rollbackDetails()}
+	{#if rollbackOpen && target}
+		{@const revisionId = target.id}
+		<section aria-labelledby="governance-rollback-changes" class="flex flex-col gap-2">
+			<h3 id="governance-rollback-changes" class="text-[13px] font-semibold">
+				{m.governance_rollback_review_title()}
+			</h3>
+			{#key `${revisionId}-${rollbackKey}`}
+				<ChangesReview
+					load={() => previewRollback(revisionId)}
+					{directory}
+					note={rollbackNote}
+					bind:changes={rollbackChanges}
+				/>
+			{/key}
+		</section>
+	{/if}
+{/snippet}
+
+{#if viewing}
+	<Drawer
+		bind:open={viewOpen}
+		size="lg"
+		title={m.governance_revision_content_title({ number: String(viewing.number) })}
+	>
+		{#key viewing.id}
+			<RevisionDetail revision={viewing} {revisions} {directory} author={authorOf(viewing)} />
+		{/key}
+	</Drawer>
 {/if}

@@ -5,6 +5,12 @@ import "gorm.io/gorm"
 // GuardPartialKeys exposes migration 17 to the external tests.
 var GuardPartialKeys = guardPartialKeys
 
+// AddStatementUpdateCount exposes migration 26 to the external tests.
+var AddStatementUpdateCount = addStatementUpdateCount
+
+// AddStatementErrorPosition exposes migration 27 to the external tests.
+var AddStatementErrorPosition = addStatementErrorPosition
+
 // IndexSpansGuard reports whether the named index of a guarded table exists and
 // includes that table's guard column.
 func IndexSpansGuard(db *gorm.DB, table, index string) (exists, spans bool, err error) {
@@ -36,3 +42,15 @@ var UnboundFreeText = unboundFreeText
 
 // RenameTrinoAccessMode exposes migration 19 to the external tests.
 var RenameTrinoAccessMode = renameTrinoAccessMode
+
+// AddGlossaryUpdatedAt runs migration 28 for the upgrade test.
+var AddGlossaryUpdatedAt = addGlossaryUpdatedAt
+
+// MarkAPIKeysBeforeUsageTracking runs migration 29 for the upgrade test.
+var MarkAPIKeysBeforeUsageTracking = markAPIKeysBeforeUsageTracking
+
+// UsageTrackingBegan is the cutoff migration 29 uses.
+var UsageTrackingBegan = usageTrackingBegan
+
+// AddSavedQueryParameters runs migration 31 for the upgrade test.
+var AddSavedQueryParameters = addSavedQueryParameters

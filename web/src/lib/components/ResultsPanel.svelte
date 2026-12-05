@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { m } from '#lib/paraglide/messages.js';
-	import { onDestroy } from 'svelte';
+	import { onDestroy, type Component } from 'svelte';
 	import { apiErrorMessage, apiFetch, client } from '#lib/api/client.js';
 	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 	import type { components } from '#lib/api/schema.js';
@@ -14,6 +14,7 @@
 	import ResultGrid from './ResultGrid.svelte';
 
 	type QueryStatement = components['schemas']['QueryStatement'];
+	type ChartProps = { store: ResultsStore; truncated?: boolean; onback?: () => void };
 
 	let {
 		executionId,
@@ -42,6 +43,33 @@
 	let lastResultRetry = -1;
 	let exportFormat = $state<'csv' | 'tsv' | 'jsonl' | 'arrow'>('csv');
 	let exporting = $state(false);
+	// What an export covers once the rows are sorted, filtered or searched: the
+	// view on screen or the result as stored (#1203).
+	let exportScope = $state<'view' | 'original'>('view');
+	const exportsView = $derived(store.viewActive && exportScope === 'view');
+
+	// Table or Chart (#1211). The chart draws the rows the store already holds, so
+	// switching never runs the query again, and its code is fetched the first time
+	// the Chart view opens rather than with the page.
+	let resultView = $state<'table' | 'chart'>('table');
+	let ChartView = $state<Component<ChartProps> | null>(null);
+	let chartLoadError = $state(false);
+	let chartLoading = $state(false);
+
+	async function showChart() {
+		resultView = 'chart';
+		if (ChartView || chartLoading) return;
+		chartLoading = true;
+		chartLoadError = false;
+		try {
+			ChartView = (await import('#lib/results/chart/ResultChart.svelte'))
+				.default as Component<ChartProps>;
+		} catch {
+			chartLoadError = true;
+		} finally {
+			chartLoading = false;
+		}
+	}
 
 	$effect(() => {
 		const id = executionId;
@@ -121,6 +149,7 @@
 		if (url === lastResultKey && retry === lastResultRetry) return;
 		lastResultKey = url;
 		lastResultRetry = retry;
+		resultView = 'table';
 		void store.load(url, activeSet?.rows ?? 0);
 	});
 
@@ -137,7 +166,8 @@
 		if (activePosition == null || !workspaceId) return;
 		exporting = true;
 		try {
-			const url = `/workspaces/${workspaceId}/executions/${executionId}/statements/${activePosition}/results?result_index=${activeResultIndex}&format=${exportFormat}`;
+			const view = exportsView ? `&view=${encodeURIComponent(store.viewParam)}` : '';
+			const url = `/workspaces/${workspaceId}/executions/${executionId}/statements/${activePosition}/results?result_index=${activeResultIndex}&format=${exportFormat}${view}`;
 			const response = await apiFetch(url);
 			if (!response.ok) throw new Error(`HTTP ${response.status}`);
 			const blob = await response.blob();
@@ -245,6 +275,11 @@
 				title={m.components_resultspanel_no_rows()}
 				description={m.components_resultspanel_this_statement_returned_no_result_set()}
 			/>
+		{:else if store.gone}
+			<EmptyState
+				title={m.components_resultspanel_results_no_longer_stored()}
+				description={m.components_resultspanel_run_the_query_again_to_get_them()}
+			/>
 		{:else if store.error}
 			<ErrorState
 				title={m.components_resultspanel_could_not_load_the_result()}
@@ -282,29 +317,90 @@
 				/>
 			</div>
 		{:else}
-			<ResultGrid {store}>
-				{#snippet actions()}
-					<span class="mx-1 h-4 w-px bg-border" aria-hidden="true"></span>
-					<select
-						bind:value={exportFormat}
-						aria-label={m.components_resultspanel_export_format()}
-						class="rounded border border-border bg-bg-panel px-1.5 py-0.5 text-[11px]"
-					>
-						<option value="csv">CSV</option>
-						<option value="tsv">TSV</option>
-						<option value="jsonl">{m.components_resultspanel_json_lines()}</option>
-						<option value="arrow">{m.components_resultspanel_arrow()}</option>
-					</select>
-					<button
-						type="button"
-						class="rounded border border-border px-2 py-0.5 font-medium text-text-muted hover:border-border-hover hover:text-text-main disabled:opacity-50"
-						disabled={activePosition == null || exporting}
-						onclick={download}
-					>
-						{exporting ? m.components_resultspanel_exporting() : m.components_resultspanel_export()}
-					</button>
-				{/snippet}
-			</ResultGrid>
+			<div
+				class="flex shrink-0 items-center gap-1 border-b border-border bg-bg-toolbar px-3 py-1"
+				role="group"
+				aria-label={m.chart_view_label()}
+			>
+				<button
+					type="button"
+					aria-pressed={resultView === 'table'}
+					class="rounded px-2 py-0.5 text-[11px] font-semibold {resultView === 'table'
+						? 'bg-bg-panel text-primary'
+						: 'text-text-muted hover:text-text-main'}"
+					onclick={() => (resultView = 'table')}
+				>
+					{m.chart_view_table()}
+				</button>
+				<button
+					type="button"
+					aria-pressed={resultView === 'chart'}
+					class="rounded px-2 py-0.5 text-[11px] font-semibold {resultView === 'chart'
+						? 'bg-bg-panel text-primary'
+						: 'text-text-muted hover:text-text-main'}"
+					onclick={showChart}
+				>
+					{m.chart_view_chart()}
+				</button>
+			</div>
+			{#if resultView === 'chart'}
+				{#if ChartView}
+					<ChartView
+						{store}
+						truncated={Boolean(activeSet?.truncated)}
+						onback={() => (resultView = 'table')}
+					/>
+				{:else if chartLoadError}
+					<ErrorState
+						title={m.chart_load_failed()}
+						message={m.chart_load_failed_hint()}
+						onretry={showChart}
+					/>
+				{:else}
+					<div class="space-y-2 p-4" aria-label={m.chart_loading()}>
+						<Skeleton class="h-4 w-1/3" />
+						<Skeleton class="h-4 w-2/3" />
+					</div>
+				{/if}
+			{:else}
+				<ResultGrid {store} truncated={Boolean(activeSet?.truncated)}>
+					{#snippet actions()}
+						<span class="mx-1 h-4 w-px bg-border" aria-hidden="true"></span>
+						{#if store.viewActive}
+							<select
+								bind:value={exportScope}
+								aria-label={m.results_view_export_scope()}
+								class="rounded border border-border bg-bg-panel px-1.5 py-0.5 text-[11px]"
+							>
+								<option value="view">{m.results_view_export_current()}</option>
+								<option value="original">{m.results_view_export_original()}</option>
+							</select>
+						{:else}
+							<span class="text-[11px] text-text-muted">{m.results_view_export_original()}</span>
+						{/if}
+						<select
+							bind:value={exportFormat}
+							aria-label={m.components_resultspanel_export_format()}
+							class="rounded border border-border bg-bg-panel px-1.5 py-0.5 text-[11px]"
+						>
+							<option value="csv">CSV</option>
+							<option value="tsv">TSV</option>
+							<option value="jsonl">{m.components_resultspanel_json_lines()}</option>
+							<option value="arrow">{m.components_resultspanel_arrow()}</option>
+						</select>
+						<button
+							type="button"
+							class="rounded border border-border px-2 py-0.5 font-medium text-text-muted hover:border-border-hover hover:text-text-main disabled:opacity-50"
+							disabled={activePosition == null || exporting}
+							onclick={download}
+						>
+							{exporting
+								? m.components_resultspanel_exporting()
+								: m.components_resultspanel_export()}
+						</button>
+					{/snippet}
+				</ResultGrid>
+			{/if}
 		{/if}
 	{/if}
 </div>

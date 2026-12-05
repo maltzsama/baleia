@@ -75,3 +75,42 @@ describe('Modal sizes', () => {
 		expect(screen.getByRole('dialog').className).toContain(width);
 	});
 });
+
+// #1236: a drawer with changes asks before Esc, the backdrop or the close button
+// close it.
+describe('Drawer with unsaved changes', () => {
+	function openDirty(dirty: boolean) {
+		const onclose = vi.fn();
+		render(Drawer, { props: { open: true, title: 'Policy', dirty, onclose, children: body } });
+		return { onclose, dialog: screen.getByRole('dialog', { name: 'Policy' }) };
+	}
+
+	it('asks on Escape, on the backdrop and on the close button', async () => {
+		const { onclose, dialog } = openDirty(true);
+
+		const escape = new Event('cancel', { cancelable: true });
+		dialog.dispatchEvent(escape);
+		expect(escape.defaultPrevented).toBe(true);
+		expect(await screen.findByRole('alertdialog')).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+
+		await fireEvent.click(dialog);
+		expect(await screen.findByRole('alertdialog')).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+		expect(await screen.findByRole('alertdialog')).toBeTruthy();
+		expect(onclose).not.toHaveBeenCalled();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+		expect(onclose).toHaveBeenCalledOnce();
+	});
+
+	it('closes at once when nothing changed', async () => {
+		const { onclose, dialog } = openDirty(false);
+
+		await fireEvent.click(dialog);
+		expect(screen.queryByRole('alertdialog')).toBeNull();
+		expect(onclose).toHaveBeenCalledOnce();
+	});
+});

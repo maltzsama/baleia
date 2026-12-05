@@ -3,6 +3,7 @@
 	import CirclePlusIcon from '@lucide/svelte/icons/circle-plus';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import SearchIcon from '@lucide/svelte/icons/search';
+	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import SunIcon from '@lucide/svelte/icons/sun';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import { goto } from '$app/navigation';
@@ -36,12 +37,15 @@
 	let {
 		onToggleDark,
 		dark,
-		onsearch
+		onsearch,
+		onassistant
 	}: {
 		onToggleDark: () => void;
 		dark: boolean;
 		/** Opens the global search surface (#1061). */
 		onsearch: () => void;
+		/** Opens the assistant (#1271); absent while the assistant is off. */
+		onassistant?: () => void;
 	} = $props();
 
 	let wsOpen = $state(false);
@@ -343,6 +347,19 @@
 		<SearchIcon class="h-3.5 w-3.5" />
 		<span class="hidden sm:inline">{m.search_global_title()}</span>
 	</button>
+
+	{#if onassistant}
+		<button
+			type="button"
+			onclick={onassistant}
+			class="flex shrink-0 items-center gap-2 rounded-md border border-border bg-bg-toolbar px-2.5 py-1 text-[11px] text-text-muted transition-colors hover:border-border-hover hover:text-text-main"
+			aria-label={m.assistant_header_open()}
+			title={m.assistant_header_open()}
+		>
+			<SparklesIcon class="h-3.5 w-3.5" />
+			<span class="hidden sm:inline">{m.assistant_header_open()}</span>
+		</button>
+	{/if}
 
 	<AttentionBell />
 

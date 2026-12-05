@@ -4,10 +4,12 @@
 	import type { components } from '#lib/api/schema.js';
 	import { formatBytes } from '#lib/util/size.js';
 	import { formatDuration } from '#lib/util/time.js';
+	import { plural } from '#lib/i18n/plural.js';
 	import Badge from '#lib/ui/Badge.svelte';
 	import ErrorState from '#lib/ui/ErrorState.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
 	import StatusBadge from '#lib/ui/patterns/StatusBadge.svelte';
+	import StatementPlan from './StatementPlan.svelte';
 	import { hasQueryProfile } from '#lib/ui/patterns/kindIcon.js';
 
 	type Details = components['schemas']['ExecutionDetails'];
@@ -149,6 +151,15 @@
 							{#if statement.rows_returned != null}
 								<span class="font-mono">{statement.rows_returned.toLocaleString()}</span>
 							{/if}
+							{#if statement.update_count != null}
+								<span class="font-mono">
+									{plural(
+										statement.update_count,
+										m.run_runpanel_rows_affected_one,
+										m.run_runpanel_rows_affected_other
+									)}
+								</span>
+							{/if}
 							{#if statement.result_bytes != null}
 								<span class="font-mono">{bytes(statement.result_bytes)}</span>
 							{/if}
@@ -207,6 +218,9 @@
 							<p class="mt-1 text-[11px] text-text-muted">
 								{m.execution_details_no_profile()}
 							</p>
+						{/if}
+						{#if !direct && statement.engine_query_id}
+							<StatementPlan {workspaceId} {executionId} position={statement.position} />
 						{/if}
 					</article>
 				{/each}

@@ -66,9 +66,13 @@ type APIKey struct {
 	Prefix      Text        `gorm:"column:prefix;not null;size:64;default:''"`
 	Scopes      StringArray `gorm:"column:scopes;not null;default:'{*}'"`
 	LastUsedAt  *time.Time  `gorm:"column:last_used_at"`
-	User        *User       `gorm:"foreignKey:UserID;references:ID;constraint:OnDelete:CASCADE"`
-	Workspace   *Workspace  `gorm:"foreignKey:WorkspaceID;references:ID;constraint:OnDelete:CASCADE"`
-	Engine      *Engine     `gorm:"foreignKey:EngineID;references:ID;constraint:OnDelete:CASCADE"`
+	// UsageUnknown marks a key from before uses were recorded that has not been
+	// seen since: its empty last_used_at says nothing (#1275). New keys are
+	// false, so for them empty means never used.
+	UsageUnknown bool       `gorm:"column:usage_unknown;not null;default:false"`
+	User         *User      `gorm:"foreignKey:UserID;references:ID;constraint:OnDelete:CASCADE"`
+	Workspace    *Workspace `gorm:"foreignKey:WorkspaceID;references:ID;constraint:OnDelete:CASCADE"`
+	Engine       *Engine    `gorm:"foreignKey:EngineID;references:ID;constraint:OnDelete:CASCADE"`
 }
 
 func (APIKey) TableName() string { return "api_keys" }

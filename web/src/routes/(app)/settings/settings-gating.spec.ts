@@ -116,11 +116,8 @@ describe('settings gating', () => {
 
 		const page = createRawSnippet(() => ({ render: () => '<p>agents page</p>' }));
 
-		it.each([
-			['/settings/agents', 'agents'],
-			['/settings/assistant', 'assistant']
-		])('does not mount %s with its flag off', async (path) => {
-			nav.path = path;
+		it('does not mount /settings/agents with its flag off', async () => {
+			nav.path = '/settings/agents';
 			await signIn(
 				makeMe({
 					features: { agents: false, assistant: false, bi_gateway: false, retrievers: true }
@@ -130,6 +127,41 @@ describe('settings gating', () => {
 
 			expect(screen.getByText('This feature is turned off')).toBeTruthy();
 			expect(screen.queryByText('agents page')).toBeNull();
+		});
+
+		// #1237: the assistant settings follow the manage_assistant permission, so
+		// an administrator can open them to turn the assistant on.
+		describe('assistant settings', () => {
+			const assistant = settingsSections.find((section) => section.href === '/settings/assistant');
+			const off = { agents: false, assistant: false, bi_gateway: false, retrievers: true };
+
+			it('is open to manage_assistant while the assistant is off', async () => {
+				nav.path = '/settings/assistant';
+				const me = makeMe({ features: off, global_actions: ['manage_assistant'] });
+				expect(canAccessSection(assistant, me)).toBe(true);
+				expect(filterSections(settingsSections, me).map((section) => section.href)).toContain(
+					'/settings/assistant'
+				);
+
+				await signIn(me);
+				render(SettingsLayout, { props: { children: page } });
+
+				expect(screen.getByText('agents page')).toBeTruthy();
+			});
+
+			it('stays closed without manage_assistant, however the flag reads', async () => {
+				nav.path = '/settings/assistant';
+				const me = makeMe({
+					features: { ...off, assistant: true },
+					global_actions: ['view_system']
+				});
+				expect(canAccessSection(assistant, me)).toBe(false);
+
+				await signIn(me);
+				render(SettingsLayout, { props: { children: page } });
+
+				expect(screen.queryByText('agents page')).toBeNull();
+			});
 		});
 
 		it('mounts the section with its flag on', async () => {

@@ -59,6 +59,8 @@ tags:
     description: "Folders, saved queries, and executions"
   - name: Executions
     description: "Execution lifecycle — submit, status, cancel, streaming"
+  - name: Favorites
+    description: "Items a person marks to find again"
   - name: Retrievers
     description: "Scheduled Iceberg materialized views"
   - name: Migrant
@@ -193,7 +195,7 @@ components:
     # web/messages/{en,pt-BR}.json (enforced by TestErrorCodesClosed).
     ErrorCode:
       type: string
-      x-enum-varnames: [ErrorCodeAccountSuspended, ErrorCodeAgentTokenNotAllowed, ErrorCodeAssistantDisabled, ErrorCodeBadRequest, ErrorCodeBindingBusy, ErrorCodeBindingDisabled, ErrorCodeBindingExists, ErrorCodeBindingIsPrimary, ErrorCodeBindingNotManaged, ErrorCodeBindingUnsupported, ErrorCodeCancelFailed, ErrorCodeCancelled, ErrorCodeCatalogNotManaged, ErrorCodeCatalogReadOnly, ErrorCodeConcurrentChange, ErrorCodeConflict, ErrorCodeConnectionError, ErrorCodeConnectionInUse, ErrorCodeCredentialsUnreadable, ErrorCodeCustomSqlForbidden, ErrorCodeCustomSqlRequiresReadOnly, ErrorCodeDataPoliciesDisabled, ErrorCodeDataPoliciesUnenforced, ErrorCodeDataPoliciesUnsupported, ErrorCodeDataPolicyInvalid, ErrorCodeDestinationNotEligible, ErrorCodeDropFailed, ErrorCodeEncryptionFailed, ErrorCodeEncryptionUnavailable, ErrorCodeEngineError, ErrorCodeEngineInUse, ErrorCodeEngineRequired, ErrorCodeEngineUnavailable, ErrorCodeEngineUnreachable, ErrorCodeEngineUnsupported, ErrorCodeExecutionsRunning, ErrorCodeFolderCycle, ErrorCodeForbidden, ErrorCodeGrainNotAllowed, ErrorCodeIdpUnavailable, ErrorCodeInternal, ErrorCodeInternalError, ErrorCodeInvalidBundle, ErrorCodeInvalidCredentials, ErrorCodeInvalidDefinition, ErrorCodeInvalidIdentifier, ErrorCodeInvalidSql, ErrorCodeInvalidTimeRange, ErrorCodeMaintenanceExternal, ErrorCodeNameConflict, ErrorCodeNameInUse, ErrorCodeNotDirect, ErrorCodeNotFound, ErrorCodeNotRunning, ErrorCodeNotSupported, ErrorCodePermissionDenied, ErrorCodePropertyNotOverridable, ErrorCodeProviderInUse, ErrorCodeProviderUnsupported, ErrorCodeQueueFull, ErrorCodeQueueTimeout, ErrorCodeRateLimited, ErrorCodeReadOnlyUnsupported, ErrorCodeRefused, ErrorCodeReservedName, ErrorCodeResourceExhausted, ErrorCodeServiceUnavailable, ErrorCodeSlugConflict, ErrorCodeSpaceMissing, ErrorCodeSpaceNotFound, ErrorCodeSyncInProgress, ErrorCodeSyntax, ErrorCodeTargetNotGranted, ErrorCodeTargetRequired, ErrorCodeTargetUnavailable, ErrorCodeTimeout, ErrorCodeTurnRunning, ErrorCodeUnauthorized, ErrorCodeUnsupportedBundleVersion, ErrorCodeUnsupportedSyntax, ErrorCodeUserInUse, ErrorCodeUserOwnsWorkspace, ErrorCodeValidationError, ErrorCodeVersionConflict, ErrorCodeWorkspaceMemberNotInTeam, ErrorCodeWorkspaceNotFound, ErrorCodeWorkspaceOwnerRoleFixed, ErrorCodeWorkspacePersonal]
+      x-enum-varnames: [ErrorCodeAccountSuspended, ErrorCodeAgentTokenNotAllowed, ErrorCodeAssistantDisabled, ErrorCodeBadRequest, ErrorCodeBindingBusy, ErrorCodeBindingDisabled, ErrorCodeBindingExists, ErrorCodeBindingIsPrimary, ErrorCodeBindingNotManaged, ErrorCodeBindingUnsupported, ErrorCodeCancelFailed, ErrorCodeCancelled, ErrorCodeCatalogNotManaged, ErrorCodeCatalogReadOnly, ErrorCodeConcurrentChange, ErrorCodeConflict, ErrorCodeConnectionError, ErrorCodeConnectionInUse, ErrorCodeCredentialsUnreadable, ErrorCodeCustomSqlForbidden, ErrorCodeCustomSqlRequiresReadOnly, ErrorCodeDataPoliciesDisabled, ErrorCodeDataPoliciesUnenforced, ErrorCodeDataPoliciesUnsupported, ErrorCodeDataPolicyInvalid, ErrorCodeDestinationNotEligible, ErrorCodeDestinationTableExists, ErrorCodeDropFailed, ErrorCodeEncryptionFailed, ErrorCodeEncryptionUnavailable, ErrorCodeEngineError, ErrorCodeEngineInUse, ErrorCodeEngineRequired, ErrorCodeEngineUnavailable, ErrorCodeEngineUnreachable, ErrorCodeEngineUnsupported, ErrorCodeExecutionsRunning, ErrorCodeFolderCycle, ErrorCodeForbidden, ErrorCodeGrainNotAllowed, ErrorCodeIdpUnavailable, ErrorCodeInternal, ErrorCodeInternalError, ErrorCodeInvalidBundle, ErrorCodeInvalidCredentials, ErrorCodeInvalidDefinition, ErrorCodeInvalidIdentifier, ErrorCodeInvalidSql, ErrorCodeInvalidTimeRange, ErrorCodeMaintenanceExternal, ErrorCodeNameConflict, ErrorCodeNameInUse, ErrorCodeNotDirect, ErrorCodeNotFound, ErrorCodeNotRunning, ErrorCodeNotSupported, ErrorCodePermissionDenied, ErrorCodePropertyNotOverridable, ErrorCodeProviderInUse, ErrorCodeProviderUnsupported, ErrorCodeQueueFull, ErrorCodeQueueTimeout, ErrorCodeRateLimited, ErrorCodeReadOnlyUnsupported, ErrorCodeRefused, ErrorCodeReservedName, ErrorCodeResourceExhausted, ErrorCodeServiceUnavailable, ErrorCodeSlugConflict, ErrorCodeSnapshotExpired, ErrorCodeSpaceMissing, ErrorCodeSpaceNotFound, ErrorCodeSyncInProgress, ErrorCodeSyntax, ErrorCodeTargetNotGranted, ErrorCodeTargetRequired, ErrorCodeTargetUnavailable, ErrorCodeTimeout, ErrorCodeTurnRunning, ErrorCodeUnauthorized, ErrorCodeUnsupportedBundleVersion, ErrorCodeUnsupportedSyntax, ErrorCodeUserInUse, ErrorCodeUserOwnsWorkspace, ErrorCodeValidationError, ErrorCodeVersionConflict, ErrorCodeWorkspaceMemberNotInTeam, ErrorCodeWorkspaceNotFound, ErrorCodeWorkspaceOwnerRoleFixed, ErrorCodeWorkspacePersonal]
       enum:
         - account_suspended
         - agent_token_not_allowed
@@ -221,6 +223,7 @@ components:
         - data_policies_unsupported
         - data_policy_invalid
         - destination_not_eligible
+        - destination_table_exists
         - drop_failed
         - encryption_failed
         - encryption_unavailable
@@ -263,6 +266,7 @@ components:
         - resource_exhausted
         - service_unavailable
         - slug_conflict
+        - snapshot_expired
         - space_missing
         - space_not_found
         - sync_in_progress
@@ -293,8 +297,8 @@ components:
 
     FieldCode:
       type: string
-      x-enum-varnames: [FieldCodeRequired, FieldCodeTooLong, FieldCodeInvalidFormat, FieldCodeOutOfRange, FieldCodeNotUnique, FieldCodeNotAllowed]
-      enum: [required, too_long, invalid_format, out_of_range, not_unique, not_allowed]
+      x-enum-varnames: [FieldCodeRequired, FieldCodeTooLong, FieldCodeInvalidFormat, FieldCodeOutOfRange, FieldCodeNotUnique, FieldCodeNotAllowed, FieldCodeSingleStatement, FieldCodeSelectOnly]
+      enum: [required, too_long, invalid_format, out_of_range, not_unique, not_allowed, single_statement, select_only]
 
     FieldError:
       type: object
@@ -823,6 +827,16 @@ components:
         test_username:
           type: string
           description: "Directory username to look up. The probe never binds as this user."
+        provider_id:
+          type: string
+          format: uuid
+          description: >
+            A stored provider the draft edits (#1261). Leave `client_secret`
+            (OIDC) or `bind_password` (LDAP) empty to test with the stored one;
+            it is never returned. When the draft moves the destination (the
+            issuer or directory URL, or the private CA), the stored secret is
+            not sent: the request is refused with a `required` field error
+            until the secret is entered again.
 
     IdentityMappingPreviewRequest:
       type: object
@@ -878,13 +892,32 @@ components:
     # ── API Keys ───────────────────────────────────────────────
     ApiKey:
       type: object
-      required: [id, name, key_prefix, created_at]
+      required: [id, name, key_prefix, created_at, usage_tracked]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         key_prefix: { type: string, example: "bal_abc..." }
         expires_at: { type: string, format: date-time, nullable: true }
         created_at: { type: string, format: date-time }
+        last_used_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: >
+            When a request last authenticated with this credential, to the
+            nearest few minutes: the time is written at most once every 5
+            minutes, so it is approximate and a use inside that window may not
+            show. Failed attempts are not recorded. The write is best effort,
+            so a successful use whose write failed may be missing. Null with
+            `usage_tracked` true means no use was recorded since the credential
+            was created (never used, as far as is known); null with it false
+            means nobody can say.
+        usage_tracked:
+          type: boolean
+          description: >
+            False for a credential created before uses were recorded, that has
+            not been used since: its use before then is unknown, so a null
+            `last_used_at` does not mean "never used".
 
     ApiKeyCreated:
       allOf:
@@ -1249,11 +1282,53 @@ components:
       required: [workspace_id]
       properties:
         workspace_id: { type: string, format: uuid }
+    RenameAssistantConversationRequest:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 120 }
+    AssistantContextRef:
+      type: object
+      required: [kind, id]
+      properties:
+        kind: { type: string, enum: [table, query, model, execution] }
+        id: { type: string, format: uuid }
+    AssistantContextItem:
+      type: object
+      required: [kind, id, label, text, truncated]
+      properties:
+        kind: { type: string, enum: [table, query, model, execution] }
+        id: { type: string, format: uuid }
+        label: { type: string }
+        text: { type: string, description: "What the model receives, as untrusted data" }
+        truncated: { type: boolean }
+    PreviewAssistantContextRequest:
+      type: object
+      required: [workspace_id, items]
+      properties:
+        workspace_id: { type: string, format: uuid }
+        items:
+          type: array
+          maxItems: 5
+          items: { $ref: "#/components/schemas/AssistantContextRef" }
+    AssistantContextPreview:
+      type: object
+      required: [items, data_sharing]
+      properties:
+        data_sharing: { type: string, enum: [metadata_only, metadata_and_samples] }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AssistantContextItem" }
     SendAssistantMessageRequest:
       type: object
       required: [text]
       properties:
         text: { type: string, minLength: 1, maxLength: 20000 }
+        context:
+          type: array
+          maxItems: 5
+          description: "Items the person chose to share; the server resolves them again for the caller"
+          items: { $ref: "#/components/schemas/AssistantContextRef" }
     SendAssistantMessageResponse:
       type: object
       required: [seq]
@@ -1311,13 +1386,16 @@ components:
       type: string
       enum: [create_connection, create_workspace, create_shared_workspace, manage_users,
              manage_identity, view_all_audit, view_system, manage_assistant, manage_workload,
-             manage_data_policies]
+             manage_data_policies, view_all_queries]
     Features:
       type: object
       required: [agents, assistant, bi_gateway, retrievers]
       properties:
         agents: { type: boolean }
-        assistant: { type: boolean }
+        assistant:
+          type: boolean
+          deprecated: true
+          description: "Deprecated and always false. Whether the assistant is on is GET /assistant/status; permission to configure it is the manage_assistant global action (#1237)."
         bi_gateway:
           type: boolean
           description: "The BI gateway listener and public URL are configured, so the BI data-source files can be generated (ADR 0017)"
@@ -1619,8 +1697,11 @@ components:
     UpdateWorkspaceRequest:
       type: object
       properties:
-        name: { type: string }
-        description: { type: string }
+        name: { type: string, description: "Omitted, unchanged." }
+        description:
+          type: string
+          description: >
+            Omitted, unchanged. An empty string clears the description.
         default_target:
           type: object
           description: >
@@ -2139,7 +2220,10 @@ components:
         config:
           type: object
           additionalProperties: { type: string }
-        credentials: { type: object }
+        credentials:
+          type: object
+          additionalProperties: true
+          description: "Secret values by field name; an empty value keeps the stored one"
         credentials_read_only:
           { type: boolean, description: "The administrator asserts these credentials cannot modify data (#11/#13/#59)" }
 
@@ -2321,6 +2405,32 @@ components:
         supported: { type: boolean }
         sql: { type: string, nullable: true }
 
+    GenerateViewRequest:
+      type: object
+      required: [sql, name]
+      properties:
+        sql: { type: string, maxLength: 1048576, description: "The query the view is defined by" }
+        catalog: { type: string, description: "The engine's catalog name; ignored where one connection sees one catalog" }
+        schema:
+          type: array
+          items: { type: string }
+          description: "The schema path, outermost first"
+        name: { type: string, description: "The view's name, unquoted" }
+        replace: { type: boolean, description: "Replace an existing view of that name (CREATE OR REPLACE)" }
+
+    GenerateViewResult:
+      type: object
+      required: [supported]
+      properties:
+        supported: { type: boolean }
+        reason:
+          type: string
+          enum: [views_unsupported, replace_unsupported]
+          nullable: true
+          description: "Why the engine cannot, when supported is false"
+        sql: { type: string, nullable: true }
+        object: { type: string, nullable: true, description: "The quoted, qualified name the statement creates" }
+
     StatementSpan:
       type: object
       required: [start, end]
@@ -2408,6 +2518,31 @@ components:
       properties:
         name: { type: string }
         email: { type: string }
+
+    LookupKind:
+      type: string
+      enum: [workspace, team, user, agent, engine, saved_query]
+
+    LookupItem:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        detail:
+          type: string
+          description: "Tells similar names apart; empty for a kind that has none"
+
+    LookupPage:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/LookupItem" }
+        next_cursor:
+          type: string
+          nullable: true
 
     AuditResolvedName:
       type: object
@@ -2583,7 +2718,7 @@ components:
 
     SearchGlossaryEntry:
       type: object
-      required: [id, term, synonyms, created_at]
+      required: [id, term, synonyms, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         term: { type: string, description: "Folded: lower case, without accents" }
@@ -2591,6 +2726,10 @@ components:
           type: array
           items: { type: string }
         created_at: { type: string, format: date-time }
+        updated_at:
+          type: string
+          format: date-time
+          description: "When the entry last changed; an edit sends the value it read as `expected_updated_at`"
 
     SearchGlossaryEntryCreate:
       type: object
@@ -2611,6 +2750,25 @@ components:
           minItems: 1
           maxItems: 20
           items: { type: string, minLength: 1, maxLength: 64 }
+
+    SearchGlossaryEntryUpdate:
+      type: object
+      required: [term, synonyms, expected_updated_at]
+      description: "The whole entry as it should be: the same words and limits as a new one"
+      properties:
+        term:
+          type: string
+          minLength: 1
+          maxLength: 64
+        synonyms:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string, minLength: 1, maxLength: 64 }
+        expected_updated_at:
+          type: string
+          format: date-time
+          description: "The `updated_at` of the entry the editor read; another value answers 409 `version_conflict` and nothing is written"
 
     SearchGlossary:
       type: object
@@ -2849,6 +3007,22 @@ components:
         definition: { type: object, additionalProperties: true }
         binding_id: { type: string, format: uuid, nullable: true }
         grain: { type: string, nullable: true }
+        from:
+          type: string
+          format: date-time
+          nullable: true
+          description: "Render only: keeps the rows of the time column at or after this moment; needs a grain"
+        to:
+          type: string
+          format: date-time
+          nullable: true
+          description: "Render only: keeps the rows of the time column before this moment; needs a grain"
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          nullable: true
+          description: "Render only: caps the rows of the query, in the dialect's own syntax, for a preview"
 
     SemanticMetricRenderResult:
       type: object
@@ -3278,6 +3452,155 @@ components:
         created_at: { type: string, format: date-time }
         published: { type: boolean, description: "The revision the published pointer names" }
 
+    ReviewedDataPolicyChanges:
+      type: object
+      required: [review]
+      properties:
+        review: { type: string, description: "The `review` of the changes that were read" }
+
+    DataPolicyPublished:
+      type: object
+      description: "A policy as a revision holds it: the compiled expression that is enforced"
+      required: [kind, schema, table, name, subjects, expression]
+      properties:
+        kind: { $ref: "#/components/schemas/DataPolicyKind" }
+        schema: { type: string }
+        table: { type: string }
+        column: { type: string, nullable: true, description: "A mask's column" }
+        name: { type: string }
+        mode: { allOf: [{ $ref: "#/components/schemas/DataPolicyMode" }], nullable: true, description: "A row filter's mode" }
+        priority: { type: integer, format: int32, nullable: true, description: "A mask's priority" }
+        subjects: { type: array, items: { $ref: "#/components/schemas/DataPolicySubject" } }
+        expression: { type: string }
+
+    DataPolicyChange:
+      type: object
+      required: [change, fields]
+      properties:
+        change: { $ref: "#/components/schemas/DataPolicyChangeKind" }
+        before: { allOf: [{ $ref: "#/components/schemas/DataPolicyPublished" }], nullable: true, description: "Absent when added" }
+        after: { allOf: [{ $ref: "#/components/schemas/DataPolicyPublished" }], nullable: true, description: "Absent when removed" }
+        fields:
+          type: array
+          description: "What a changed policy differs in"
+          items: { $ref: "#/components/schemas/DataPolicyChangeField" }
+
+    DataPolicyChangeKind:
+      type: string
+      x-enum-varnames: [DataPolicyChangeKindAdded, DataPolicyChangeKindRemoved, DataPolicyChangeKindChanged]
+      enum: [added, removed, changed]
+
+    DataPolicyChangeField:
+      type: string
+      x-enum-varnames: [DataPolicyChangeFieldMode, DataPolicyChangeFieldPriority, DataPolicyChangeFieldSubjects, DataPolicyChangeFieldExpression]
+      enum: [mode, priority, subjects, expression]
+
+    DataPolicyCatalogChanges:
+      type: object
+      required: [catalog_id, names_from, names_to, policies]
+      properties:
+        catalog_id: { type: string, format: uuid }
+        catalog_name: { type: string, nullable: true, description: "Null when the catalog no longer exists" }
+        names_from: { type: array, items: { type: string }, description: "The catalog's names on the enforcing engines before; empty unless they differ" }
+        names_to: { type: array, items: { type: string } }
+        policies: { type: array, items: { $ref: "#/components/schemas/DataPolicyChange" } }
+
+    DataPolicyChanges:
+      type: object
+      required: [review, catalogs]
+      properties:
+        review: { type: string, description: "Names this change; send it back to publish or roll back exactly it" }
+        catalogs: { type: array, items: { $ref: "#/components/schemas/DataPolicyCatalogChanges" }, description: "Only the catalogs that change" }
+
+    DataPolicyPreviewRequest:
+      type: object
+      required: [subject]
+      properties:
+        subject:
+          $ref: "#/components/schemas/DataPolicySubject"
+        assumed_groups:
+          type: array
+          maxItems: 50
+          items: { type: string, maxLength: 255 }
+          description: "Identity-provider groups to treat the subject as a member of; the preview does not read their real membership"
+
+    DataPolicyPreviewMissing:
+      type: string
+      x-enum-varnames: [DataPolicyPreviewMissingGroups, DataPolicyPreviewMissingTeams]
+      enum: [groups, teams]
+      description: "groups: the subject's identity-provider groups are not read; only assumed_groups count. teams: the subject belongs to teams the caller cannot read, which the preview leaves out as the team routes would hide them"
+
+    DataPolicyPreviewIdentity:
+      type: object
+      required: [teams, assumed_groups, missing]
+      properties:
+        teams:
+          type: array
+          items: { type: string, format: uuid }
+          description: "The teams of a user subject, read from Baleia; the team itself for a team subject"
+        assumed_groups: { type: array, items: { type: string } }
+        missing: { type: array, items: { $ref: "#/components/schemas/DataPolicyPreviewMissing" } }
+
+    DataPolicyPreviewRows:
+      type: string
+      x-enum-varnames: [DataPolicyPreviewRowsUnfiltered, DataPolicyPreviewRowsFiltered, DataPolicyPreviewRowsNone]
+      enum: [unfiltered, filtered, none]
+      description: "unfiltered: no row policy; filtered: the subject sees the rows `filter` keeps; none: row policies exist and none grants the subject a row"
+
+    DataPolicyPreviewMask:
+      type: object
+      required: [column, expression, policy, shadowed, conflict]
+      properties:
+        column: { type: string }
+        conflict: { type: boolean, description: "Several masks match at the highest priority: the engine cannot choose and a publish is refused. expression is empty; policy and shadowed name the tied masks" }
+        expression: { type: string, description: "The compiled mask expression the engine applies" }
+        policy: { type: string, description: "The policy that wins" }
+        shadowed: { type: array, items: { type: string }, description: "Other matching masks a higher priority hides" }
+
+    DataPolicyPreviewTable:
+      type: object
+      required: [schema, table, rows, row_policies, masks]
+      properties:
+        schema: { type: string }
+        table: { type: string }
+        rows: { $ref: "#/components/schemas/DataPolicyPreviewRows" }
+        filter: { type: string, nullable: true, description: "The expression the engine receives, as the Rego builds it; absent when unfiltered" }
+        row_policies: { type: array, items: { type: string }, description: "Names of the row policies that apply" }
+        masks: { type: array, items: { $ref: "#/components/schemas/DataPolicyPreviewMask" } }
+
+    DataPolicyPreviewEffect:
+      type: object
+      required: [tables, excluded]
+      properties:
+        tables: { type: array, items: { $ref: "#/components/schemas/DataPolicyPreviewTable" }, description: "Only tables where something applies or that are filtered" }
+        excluded: { type: array, items: { type: string }, description: "Enabled policies a publish leaves out because they are not valid; empty for the published side" }
+
+    DataPolicyPreview:
+      type: object
+      required: [identity, referenced_groups, draft]
+      properties:
+        identity: { $ref: "#/components/schemas/DataPolicyPreviewIdentity" }
+        referenced_groups: { type: array, items: { type: string }, description: "Groups the draft or published policies name" }
+        draft: { $ref: "#/components/schemas/DataPolicyPreviewEffect" }
+        published: { allOf: [{ $ref: "#/components/schemas/DataPolicyPreviewEffect" }], nullable: true, description: "Null while nothing is published for this catalog" }
+        published_revision_id: { type: string, format: uuid, nullable: true }
+
+    DataPolicyRevisionCatalog:
+      type: object
+      required: [catalog_id, names, policies]
+      properties:
+        catalog_id: { type: string, format: uuid }
+        catalog_name: { type: string, nullable: true, description: "Null when the catalog no longer exists" }
+        names: { type: array, items: { type: string } }
+        policies: { type: array, items: { $ref: "#/components/schemas/DataPolicyPublished" } }
+
+    DataPolicyRevisionDetail:
+      type: object
+      required: [revision, catalogs]
+      properties:
+        revision: { $ref: "#/components/schemas/DataPolicyRevision" }
+        catalogs: { type: array, items: { $ref: "#/components/schemas/DataPolicyRevisionCatalog" } }
+
     DataPolicyProblem:
       type: object
       required: [code]
@@ -3362,6 +3685,9 @@ components:
         kind: { type: string }
         label: { type: string }
         description: { type: string, description: "User-facing explanation of the connection type (ADR 0021 D.1)" }
+        docs_path:
+          type: string
+          description: "Where the docs site keeps this type's page, relative to the docs root (for example connections/postgresql). Absent for a type with no page."
         family: { type: string, enum: [iceberg, metastore, database, engine] }
         category:
           type: string
@@ -3803,6 +4129,74 @@ components:
           type: array
           items: { $ref: "#/components/schemas/ImportItem" }
 
+    FavoriteKind:
+      type: string
+      enum: [saved_query, table]
+      description: "What can be a favorite. More kinds of content are added here."
+
+    Favorite:
+      type: object
+      required: [kind, resource_id, name, created_at]
+      properties:
+        kind: { $ref: "#/components/schemas/FavoriteKind" }
+        resource_id: { type: string, format: uuid }
+        name: { type: string, description: "The item's own name" }
+        space_id:
+          type: string
+          format: uuid
+          description: "The space of a saved query"
+        catalog_id:
+          type: string
+          format: uuid
+          description: "The catalog of a table"
+        namespace:
+          type: array
+          items: { type: string }
+          description: "The namespace of a table, one entry per level"
+        created_at: { type: string, format: date-time }
+
+    FavoriteList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/Favorite" }
+
+    QueryParameterType:
+      type: string
+      enum: [text, number, boolean, date, timestamp]
+
+    QueryParameter:
+      type: object
+      description: >
+        A named parameter of a saved query (#1216): ":name" in its SQL. The
+        definition keeps the type and an optional default; values are never stored
+        with the query. A sensitive parameter cannot have a default.
+      required: [name, type]
+      properties:
+        name: { type: string, pattern: "^[A-Za-z_][A-Za-z0-9_]{0,62}$" }
+        type: { $ref: "#/components/schemas/QueryParameterType" }
+        default:
+          type: string
+          nullable: true
+          description: "Text of the value used when none is typed; absent or null for no default. Dates are YYYY-MM-DD, timestamps ISO 8601, booleans true or false."
+        sensitive:
+          type: boolean
+          description: "The value is not remembered by the browser and the definition holds no default"
+
+    QueryParameterValue:
+      type: object
+      description: >
+        The value of one parameter for a run (#1216). The server renders it as a
+        typed literal for the target's dialect, so it can never change the
+        structure of the statement. A null value is NULL.
+      required: [name, type]
+      properties:
+        name: { type: string, pattern: "^[A-Za-z_][A-Za-z0-9_]{0,62}$" }
+        type: { $ref: "#/components/schemas/QueryParameterType" }
+        value: { type: string, nullable: true }
+
     SavedQuery:
       type: object
       required: [id, name, workspace_id, space_id, slug, created_by, sql, created_at, version]
@@ -3817,6 +4211,10 @@ components:
         updated_by: { type: string, format: uuid, nullable: true }
         sql: { type: string }
         target: { $ref: "#/components/schemas/SavedQueryTarget" }
+        parameters:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/QueryParameter" }
         version: { type: integer, description: "Latest content version (#34); send it as expected_version on PATCH" }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
@@ -3831,6 +4229,10 @@ components:
         folder_id: { type: string, format: uuid, nullable: true }
         sql: { type: string }
         target: { $ref: "#/components/schemas/SavedQueryTarget" }
+        parameters:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/QueryParameter" }
 
     UpdateSavedQueryRequest:
       type: object
@@ -3842,6 +4244,11 @@ components:
         move_to_root: { type: boolean, description: "Explicitly move the query to the space root; folder_id wins when present" }
         sql: { type: string }
         target: { $ref: "#/components/schemas/SavedQueryTarget" }
+        parameters:
+          type: array
+          maxItems: 50
+          description: "Replaces the definitions; omitted keeps them"
+          items: { $ref: "#/components/schemas/QueryParameter" }
         expected_version: { type: integer, nullable: true, description: "Reject with 409 version_conflict when the latest content version differs" }
 
     # ── Executions ─────────────────────────────────────────────
@@ -3852,6 +4259,16 @@ components:
         workspace_id: { type: string, format: uuid }
         saved_query_id: { type: string, format: uuid, nullable: true }
         sql: { type: string }
+        parameters:
+          type: array
+          maxItems: 50
+          description: >
+            Values for the ":name" parameters of sql (#1216). Every name in the SQL
+            needs one; a missing or invalid value is a 422 with a field error per
+            parameter (field "parameters.<name>"). SQL without parameters is run as
+            sent. A re-run copies the statements of the earlier execution, which
+            already hold their values.
+          items: { $ref: "#/components/schemas/QueryParameterValue" }
         target: { $ref: "#/components/schemas/TargetRequest" }
         priority:
           type: string
@@ -3866,6 +4283,52 @@ components:
           properties:
             execution_id: { type: string, format: uuid }
             from_position: { type: integer, minimum: 1 }
+
+    TableSnapshotRef:
+      type: object
+      required: [name, type]
+      properties:
+        name: { type: string }
+        type: { type: string, enum: [branch, tag] }
+
+    TableSnapshot:
+      type: object
+      required: [snapshot_id, committed_at, current, refs, summary]
+      properties:
+        snapshot_id: { type: string, description: "Decimal string: keeps all 64 bits" }
+        committed_at: { type: string, format: date-time }
+        operation: { type: string, nullable: true, description: "append, overwrite, replace or delete" }
+        parent_snapshot_id: { type: string, nullable: true }
+        current: { type: boolean, description: "The snapshot the main branch points at" }
+        refs:
+          type: array
+          description: "Branches and tags that point at this snapshot"
+          items: { $ref: "#/components/schemas/TableSnapshotRef" }
+        summary:
+          type: object
+          description: "Allow-listed summary entries: file counts and sizes, never record counts"
+          additionalProperties: { type: string }
+
+    TableSnapshotPage:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/TableSnapshot" }
+        next_cursor:
+          type: string
+          nullable: true
+          description: "Pass as cursor for the next page; null on the last one"
+        binding_id: { type: string, format: uuid, description: "The binding the snapshots were read through" }
+
+    TableSnapshotQuery:
+      type: object
+      required: [snapshot_id, sql, binding_id]
+      properties:
+        snapshot_id: { type: string }
+        sql: { type: string, description: "A read of the table as of the snapshot, in the binding's dialect" }
+        binding_id: { type: string, format: uuid }
 
     Execution:
       type: object
@@ -3941,6 +4404,7 @@ components:
         rows_returned: { type: integer, nullable: true }
         result_bytes: { type: integer, nullable: true }
         duration_ms: { type: integer, nullable: true }
+        update_count: { type: integer, nullable: true, description: "Affected rows for DML/DDL when the engine reports it; null when it does not, which is not zero" }
         profile: { $ref: "#/components/schemas/ExecutionProfile" }
 
     ExecutionProfile:
@@ -3970,6 +4434,81 @@ components:
         table: { type: string }
         input_bytes: { type: integer, nullable: true }
         input_rows: { type: integer, nullable: true }
+
+    StatementPlan:
+      type: object
+      required: [availability, basis, stages, stages_truncated]
+      description: "What the engine measured, stage by stage, for one executed statement (#1212)."
+      properties:
+        availability: { type: string, enum: [available, unavailable] }
+        reason:
+          type: string
+          nullable: true
+          enum: [engine_unsupported, not_retained, no_engine_query, no_stages, engine_error]
+          description: >
+            Why there are no stages. `engine_unsupported`: the engine reports none.
+            `not_retained`: the engine no longer keeps this run (a Trino coordinator
+            forgets a finished query after query.min-expire-age or query.max-history).
+            `no_engine_query`: the statement never reached the engine. `no_stages`: the
+            engine keeps the run but reports no stages for it (a statement that is
+            not executed in stages, such as a metadata statement). `engine_error`:
+            the engine could not be read.
+        basis:
+          type: string
+          enum: [measured]
+          description: "Every number here was measured on this run. Estimated values are never mixed in."
+        stages:
+          type: array
+          description: "The output stage first, then what feeds each stage"
+          items: { $ref: "#/components/schemas/PlanStage" }
+        stages_truncated: { type: boolean, description: "The query has more stages than were returned" }
+
+    PlanStage:
+      type: object
+      required: [id, state, tasks, measured, operators, operators_truncated]
+      properties:
+        id: { type: string }
+        parent_id: { type: string, nullable: true, description: "The stage this one feeds; null for the output stage" }
+        state: { type: string }
+        tasks: { type: integer }
+        measured: { $ref: "#/components/schemas/PlanStageMeasures" }
+        operators:
+          type: array
+          description: "The most expensive operators first"
+          items: { $ref: "#/components/schemas/PlanOperator" }
+        operators_truncated: { type: boolean, description: "The stage has more operators than were returned" }
+
+    PlanStageMeasures:
+      type: object
+      description: "A null value was not reported by the engine"
+      properties:
+        cpu_ms: { type: integer, nullable: true }
+        scheduled_ms: { type: integer, nullable: true }
+        blocked_ms: { type: integer, nullable: true }
+        input_rows: { type: integer, nullable: true }
+        input_bytes: { type: integer, nullable: true }
+        output_rows: { type: integer, nullable: true }
+        output_bytes: { type: integer, nullable: true }
+        peak_memory_bytes: { type: integer, nullable: true }
+        spilled_bytes: { type: integer, nullable: true }
+        task_cpu_ms_min: { type: integer, nullable: true, description: "CPU time of the task that used the least; with the maximum it shows skew" }
+        task_cpu_ms_max: { type: integer, nullable: true, description: "CPU time of the task that used the most" }
+
+    PlanOperator:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string, description: "The operator's type, such as TableScanOperator" }
+        plan_node_id: { type: string, nullable: true }
+        cpu_ms: { type: integer, nullable: true }
+        wall_ms: { type: integer, nullable: true }
+        blocked_ms: { type: integer, nullable: true }
+        input_rows: { type: integer, nullable: true }
+        input_bytes: { type: integer, nullable: true }
+        output_rows: { type: integer, nullable: true }
+        output_bytes: { type: integer, nullable: true }
+        peak_memory_bytes: { type: integer, nullable: true }
+        spilled_bytes: { type: integer, nullable: true }
 
     EngineQueues:
       type: object
@@ -4134,7 +4673,9 @@ components:
             `interrupted` when the
             worker stopped mid-statement (its outcome on the engine is unknown).
         error_native: { type: string, nullable: true, description: "The engine's own error identifier (SQLSTATE, Trino errorName, gRPC status)" }
-        update_count: { type: integer, nullable: true, description: "Affected rows for DML/DDL when the engine reports it" }
+        update_count: { type: integer, nullable: true, description: "Affected rows for DML/DDL when the engine reports it; null when it does not, which is not zero" }
+        error_line: { type: integer, nullable: true, minimum: 1, description: "The 1-based line the engine reported for a failure, counted in this statement's `sql`; null when it reported none" }
+        error_column: { type: integer, nullable: true, minimum: 1, description: "The 1-based column on `error_line`, in characters; null when the engine reported no position" }
         result_count: { type: integer, description: "Number of result sets produced" }
         started_at: { type: string, format: date-time, nullable: true }
         finished_at: { type: string, format: date-time, nullable: true }
@@ -4205,6 +4746,9 @@ components:
         result_count: { type: integer }
         truncated: { type: boolean }
         duration_ms: { type: integer, nullable: true }
+        update_count: { type: integer, nullable: true }
+        error_line: { type: integer, nullable: true, minimum: 1 }
+        error_column: { type: integer, nullable: true, minimum: 1 }
 
     StatementProgressEvent:
       type: object
@@ -4633,6 +5177,11 @@ components:
         cron_schedule: { type: string, description: "Standard five-field cron: minute hour day-of-month month day-of-week (UTC), optionally prefixed with CRON_TZ=<IANA>. The minimum interval is 5 minutes." }
         refresh_type:
           { type: string, enum: [incremental, full], default: full }
+        confirm_replace:
+          {
+            type: boolean,
+            description: "Confirms that the first refresh replaces the destination table when the catalog's stored metadata already lists it. Without it the request is refused with destination_table_exists. The check reads the last metadata sync, so a table created since is replaced all the same.",
+          }
 
     UpdateRetrieverRequest:
       type: object
@@ -4645,6 +5194,11 @@ components:
         cron_schedule: { type: string, description: "Standard five-field cron, optionally prefixed with CRON_TZ=<IANA>. The minimum interval is 5 minutes." }
         refresh_type: { type: string, enum: [incremental, full] }
         status: { type: string, enum: [active, paused] }
+        confirm_replace:
+          {
+            type: boolean,
+            description: "Needed when the destination binding, namespace or table changes to one the catalog's stored metadata already lists (destination_table_exists otherwise).",
+          }
 
     RetrieverDestination:
       type: object
@@ -4688,9 +5242,10 @@ components:
 
     CronPreviewResult:
       type: object
-      required: [valid, next, min_interval_ok]
+      required: [valid, next, min_interval_ok, time_zone]
       properties:
         valid: { type: boolean }
+        time_zone: { type: string, example: "America/Sao_Paulo", description: "IANA zone the five fields are read in: the CRON_TZ prefix, UTC without one. The runs in next are instants, so a client shows them in this zone and in its own." }
         error: { type: string, nullable: true }
         next:
           type: array
@@ -5569,6 +6124,24 @@ paths:
               schema: { $ref: "#/components/schemas/AssistantConversationDetail" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Assistant]
+      operationId: renameAssistantConversation
+      summary: "Rename the caller's conversation"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RenameAssistantConversationRequest" }
+      responses:
+        "200":
+          description: "Conversation renamed"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssistantConversation" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
     delete:
       tags: [Assistant]
       operationId: deleteAssistantConversation
@@ -5577,6 +6150,30 @@ paths:
         "204": { $ref: "#/components/responses/NoContent" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+
+  /assistant/context/preview:
+    post:
+      tags: [Assistant]
+      operationId: previewAssistantContext
+      summary: "What the assistant would be given for the chosen context"
+      description: >-
+        Resolves each chosen item for the caller, with the same access checks as
+        reading it elsewhere, and returns the exact text a message would carry.
+        Nothing is stored or sent to the model.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PreviewAssistantContextRequest" }
+      responses:
+        "200":
+          description: "The context as the model would receive it"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssistantContextPreview" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
 
   /assistant/conversations/{id}/messages:
     parameters:
@@ -5799,7 +6396,7 @@ paths:
       tags: [Identity]
       operationId: testIdentityProviderTransient
       summary: "Test an unsaved identity provider — admin only"
-      description: "Validates and probes a configuration before it is saved. Nothing is written."
+      description: "Validates and probes a configuration before it is saved. Nothing is written. With `provider_id`, a secret left empty is the stored one."
       requestBody:
         required: true
         content:
@@ -5813,6 +6410,7 @@ paths:
               schema: { $ref: "#/components/schemas/IdentityProviderTestResult" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/UnprocessableEntity" }
 
   /admin/identity-providers/mapping-preview:
@@ -6398,6 +6996,52 @@ paths:
               schema: { $ref: "#/components/schemas/AuditResolveResult" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /lookup/resources:
+    get:
+      tags: [Admin]
+      operationId: lookupResources
+      summary: "Find workspaces, teams, users, agents, engines and saved queries by name"
+      description: >-
+        Admins only. For the pickers of the administration forms: the form keeps an
+        id and the person picks by name. Without `ids` it searches, in name order,
+        one page at a time (`q` matches the name, and a user's e-mail or a saved
+        query's slug); with `ids` it returns the ones that exist, so a stored id can
+        be shown by name and one that is gone can be told apart. `detail` tells
+        similar names apart: a user's e-mail, the workspace of a saved query, the
+        type of a workspace, the kind of an agent or engine.
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          schema: { $ref: "#/components/schemas/LookupKind" }
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 128 }
+        - name: ids
+          in: query
+          description: "Return exactly these (at most 50); no search, no paging"
+          schema:
+            type: array
+            maxItems: 50
+            items: { type: string, format: uuid }
+          style: form
+          explode: true
+        - name: cursor
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        "200":
+          description: "A page of results"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LookupPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+
   /audit/events.csv:
     get:
       tags: [Audit]
@@ -6552,6 +7196,82 @@ paths:
               schema: { $ref: "#/components/schemas/MetadataTableDetail" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+
+  /workspaces/{id}/metadata/tables/{table_id}/snapshots:
+    parameters:
+      - $ref: "#/components/parameters/PathId"
+      - name: table_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Metadata]
+      operationId: listTableSnapshots
+      summary: "An Iceberg table's snapshots, newest first, with its branches and tags"
+      description: >
+        Read through the binding's engine as the caller, so the engine's own
+        access control decides whether the table may be read; a user it denies
+        gets an error, never a partial list. Only Iceberg tables whose binding
+        engine can time travel are supported (422 `not_supported` otherwise).
+        The summary carries file counts and sizes only: record counts are left
+        out, because a row filter would make them reveal rows the caller
+        cannot see. Keyset-paginated: pass `next_cursor` back as `cursor`.
+      parameters:
+        - name: binding_id
+          in: query
+          description: "The binding to read through. Default: the catalog's first enabled binding"
+          schema: { type: string, format: uuid }
+        - name: cursor
+          in: query
+          description: "next_cursor of the previous page"
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+      responses:
+        "200":
+          description: "One page of snapshots, newest first"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TableSnapshotPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+
+  /workspaces/{id}/metadata/tables/{table_id}/snapshots/{snapshot_id}/query:
+    parameters:
+      - $ref: "#/components/parameters/PathId"
+      - name: table_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: snapshot_id
+        in: path
+        required: true
+        description: "The snapshot id as a decimal string: a 64-bit id does not fit a JSON number"
+        schema: { type: string, pattern: '^-?[0-9]{1,19}$' }
+    get:
+      tags: [Metadata]
+      operationId: getTableSnapshotQuery
+      summary: "The query that reads the table as of a snapshot, not run"
+      description: >
+        Renders the statement in the binding's dialect for the editor to open;
+        nothing is executed against the table. The snapshot is looked up
+        first as the caller: 404 `snapshot_expired` when it no longer exists
+        (for instance after `expire_snapshots`).
+      parameters:
+        - name: binding_id
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: "The editable query"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TableSnapshotQuery" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
 
   /workspaces/{id}/metadata/search:
     parameters:
@@ -6728,6 +7448,32 @@ paths:
         in: path
         required: true
         schema: { type: string, format: uuid }
+    put:
+      tags: [Metadata]
+      operationId: updateSearchGlossaryEntry
+      summary: "Change the term and synonyms of an entry"
+      description: >
+        Editors only, with the same validation as adding an entry. Send the
+        `updated_at` you read as `expected_updated_at`: when the entry changed
+        since, nothing is written and the answer is 409 `version_conflict`
+        with the entry's current `updated_at` in `params`. Moving an entry to a term another entry has answers 409
+        `conflict`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SearchGlossaryEntryUpdate" }
+      responses:
+        "200":
+          description: "The entry as saved"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchGlossaryEntry" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
     delete:
       tags: [Metadata]
       operationId: deleteSearchGlossaryEntry
@@ -6963,12 +7709,21 @@ paths:
     get:
       tags: [Semantic]
       operationId: searchSemanticDocs
-      summary: "Search docs by text and tag — workspace members"
+      summary: "Search or browse docs — workspace members"
+      description: >
+        With `q` (2 to 200 characters) the best match comes first. Without it
+        the docs are browsed, most recently updated first. Every filter works
+        either way, and only docs of catalogs the workspace may use are
+        returned. Both orders are total, so `offset` and `limit` page through
+        one ordering. A text search ranks the candidates the search index
+        proposes, at most 5000 per indexed term, so a word that matches more
+        documents than that is ranked among those candidates only; browsing has
+        no such limit.
       parameters:
         - name: q
           in: query
-          required: true
-          schema: { type: string, minLength: 2, maxLength: 200 }
+          description: "Text to match; omit it to browse"
+          schema: { type: string, maxLength: 200 }
         - name: tag
           in: query
           schema: { type: string }
@@ -6978,12 +7733,18 @@ paths:
         - name: owner_id
           in: query
           schema: { type: string, format: uuid }
+        - name: catalog_id
+          in: query
+          schema: { type: string, format: uuid }
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
       responses:
         "200":
-          description: "Best match first"
+          description: "Best match first, or newest first when browsing"
           content:
             application/json:
               schema:
@@ -7175,6 +7936,10 @@ paths:
         - name: to
           in: query
           schema: { type: string, format: date-time }
+        - name: limit
+          in: query
+          description: "Caps the rows of the query, in the dialect's own syntax, for a preview"
+          schema: { type: integer, minimum: 1, maximum: 1000 }
       responses:
         "200":
           description: "The generated SQL"
@@ -8391,6 +9156,43 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /catalog-connections/{id}/test-changes:
+    parameters:
+      - $ref: "#/components/parameters/PathId"
+    post:
+      tags: [CatalogConnections]
+      operationId: testCatalogConnectionChanges
+      summary: "Test changes to a connection before saving them"
+      description: >
+        Applies the same partial update `PATCH /catalog-connections/{id}`
+        takes to the stored connection, runs the checks and persists nothing.
+        Stored secrets are combined with the draft on the server and never
+        returned. When the draft changes the destination (a url, host, port or
+        endpoint), a stored secret is not sent to it: the request must carry
+        every stored credential again, or it is refused with a `required`
+        field error for each one missing. Needs the permission to update the
+        connection, and is rate limited per user.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateCatalogConnectionRequest" }
+      responses:
+        "200":
+          description: "Test result"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TestCatalogConnectionResult" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+        "429":
+          description: "Too many tests"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
   # ── Engines ───────────────────────────────────────────────────
   /engines:
     get:
@@ -8559,7 +9361,10 @@ paths:
       description: >
         Returns the statement that explains sql on this dialect, or
         `{supported: false}` for engines without EXPLAIN. The client runs the
-        returned SQL; it never prefixes EXPLAIN itself.
+        returned SQL; it never prefixes EXPLAIN itself. sql must be exactly one
+        statement, split with the dialect (a trailing terminator is fine): a
+        script, an empty input or SQL the dialect cannot split answers 422,
+        because an execution runs every statement of a script.
       requestBody:
         required: true
         content:
@@ -8571,6 +9376,41 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ExplainResult" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+
+  /dialects/{name}/create-view:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [Engines]
+      operationId: generateViewSQL
+      summary: "The dialect's CREATE VIEW statement for a query"
+      description: >
+        `name` is a dialect name or an engine kind, for callers that know only the
+        kind of the target they run on. Returns the statement that creates a view over `sql` on this dialect, with
+        the destination quoted by the dialect and, on Trino, `SECURITY INVOKER`.
+        Nothing runs and no object is looked at: the client shows the statement,
+        and runs it only when the person confirms. `sql` must be exactly one
+        SELECT query (a trailing terminator is fine): a script, an empty input or
+        a statement that is not a query answers 422. The statement never replaces
+        an existing object unless `replace` is true. An engine without views, or
+        without a way to replace one, answers `{supported: false}` with the reason.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenerateViewRequest" }
+      responses:
+        "200":
+          description: "The statement, or why the engine cannot"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GenerateViewResult" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/UnprocessableEntity" }
@@ -8620,6 +9460,16 @@ paths:
         - name: action
           in: query
           schema: { type: string }
+        - name: sort
+          in: query
+          description: "Order of the whole filtered list, applied before limit and offset. Ties break by name, then id."
+          schema:
+            type: string
+            enum: [name, origin, provider, connection, metadata_synced_at, attention]
+            default: name
+        - name: order
+          in: query
+          schema: { type: string, enum: [asc, desc], default: asc }
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
@@ -8635,6 +9485,7 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/CatalogSummary" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
 
   /catalogs/{catalog_id}:
     parameters:
@@ -9601,6 +10452,65 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  # ── Favorites ─────────────────────────────────────────────────
+  /workspaces/{id}/favorites:
+    parameters:
+      - $ref: "#/components/parameters/PathId"
+    get:
+      tags: [Favorites]
+      operationId: listFavorites
+      summary: "The caller's favorites in this workspace, newest first"
+      description: >
+        Favorites are stored per person and workspace, so they follow the person
+        between browsers. An item the caller can no longer see (deleted, moved to
+        a space they cannot read, its catalog no longer granted) is left out, with
+        no name or detail. At most 100 are kept.
+      responses:
+        "200":
+          description: "Favorites"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FavoriteList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /workspaces/{id}/favorites/{kind}/{resource_id}:
+    parameters:
+      - $ref: "#/components/parameters/PathId"
+      - name: kind
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/FavoriteKind" }
+      - name: resource_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      tags: [Favorites]
+      operationId: addFavorite
+      summary: "Mark an item as a favorite"
+      description: >
+        Idempotent. An item that does not exist, or that the caller cannot see, is
+        a 404 either way, so the answer never says which.
+      responses:
+        "200":
+          description: "The favorite"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Favorite" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+    delete:
+      tags: [Favorites]
+      operationId: removeFavorite
+      summary: "Remove a favorite"
+      description: "Idempotent: an item that was not a favorite, or is gone, is a 204 too."
+      responses:
+        "204": { $ref: "#/components/responses/NoContent" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   # ── Executions ────────────────────────────────────────────────
   /workspaces/{id}/executions:
     parameters:
@@ -9643,6 +10553,16 @@ paths:
         - name: engine_id
           in: query
           schema: { type: string, format: uuid }
+        - name: table_id
+          in: query
+          description: >
+            Only executions with a statement that read or wrote this table,
+            from the table references parsed out of each statement (not a text
+            match on the SQL). The table must be one of the workspace's
+            granted catalogs (404 otherwise). A reference names the catalog,
+            the last namespace level and the table, so same-named tables under
+            namespaces that differ only above the last level are not told apart.
+          schema: { type: string, format: uuid }
         - name: cursor
           in: query
           description: "next_cursor of the previous page"
@@ -9667,6 +10587,7 @@ paths:
                     nullable: true
                     description: "Pass as cursor for the next page; null on the last one"
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/UnprocessableEntity" }
     post:
       tags: [Executions]
@@ -9782,6 +10703,42 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /workspaces/{id}/executions/{execution_id}/statements/{position}/plan:
+    parameters:
+      - $ref: "#/components/parameters/PathId"
+      - name: execution_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: position
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    get:
+      tags: [Executions]
+      operationId: getStatementPlan
+      summary: "The stages and operators the engine measured for one executed statement"
+      description: >
+        Where the time, rows, data and memory of an executed statement went, by
+        stage and operator, so the bottleneck can be found (#1212). Every number
+        is a measurement of that run (`basis` is `measured`); estimates are not
+        part of it. It reads statistics the engine keeps and runs nothing: it never
+        executes the statement and never returns a plan, a predicate or a literal.
+        The same visibility rules as the execution apply. An engine that reports
+        no stages, a statement the engine no longer retains and a statement that
+        never reached the engine answer `unavailable` with a `reason`, not an
+        error. A number the engine did not report is null, which is not zero. A
+        very wide plan is bounded: `stages_truncated` and `operators_truncated`
+        say so.
+      responses:
+        "200":
+          description: "The stage tree, or why there is none"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StatementPlan" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /workspaces/{id}/executions/{execution_id}/statements/{position}/results:
     parameters:
       - $ref: "#/components/parameters/PathId"
@@ -9816,6 +10773,22 @@ paths:
         in: query
         description: "Maximum rows to return when paging; 0 returns the whole result."
         schema: { type: integer, minimum: 0, maximum: 100000, default: 0 }
+      - name: view
+        in: query
+        description: >
+          A JSON object that sorts, filters and searches the stored result
+          before it is paged or exported: `sort` (`[{"column", "desc"}]`),
+          `filters` (`[{"column", "op", "value"}]`, every one must hold) and
+          `search` (`{"query", "columns"}`, text anywhere in the named columns,
+          ignoring case). Operators: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`,
+          `contains`, `starts_with`, `ends_with`, `is_null`, `not_null`. Values
+          are compared as the column's type (numbers exactly, dates and
+          timestamps in UTC, text byte by byte); comparing with NULL is never
+          true, and NULL sorts last in either direction. It covers the whole
+          stored result, not the pages loaded so far; `offset` and `limit` then
+          page the view, `X-Total-Rows` is the number of rows it keeps, and an
+          export writes the view.
+        schema: { type: string, maxLength: 16384 }
     get:
       tags: [Executions]
       operationId: getStatementResults
@@ -9823,7 +10796,9 @@ paths:
       description: |
         Streams one statement's result set from object storage. A statement
         whose result was truncated returns the buffered prefix. With
-        `format=csv|tsv|jsonl`, the object is converted as it streams.
+        `format=csv|tsv|jsonl`, the object is converted as it streams. With
+        `view`, the stored result is sorted, filtered and searched first; a
+        result stored in the older stream format has no view and answers 422.
       responses:
         "200": { $ref: "#/components/responses/ArrowStream" }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -9971,6 +10946,18 @@ paths:
         - name: offset
           in: query
           schema: { type: integer, minimum: 0, default: 0 }
+        - name: sort
+          in: query
+          description: >
+            Field the whole result is ordered by, largest first, across every
+            page. Queries without a value for the field come last, newest
+            first. Pages reflect current values: a running query's value can
+            change between two requests, so a row may repeat or be skipped at
+            a page boundary until the list is read again.
+          schema:
+            type: string
+            enum: [created_at, elapsed_ms, cpu_ms]
+            default: created_at
       responses:
         "200":
           description: "One page of queries"
@@ -9980,6 +10967,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
 
   /engines/{id}/monitoring/events:
     parameters:
@@ -10042,6 +11030,10 @@ paths:
       parameters:
         - name: ns
           in: query
+          schema: { type: string }
+        - name: table
+          in: query
+          description: "Only this table (its exact name); combine with `ns` to read one table's health"
           schema: { type: string }
         - name: needs
           in: query
@@ -10753,6 +11745,15 @@ paths:
         catalog name another catalog has, catalogs bound to enforcing engines
         whose views cannot be read, trusted-owned DEFINER views over a policied
         table. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off.
+        With a `review` (from GET .../changes) the publish makes exactly the
+        change that was read: 409 concurrent_change when the draft or what is
+        published for the catalog is no longer the one reviewed. Without one it
+        publishes whatever is current.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReviewedDataPolicyChanges" }
       responses:
         "201":
           description: "Published"
@@ -10765,6 +11766,70 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/DataPolicyRefused" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /catalogs/{id}/data-policies/changes:
+    parameters:
+      - $ref: "#/components/parameters/PathId"
+    get:
+      tags: [DataPolicies]
+      operationId: getCatalogDataPolicyChanges
+      summary: "What publishing the catalog's draft would change (owner of its connection or an admin)"
+      description: >
+        The policies added, removed and changed between what the published
+        revision holds for this catalog and what publishing now would make of
+        it: enabled, valid policies, as compiled. Only this catalog is shown.
+        `review` names the change; send it back when publishing. 409
+        data_policies_disabled while BALEIA_DATA_POLICIES is off; 422 when the
+        catalog cannot carry policies (as for a publish).
+      responses:
+        "200":
+          description: "Changes"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DataPolicyChanges" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+
+  /catalogs/{id}/data-policies/preview:
+    parameters:
+      - $ref: "#/components/parameters/PathId"
+    post:
+      tags: [DataPolicies]
+      operationId: previewCatalogDataPolicies
+      summary: "What the catalog's policies do for one subject, draft and published (owner of its connection or an admin)"
+      description: >
+        Evaluates the catalog's policies for a subject the way the enforcing
+        engine does (row filters combined as the engine receives them, the
+        highest-priority mask per column) and returns the draft and the
+        published result side by side. It reads no data and never runs a query
+        as the subject: it works on the policies alone, so it gives no row
+        counts and no values. A user's teams are resolved here; their
+        identity-provider groups are not read, so `missing` says `groups` and
+        `referenced_groups` lists the groups the policies name, which the
+        caller may assume with `assumed_groups`. Managing a catalog's policies
+        is what allows this; it grants no access to the data. Recorded in the
+        audit trail as data_policy.preview. 409 data_policies_disabled while
+        BALEIA_DATA_POLICIES is off; 422 for a subject that does not name
+        exactly one thing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DataPolicyPreviewRequest" }
+      responses:
+        "200":
+          description: "The effect, draft and published"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DataPolicyPreview" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
 
   /catalogs/{id}/data-policies/definer-views:
     parameters:
@@ -10856,6 +11921,70 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /data-policies/revisions/{id}:
+    parameters:
+      - $ref: "#/components/parameters/PathId"
+    get:
+      tags: [DataPolicies]
+      operationId: getDataPolicyRevision
+      summary: "What a revision published, by catalog (global admin)"
+      description: "The compiled expression is what is enforced; subjects are the references the revision holds, not who they matched."
+      responses:
+        "200":
+          description: "Revision"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DataPolicyRevisionDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /data-policies/revisions/{id}/changes:
+    parameters:
+      - $ref: "#/components/parameters/PathId"
+      - name: against
+        in: query
+        description: "The revision to compare with; the published one when omitted"
+        schema: { type: string, format: uuid }
+    get:
+      tags: [DataPolicies]
+      operationId: compareDataPolicyRevisions
+      summary: "What a revision changes against another one, in every catalog (global admin)"
+      description: "Read from `against` to this revision: a policy only in this revision is added."
+      responses:
+        "200":
+          description: "Changes"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DataPolicyChanges" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /data-policies/revisions/{id}/rollback-preview:
+    parameters:
+      - $ref: "#/components/parameters/PathId"
+    get:
+      tags: [DataPolicies]
+      operationId: previewDataPolicyRollback
+      summary: "Every catalog and policy a rollback to the revision would change (global admin)"
+      description: >
+        From what is published now to what the rollback would publish, with
+        each catalog under the names it has today. `review` names the change;
+        send it back to roll back. 422 when a catalog cannot carry policies
+        today (the rollback would be refused).
+      responses:
+        "200":
+          description: "Changes"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DataPolicyChanges" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+
   /data-policies/revisions/{id}/rollback:
     parameters:
       - $ref: "#/components/parameters/PathId"
@@ -10866,7 +11995,15 @@ paths:
       description: >
         The earlier revision stays as it is; the new revision copies its
         policies with today's subjects. Refused like a publish (422
-        data_policy_invalid).
+        data_policy_invalid). With a `review` (from GET .../rollback-preview)
+        it makes exactly the change that was read: 409 concurrent_change when
+        the published revision, a catalog's names or the revision are no longer
+        the ones reviewed. Without one it rolls back whatever is current.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReviewedDataPolicyChanges" }
       responses:
         "201":
           description: "Published"

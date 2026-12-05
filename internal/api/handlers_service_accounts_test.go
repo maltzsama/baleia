@@ -7,6 +7,7 @@ import (
 
 	"github.com/maltzsama/baleia/internal/config"
 	"github.com/maltzsama/baleia/internal/db"
+	"github.com/maltzsama/baleia/internal/store/model"
 	"github.com/maltzsama/baleia/internal/store/repo"
 	"github.com/maltzsama/baleia/internal/testdb"
 	openapi_types "github.com/oapi-codegen/runtime/types"
@@ -120,6 +121,66 @@ func runServiceAccounts(t *testing.T, withStore bool) {
 	}
 	if got, ok := tok.(CreateServiceAccountToken201JSONResponse); !ok || got.Secret == "" {
 		t.Fatalf("token = %+v", tok)
+	}
+
+	// What its managers see of the token's use (#1275): never used at first,
+	// then the recorded time, and unknown for a token from before uses were
+	// recorded. Someone who does not manage the account sees none of it.
+	issued := tok.(CreateServiceAccountToken201JSONResponse)
+	if !issued.UsageTracked {
+		t.Error("a new token should be tracked")
+	}
+	tokens := func(u db.User) []ApiKey {
+		t.Helper()
+		resp, err := h.ListServiceAccountTokens(as(u), ListServiceAccountTokensRequestObject{Id: sa.Id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch r := resp.(type) {
+		case ListServiceAccountTokens200JSONResponse:
+			return r
+		case ListServiceAccountTokens404JSONResponse:
+			return nil
+		}
+		t.Fatalf("list tokens = %T", resp)
+		return nil
+	}
+	if rows := tokens(wsAdmin); len(rows) != 1 || rows[0].LastUsedAt != nil || !rows[0].UsageTracked {
+		t.Errorf("a token never used = %+v", rows)
+	}
+	if err := q.TouchAPIKey(ctx, db.UUID{Bytes: issued.Id, Valid: true}); err != nil {
+		t.Fatal(err)
+	}
+	if rows := tokens(wsAdmin); len(rows) != 1 || rows[0].LastUsedAt == nil || !rows[0].UsageTracked {
+		t.Errorf("a token used = %+v", rows)
+	}
+	if rows := tokens(outsider); rows != nil {
+		t.Errorf("someone outside the account sees its tokens: %+v", rows)
+	}
+	unknown, err := h.CreateServiceAccountToken(as(wsAdmin), CreateServiceAccountTokenRequestObject{Id: sa.Id, Body: &CreateServiceAccountTokenJSONRequestBody{Name: "old"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldID := unknown.(CreateServiceAccountToken201JSONResponse).Id
+	if err := pool.Model(&model.APIKey{}).Where("id = ?", oldID.String()).Update("usage_unknown", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	var seen bool
+	for _, row := range tokens(wsAdmin) {
+		if row.Id == oldID {
+			seen = true
+			if row.LastUsedAt != nil || row.UsageTracked {
+				t.Errorf("a token from before uses were recorded = %+v", row)
+			}
+		}
+	}
+	if !seen {
+		t.Error("the older token is not listed")
+	}
+	if resp, err := h.RevokeServiceAccountToken(as(wsAdmin), RevokeServiceAccountTokenRequestObject{Id: sa.Id, TokenId: oldID}); err != nil {
+		t.Fatal(err)
+	} else if _, ok := resp.(RevokeServiceAccountToken204Response); !ok {
+		t.Fatalf("revoke = %T", resp)
 	}
 
 	// An identity-provider client signs in as one service account only.

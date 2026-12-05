@@ -18,6 +18,7 @@
 	import Select from '#lib/ui/Select.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
 	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import ResourcePicker from '#lib/ui/patterns/ResourcePicker.svelte';
 	import { hasTrinoResourceGroups } from '#lib/ui/patterns/kindIcon.js';
 	import Duration from '#lib/ui/patterns/Duration.svelte';
 	import {
@@ -32,8 +33,16 @@
 		type UpdateEngineQueuesRequest,
 		type WorkloadRule,
 		type WorkloadRuleMatch,
+		type WorkloadRuleTestRequest,
 		type WorkloadRuleTestResult
 	} from '#lib/workload/admin.js';
+	import {
+		namedMatch,
+		resolveRuleNames,
+		type MatchIdField,
+		type RuleNames
+	} from '#lib/workload/names.js';
+	import { createLatest } from '#lib/util/latest.js';
 
 	type CapacityRow = {
 		class: string;
@@ -45,6 +54,22 @@
 		queued: number;
 		oldest_wait_ms: number | null;
 	};
+
+	// The global roles a rule can match (#1257): a fixed list, never typed.
+	const roleOptions = [
+		{
+			value: 'admin',
+			get label() {
+				return m.settings_users_admin();
+			}
+		},
+		{
+			value: 'member',
+			get label() {
+				return m.settings_users_member();
+			}
+		}
+	];
 
 	const classOptions = [
 		{
@@ -143,10 +168,17 @@
 	let rules = $state<WorkloadRule[]>([]);
 	let rulesError = $state('');
 	let rulesBusy = $state(false);
+	// The names behind the ids the rules match, by kind (#1257).
+	let ruleNames = $state.raw<RuleNames>({});
+	const namesLatest = createLatest();
 
 	let ruleModal = $state(false);
 	let editing = $state<WorkloadRule | null>(null);
 	let formError = $state('');
+	// Field-level problems of the rule form, shown next to the field (#1228).
+	let fieldErrors = $state<{ min_statements?: string; max_statements?: string; weight?: string }>(
+		{}
+	);
 	let form = $state({
 		origin: '',
 		workspace_id: '',
@@ -167,7 +199,21 @@
 	let deleting = $state<WorkloadRule | null>(null);
 	let deleteOpen = $state(false);
 
-	let testOrigin = $state('editor');
+	// The run the test classifies: every condition a rule can match (#1257).
+	const emptyTest = () => ({
+		origin: 'editor',
+		workspace_id: '',
+		team_id: '',
+		role: '',
+		user_id: '',
+		agent_id: '',
+		engine_id: '',
+		saved_query_id: '',
+		statements: ''
+	});
+	let testRun = $state(emptyTest());
+	let testStatementsBad = $state(false);
+	let testStatementsError = $state('');
 	let testing = $state(false);
 	let testResult = $state<WorkloadRuleTestResult | null>(null);
 	let testError = $state('');
@@ -280,6 +326,12 @@
 		if (engineId) startQueues(engineId);
 	});
 
+	async function loadNames(list: WorkloadRule[]) {
+		const current = namesLatest.begin();
+		const names = await resolveRuleNames(list);
+		if (current()) ruleNames = names;
+	}
+
 	async function load() {
 		loading = true;
 		error = '';
@@ -287,6 +339,7 @@
 		try {
 			engines = await listEngines();
 			rules = await listWorkloadRules();
+			void loadNames(rules);
 			if (!engineId && engines.length > 0) engineId = engines[0].id;
 		} catch (e) {
 			error = apiErrorMessage(e);
@@ -296,7 +349,10 @@
 	}
 
 	onMount(load);
-	onDestroy(() => queuesPoll?.stop());
+	onDestroy(() => {
+		queuesPoll?.stop();
+		namesLatest.cancel();
+	});
 
 	function numberField(value: unknown): number | null {
 		const raw = String(value ?? '').trim();
@@ -388,6 +444,7 @@
 	async function reloadRules() {
 		try {
 			rules = await listWorkloadRules();
+			void loadNames(rules);
 			rulesError = '';
 		} catch (e) {
 			rulesError = apiErrorMessage(e);
@@ -412,6 +469,8 @@
 			enabled: true
 		};
 		formError = '';
+		fieldErrors = {};
+		badInput = { min_statements: false, max_statements: false };
 	}
 
 	function openAdd() {
@@ -440,7 +499,23 @@
 			enabled: rule.enabled
 		};
 		formError = '';
+		fieldErrors = {};
+		badInput = { min_statements: false, max_statements: false };
 		ruleModal = true;
+	}
+
+	// A `type="number"` input binds a number at runtime although the form holds
+	// text, so every value is read through String() before it is trimmed (#1228).
+	// A number input reads as blank while its text is incomplete (`1e`); that is bad
+	// input, not a cleared limit, so it is an error rather than an omitted bound.
+	let badInput = $state({ min_statements: false, max_statements: false });
+
+	function statementsLimit(value: unknown, bad = false): number | null | undefined {
+		if (bad) return undefined;
+		const raw = String(value ?? '').trim();
+		if (raw === '') return null;
+		const n = Number(raw);
+		return Number.isInteger(n) && n >= 1 ? n : undefined;
 	}
 
 	function buildMatch(): WorkloadRuleMatch {
@@ -453,16 +528,27 @@
 		if (form.agent_id.trim()) match.agent_id = form.agent_id.trim();
 		if (form.engine_id.trim()) match.engine_id = form.engine_id.trim();
 		if (form.saved_query_id.trim()) match.saved_query_id = form.saved_query_id.trim();
-		if (form.min_statements.trim()) match.min_statements = Number(form.min_statements);
-		if (form.max_statements.trim()) match.max_statements = Number(form.max_statements);
+		const min = statementsLimit(form.min_statements);
+		const max = statementsLimit(form.max_statements);
+		if (min != null) match.min_statements = min;
+		if (max != null) match.max_statements = max;
 		return match;
 	}
 
 	async function saveRule() {
 		formError = '';
-		const weight = Number(form.weight);
-		if (!Number.isInteger(weight) || weight < 1) {
-			formError = m.workload_could_not_save();
+		const weight = Number(String(form.weight ?? '').trim());
+		const min = statementsLimit(form.min_statements, badInput.min_statements);
+		const max = statementsLimit(form.max_statements, badInput.max_statements);
+		const errors: typeof fieldErrors = {};
+		if (!Number.isInteger(weight) || weight < 1) errors.weight = m.workload_rule_error_weight();
+		if (min === undefined) errors.min_statements = m.workload_rule_error_statements();
+		if (max === undefined) errors.max_statements = m.workload_rule_error_statements();
+		if (min != null && max != null && min > max)
+			errors.max_statements = m.workload_rule_error_range();
+		fieldErrors = errors;
+		if (Object.keys(errors).length > 0) {
+			formError = m.workload_rule_fix_fields();
 			return;
 		}
 		rulesBusy = true;
@@ -545,9 +631,31 @@
 		testError = '';
 		testResult = null;
 		try {
-			testResult = await testWorkloadRule({
-				origin: testOrigin as NonNullable<WorkloadRuleMatch['origin']>
-			});
+			const statements = numberField(testRun.statements);
+			if (
+				testStatementsBad ||
+				(statements !== null && !(Number.isInteger(statements) && statements >= 1))
+			) {
+				testStatementsError = m.workload_rule_error_statements();
+				return;
+			}
+			testStatementsError = '';
+			const body: WorkloadRuleTestRequest = {
+				origin: testRun.origin as NonNullable<WorkloadRuleMatch['origin']>
+			};
+			for (const field of [
+				'workspace_id',
+				'team_id',
+				'user_id',
+				'agent_id',
+				'engine_id',
+				'saved_query_id',
+				'role'
+			] as const) {
+				if (testRun[field]) body[field] = testRun[field];
+			}
+			if (statements !== null) body.statements = statements;
+			testResult = await testWorkloadRule(body);
 		} catch (e) {
 			testError = apiErrorMessage(e);
 		} finally {
@@ -555,20 +663,32 @@
 		}
 	}
 
+	function roleLabel(value: string): string {
+		if (value === 'admin') return m.settings_users_admin();
+		if (value === 'member') return m.settings_users_member();
+		return value;
+	}
+
 	function matchSummary(rule: WorkloadRule): string {
 		const match = rule.match;
 		const parts: string[] = [];
 		if (match.origin) parts.push(`${m.workload_rule_match_origin()}: ${originLabel(match.origin)}`);
-		if (match.workspace_id)
-			parts.push(`${m.workload_rule_match_workspace()}: ${shortId(match.workspace_id)}`);
-		if (match.team_id) parts.push(`${m.workload_rule_match_team()}: ${shortId(match.team_id)}`);
-		if (match.role) parts.push(`${m.workload_rule_match_role()}: ${match.role}`);
-		if (match.user_id) parts.push(`${m.workload_rule_match_user()}: ${shortId(match.user_id)}`);
-		if (match.agent_id) parts.push(`${m.workload_rule_match_agent()}: ${shortId(match.agent_id)}`);
-		if (match.engine_id)
-			parts.push(`${m.workload_rule_match_engine()}: ${shortId(match.engine_id)}`);
-		if (match.saved_query_id)
-			parts.push(`${m.workload_rule_match_saved_query()}: ${shortId(match.saved_query_id)}`);
+		const idLabels: Record<MatchIdField, () => string> = {
+			workspace_id: m.workload_rule_match_workspace,
+			team_id: m.workload_rule_match_team,
+			user_id: m.workload_rule_match_user,
+			agent_id: m.workload_rule_match_agent,
+			engine_id: m.workload_rule_match_engine,
+			saved_query_id: m.workload_rule_match_saved_query
+		};
+		if (match.role) parts.push(`${m.workload_rule_match_role()}: ${roleLabel(match.role)}`);
+		for (const ref of namedMatch(match, ruleNames)) {
+			// A kind that could not be asked shows the id; only an id the server said
+			// is not there is called gone (#1257).
+			const shown =
+				ref.name ?? (ref.known ? `${m.picker_gone()} (${shortId(ref.id)})` : shortId(ref.id));
+			parts.push(`${idLabels[ref.field]()}: ${shown}`);
+		}
 		if (match.min_statements != null)
 			parts.push(`${m.workload_rule_match_min_statements()}: ${match.min_statements}`);
 		if (match.max_statements != null)
@@ -809,13 +929,58 @@
 
 				<div class="border-t border-border p-4">
 					<h3 class="mb-2 text-sm font-semibold">{m.workload_rule_test()}</h3>
-					<div class="flex flex-wrap items-end gap-3">
+					<div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
 						<Select
 							label={m.workload_rule_match_origin()}
-							bind:value={testOrigin}
+							bind:value={testRun.origin}
 							options={originOptions}
-							class="w-[180px]"
 						/>
+						<ResourcePicker
+							kind="workspace"
+							label={m.workload_rule_match_workspace()}
+							bind:value={testRun.workspace_id}
+						/>
+						<ResourcePicker
+							kind="team"
+							label={m.workload_rule_match_team()}
+							bind:value={testRun.team_id}
+						/>
+						<ResourcePicker
+							kind="user"
+							label={m.workload_rule_match_user()}
+							bind:value={testRun.user_id}
+						/>
+						<ResourcePicker
+							kind="agent"
+							label={m.workload_rule_match_agent()}
+							bind:value={testRun.agent_id}
+						/>
+						<ResourcePicker
+							kind="engine"
+							label={m.workload_rule_match_engine()}
+							bind:value={testRun.engine_id}
+						/>
+						<ResourcePicker
+							kind="saved_query"
+							label={m.workload_rule_match_saved_query()}
+							bind:value={testRun.saved_query_id}
+						/>
+						<Select
+							label={m.workload_rule_match_role()}
+							bind:value={testRun.role}
+							options={roleOptions}
+							placeholder={m.workload_all()}
+						/>
+						<Input
+							label={m.workload_rule_test_statements()}
+							type="number"
+							bind:value={testRun.statements}
+							oninput={(event) =>
+								(testStatementsBad = (event.target as HTMLInputElement).validity.badInput)}
+							error={testStatementsError}
+						/>
+					</div>
+					<div class="mt-3">
 						<Button variant="primary" loading={testing} onclick={runTest}>
 							{m.workload_rule_test()}
 						</Button>
@@ -852,24 +1017,56 @@
 			</select>
 		</label>
 		<div class="grid grid-cols-2 gap-3">
-			<Input label={m.workload_rule_match_workspace()} bind:value={form.workspace_id} />
-			<Input label={m.workload_rule_match_team()} bind:value={form.team_id} />
-			<Input label={m.workload_rule_match_user()} bind:value={form.user_id} />
-			<Input label={m.workload_rule_match_agent()} bind:value={form.agent_id} />
-			<Input label={m.workload_rule_match_engine()} bind:value={form.engine_id} />
-			<Input label={m.workload_rule_match_saved_query()} bind:value={form.saved_query_id} />
-			<Input label={m.workload_rule_match_role()} bind:value={form.role} />
+			<ResourcePicker
+				kind="workspace"
+				label={m.workload_rule_match_workspace()}
+				bind:value={form.workspace_id}
+			/>
+			<ResourcePicker kind="team" label={m.workload_rule_match_team()} bind:value={form.team_id} />
+			<ResourcePicker kind="user" label={m.workload_rule_match_user()} bind:value={form.user_id} />
+			<ResourcePicker
+				kind="agent"
+				label={m.workload_rule_match_agent()}
+				bind:value={form.agent_id}
+			/>
+			<ResourcePicker
+				kind="engine"
+				label={m.workload_rule_match_engine()}
+				bind:value={form.engine_id}
+			/>
+			<ResourcePicker
+				kind="saved_query"
+				label={m.workload_rule_match_saved_query()}
+				bind:value={form.saved_query_id}
+			/>
+			<Select
+				label={m.workload_rule_match_role()}
+				bind:value={form.role}
+				options={roleOptions}
+				placeholder={m.workload_all()}
+			/>
 			<Input
 				label={m.workload_rule_match_min_statements()}
 				type="number"
 				bind:value={form.min_statements}
+				oninput={(event) =>
+					(badInput.min_statements = (event.target as HTMLInputElement).validity.badInput)}
+				error={fieldErrors.min_statements}
 			/>
 			<Input
 				label={m.workload_rule_match_max_statements()}
 				type="number"
 				bind:value={form.max_statements}
+				oninput={(event) =>
+					(badInput.max_statements = (event.target as HTMLInputElement).validity.badInput)}
+				error={fieldErrors.max_statements}
 			/>
-			<Input label={m.workload_rule_weight()} type="number" bind:value={form.weight} />
+			<Input
+				label={m.workload_rule_weight()}
+				type="number"
+				bind:value={form.weight}
+				error={fieldErrors.weight}
+			/>
 		</div>
 		<div class="grid grid-cols-2 gap-3">
 			<Select label={m.workload_rule_class()} bind:value={form.class} options={classOptions} />
@@ -881,7 +1078,7 @@
 		</div>
 		<Checkbox label={m.workload_rule_enabled()} bind:checked={form.enabled} />
 		{#if formError}
-			<p class="text-xs text-red-600">{formError}</p>
+			<p class="text-xs text-red-600" role="alert">{formError}</p>
 		{/if}
 	</div>
 	{#snippet footer()}

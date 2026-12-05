@@ -2,10 +2,12 @@
 	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
+	import { assistantUi } from '#lib/assistant/ui.svelte.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { createLatest } from '#lib/util/latest.js';
 	import { savedQueries } from '#lib/stores/savedQueries.svelte.js';
 	import HistoryDrawer from '#lib/content/HistoryDrawer.svelte';
 	import ModelEditor from '#lib/semantic/ModelEditor.svelte';
@@ -30,6 +32,14 @@
 	const modelId = $derived(page.params.model_id ?? '');
 
 	let model = $state<SemanticModel | null>(null);
+	// The open model can be shared with the assistant, if the person chooses (#1271).
+	$effect(() => {
+		const current = model;
+		return assistantUi.provide(
+			'model',
+			current ? [{ kind: 'model', id: current.id, label: current.label }] : []
+		);
+	});
 	let loading = $state(true);
 	let error = $state('');
 	let historyOpen = $state(false);
@@ -54,21 +64,30 @@
 	// the model itself (#735).
 	let contentLoadedFor = '';
 
+	// Only the latest load may set the model, so a slow answer for the model the
+	// user already left cannot lend its permissions to the one on screen.
+	const loads = createLatest();
+
 	async function load() {
 		if (!workspaceId || !modelId) return;
+		const current = loads.begin();
 		loading = true;
 		error = '';
 		try {
-			if (contentLoadedFor !== workspaceId) {
-				await savedQueries.reload(workspaceId);
-				contentLoadedFor = workspaceId;
+			const ws = workspaceId;
+			if (contentLoadedFor !== ws) {
+				await savedQueries.reload(ws);
+				if (!current()) return;
+				contentLoadedFor = ws;
 			}
-			model = await getModel(workspaceId, modelId);
+			const loaded = await getModel(workspaceId, modelId);
+			if (!current()) return;
+			model = loaded;
 			editorKey++;
 		} catch (e) {
-			error = apiErrorMessage(e);
+			if (current()) error = apiErrorMessage(e);
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
 	}
 
@@ -152,6 +171,7 @@
 	kind="semantic_model"
 	entityId={modelId}
 	{workspaceId}
+	canRestore={canEdit && model?.id === modelId}
 	onrestored={load}
 />
 

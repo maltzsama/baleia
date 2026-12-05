@@ -3,6 +3,10 @@
 	import { resolve } from '$app/paths';
 	import { m } from '#lib/paraglide/messages.js';
 	import RetrieverForm from '#lib/retrievers/RetrieverForm.svelte';
+	import { retrieverDraft } from '#lib/retrievers/draft.svelte.js';
+
+	// A query sent here by "Create retriever" (#1269), taken once.
+	const draft = retrieverDraft.take();
 </script>
 
 <div class="flex-1 overflow-y-auto p-7">
@@ -12,6 +16,7 @@
 	</p>
 	<div class="mt-4 max-w-3xl">
 		<RetrieverForm
+			{draft}
 			ondone={(saved) => {
 				void goto(resolve(`retrievers/${saved.id}`));
 			}}

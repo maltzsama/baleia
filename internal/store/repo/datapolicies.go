@@ -626,3 +626,17 @@ func (r *DataPolicies) ListSubjectSources(ctx context.Context) ([]datapolicy.Sub
 	}
 	return out, nil
 }
+
+// TeamsOfUser lists the ids of the teams an account belongs to, sorted.
+func (r *DataPolicies) TeamsOfUser(ctx context.Context, userID uuid.UUID) ([]string, error) {
+	var members []model.TeamMember
+	if err := r.db.WithContext(ctx).Select("team_id").
+		Where("user_id = ?", userID.String()).Order("team_id").Find(&members).Error; err != nil {
+		return nil, fmt.Errorf("list the teams of a user: %w", err)
+	}
+	out := make([]string, 0, len(members))
+	for _, m := range members {
+		out = append(out, string(m.TeamID))
+	}
+	return out, nil
+}

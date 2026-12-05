@@ -7,6 +7,7 @@ import { sectionForPath } from '#lib/settings/sections.js';
 import type { Features } from '#lib/stores/auth.svelte.js';
 
 export type AreaKey =
+	| 'home'
 	| 'sql'
 	| 'data'
 	| 'explore'
@@ -30,11 +31,22 @@ export type NavArea = {
 	/** Where the area opens: its first page. */
 	readonly href: string;
 	readonly pages: readonly NavPage[];
+	/**
+	 * Routes that belong to the area without being one of its pages: no tab, no
+	 * rail entry, but the area stays highlighted and titles the header (#1244).
+	 */
+	readonly routes?: readonly string[];
 	/** Outside the rail, for example pages opened from the avatar menu. */
 	readonly hideFromRail?: boolean;
 };
 
 export const navAreas: readonly NavArea[] = [
+	{
+		key: 'home',
+		label: m.nav_home,
+		href: '/home',
+		pages: [{ href: '/home', label: m.nav_home }]
+	},
 	{
 		key: 'sql',
 		label: m.nav_sql,
@@ -98,7 +110,9 @@ export const navAreas: readonly NavArea[] = [
 		key: 'monitoring',
 		label: m.nav_monitoring,
 		href: '/monitoring',
-		pages: [{ href: '/monitoring', label: m.nav_monitoring }]
+		pages: [{ href: '/monitoring', label: m.nav_monitoring }],
+		// Per-table maintenance opens from Monitoring and links back to it.
+		routes: ['/maintenance']
 	},
 	// Settings keeps its own section nav (lib/settings/sections.ts).
 	{ key: 'settings', label: m.nav_settings, href: '/settings', pages: [] },
@@ -154,7 +168,11 @@ export function locate(pathname: string): { area: NavArea; page: NavPage | null 
 	}
 	if (best) return best;
 	const area = longestByHref(pathname, navAreas);
-	return area ? { area, page: null } : null;
+	if (area) return { area, page: null };
+	const owner = navAreas.find((candidate) =>
+		candidate.routes?.some((route) => under(pathname, route))
+	);
+	return owner ? { area: owner, page: null } : null;
 }
 
 /**

@@ -1,8 +1,11 @@
 <script lang="ts">
+	import { outcomeLabel } from '#lib/i18n/enumLabel.js';
 	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { onMount } from 'svelte';
-	import { SvelteURLSearchParams } from 'svelte/reactivity';
+	import { onMount, untrack } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { withParams } from '#lib/util/urlParams.js';
 	import { authStore } from '#lib/stores/auth.svelte.js';
 	import { canGlobal } from '#lib/authz/can.js';
 	import {
@@ -14,6 +17,7 @@
 		type AuditFilters
 	} from '#lib/audit/client.js';
 	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { createLatest } from '#lib/util/latest.js';
 	import Badge from '#lib/ui/Badge.svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import Drawer from '#lib/ui/Drawer.svelte';
@@ -23,6 +27,7 @@
 	import Select from '#lib/ui/Select.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
 	import CopyButton from '#lib/ui/patterns/CopyButton.svelte';
+	import ResourcePicker from '#lib/ui/patterns/ResourcePicker.svelte';
 	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	type Names = {
@@ -39,7 +44,16 @@
 		{ value: '30d', label: m.settings_audit_last_30_days() }
 	];
 
-	let range = $state('7d');
+	const DEFAULT_RANGE = '7d';
+	// A window the page does not offer reads as the default.
+	const rangeFrom = (value: string | null) =>
+		ranges.some((option) => option.value === value) ? (value as string) : DEFAULT_RANGE;
+	// Bounded, so a link cannot carry a novel in an identifier: one longer than
+	// this is not written to the URL and reads as none from it.
+	const ID_MAX = 128;
+	const idFrom = (value: string | null) => (value && value.length <= ID_MAX ? value : '');
+
+	let range = $state(DEFAULT_RANGE);
 	let actorId = $state('');
 	let action = $state('');
 	let resourceType = $state('');
@@ -85,15 +99,23 @@
 		};
 	}
 
+	// The filters in the URL; the other parameters (such as ws) stay (#1235).
+	// It writes what the table on screen was loaded with, never what is being
+	// typed since.
 	function syncUrl() {
-		if (typeof window === 'undefined') return;
-		const params = new SvelteURLSearchParams();
-		if (resourceType) params.set('resource_type', resourceType);
-		if (resourceId) params.set('resource_id', resourceId);
-		if (action) params.set('action', action);
-		if (outcome) params.set('outcome', outcome);
-		const query = params.toString();
-		window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
+		const target = withParams(page.url, {
+			// The default window is not written, so a bare URL stays bare.
+			range: applied.range === DEFAULT_RANGE ? '' : applied.range,
+			actor_id: isAdmin ? applied.actorId : '',
+			request_id: applied.requestId,
+			resource_type: applied.resourceType,
+			resource_id: applied.resourceId,
+			action: applied.action,
+			outcome: applied.outcome
+		});
+		// The pathname is the current one, so resolve() cannot type it.
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		void goto(target, { replace: true, reset: false });
 	}
 
 	async function resolveNames(items: AuditEvent[]) {
@@ -122,34 +144,64 @@
 		}
 	}
 
+	// The filters the table on screen was loaded with. The URL is compared with
+	// these, not with the fields, which may hold edits nobody submitted.
+	let applied = {
+		range: DEFAULT_RANGE,
+		actorId: '',
+		requestId: '',
+		resourceType: '',
+		resourceId: '',
+		action: '',
+		outcome: ''
+	};
+	// A load or a page of more results answers only for the filters that asked.
+	const loadLatest = createLatest();
+	const moreLatest = createLatest();
+
 	async function load() {
+		const current = loadLatest.begin();
+		moreLatest.cancel();
+		applied = {
+			range,
+			actorId: idFrom(actorId.trim()),
+			requestId: idFrom(requestId.trim()),
+			resourceType,
+			resourceId,
+			action,
+			outcome
+		};
 		loading = true;
+		loadingMore = false;
 		error = '';
 		try {
-			const page = await listAuditEvents(filters());
-			events = page.items;
-			nextCursor = page.next_cursor ?? null;
+			const result = await listAuditEvents(filters());
+			if (!current()) return;
+			events = result.items;
+			nextCursor = result.next_cursor ?? null;
 			syncUrl();
-			await resolveNames(page.items);
+			await resolveNames(result.items);
 		} catch (e) {
-			error = apiErrorMessage(e);
+			if (current()) error = apiErrorMessage(e);
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
 	}
 
 	async function loadMore() {
 		if (!nextCursor) return;
+		const current = moreLatest.begin();
 		loadingMore = true;
 		try {
-			const page = await listAuditEvents(filters(nextCursor));
-			events = [...events, ...page.items];
-			nextCursor = page.next_cursor ?? null;
-			await resolveNames(page.items);
+			const result = await listAuditEvents(filters(nextCursor));
+			if (!current()) return;
+			events = [...events, ...result.items];
+			nextCursor = result.next_cursor ?? null;
+			await resolveNames(result.items);
 		} catch (e) {
-			toasts.error(apiErrorMessage(e));
+			if (current()) toasts.error(apiErrorMessage(e));
 		} finally {
-			loadingMore = false;
+			if (current()) loadingMore = false;
 		}
 	}
 
@@ -208,14 +260,54 @@
 		return value === 'allowed' ? 'success' : value === 'denied' ? 'danger' : 'warning';
 	}
 
+	// The filters follow the URL after the first load: a link or Back to another
+	// audit URL shows that URL's filters and events (#1235). The URL a search
+	// writes already matches the filters, so it starts nothing.
+	let mounted = false;
+	$effect(() => {
+		const params = page.url.searchParams;
+		const next = {
+			range: rangeFrom(params.get('range')),
+			actorId: isAdmin ? idFrom(params.get('actor_id')) : '',
+			requestId: idFrom(params.get('request_id')),
+			resourceType: params.get('resource_type') ?? '',
+			resourceId: params.get('resource_id') ?? '',
+			action: params.get('action') ?? '',
+			outcome: params.get('outcome') ?? ''
+		};
+		untrack(() => {
+			if (!mounted) return;
+			if (
+				next.range === applied.range &&
+				next.actorId === applied.actorId &&
+				next.requestId === applied.requestId &&
+				next.resourceType === applied.resourceType &&
+				next.resourceId === applied.resourceId &&
+				next.action === applied.action &&
+				next.outcome === applied.outcome
+			)
+				return;
+			range = next.range;
+			actorId = next.actorId;
+			requestId = next.requestId;
+			resourceType = next.resourceType;
+			resourceId = next.resourceId;
+			action = next.action;
+			outcome = next.outcome;
+			void load();
+		});
+	});
+
 	onMount(async () => {
-		if (typeof window !== 'undefined') {
-			const params = new SvelteURLSearchParams(window.location.search);
-			resourceType = params.get('resource_type') ?? '';
-			resourceId = params.get('resource_id') ?? '';
-			action = params.get('action') ?? '';
-			outcome = params.get('outcome') ?? '';
-		}
+		mounted = true;
+		const params = page.url.searchParams;
+		range = rangeFrom(params.get('range'));
+		actorId = isAdmin ? idFrom(params.get('actor_id')) : '';
+		requestId = idFrom(params.get('request_id'));
+		resourceType = params.get('resource_type') ?? '';
+		resourceId = params.get('resource_id') ?? '';
+		action = params.get('action') ?? '';
+		outcome = params.get('outcome') ?? '';
 		try {
 			actions = await listAuditActions();
 		} catch {
@@ -292,12 +384,7 @@
 		</div>
 		{#if isAdmin}
 			<div class="min-w-64 flex-1">
-				<Input
-					label={m.settings_audit_actor_id()}
-					bind:value={actorId}
-					placeholder={m.settings_audit_uuid()}
-					class="font-mono"
-				/>
+				<ResourcePicker kind="user" label={m.settings_audit_actor()} bind:value={actorId} allowId />
 			</div>
 		{/if}
 		<div class="min-w-64 flex-1">
@@ -397,7 +484,7 @@
 							<td class="px-3 py-1.5">{resourceLabel(event)}</td>
 							<td class="px-3 py-1.5">{workspaceLabel(event)}</td>
 							<td class="px-3 py-1.5">
-								<Badge tone={outcomeTone(event.outcome)}>{event.outcome}</Badge>
+								<Badge tone={outcomeTone(event.outcome)}>{outcomeLabel(event.outcome)}</Badge>
 							</td>
 							<td class="px-3 py-1.5 text-slate-600 dark:text-slate-300">{event.reason ?? ''}</td>
 						</tr>
@@ -419,7 +506,7 @@
 			<dt class="text-slate-600 dark:text-slate-300">{m.common_time()}</dt>
 			<dd><RelativeTime at={selected.occurred_at} live /></dd>
 			<dt class="text-slate-600 dark:text-slate-300">{m.settings_audit_outcome()}</dt>
-			<dd><Badge tone={outcomeTone(selected.outcome)}>{selected.outcome}</Badge></dd>
+			<dd><Badge tone={outcomeTone(selected.outcome)}>{outcomeLabel(selected.outcome)}</Badge></dd>
 			<dt class="text-slate-600 dark:text-slate-300">{m.common_action()}</dt>
 			<dd class="font-mono">{selected.action}</dd>
 			<dt class="text-slate-600 dark:text-slate-300">{m.settings_audit_actor()}</dt>

@@ -274,6 +274,80 @@ func TestSemanticMetrics_SQL(t *testing.T) {
 	}
 }
 
+// TestSemanticMetrics_PreviewLimit: a preview caps its rows in the dialect's own
+// syntax, whichever route renders it, and refuses a cap outside 1..1000 (#1270).
+func TestSemanticMetrics_PreviewLimit(t *testing.T) {
+	t.Parallel()
+	f, _ := metricFixture(t)
+	ctx := f.as(f.owner)
+	def := simpleDefinition("sum", "net_revenue")
+	def["time_column"] = "order_date"
+	def["time_grains"] = []any{"day", "month"}
+	r := createMetric(t, f, ctx, SemanticMetricCreate{
+		Slug: "net_revenue", Label: "Net revenue", CatalogId: f.lake,
+		Namespace: []string{"sales"}, Table: "orders", Definition: def,
+	})
+	metric := r.(CreateSemanticMetric201JSONResponse)
+	grain := Month
+
+	saved := func(limit *int) (string, bool) {
+		t.Helper()
+		out, err := f.h.GetSemanticMetricSql(ctx, GetSemanticMetricSqlRequestObject{
+			Id: f.ws, MetricId: metric.Id, Params: GetSemanticMetricSqlParams{Grain: &grain, Limit: limit},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ok200, is200 := out.(GetSemanticMetricSql200JSONResponse)
+		return ok200.Sql, is200
+	}
+	plain, ok := saved(nil)
+	if !ok {
+		t.Fatal("no limit: not 200")
+	}
+	hundred := 100
+	limited, ok := saved(&hundred)
+	if !ok || limited == plain || !strings.Contains(limited, "100") || !strings.Contains(limited, plain[:20]) {
+		t.Fatalf("limited = %q, plain = %q", limited, plain)
+	}
+	for name, bad := range map[string]int{"zero": 0, "negative": -1, "too many": maxMetricPreviewRows + 1} {
+		if _, ok := saved(&bad); ok {
+			t.Fatalf("%s limit was accepted", name)
+		}
+	}
+
+	g := string(Month)
+	from, to := mustTime(t, "2026-01-01T00:00:00Z"), mustTime(t, "2026-02-01T00:00:00Z")
+	body := SemanticMetricRenderRequest{
+		CatalogId: f.lake, Namespace: []string{"sales"}, Table: "orders",
+		Definition: def, Grain: &g, From: &from, To: &to, Limit: &hundred,
+	}
+	out, err := f.h.RenderSemanticMetric(ctx, RenderSemanticMetricRequestObject{Id: f.ws, Body: &body})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered, ok := out.(RenderSemanticMetric200JSONResponse)
+	if !ok || !strings.Contains(rendered.Sql, "100") || !strings.Contains(rendered.Sql, "2026-01-01") || !strings.Contains(rendered.Sql, "2026-02-01") {
+		t.Fatalf("render with a range and a limit: %T %+v", out, out)
+	}
+
+	for name, mutate := range map[string]func(*SemanticMetricRenderRequest){
+		"zero limit":     func(b *SemanticMetricRenderRequest) { zero := 0; b.Limit = &zero },
+		"huge limit":     func(b *SemanticMetricRenderRequest) { huge := maxMetricPreviewRows + 1; b.Limit = &huge },
+		"inverted range": func(b *SemanticMetricRenderRequest) { b.From, b.To = &to, &from },
+	} {
+		bad := body
+		mutate(&bad)
+		out, err := f.h.RenderSemanticMetric(ctx, RenderSemanticMetricRequestObject{Id: f.ws, Body: &bad})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := out.(RenderSemanticMetric422JSONResponse); !ok {
+			t.Fatalf("%s: %T", name, out)
+		}
+	}
+}
+
 func TestMetadataTable_Doc(t *testing.T) {
 	t.Parallel()
 	f, _ := metricFixture(t)

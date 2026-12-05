@@ -53,7 +53,14 @@ export async function getCluster(engineId: string, window: string): Promise<Clus
 
 export async function listQueries(
 	engineId: string,
-	params: { state?: string; scope: string; q?: string; limit?: number; offset?: number }
+	params: {
+		state?: string;
+		scope: string;
+		q?: string;
+		sort?: 'created_at' | 'elapsed_ms' | 'cpu_ms';
+		limit?: number;
+		offset?: number;
+	}
 ): Promise<MonitoringQueryPage> {
 	return fail(
 		await client.GET('/engines/{id}/monitoring/queries', {

@@ -1,10 +1,15 @@
 <script lang="ts">
+	import { spaceRoleLabel } from '#lib/i18n/enumLabel.js';
 	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { m } from '#lib/paraglide/messages.js';
 	import { plural } from '#lib/i18n/plural.js';
 	import { onMount } from 'svelte';
+	import { can } from '#lib/authz/can.js';
+	import { watchWorkspace } from '#lib/stores/workspaceScope.svelte.js';
+	import { createLatest } from '#lib/util/latest.js';
+	import { onEnter } from '#lib/util/onEnter.js';
 	import { savedQueries } from '#lib/stores/savedQueries.svelte.js';
 	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 	import { contentHref, searchContent, type ContentSearchItem } from '#lib/content/client.js';
@@ -15,8 +20,13 @@
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import ErrorState from '#lib/ui/ErrorState.svelte';
 	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
 	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+
+	import { page } from '$app/state';
+	import { readUrlState, useUrlState, type UrlSpec } from '#lib/util/urlState.svelte.js';
+	import { sortRows } from '#lib/util/sort.js';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const spaces = $derived(savedQueries.spaces);
@@ -24,7 +34,27 @@
 	const error = $derived(savedQueries.error);
 
 	let spaceOpen = $state(false);
-	let query = $state('');
+	// The search that was run is in the URL (#1265): a link opens its results.
+	const SORTS = ['name', 'updated', 'queries'];
+	const VIEW = {
+		q: { param: 'q', max: 200 },
+		sort: { param: 'sort', fallback: 'name', allowed: SORTS }
+	} satisfies UrlSpec;
+	const initial = readUrlState(page.url, VIEW);
+	let query = $state(initial.q);
+	// How the spaces are ordered (#1267); in the URL so a link keeps it.
+	let sortKey = $state(initial.sort);
+	// The search the URL holds: a link or Back to another one runs it again, and
+	// a change of sort alone does not. It is not the text typed in the box.
+	let urlQuery = initial.q;
+	const urlState = useUrlState(VIEW, (next) => {
+		sortKey = next.sort;
+		if (next.q !== urlQuery) {
+			urlQuery = next.q;
+			query = next.q;
+			void search();
+		}
+	});
 	let searching = $state(false);
 	let searchError = $state('');
 	let results = $state<ContentSearchItem[]>([]);
@@ -33,6 +63,8 @@
 		await workspaceStore.load();
 		if (workspaceId) await savedQueries.reload(workspaceId);
 	}
+
+	const searches = createLatest();
 
 	// The search has its own states (#476), apart from the spaces list: too
 	// short, searching, results, no results and error.
@@ -43,34 +75,56 @@
 		const q = query.trim();
 		searchError = '';
 		tooShort = q.length > 0 && q.length < 2;
+		urlQuery = q.length >= 2 ? q : '';
+		urlState.commit({ q: urlQuery });
+		const current = searches.begin();
 		if (!workspaceId || q.length < 2) {
 			results = [];
 			searchedFor = '';
+			searching = false;
 			return;
 		}
 		searching = true;
 		try {
-			results = await searchContent(workspaceId, q, { limit: 50 });
+			const found = await searchContent(workspaceId, q, { limit: 50 });
+			if (!current()) return;
+			results = found;
 			searchedFor = q;
 		} catch (e) {
+			if (!current()) return;
 			results = [];
 			searchedFor = '';
 			searchError = apiErrorMessage(e);
 		} finally {
-			searching = false;
+			if (current()) searching = false;
 		}
 	}
 
+	const ordered = $derived(
+		sortRows(
+			spaces,
+			{ key: sortKey, direction: sortKey === 'name' ? 'asc' : 'desc' },
+			(space, key) => {
+				switch (key) {
+					case 'updated':
+						return space.updated_at ? Date.parse(space.updated_at) : null;
+					case 'queries':
+						return space.counts?.saved_queries ?? 0;
+					default:
+						return space.name;
+				}
+			}
+		)
+	);
+
 	function clearSearch() {
 		query = '';
+		urlQuery = '';
+		urlState.commit({ q: '' });
 		results = [];
 		searchedFor = '';
 		searchError = '';
 		tooShort = false;
-	}
-
-	function openSpace(id: string) {
-		void goto(resolve(`content/spaces/${id}`));
 	}
 
 	function openItem(item: ContentSearchItem) {
@@ -83,7 +137,22 @@
 		return kindEntry(kind).label;
 	}
 
-	onMount(load);
+	onMount(() => workspaceStore.load());
+
+	// The spaces come from the store; the search results belong to one workspace
+	// and are dropped with it, late answers included (#1226).
+	watchWorkspace((id) => {
+		searches.cancel();
+		results = [];
+		searchedFor = '';
+		searchError = '';
+		searching = false;
+		tooShort = false;
+		spaceOpen = false;
+		if (!id) return;
+		void savedQueries.reload(id);
+		if (query.trim().length >= 2) void search();
+	});
 </script>
 
 <div class="flex-1 overflow-y-auto p-7">
@@ -94,7 +163,9 @@
 				{m.content_spaces_folders_saved_queries_and_metrics_a()}
 			</p>
 		</div>
-		<Button variant="primary" onclick={() => (spaceOpen = true)}>{m.content_new_space()}</Button>
+		{#if can(workspaceStore.current, 'create_space')}
+			<Button variant="primary" onclick={() => (spaceOpen = true)}>{m.content_new_space()}</Button>
+		{/if}
 	</div>
 
 	<div class="mb-4 flex flex-wrap items-end gap-2">
@@ -103,6 +174,7 @@
 				label={m.content_search_content()}
 				bind:value={query}
 				placeholder={m.common_orders()}
+				onkeydown={onEnter(search)}
 			/>
 		</div>
 		<Button loading={searching} disabled={searching} onclick={search}>{m.common_search()}</Button>
@@ -162,17 +234,33 @@
 			description={m.content_create_a_space_to_organize_saved()}
 		/>
 	{:else}
+		<div class="mb-3 flex flex-wrap items-end justify-between gap-2">
+			<div class="w-48">
+				<Select
+					label={m.content_sort_by()}
+					bind:value={sortKey}
+					onchange={() => urlState.commit({ sort: sortKey })}
+					options={[
+						{ value: 'name', label: m.content_sort_name() },
+						{ value: 'updated', label: m.content_sort_updated() },
+						{ value: 'queries', label: m.content_sort_queries() }
+					]}
+				/>
+			</div>
+			<p class="font-mono text-xs text-text-muted" role="status">
+				{plural(spaces.length, m.content_spaces_count_one, m.content_spaces_count_other)}
+			</p>
+		</div>
 		<div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] gap-3">
-			{#each spaces as space (space.id)}
+			{#each ordered as space (space.id)}
 				<article class="flex flex-col gap-2 rounded-lg border border-border bg-bg-panel p-4">
 					<div class="flex items-start justify-between gap-2">
-						<button
-							type="button"
+						<a
 							class="text-left text-[13px] font-semibold hover:underline"
-							onclick={() => openSpace(space.id)}
+							href={resolve(`content/spaces/${space.id}`)}
 						>
 							{space.name}
-						</button>
+						</a>
 						{#if space.is_default}<Badge tone="neutral">{m.content_default()}</Badge>{/if}
 					</div>
 					<p class="line-clamp-2 text-[11px] text-slate-600 dark:text-slate-300">
@@ -184,7 +272,7 @@
 								? m.content_everyone_in_the_workspace()
 								: m.content_restricted()}
 						</Badge>
-						{#if space.my_role}<Badge tone="success">{space.my_role}</Badge>{/if}
+						{#if space.my_role}<Badge tone="success">{spaceRoleLabel(space.my_role)}</Badge>{/if}
 					</div>
 					<div class="text-[10px] text-slate-600 dark:text-slate-300">
 						{[

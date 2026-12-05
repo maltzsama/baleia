@@ -1,9 +1,12 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/maltzsama/baleia/internal/audit"
 	"github.com/maltzsama/baleia/internal/authz"
@@ -20,6 +23,9 @@ func (h *CatalogHandlers) ListAllCatalogs(ctx context.Context, request ListAllCa
 	p, err := authz.PrincipalFromContext(ctx)
 	if err != nil {
 		return ListAllCatalogs401JSONResponse{UnauthorizedJSONResponse: UnauthorizedJSONResponse{Code: ErrorCodeUnauthorized, Message: "invalid user"}}, nil
+	}
+	if bad := invalidCatalogSort(request.Params.Sort, request.Params.Order); len(bad) > 0 {
+		return ListAllCatalogs422JSONResponse{UnprocessableEntityJSONResponse: unprocessableFields("sort or order is not one of the allowed values", bad...)}, nil
 	}
 	rows, err := h.topology.VisibleCatalogs(ctx, p.UserID, p.IsAdmin())
 	if err != nil {
@@ -76,9 +82,111 @@ func (h *CatalogHandlers) ListAllCatalogs(ctx context.Context, request ListAllCa
 		}
 		filtered = append(filtered, sum)
 	}
+	// The order covers the whole filtered list, so a page is a slice of it.
+	sortCatalogSummaries(filtered, catalogSortKey(request.Params.Sort), request.Params.Order != nil && *request.Params.Order == Desc)
 	start := min(offset, len(filtered))
 	end := min(start+limit, len(filtered))
 	return ListAllCatalogs200JSONResponse(filtered[start:end]), nil
+}
+
+// invalidCatalogSort names the sort parameters whose value is not one of the
+// enum the spec declares: the generated binder accepts any string, and an
+// unknown value must not silently fall back to another order.
+func invalidCatalogSort(sort *ListAllCatalogsParamsSort, order *ListAllCatalogsParamsOrder) []FieldError {
+	var bad []FieldError
+	if sort != nil {
+		switch *sort {
+		case ListAllCatalogsParamsSortName, ListAllCatalogsParamsSortOrigin, ListAllCatalogsParamsSortProvider,
+			ListAllCatalogsParamsSortConnection, ListAllCatalogsParamsSortMetadataSyncedAt, ListAllCatalogsParamsSortAttention:
+		default:
+			bad = append(bad, FieldError{Field: "sort", Code: FieldCodeNotAllowed})
+		}
+	}
+	if order != nil && *order != Asc && *order != Desc {
+		bad = append(bad, FieldError{Field: "order", Code: FieldCodeNotAllowed})
+	}
+	return bad
+}
+
+func catalogSortKey(sort *ListAllCatalogsParamsSort) ListAllCatalogsParamsSort {
+	if sort == nil {
+		return ListAllCatalogsParamsSortName
+	}
+	return *sort
+}
+
+// sortCatalogSummaries orders a list by one column. A missing value (no
+// provider, a connection the caller cannot see, a catalog never synced) sorts
+// last in either direction, and ties break by name and then id, so a page
+// boundary never moves between two requests.
+func sortCatalogSummaries(list []CatalogSummary, key ListAllCatalogsParamsSort, desc bool) {
+	name := func(c CatalogSummary) string { return strings.ToLower(derefString(c.Name)) }
+	id := func(c CatalogSummary) string {
+		if c.Id == nil {
+			return ""
+		}
+		return c.Id.String()
+	}
+	// value is the cell a column compares: text, a time, or missing.
+	type value struct {
+		text string
+		at   time.Time
+		ok   bool
+	}
+	cell := func(c CatalogSummary) value {
+		switch key {
+		case ListAllCatalogsParamsSortOrigin:
+			return value{text: strings.ToLower(c.Origin), ok: true}
+		case ListAllCatalogsParamsSortProvider:
+			if c.ProviderKind == nil {
+				return value{}
+			}
+			return value{text: strings.ToLower(*c.ProviderKind), ok: true}
+		case ListAllCatalogsParamsSortConnection:
+			if c.Connection == nil {
+				return value{}
+			}
+			return value{text: strings.ToLower(c.Connection.Name), ok: true}
+		case ListAllCatalogsParamsSortMetadataSyncedAt:
+			if c.MetadataSyncedAt == nil {
+				return value{}
+			}
+			return value{at: *c.MetadataSyncedAt, ok: true}
+		case ListAllCatalogsParamsSortAttention:
+			if c.NeedsAttention {
+				return value{text: "1", ok: true}
+			}
+			return value{text: "0", ok: true}
+		default:
+			return value{text: name(c), ok: true}
+		}
+	}
+	slices.SortStableFunc(list, func(a, b CatalogSummary) int {
+		av, bv := cell(a), cell(b)
+		switch {
+		case av.ok != bv.ok:
+			if av.ok {
+				return -1
+			}
+			return 1
+		case av.ok:
+			c := cmp.Compare(av.text, bv.text)
+			if c == 0 {
+				// Times compare as times: their text form does not sort.
+				c = av.at.Compare(bv.at)
+			}
+			if c != 0 {
+				if desc {
+					return -c
+				}
+				return c
+			}
+		}
+		if c := cmp.Compare(name(a), name(b)); c != 0 {
+			return c
+		}
+		return cmp.Compare(id(a), id(b))
+	})
 }
 
 // GetCatalogDetail — GET /catalogs/{catalog_id} (#109).

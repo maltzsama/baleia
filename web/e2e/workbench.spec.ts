@@ -9,6 +9,8 @@ test('@issue-112 the workbench opens the command palette', async ({ page, loginA
 	// The shortcut is registered once the editor has mounted; the old button click
 	// waited for it implicitly.
 	await expect(page.getByTestId('run-current')).toBeEnabled();
+	// With the editor focused, where the shortcuts are needed (#1197).
+	await page.locator('.cm-content').click();
 	await page.keyboard.press('ControlOrMeta+k');
 	await expect(page.getByRole('combobox', { name: 'Command palette' })).toBeVisible();
 	await expect(page.getByText('Run current statement')).toBeVisible();

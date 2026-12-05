@@ -4,37 +4,52 @@
 	import Header from '#lib/components/Header.svelte';
 	import SessionExpired from '#lib/components/SessionExpired.svelte';
 	import GlobalSearch from '#lib/search/GlobalSearch.svelte';
+	import AssistantPanel from '#lib/assistant/Panel.svelte';
+	import { assistantStore } from '#lib/assistant/store.svelte.js';
+	import { assistantUi } from '#lib/assistant/ui.svelte.js';
+	import Drawer from '#lib/ui/Drawer.svelte';
 	import Toaster from '#lib/ui/Toaster.svelte';
-	import { browser } from '$app/env';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { configureAuth } from '#lib/api/client.js';
 	import { authStore } from '#lib/stores/auth.svelte.js';
+	import { preferences } from '#lib/stores/preferences.svelte.js';
 	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 	import { catalogAccessStore } from '#lib/stores/catalogAccess.svelte.js';
 
 	let { children } = $props();
-	let dark = $state(browser && localStorage.getItem('theme') === 'dark');
 	let expired = $state(false);
 	let searchOpen = $state(false);
+	// The workbench has the assistant in its sidebar; every other page, a drawer (#1271).
+	const onWorkbench = $derived(page.url.pathname.startsWith('/sql'));
 
 	function signInAgain() {
 		const next = `${window.location.pathname}${window.location.search}`;
 		window.location.href = `/login?next=${encodeURIComponent(next)}`;
 	}
 
-	$effect(() => {
-		if (!browser) return;
-		document.body.classList.toggle('dark', dark);
-		localStorage.setItem('theme', dark ? 'dark' : 'light');
-	});
-
 	onMount(async () => {
 		// A failed refresh opens the modal; drafts survive because they are
 		// persisted per user and workspace (#112, #290).
 		configureAuth({ onSessionExpired: () => (expired = true) });
 		authStore.load();
+		void assistantStore.loadStatus();
 		await workspaceStore.load();
+	});
+
+	// Mod-I opens the assistant outside the Workbench, whose sidebar has its own
+	// handler. A focused text field keeps the key.
+	onMount(() => {
+		function onKey(event: KeyboardEvent) {
+			if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'i') return;
+			if (onWorkbench || !assistantStore.enabled) return;
+			const target = event.target as HTMLElement | null;
+			if (target?.closest('input, textarea, select, [contenteditable="true"], .cm-editor')) return;
+			event.preventDefault();
+			assistantUi.open(false);
+		}
+		window.addEventListener('keydown', onKey);
+		return () => window.removeEventListener('keydown', onKey);
 	});
 
 	// The global search shortcut (#1061): Mod-K outside the Workbench, which
@@ -72,7 +87,12 @@
 <div class="h-screen flex overflow-hidden">
 	<GlobalNav />
 	<div class="flex-1 flex flex-col overflow-hidden">
-		<Header onToggleDark={() => (dark = !dark)} {dark} onsearch={() => (searchOpen = true)} />
+		<Header
+			onToggleDark={() => preferences.toggleDark()}
+			dark={preferences.dark}
+			onsearch={() => (searchOpen = true)}
+			onassistant={assistantStore.enabled ? () => assistantUi.open(onWorkbench) : undefined}
+		/>
 		<!-- The one main landmark of every app page. -->
 		<main
 			id="main-content"
@@ -84,6 +104,13 @@
 	</div>
 </div>
 
+{#if assistantStore.enabled && !onWorkbench}
+	<Drawer bind:open={assistantUi.drawerOpen} title={m.assistant_drawer_title()}>
+		<div class="-m-5 h-[calc(100%+2.5rem)]">
+			<AssistantPanel />
+		</div>
+	</Drawer>
+{/if}
 <GlobalSearch
 	bind:open={searchOpen}
 	workspaceId={workspaceStore.current?.id ?? ''}

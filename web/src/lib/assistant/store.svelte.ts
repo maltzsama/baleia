@@ -6,6 +6,21 @@ import { streamEvents, type SseFrame } from './sse';
 
 type Conversation = components['schemas']['AssistantConversation'];
 type Message = components['schemas']['AssistantMessage'];
+type ContextRef = components['schemas']['AssistantContextRef'];
+type ContextItem = components['schemas']['AssistantContextItem'];
+
+/** A chosen item: what the person sees on the chip, and what is sent. */
+export type ChosenContext = ContextRef & { label: string };
+
+/** What the model would receive for the chosen items. */
+export type ContextPreview = {
+	state: 'idle' | 'loading' | 'ready' | 'error';
+	items: ContextItem[];
+	error: string;
+};
+
+/** How many items one message may carry (the server's limit). */
+const MAX_CONTEXT = 5;
 
 export class AssistantStore {
 	enabled = $state(false);
@@ -18,10 +33,14 @@ export class AssistantStore {
 	loading = $state(false);
 	error = $state('');
 	loadError = $state('');
+	/** Items the person chose for the next message, never added by the app. */
+	context = $state<ChosenContext[]>([]);
+	preview = $state<ContextPreview>({ state: 'idle', items: [], error: '' });
 
 	private abort: AbortController | null = null;
 	private workspaceId = '';
 	private loadRun = 0;
+	private previewRun = 0;
 	private openRun = 0;
 	private streamConnected = false;
 	private streamReady: Promise<boolean> | null = null;
@@ -46,6 +65,10 @@ export class AssistantStore {
 		if (workspaceChanged) {
 			this.openRun += 1;
 			this.stop();
+			// Nothing of the old workspace stays: its conversations, and the items
+			// chosen from its data.
+			this.conversations = [];
+			this.clearContext();
 			this.active = null;
 			this.messages = [];
 			this.streamingText = '';
@@ -132,6 +155,7 @@ export class AssistantStore {
 		this.state = 'running';
 		this.streamingText = '';
 		this.error = '';
+		const workspaceId = this.workspaceId;
 		let conversationId: string | null = null;
 		let openRun = this.openRun;
 		try {
@@ -140,9 +164,10 @@ export class AssistantStore {
 			openRun = this.openRun;
 			if (!conversationId || !(await this.ensureConnected())) return false;
 			if (this.active?.id !== conversationId || this.openRun !== openRun) return false;
+			const shared = this.context.map(({ kind, id }) => ({ kind, id }));
 			const { error } = await client.POST('/assistant/conversations/{id}/messages', {
 				params: { path: { id: conversationId } },
-				body: { text }
+				body: shared.length > 0 ? { text, context: shared } : { text }
 			});
 			if (error) {
 				if (this.active?.id === conversationId && this.openRun === openRun) {
@@ -150,6 +175,14 @@ export class AssistantStore {
 					this.error = apiErrorMessage(error, m.assistant_storesvelte_could_not_send_the_message());
 				}
 				return false;
+			}
+			// The message carries them now: the next one starts without. Anything added
+			// while it was going out is the next message's.
+			if (this.workspaceId === workspaceId) {
+				this.context = this.context.filter(
+					(item) => !shared.some((sent) => sent.kind === item.kind && sent.id === item.id)
+				);
+				void this.refreshPreview();
 			}
 			return true;
 		} catch (error) {
@@ -159,6 +192,89 @@ export class AssistantStore {
 				this.error = apiErrorMessage(error, m.assistant_storesvelte_could_not_send_the_message());
 			}
 			return false;
+		}
+	}
+
+	/** Names a conversation; the list and the open one follow the answer. */
+	async rename(id: string, title: string): Promise<boolean> {
+		const next = title.trim();
+		if (!next) return false;
+		let result;
+		try {
+			result = await client.PATCH('/assistant/conversations/{id}', {
+				params: { path: { id } },
+				body: { title: next }
+			});
+		} catch (e) {
+			this.error = apiErrorMessage(e, m.assistant_storesvelte_could_not_rename_the_conversation());
+			return false;
+		}
+		const { data, error } = result;
+		if (error || !data) {
+			this.error = apiErrorMessage(
+				error,
+				m.assistant_storesvelte_could_not_rename_the_conversation()
+			);
+			return false;
+		}
+		this.conversations = this.conversations.map((c) => (c.id === id ? data : c));
+		if (this.active?.id === id) this.active = { ...this.active, title: data.title };
+		return true;
+	}
+
+	/** Adds an item the person chose; the same object is added once. */
+	addContext(item: ChosenContext) {
+		if (this.context.some((c) => c.kind === item.kind && c.id === item.id)) return;
+		if (this.context.length >= MAX_CONTEXT) return;
+		this.context = [...this.context, item];
+		void this.refreshPreview();
+	}
+
+	removeContext(kind: ChosenContext['kind'], id: string) {
+		this.context = this.context.filter((c) => !(c.kind === kind && c.id === id));
+		void this.refreshPreview();
+	}
+
+	clearContext() {
+		this.previewRun += 1;
+		this.context = [];
+		this.preview = { state: 'idle', items: [], error: '' };
+	}
+
+	/** Asks the server what the chosen items would send. */
+	async refreshPreview() {
+		const run = ++this.previewRun;
+		const workspaceId = this.workspaceId;
+		if (this.context.length === 0 || !workspaceId) {
+			this.preview = { state: 'idle', items: [], error: '' };
+			return;
+		}
+		this.preview = { state: 'loading', items: [], error: '' };
+		try {
+			const { data, error } = await client.POST('/assistant/context/preview', {
+				body: {
+					workspace_id: workspaceId,
+					items: this.context.map(({ kind, id }) => ({ kind, id }))
+				}
+			});
+			if (run !== this.previewRun || workspaceId !== this.workspaceId) return;
+			if (error || !data) {
+				this.preview = {
+					state: 'error',
+					items: [],
+					error: apiErrorMessage(error, m.assistant_storesvelte_could_not_read_the_context())
+				};
+				return;
+			}
+			this.dataSharing = data.data_sharing;
+			this.preview = { state: 'ready', items: data.items, error: '' };
+		} catch (error) {
+			if (run !== this.previewRun) return;
+			this.preview = {
+				state: 'error',
+				items: [],
+				error: apiErrorMessage(error, m.assistant_storesvelte_could_not_read_the_context())
+			};
 		}
 	}
 
@@ -181,10 +297,9 @@ export class AssistantStore {
 		const { error } = await client.DELETE('/assistant/conversations/{id}', {
 			params: { path: { id } }
 		});
-		if (error) {
-			this.error = apiErrorMessage(error, m.assistant_storesvelte_could_not_load_conversations());
-			return;
-		}
+		// The delete dialog shows a failure and stays open, so it is thrown, not
+		// stored (#1221).
+		if (error) throw new Error(apiErrorMessage(error, m.confirmdialog_the_action_failed()));
 		if (removingActive && this.active?.id !== id) return;
 		if (removingActive) this.stop();
 		this.conversations = this.conversations.filter((c) => c.id !== id);

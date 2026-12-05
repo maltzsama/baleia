@@ -60,6 +60,9 @@ func Compile(q semantic.ExploreQuery, models map[string]semantic.Model, d dialec
 	if err := q.Validate(models); err != nil {
 		return Result{}, err
 	}
+	// Values are typed once, after validation: the rest of the compiler renders
+	// whatever a filter carries.
+	q = q.WithTypedFilterValues(models)
 	base := models[q.Model]
 	owners, err := fieldOwners(base, models)
 	if err != nil {

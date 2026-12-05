@@ -364,6 +364,7 @@ var operationAccess = map[string]access{
 	"SplitStatements":          {kind: kindAuthenticated, why: "splits the caller's own text with static rules; reads no data"},
 	"PreviewCron":              {kind: kindAuthenticated, why: "parses the caller's own cron expression with static rules; reads no data"},
 	"ExplainSQL":               {kind: kindAuthenticated, why: "rewrites the caller's own text with static dialect rules; reads no data"},
+	"GenerateViewSQL":          {kind: kindAuthenticated, why: "wraps the caller's own query in a CREATE VIEW with static dialect rules; reads no data and runs nothing"},
 	"IssueWsTicket":            {kind: kindAuthenticated, why: "issues a single-use ticket for the caller's own session"},
 
 	// ── scoped to the caller
@@ -399,6 +400,8 @@ var operationAccess = map[string]access{
 	"CreateAssistantConversation": checked("PrincipalFromContext", "requireWorkspaceAccess"),
 	"GetAssistantConversation":    {kind: kindSelf, calls: selfPrincipal}, // service scopes to the caller
 	"DeleteAssistantConversation": {kind: kindSelf, calls: selfPrincipal}, // service scopes to the caller
+	"RenameAssistantConversation": {kind: kindSelf, calls: selfPrincipal}, // service scopes to the caller
+	"PreviewAssistantContext":     checked("PrincipalFromContext", "requireWorkspaceAccess"),
 	"GetAssistantSettings":        {kind: kindAdmin, calls: adminRole},
 	"PutAssistantSettings":        {kind: kindAdmin, calls: adminRole},
 	"TestAssistant":               {kind: kindAdmin, calls: adminRole},
@@ -446,6 +449,8 @@ var operationAccess = map[string]access{
 	"UpdateCatalogConnection": checked("mayManageConnections", "Connection"),
 	"DeleteCatalogConnection": checked("Connection"),
 	"TestCatalogConnection":   checked("Connection"),
+	// Dials a host the editor chose with the stored credentials: the gate of saving the edit.
+	"TestCatalogConnectionChanges": checked("mayManageConnections", "Connection"),
 	// Any signed-in user tests settings they hold; bind: intents go through the engine check.
 	"TestConnectionDraft": checked("PrincipalFromContext", "mayManageConnections", "planTest"),
 	"CreateEngine":        checked("PrincipalFromContext", "mayManageConnections"), // registers the engine-family connection and its engine together; the caller owns both
@@ -468,6 +473,11 @@ var operationAccess = map[string]access{
 	"GetDataPolicy":               checked("policyAccess"),
 	"UpdateDataPolicy":            checked("policyAccess"),
 	"DeleteDataPolicy":            checked("policyAccess"),
+	"GetCatalogDataPolicyChanges": checked("dataPolicyCatalog"),
+	"PreviewCatalogDataPolicies":  checked("dataPolicyCatalog"),
+	"GetDataPolicyRevision":       checked("globalAdmin"),
+	"CompareDataPolicyRevisions":  checked("globalAdmin"),
+	"PreviewDataPolicyRollback":   checked("globalAdmin"),
 	"ListDataPolicyRevisions":     checked("globalAdmin"),
 	"RollbackDataPolicyRevision":  checked("globalAdmin"),
 	"GetDataPolicyStatus":         checked("globalAdmin"),
@@ -508,18 +518,24 @@ var operationAccess = map[string]access{
 	"SetCatalogDiscoverable":     checked("PrincipalFromContext", "catalogOwner"),
 
 	// ── workspace members (query editor, retrievers)
-	"ListExecutions":            {kind: kindChecked, calls: wsMember},
-	"RunQuery":                  checked("requireWorkspaceAccess", "requireSpace"),
-	"GetExecution":              checked("requireWorkspaceAccess", "canSeeExecution"), // owner/admin or self (#611)
-	"GetExecutionDetails":       checked("requireWorkspaceAccess", "canSeeExecution"),
-	"CancelExecution":           checked("requireWorkspaceAccess", "canSeeExecution"),
-	"GetResults":                checked("requireWorkspaceAccess", "canSeeExecution"),
-	"ListStatements":            checked("requireWorkspaceAccess", "canSeeExecution"),
-	"GetStatementResults":       checked("requireWorkspaceAccess", "canSeeExecution"),
-	"ListFolders":               {kind: kindChecked, calls: wsMember},
-	"CreateFolder":              checked("requireWorkspaceAccess", "spaceForWrite"),
-	"DeleteFolder":              checked("requireWorkspaceAccess", "requireSpace"),
-	"ListSavedQueries":          {kind: kindChecked, calls: wsMember},
+	"ListExecutions":      {kind: kindChecked, calls: wsMember},
+	"RunQuery":            checked("requireWorkspaceAccess", "requireSpace"),
+	"GetExecution":        checked("requireWorkspaceAccess", "canSeeExecution"), // owner/admin or self (#611)
+	"GetExecutionDetails": checked("requireWorkspaceAccess", "canSeeExecution"),
+	"GetStatementPlan":    checked("requireWorkspaceAccess", "canSeeExecution"),
+	"CancelExecution":     checked("requireWorkspaceAccess", "canSeeExecution"),
+	"GetResults":          checked("requireWorkspaceAccess", "canSeeExecution"),
+	"ListStatements":      checked("requireWorkspaceAccess", "canSeeExecution"),
+	"GetStatementResults": checked("requireWorkspaceAccess", "canSeeExecution"),
+	"ListFolders":         {kind: kindChecked, calls: wsMember},
+	"CreateFolder":        checked("requireWorkspaceAccess", "spaceForWrite"),
+	"DeleteFolder":        checked("requireWorkspaceAccess", "requireSpace"),
+	"ListSavedQueries":    {kind: kindChecked, calls: wsMember},
+	// A favorite is the caller's own row; what it names is resolved with the same
+	// space and catalog-grant checks as opening the item, and left out when they fail.
+	"ListFavorites":             checked("metadataWorkspace"),
+	"AddFavorite":               checked("metadataWorkspace"),
+	"RemoveFavorite":            checked("metadataWorkspace"),
 	"CreateSavedQuery":          checked("requireWorkspaceAccess", "spaceForWrite", "savedQueryTargetFunc"),
 	"DeleteSavedQuery":          checked("requireWorkspaceAccess", "requireSpace"),
 	"GetSavedQuery":             checked("requireWorkspaceAccess", "requireSpace"),
@@ -547,6 +563,10 @@ var operationAccess = map[string]access{
 	// The function catalog calls the engine, so it resolves the target (the
 	// workspace's granted binding) instead of reading the snapshot.
 	"ListMetadataFunctions": checked("metadataWorkspace", "ResolveTarget"),
+	// Snapshots are read through the engine as the caller (#1215): the table
+	// must be granted to the workspace and the binding resolved for it.
+	"ListTableSnapshots":    checked("metadataWorkspace", "ResolveTarget"),
+	"GetTableSnapshotQuery": checked("metadataWorkspace", "ResolveTarget"),
 	"ListLineage":           checked("metadataWorkspace", "grantedTable"),
 	// Semantic layer v1 (#33): workspace members; docs only on catalogs the
 	// workspace may use (semanticCatalog wraps grantedCatalog). Docs are not
@@ -559,6 +579,7 @@ var operationAccess = map[string]access{
 	"ListSearchGlossary":        checked("metadataWorkspace"),
 	"SearchGlossaryInsights":    checked("metadataWorkspace"),
 	"CreateSearchGlossaryEntry": checked("metadataWorkspace", "requireWorkspaceRole"),
+	"UpdateSearchGlossaryEntry": checked("metadataWorkspace", "requireWorkspaceRole"),
 	"DeleteSearchGlossaryEntry": checked("metadataWorkspace", "requireWorkspaceRole"),
 	// Metrics are validated against a real engine in a read-only session
 	// (validateSemanticMetric); the catalog must be granted and the caller
@@ -606,6 +627,7 @@ var operationAccess = map[string]access{
 	"ListAuditEvents":  checked("PrincipalFromContext", "IsAdmin"),
 	"ListAuditActions": {kind: kindAuthenticated, why: "static action vocabulary, no tenant data"},
 	"ResolveAudit":     checked("PrincipalFromContext", "Workspace", "Connection"),
+	"LookupResources":  {kind: kindAdmin, calls: adminRole},
 	"ExportAuditCSV":   checked("PrincipalFromContext", "IsAdmin"),
 	// Engine pages (#110).
 	"TestEngine":             checked("PrincipalFromContext", "Engine"),

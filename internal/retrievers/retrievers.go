@@ -45,6 +45,9 @@ type Destinations interface {
 	GetBinding(ctx context.Context, id db.UUID) (db.CatalogBinding, error)
 	GetCatalogByID(ctx context.Context, id db.UUID) (db.Catalog, error)
 	GetEngineByID(ctx context.Context, id db.UUID) (db.Engine, error)
+	// GetMetadataTableByName finds a live table of the stored metadata by its
+	// natural key; db.ErrNoRows when there is none.
+	GetMetadataTableByName(ctx context.Context, arg db.GetMetadataTableByNameParams) (db.UUID, error)
 }
 
 // Store is every read and write the service needs.
@@ -72,6 +75,9 @@ var (
 	// ErrDestinationNotEligible: the destination is not an active Iceberg
 	// binding on a federated engine that the workspace may write to.
 	ErrDestinationNotEligible = errors.New("the destination must be an active Iceberg binding, granted to the workspace, on a federated engine")
+	// ErrDestinationTableExists: the destination table is already listed in the
+	// catalog's metadata and the request did not confirm replacing it.
+	ErrDestinationTableExists = errors.New("the destination table already exists: the first refresh replaces it, so confirm that to continue")
 	// ErrBindingNotFound: the destination binding is gone.
 	ErrBindingNotFound = errors.New("retrievers: binding not found")
 	// ErrEngineUnavailable: the destination engine cannot be reached.
@@ -80,12 +86,31 @@ var (
 	ErrExplainNotSupported = errors.New("this engine cannot explain the definition")
 )
 
-// InvalidError is a rejected field, with the message the client sees.
-type InvalidError struct{ Msg string }
+// InvalidError is a rejected field, with the message the client sees. Field is
+// the request field to mark ("definition_sql", "dest_table", ...), empty when
+// the rejection is about the request as a whole.
+type InvalidError struct{ Msg, Field, Code string }
 
 func (e *InvalidError) Error() string { return e.Msg }
 
-func invalid(err error) error { return &InvalidError{Msg: err.Error()} }
+func invalid(field string, err error) error {
+	code := "invalid_format"
+	switch {
+	case errors.Is(err, errNotSingleStatement):
+		code = "single_statement"
+	case errors.Is(err, errNotSelect), errors.Is(err, errCatalogDDL):
+		code = "select_only"
+	}
+	return &InvalidError{Msg: err.Error(), Field: field, Code: code}
+}
+
+// What is wrong with a definition, told apart so the form can say it in the
+// person's language (#1269).
+var (
+	errNotSingleStatement = errors.New("definition_sql must be exactly one statement")
+	errNotSelect          = errors.New("definition_sql must start with SELECT or WITH")
+	errCatalogDDL         = errors.New("catalog management is not allowed in a retriever definition")
+)
 
 // FullRefresh is the only refresh type in v1.
 const FullRefresh = "full"
@@ -133,6 +158,9 @@ type Draft struct {
 	CronSchedule  string
 	// RefreshType defaults to FullRefresh.
 	RefreshType string
+	// ConfirmReplace accepts that the first refresh replaces a destination
+	// table the metadata already lists (#1269).
+	ConfirmReplace bool
 }
 
 // Create validates and stores a retriever created by createdBy, scheduled
@@ -143,11 +171,11 @@ func (s *Service) Create(ctx context.Context, ws, createdBy db.UUID, in Draft) (
 		{in.DestTable, "dest_table"},
 	} {
 		if err := ValidateIdentifier(f.value, f.name); err != nil {
-			return db.Retriever{}, invalid(err)
+			return db.Retriever{}, invalid(f.name, err)
 		}
 	}
 	if err := s.ValidateDefinition(in.DefinitionSQL); err != nil {
-		return db.Retriever{}, invalid(err)
+		return db.Retriever{}, invalid("definition_sql", err)
 	}
 	refreshType := in.RefreshType
 	if refreshType == "" {
@@ -162,7 +190,12 @@ func (s *Service) Create(ctx context.Context, ws, createdBy db.UUID, in Draft) (
 	}
 	sched, loc, err := schedule.Parse(in.CronSchedule)
 	if err != nil {
-		return db.Retriever{}, invalid(err)
+		return db.Retriever{}, invalid("cron_schedule", err)
+	}
+	if !in.ConfirmReplace {
+		if err := s.requireNewTable(ctx, dest, in.DestNamespace, in.DestTable); err != nil {
+			return db.Retriever{}, err
+		}
 	}
 	return s.store.CreateRetriever(ctx, db.CreateRetrieverParams{
 		WorkspaceID:   ws,
@@ -189,6 +222,9 @@ type Change struct {
 	CronSchedule  *string
 	RefreshType   *string
 	Status        *string
+	// ConfirmReplace is needed when the destination moves to a table the
+	// metadata already lists.
+	ConfirmReplace bool
 }
 
 // Update applies change to a retriever of the workspace. An edit with a
@@ -219,13 +255,13 @@ func (s *Service) Update(ctx context.Context, ws, id db.UUID, change Change) (db
 		return db.Retriever{}, ErrRefreshNotSupported
 	}
 	if err := s.ValidateDefinition(next.DefinitionSql); err != nil {
-		return db.Retriever{}, invalid(err)
+		return db.Retriever{}, invalid("definition_sql", err)
 	}
 	if err := ValidateIdentifier(next.DestNamespace, "dest_namespace"); err != nil {
-		return db.Retriever{}, invalid(err)
+		return db.Retriever{}, invalid("dest_namespace", err)
 	}
 	if err := ValidateIdentifier(next.DestTable, "dest_table"); err != nil {
-		return db.Retriever{}, invalid(err)
+		return db.Retriever{}, invalid("dest_table", err)
 	}
 	// The current binding first, then the legacy catalog name.
 	var dest db.ListRetrieverDestinationsRow
@@ -239,7 +275,17 @@ func (s *Service) Update(ctx context.Context, ws, id db.UUID, change Change) (db
 	}
 	sched, loc, err := schedule.Parse(next.CronSchedule)
 	if err != nil {
-		return db.Retriever{}, invalid(err)
+		return db.Retriever{}, invalid("cron_schedule", err)
+	}
+	// Only a changed destination is a new table to replace: the retriever's own
+	// table, written by its earlier refreshes, is expected to be there.
+	moved := next.DestBindingID != current.DestBindingID ||
+		!strings.EqualFold(next.DestNamespace, current.DestNamespace) ||
+		!strings.EqualFold(next.DestTable, current.DestTable)
+	if moved && !change.ConfirmReplace {
+		if err := s.requireNewTable(ctx, dest, next.DestNamespace, next.DestTable); err != nil {
+			return db.Retriever{}, err
+		}
 	}
 	if next.Status == "error" {
 		next.Status = "active"
@@ -259,6 +305,31 @@ func (s *Service) Update(ctx context.Context, ws, id db.UUID, change Change) (db
 		ErrorCode:     nil,
 		NextRefreshAt: db.Timestamptz{Time: sched.Next(time.Now().In(loc)), Valid: true},
 	})
+}
+
+// requireNewTable refuses a destination the catalog's stored metadata already
+// lists as a live table: a refresh replaces it. The metadata is the last sync,
+// so this is a guard against the common mistake, not a lock. The engines that
+// run a refresh fold unquoted names to lower case, so DAILY and daily are one
+// table: both spellings are looked up.
+func (s *Service) requireNewTable(ctx context.Context, dest db.ListRetrieverDestinationsRow, namespace, table string) error {
+	spellings := [][2]string{{namespace, table}}
+	if folded := [2]string{strings.ToLower(namespace), strings.ToLower(table)}; folded != spellings[0] {
+		spellings = append(spellings, folded)
+	}
+	for _, spelling := range spellings {
+		_, err := s.store.GetMetadataTableByName(ctx, db.GetMetadataTableByNameParams{
+			CatalogID: dest.CatalogID, Namespace: []string{spelling[0]}, Name: spelling[1],
+		})
+		switch {
+		case errors.Is(err, db.ErrNoRows):
+			continue
+		case err != nil:
+			return err
+		}
+		return ErrDestinationTableExists
+	}
+	return nil
 }
 
 // Delete removes a retriever of the workspace.
@@ -365,7 +436,7 @@ func (s *Service) resolveDestination(ctx context.Context, ws db.UUID, bindingID 
 // principal (#118, #648). An engine rejection is an *InvalidError.
 func (s *Service) Validate(ctx context.Context, ws, bindingID db.UUID, definition string, identity queryengine.Identity) error {
 	if err := s.ValidateDefinition(definition); err != nil {
-		return invalid(err)
+		return invalid("definition_sql", err)
 	}
 	if _, err := s.resolveDestination(ctx, ws, &bindingID, ""); err != nil {
 		return err
@@ -398,7 +469,7 @@ func (s *Service) Validate(ctx context.Context, ws, bindingID db.UUID, definitio
 		// The workspace's catalog scope on the destination engine (ADR 0018 §5).
 		AllowedCatalogsSource: execscope.For(s.store, ws, binding.EngineID),
 	}, explained, 1); err != nil {
-		return invalid(err)
+		return invalid("definition_sql", err)
 	}
 	return nil
 }
@@ -425,16 +496,16 @@ func (s *Service) ValidateDefinition(def string) error {
 		return fmt.Errorf("definition_sql: %w", err)
 	}
 	if len(stmts) != 1 {
-		return errors.New("definition_sql must be exactly one statement")
+		return errNotSingleStatement
 	}
 	if policy.IsCatalogDDL(stmts[0]) {
-		return errors.New("catalog management is not allowed in a retriever definition")
+		return errCatalogDDL
 	}
 	// The first word, whatever whitespace follows it: editors break the line
 	// after SELECT.
 	if first := strings.Fields(stmts[0]); len(first) == 0 ||
 		!strings.EqualFold(first[0], "select") && !strings.EqualFold(first[0], "with") {
-		return errors.New("definition_sql must start with SELECT or WITH")
+		return errNotSelect
 	}
 	return nil
 }

@@ -1,11 +1,12 @@
 <script lang="ts">
+	import { importActionLabel, spaceRoleLabel } from '#lib/i18n/enumLabel.js';
 	import { apiErrorMessage } from '#lib/api/errors.js';
 	import ArrowUpRightIcon from '@lucide/svelte/icons/arrow-up-right';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { goto } from '$app/navigation';
 	import { m } from '#lib/paraglide/messages.js';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import {
@@ -22,10 +23,10 @@
 		type SemanticMetric
 	} from '#lib/content/client.js';
 	import HistoryDrawer from '#lib/content/HistoryDrawer.svelte';
-	import { kindEntry } from '#lib/content/kinds.js';
+	import { contentKinds, kindEntry, type ContentKind } from '#lib/content/kinds.js';
 	import { listModels, type SemanticModel } from '#lib/semantic/explore.js';
 	import { exportSpace, importSpace, type ImportReport } from '#lib/content/history.js';
-	import MoveToSpaceDialog from '#lib/components/MoveToSpaceDialog.svelte';
+	import BulkQueriesDialog from '#lib/components/BulkQueriesDialog.svelte';
 	import SpaceAccessDialog from '#lib/components/SpaceAccessDialog.svelte';
 	import SpaceDialog from '#lib/components/SpaceDialog.svelte';
 	import Badge from '#lib/ui/Badge.svelte';
@@ -38,6 +39,11 @@
 	import Select from '#lib/ui/Select.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
 	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import FavoriteButton from '#lib/favorites/FavoriteButton.svelte';
+	import { mayCreateRetriever, startRetrieverFromQuery } from '#lib/retrievers/start.js';
+	import { plural } from '#lib/i18n/plural.js';
+	import { readUrlState, useUrlState, type UrlSpec } from '#lib/util/urlState.svelte.js';
+	import { sortRows } from '#lib/util/sort.js';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const spaceId = $derived(page.params.space_id ?? '');
@@ -71,15 +77,154 @@
 		return out;
 	});
 
-	const queries = $derived(
-		savedQueries
-			.queriesIn(spaceId)
-			.filter((query) => (query.folder_id ?? null) === (currentFolder ?? null))
+	// What the list shows is in the URL (#1268): a search, how it is ordered and
+	// whether it covers the open folder or the whole space.
+	const SORTS = ['kind', 'name', 'updated'];
+	const SCOPES = ['folder', 'space'];
+	const VIEW = {
+		q: { param: 'q', max: 200 },
+		sort: { param: 'sort', fallback: 'kind', allowed: SORTS },
+		scope: { param: 'scope', fallback: 'folder', allowed: SCOPES }
+	} satisfies UrlSpec;
+	const initialView = readUrlState(page.url, VIEW);
+	let search = $state(initialView.q);
+	let sortKey = $state(initialView.sort);
+	let scope = $state(initialView.scope);
+	const urlState = useUrlState(VIEW, (next) => {
+		search = next.q;
+		sortKey = next.sort;
+		scope = next.scope;
+	});
+
+	type Row = {
+		key: string;
+		kind: ContentKind;
+		id: string;
+		name: string;
+		slug: string;
+		updatedAt: string | null;
+		certified: boolean;
+		/** The folder a query is in, shown when the list spans the space. */
+		folderName: string | null;
+		query?: SavedQuery;
+	};
+	// Models, metrics, queries: how the kinds are grouped when ordered by kind.
+	const KIND_RANK: Record<string, number> = {
+		semantic_model: 0,
+		semantic_metric: 1,
+		saved_query: 2
+	};
+	const spaceQueries = $derived(savedQueries.queriesIn(spaceId));
+	// Metrics and models belong to the space, not to a folder: they show at the
+	// root, or wherever the list spans the whole space.
+	const showSemantic = $derived(scope === 'space' || !currentFolder);
+	const rows = $derived.by(() => {
+		const out: Row[] = [];
+		if (showSemantic) {
+			for (const model of models) {
+				out.push({
+					key: `model:${model.id}`,
+					kind: 'semantic_model',
+					id: model.id,
+					name: model.label,
+					slug: model.slug,
+					updatedAt: model.updated_at ?? null,
+					certified: !!model.certified,
+					folderName: null
+				});
+			}
+			for (const metric of metrics.filter((item) => item.space_id === spaceId)) {
+				out.push({
+					key: `metric:${metric.id}`,
+					kind: 'semantic_metric',
+					id: metric.id,
+					name: metric.label,
+					slug: metric.slug,
+					updatedAt: metric.updated_at ?? null,
+					certified: !!metric.certified,
+					folderName: null
+				});
+			}
+		}
+		for (const query of spaceQueries) {
+			if (scope !== 'space' && (query.folder_id ?? null) !== (currentFolder ?? null)) continue;
+			out.push({
+				key: `query:${query.id}`,
+				kind: 'saved_query',
+				id: query.id,
+				name: query.name,
+				slug: query.slug,
+				updatedAt: query.updated_at ?? null,
+				certified: false,
+				folderName: query.folder_id
+					? (folders.find((folder) => folder.id === query.folder_id)?.name ?? null)
+					: null,
+				query
+			});
+		}
+		const text = search.trim().toLowerCase();
+		const found = text
+			? out.filter(
+					(row) => row.name.toLowerCase().includes(text) || row.slug.toLowerCase().includes(text)
+				)
+			: out;
+		return sortRows(
+			found,
+			{ key: sortKey, direction: sortKey === 'updated' ? 'desc' : 'asc' },
+			(row, key) => {
+				if (key === 'updated') return row.updatedAt ? Date.parse(row.updatedAt) : null;
+				if (key === 'name') return row.name;
+				return `${KIND_RANK[row.kind]}:${row.name}`;
+			}
+		);
+	});
+	const shownQueries = $derived(
+		rows.filter((row) => row.query).map((row) => row.query as SavedQuery)
 	);
-	const spaceModels = $derived(currentFolder ? [] : models);
-	const spaceMetrics = $derived(
-		currentFolder ? [] : metrics.filter((metric) => metric.space_id === spaceId)
+	// Queries of this space the list does not show: another folder, or filtered out.
+	const hiddenQueries = $derived(spaceQueries.length - shownQueries.length);
+
+	// The selection belongs to the view it was made in: another folder, scope or
+	// search starts empty, and "select all" is only what is shown.
+	const viewKey = $derived(
+		[spaceId, currentFolder ?? '', scope, search.trim().toLowerCase()].join('|')
 	);
+	let selection = $state.raw<{ view: string; ids: string[] }>({ view: '', ids: [] });
+	const selectedQueries = $derived(
+		selection.view === viewKey
+			? shownQueries.filter((query) => selection.ids.includes(query.id))
+			: []
+	);
+
+	// What was picked in one view is dropped when the view changes, so coming back
+	// to an earlier search, folder or scope does not bring the old picks back.
+	$effect(() => {
+		const key = viewKey;
+		untrack(() => {
+			if (selection.view !== key) selection = { view: key, ids: [] };
+		});
+	});
+
+	function toggleRow(id: string, on: boolean) {
+		const current = selectedQueries.map((query) => query.id);
+		selection = {
+			view: viewKey,
+			ids: on
+				? [...current.filter((item) => item !== id), id]
+				: current.filter((item) => item !== id)
+		};
+	}
+
+	function toggleAll(on: boolean) {
+		selection = { view: viewKey, ids: on ? shownQueries.map((query) => query.id) : [] };
+	}
+
+	function dropFromSelection(done: string[]) {
+		selection = {
+			view: viewKey,
+			ids: selectedQueries.map((query) => query.id).filter((id) => !done.includes(id))
+		};
+	}
 
 	let folderOpen = $state(false);
 	let folderName = $state('');
@@ -104,8 +249,17 @@
 	let renameQueryOpen = $state(false);
 	let renameQueryName = $state('');
 
-	let movingQueryOpen = $state(false);
-	let movingQuery = $state<SavedQuery | null>(null);
+	// Moving and deleting several queries share one dialog (#1268); a single row
+	// uses it with one item.
+	let bulkOpen = $state(false);
+	let bulkMode = $state<'move' | 'delete'>('move');
+	let bulkItems = $state.raw<SavedQuery[]>([]);
+
+	function openBulk(mode: 'move' | 'delete', items: SavedQuery[]) {
+		bulkMode = mode;
+		bulkItems = items;
+		bulkOpen = true;
+	}
 
 	let accessOpen = $state(false);
 	let editOpen = $state(false);
@@ -115,7 +269,7 @@
 	);
 
 	let historyOpen = $state(false);
-	let historyKind = $state<'saved_query' | 'semantic_metric'>('saved_query');
+	let historyKind = $state<'saved_query' | 'semantic_metric' | 'semantic_model'>('saved_query');
 	let historyId = $state('');
 	let exportBusy = $state(false);
 	let importOpen = $state(false);
@@ -126,10 +280,17 @@
 	let importBusy = $state(false);
 	let importApplying = $state(false);
 
+	// True once the spaces of the workspace were read: before that, a space that
+	// is not in the store yet is not "missing" (#1243).
+	let settled = $state(false);
+
 	async function load() {
 		await workspaceStore.load();
 		if (!workspaceId) return;
 		await savedQueries.reload(workspaceId);
+		settled = true;
+		// A space that is not there has no metrics or models to read.
+		if (!space) return;
 		await loadSemantic();
 	}
 
@@ -153,10 +314,6 @@
 
 	function openQuery(query: SavedQuery) {
 		void goto(resolve(`sql/q/${query.id}`));
-	}
-
-	function openMetric(metric: SemanticMetric) {
-		void goto(resolve(`metrics/${metric.id}`));
 	}
 
 	function selectFolder(id: string | null) {
@@ -263,7 +420,7 @@
 		deleteOpen = true;
 	}
 
-	function openHistory(kind: 'saved_query' | 'semantic_metric', id: string) {
+	function openHistory(kind: 'saved_query' | 'semantic_metric' | 'semantic_model', id: string) {
 		historyKind = kind;
 		historyId = id;
 		historyOpen = true;
@@ -336,6 +493,23 @@
 		}
 	}
 
+	// An import can add queries, metrics and models: all of them are read again.
+	// The import itself already succeeded, so a failed refresh says only that
+	// what is on screen may be stale, and offers to try again.
+	let refreshFailed = $state(false);
+
+	async function refreshAfterImport() {
+		refreshFailed = false;
+		try {
+			await savedQueries.reload(workspaceId);
+			await loadSemantic();
+			refreshFailed = !!(savedQueries.error || metricsError || modelsError);
+		} catch {
+			// A rejected request (the network) reaches the page-level alert too.
+			refreshFailed = true;
+		}
+	}
+
 	async function applyImport() {
 		if (!importBundle || !importReport?.ok) return;
 		importApplying = true;
@@ -345,7 +519,7 @@
 			importReport = report ?? null;
 			if (report?.ok) {
 				importOpen = false;
-				await savedQueries.reload(workspaceId);
+				await refreshAfterImport();
 			}
 		} catch (e) {
 			importError = apiErrorMessage(e);
@@ -397,7 +571,7 @@
 				<p class="mt-1 text-[12px] text-slate-600 dark:text-slate-300">
 					{space.description ?? m.content_no_description()} · {space.visibility === 'workspace'
 						? m.content_everyone_in_the_workspace()
-						: m.content_restricted()} · {space.my_role}
+						: m.content_restricted()} · {spaceRoleLabel(space.my_role)}
 				</p>
 			</div>
 			<div class="flex flex-wrap gap-2">
@@ -427,6 +601,15 @@
 			</div>
 		</div>
 
+		{#if refreshFailed}
+			<div
+				class="mb-3 flex flex-wrap items-center gap-3 rounded-md border border-danger/40 bg-danger/5 px-3 py-2 text-[12px] text-danger"
+				role="alert"
+			>
+				<span>{m.content_spaces_import_refresh_failed()}</span>
+				<Button size="sm" onclick={refreshAfterImport}>{m.ui_errorstate_try_again()}</Button>
+			</div>
+		{/if}
 		{#if error}
 			<p class="mb-2 text-[11px] text-danger" role="alert">{error}</p>
 		{/if}
@@ -470,6 +653,7 @@
 								onclick={() => {
 									renameFolder = node.folder;
 									renameFolderName = node.folder.name;
+									folderError = '';
 									renameFolderOpen = true;
 								}}
 							>
@@ -514,15 +698,83 @@
 						/>
 					</div>
 				{/if}
-				{#if !semanticLoaded && queries.length === 0}
+				{#if semanticLoaded || rows.length > 0}
+					<div class="mb-3 flex flex-wrap items-end gap-3">
+						<div class="w-56">
+							<Input
+								label={m.content_find_label()}
+								bind:value={search}
+								placeholder={m.content_find_placeholder()}
+								oninput={() => urlState.commit({ q: search.trim() }, { debounce: 300 })}
+							/>
+						</div>
+						<div class="w-40">
+							<Select
+								label={m.content_scope_label()}
+								bind:value={scope}
+								onchange={() => urlState.commit({ scope })}
+								options={[
+									{ value: 'folder', label: m.content_scope_folder() },
+									{ value: 'space', label: m.content_scope_space() }
+								]}
+							/>
+						</div>
+						<div class="w-40">
+							<Select
+								label={m.content_sort_by()}
+								bind:value={sortKey}
+								onchange={() => urlState.commit({ sort: sortKey })}
+								options={[
+									{ value: 'kind', label: m.content_sort_kind() },
+									{ value: 'name', label: m.content_sort_name() },
+									{ value: 'updated', label: m.content_sort_updated() }
+								]}
+							/>
+						</div>
+					</div>
+				{/if}
+				{#if canEdit && selectedQueries.length > 0}
+					<div
+						class="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-border bg-bg-panel px-3 py-2 text-[12px]"
+						role="region"
+						aria-label={m.content_bulk_actions_label()}
+					>
+						<span class="font-semibold" role="status">
+							{plural(
+								selectedQueries.length,
+								m.content_selected_count_one,
+								m.content_selected_count_other
+							)}
+						</span>
+						<Button size="sm" onclick={() => openBulk('move', selectedQueries)}>
+							{m.common_move()}
+						</Button>
+						<Button size="sm" variant="danger" onclick={() => openBulk('delete', selectedQueries)}>
+							{m.content_spaces_detail_delete()}
+						</Button>
+						<Button size="sm" onclick={() => toggleAll(false)}>
+							{m.content_clear_selection()}
+						</Button>
+					</div>
+				{/if}
+				{#if !semanticLoaded && rows.length === 0}
 					<Skeleton class="h-24 w-full" />
-				{:else if queries.length === 0 && spaceMetrics.length === 0 && spaceModels.length === 0 && !metricsError && !modelsError}
-					<EmptyState
-						title={m.content_spaces_detail_nothing_here()}
-						description={canEdit
-							? m.content_spaces_create_a_query_in_the_workbench_or_a_metri()
-							: m.content_spaces_this_folder_is_empty()}
-					/>
+				{:else if rows.length === 0 && !metricsError && !modelsError}
+					{#if search.trim()}
+						<EmptyState
+							title={m.content_find_no_match({ query: search.trim() })}
+							description={scope === 'folder' && spaceQueries.length > 0
+								? m.content_find_no_match_folder()
+								: m.content_find_no_match_space()}
+						/>
+					{:else}
+						<EmptyState
+							title={m.content_spaces_detail_nothing_here()}
+							description={canEdit
+								? m.content_spaces_create_a_query_in_the_workbench_or_a_metri()
+								: m.content_spaces_this_folder_is_empty()}
+						/>
+					{/if}
 				{:else}
 					<div class="overflow-x-auto rounded-lg border border-border bg-bg-panel">
 						<table class="w-full text-left text-[11px]">
@@ -530,6 +782,25 @@
 								class="border-b border-border text-[10px] uppercase tracking-wide text-slate-600 dark:text-slate-300"
 							>
 								<tr>
+									{#if canEdit}
+										<th class="w-8 px-3 py-2">
+											{#if shownQueries.length > 0}
+												<input
+													type="checkbox"
+													class="h-3.5 w-3.5 cursor-pointer accent-primary"
+													aria-label={plural(
+														shownQueries.length,
+														m.content_select_all_one,
+														m.content_select_all_other
+													)}
+													checked={selectedQueries.length === shownQueries.length}
+													indeterminate={selectedQueries.length > 0 &&
+														selectedQueries.length < shownQueries.length}
+													onchange={(event) => toggleAll(event.currentTarget.checked)}
+												/>
+											{/if}
+										</th>
+									{/if}
 									<th class="px-3 py-2">{m.content_spaces_detail_kind()}</th>
 									<th class="px-3 py-2">{m.content_spaces_detail_name()}</th>
 									<th class="px-3 py-2">{m.content_spaces_detail_slug()}</th>
@@ -538,112 +809,135 @@
 								</tr>
 							</thead>
 							<tbody>
-								{#each spaceModels as model (model.id)}
+								{#each rows as row (row.key)}
 									<tr class="border-b border-border/60 last:border-b-0">
+										{#if canEdit}
+											<td class="px-3 py-1.5">
+												{#if row.query}
+													{@const query = row.query}
+													<input
+														type="checkbox"
+														class="h-3.5 w-3.5 cursor-pointer accent-primary"
+														aria-label={m.content_select_row({ name: row.name })}
+														checked={selectedQueries.some((item) => item.id === query.id)}
+														onchange={(event) => toggleRow(query.id, event.currentTarget.checked)}
+													/>
+												{/if}
+											</td>
+										{/if}
 										<td class="px-3 py-1.5">
-											<Badge tone="info">{kindEntry('semantic_model').label}</Badge>
-										</td>
-										<td class="px-3 py-1.5">
-											<a class="font-medium hover:underline" href={resolve(`models/${model.id}`)}>
-												{model.label}
-											</a>
-											{#if model.certified}<Badge tone="success">
-													{m.content_spaces_detail_certified()}
-												</Badge>{/if}
-										</td>
-										<td class="px-3 py-1.5 font-mono">{model.slug}</td>
-										<td class="px-3 py-1.5"><RelativeTime at={model.updated_at} /></td>
-										<td class="px-3 py-1.5 text-right">
-											<a class="text-primary hover:underline" href={resolve(`models/${model.id}`)}>
-												{m.content_spaces_detail_open()}
-											</a>
-										</td>
-									</tr>
-								{/each}
-								{#each spaceMetrics as metric (metric.id)}
-									<tr class="border-b border-border/60 last:border-b-0">
-										<td class="px-3 py-1.5">
-											<Badge tone="info">{m.content_spaces_detail_metric()}</Badge>
+											<Badge tone={kindEntry(row.kind).tone}>
+												{row.kind === 'semantic_metric'
+													? m.content_spaces_detail_metric()
+													: row.kind === 'saved_query'
+														? m.content_spaces_detail_query()
+														: kindEntry(row.kind).label}
+											</Badge>
 										</td>
 										<td class="px-3 py-1.5">
-											<button
-												type="button"
-												class="font-medium hover:underline"
-												onclick={() => openMetric(metric)}
-											>
-												{metric.label}
-											</button>
-											{#if metric.certified}<Badge tone="success">
-													{m.content_spaces_detail_certified()}
-												</Badge>{/if}
-										</td>
-										<td class="px-3 py-1.5 font-mono">{metric.slug}</td>
-										<td class="px-3 py-1.5"><RelativeTime at={metric.updated_at} /></td>
-										<td class="px-3 py-1.5 text-right">
-											<button
-												type="button"
-												class="text-primary hover:underline"
-												onclick={() => openMetric(metric)}
-											>
-												{m.content_spaces_detail_open()}
-											</button>
-										</td>
-									</tr>
-								{/each}
-								{#each queries as query (query.id)}
-									<tr class="border-b border-border/60 last:border-b-0">
-										<td class="px-3 py-1.5">
-											<Badge tone="neutral">{m.content_spaces_detail_query()}</Badge>
-										</td>
-										<td class="px-3 py-1.5">
-											<button
-												type="button"
-												class="font-medium hover:underline"
-												onclick={() => openQuery(query)}
-											>
-												{query.name}
-											</button>
-										</td>
-										<td class="px-3 py-1.5 font-mono">{query.slug}</td>
-										<td class="px-3 py-1.5">
-											{#if query.updated_at}<RelativeTime at={query.updated_at} />{:else}—{/if}
-										</td>
-										<td class="px-3 py-1.5 text-right">
-											<button
-												type="button"
-												class="text-primary hover:underline"
-												onclick={() => openHistory('saved_query', query.id)}
-											>
-												{m.content_spaces_detail_history()}
-											</button>
-											{#if canEdit}
+											{#if row.kind === 'semantic_model'}
+												<a class="font-medium hover:underline" href={resolve(`models/${row.id}`)}>
+													{row.name}
+												</a>
+											{:else if row.kind === 'semantic_metric'}
+												<a class="font-medium hover:underline" href={resolve(`metrics/${row.id}`)}>
+													{row.name}
+												</a>
+											{:else if row.query}
+												{@const query = row.query}
 												<button
 													type="button"
-													class="text-primary hover:underline"
-													onclick={() => {
-														renameQuery = query;
-														renameQueryName = query.name;
-													}}
+													class="font-medium hover:underline"
+													onclick={() => openQuery(query)}
 												>
-													{m.content_spaces_detail_rename()}
+													{row.name}
 												</button>
+												<FavoriteButton
+													{workspaceId}
+													kind="saved_query"
+													id={query.id}
+													name={query.name}
+													class="ml-1 align-middle"
+												/>
+											{/if}
+											{#if row.certified}<Badge tone="success">
+													{m.content_spaces_detail_certified()}
+												</Badge>{/if}
+											{#if scope === 'space' && row.folderName}
+												<span class="ml-1 text-text-muted">
+													{m.content_in_folder({ folder: row.folderName })}
+												</span>
+											{/if}
+										</td>
+										<td class="px-3 py-1.5 font-mono">{row.slug}</td>
+										<td class="px-3 py-1.5">
+											{#if row.updatedAt}<RelativeTime at={row.updatedAt} />{:else}—{/if}
+										</td>
+										<td class="px-3 py-1.5 text-right">
+											{#if row.kind === 'semantic_model' || row.kind === 'semantic_metric'}
+												<a
+													class="text-primary hover:underline"
+													href={resolve(
+														row.kind === 'semantic_model' ? `models/${row.id}` : `metrics/${row.id}`
+													)}
+												>
+													{m.content_spaces_detail_open()}
+												</a>
 												<button
 													type="button"
 													class="ml-2 text-primary hover:underline"
-													onclick={() => {
-														movingQuery = query;
-														movingQueryOpen = true;
-													}}
+													onclick={() =>
+														openHistory(row.kind as 'semantic_metric' | 'semantic_model', row.id)}
 												>
-													{m.content_spaces_detail_move()}
+													{m.content_spaces_detail_history()}
 												</button>
+											{:else if row.query}
+												{@const query = row.query}
 												<button
 													type="button"
-													class="ml-2 text-danger hover:underline"
-													onclick={() => ask('query', query.id, query.name)}
+													class="text-primary hover:underline"
+													onclick={() => openHistory('saved_query', query.id)}
 												>
-													{m.content_spaces_detail_delete()}
+													{m.content_spaces_detail_history()}
 												</button>
+												{#if mayCreateRetriever()}
+													<button
+														type="button"
+														class="ml-2 text-primary hover:underline"
+														onclick={() => void startRetrieverFromQuery(workspaceId, query)}
+													>
+														{m.retrievers_create_from_query()}
+													</button>
+												{/if}
+												{#if canEdit}
+													<button
+														type="button"
+														class="ml-2 text-primary hover:underline"
+														onclick={() => {
+															renameQuery = query;
+															renameQueryName = query.name;
+															// An error from an earlier action must not greet the dialog (#1227).
+															folderError = '';
+															renameQueryOpen = true;
+														}}
+													>
+														{m.content_spaces_detail_rename()}
+													</button>
+													<button
+														type="button"
+														class="ml-2 text-primary hover:underline"
+														onclick={() => openBulk('move', [query])}
+													>
+														{m.content_spaces_detail_move()}
+													</button>
+													<button
+														type="button"
+														class="ml-2 text-danger hover:underline"
+														onclick={() => ask('query', query.id, query.name)}
+													>
+														{m.content_spaces_detail_delete()}
+													</button>
+												{/if}
 											{/if}
 										</td>
 									</tr>
@@ -651,9 +945,36 @@
 							</tbody>
 						</table>
 					</div>
+					<p class="mt-2 text-[11px] text-text-muted">
+						{#if canEdit && shownQueries.length > 0}
+							{hiddenQueries > 0
+								? plural(
+										shownQueries.length,
+										m.content_select_all_note_hidden_one,
+										m.content_select_all_note_hidden_other
+									)
+								: plural(
+										shownQueries.length,
+										m.content_select_all_note_one,
+										m.content_select_all_note_other
+									)}
+						{/if}
+						{m.content_only_queries_note()}
+					</p>
 				{/if}
 			</section>
 		</div>
+	{:else if settled}
+		<!-- The list holds the spaces the caller can see: a deleted space and one
+		     without access look the same, and both end here. -->
+		<EmptyState
+			title={m.content_spaces_detail_space_not_found()}
+			description={m.content_spaces_detail_space_not_found_description()}
+		>
+			<Button onclick={() => goto(resolve('content'))}>
+				{m.content_spaces_detail_back_to_content()}
+			</Button>
+		</EmptyState>
 	{/if}
 </div>
 
@@ -788,7 +1109,13 @@
 	{/snippet}
 </Modal>
 
-<MoveToSpaceDialog bind:open={movingQueryOpen} query={movingQuery} />
+<BulkQueriesDialog
+	bind:open={bulkOpen}
+	mode={bulkMode}
+	queries={bulkItems}
+	{spaceId}
+	ondone={dropFromSelection}
+/>
 <SpaceAccessDialog bind:open={accessOpen} {space} />
 <SpaceDialog bind:open={editOpen} {space} ondone={() => savedQueries.reload(workspaceId)} />
 
@@ -797,7 +1124,11 @@
 	kind={historyKind}
 	entityId={historyId}
 	{workspaceId}
-	onrestored={() => savedQueries.reload(workspaceId)}
+	canRestore={canEdit}
+	onrestored={() => {
+		void savedQueries.reload(workspaceId);
+		void loadSemantic();
+	}}
 />
 
 <Modal bind:open={importOpen} title={m.content_spaces_import_space_bundle()}>
@@ -821,10 +1152,10 @@
 		{/if}
 		{#if importReport}
 			<div class="flex flex-wrap gap-1">
-				{#each ['CREATE', 'UPDATE', m.content_spaces_no_changes(), 'ERROR'] as action (action)}
+				{#each ['CREATE', 'UPDATE', 'NO_CHANGES', 'ERROR'] as action (action)}
 					<Badge tone={action === 'ERROR' ? 'danger' : action === 'CREATE' ? 'success' : 'neutral'}>
 						{importReport.items.filter((item) => item.action === action).length}
-						{action}
+						{importActionLabel(action)}
 					</Badge>
 				{/each}
 			</div>
@@ -841,7 +1172,9 @@
 					<tbody>
 						{#each importReport.items as item (item.kind + item.slug)}
 							<tr class="border-t border-border/60">
-								<td class="px-2 py-1">{item.kind}</td>
+								<td class="px-2 py-1">
+									{contentKinds[item.kind as ContentKind]?.label ?? item.kind}
+								</td>
 								<td class="px-2 py-1">{item.title ?? item.slug}</td>
 								<td class="px-2 py-1">
 									<Badge
@@ -851,7 +1184,7 @@
 												? 'success'
 												: 'neutral'}
 									>
-										{item.action}
+										{importActionLabel(item.action)}
 									</Badge>
 								</td>
 								<td class="px-2 py-1">{item.message ?? (item.warnings ?? []).join(', ')}</td>

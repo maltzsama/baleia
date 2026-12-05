@@ -108,6 +108,9 @@ type ServerInterface interface {
 	// Remove an API key
 	// (DELETE /api-keys/{id})
 	DeleteApiKey(w http.ResponseWriter, r *http.Request, id PathId)
+	// What the assistant would be given for the chosen context
+	// (POST /assistant/context/preview)
+	PreviewAssistantContext(w http.ResponseWriter, r *http.Request)
 	// The caller's conversations in a workspace
 	// (GET /assistant/conversations)
 	ListAssistantConversations(w http.ResponseWriter, r *http.Request, params ListAssistantConversationsParams)
@@ -120,6 +123,9 @@ type ServerInterface interface {
 	// A conversation and its persisted messages
 	// (GET /assistant/conversations/{id})
 	GetAssistantConversation(w http.ResponseWriter, r *http.Request, id PathId)
+	// Rename the caller's conversation
+	// (PATCH /assistant/conversations/{id})
+	RenameAssistantConversation(w http.ResponseWriter, r *http.Request, id PathId)
 	// Stop the running turn
 	// (POST /assistant/conversations/{id}/cancel)
 	CancelAssistantTurn(w http.ResponseWriter, r *http.Request, id PathId)
@@ -216,6 +222,9 @@ type ServerInterface interface {
 	// Test catalog connectivity
 	// (POST /catalog-connections/{id}/test)
 	TestCatalogConnection(w http.ResponseWriter, r *http.Request, id PathId)
+	// Test changes to a connection before saving them
+	// (POST /catalog-connections/{id}/test-changes)
+	TestCatalogConnectionChanges(w http.ResponseWriter, r *http.Request, id PathId)
 	// Active grants and pending requests the caller manages
 	// (GET /catalog-grants)
 	ListCatalogGrantItems(w http.ResponseWriter, r *http.Request, params ListCatalogGrantItemsParams)
@@ -306,9 +315,15 @@ type ServerInterface interface {
 	// Add a row filter or column mask to one of the catalog's tables
 	// (POST /catalogs/{id}/data-policies)
 	CreateDataPolicy(w http.ResponseWriter, r *http.Request, id PathId)
+	// What publishing the catalog's draft would change (owner of its connection or an admin)
+	// (GET /catalogs/{id}/data-policies/changes)
+	GetCatalogDataPolicyChanges(w http.ResponseWriter, r *http.Request, id PathId)
 	// SECURITY DEFINER views over the catalog's policied tables, and whose policies they apply
 	// (GET /catalogs/{id}/data-policies/definer-views)
 	ListCatalogDefinerViews(w http.ResponseWriter, r *http.Request, id PathId)
+	// What the catalog's policies do for one subject, draft and published (owner of its connection or an admin)
+	// (POST /catalogs/{id}/data-policies/preview)
+	PreviewCatalogDataPolicies(w http.ResponseWriter, r *http.Request, id PathId)
 	// Publish the catalog's current policies in a new signed revision
 	// (POST /catalogs/{id}/data-policies/publish)
 	PublishCatalogDataPolicies(w http.ResponseWriter, r *http.Request, id PathId)
@@ -339,9 +354,18 @@ type ServerInterface interface {
 	// Published revisions, newest first (global admin)
 	// (GET /data-policies/revisions)
 	ListDataPolicyRevisions(w http.ResponseWriter, r *http.Request, params ListDataPolicyRevisionsParams)
+	// What a revision published, by catalog (global admin)
+	// (GET /data-policies/revisions/{id})
+	GetDataPolicyRevision(w http.ResponseWriter, r *http.Request, id PathId)
+	// What a revision changes against another one, in every catalog (global admin)
+	// (GET /data-policies/revisions/{id}/changes)
+	CompareDataPolicyRevisions(w http.ResponseWriter, r *http.Request, id PathId, params CompareDataPolicyRevisionsParams)
 	// Publish an earlier revision's policies again with a fresh lease (global admin)
 	// (POST /data-policies/revisions/{id}/rollback)
 	RollbackDataPolicyRevision(w http.ResponseWriter, r *http.Request, id PathId)
+	// Every catalog and policy a rollback to the revision would change (global admin)
+	// (GET /data-policies/revisions/{id}/rollback-preview)
+	PreviewDataPolicyRollback(w http.ResponseWriter, r *http.Request, id PathId)
 	// The published revision and each engine's integration (global admin)
 	// (GET /data-policies/status)
 	GetDataPolicyStatus(w http.ResponseWriter, r *http.Request)
@@ -357,6 +381,9 @@ type ServerInterface interface {
 	// A SQL dialect with its keyword and function lists (for the editor)
 	// (GET /dialects/{name})
 	GetDialect(w http.ResponseWriter, r *http.Request, name string, params GetDialectParams)
+	// The dialect's CREATE VIEW statement for a query
+	// (POST /dialects/{name}/create-view)
+	GenerateViewSQL(w http.ResponseWriter, r *http.Request, name string)
 	// The dialect's EXPLAIN statement for a query
 	// (POST /dialects/{name}/explain)
 	ExplainSQL(w http.ResponseWriter, r *http.Request, name string)
@@ -426,6 +453,9 @@ type ServerInterface interface {
 	// Reach, authenticate and version the registered engine
 	// (POST /engines/{id}/test)
 	TestEngine(w http.ResponseWriter, r *http.Request, id PathId)
+	// Find workspaces, teams, users, agents, engines and saved queries by name
+	// (GET /lookup/resources)
+	LookupResources(w http.ResponseWriter, r *http.Request, params LookupResourcesParams)
 	// Current user profile
 	// (GET /me)
 	GetProfile(w http.ResponseWriter, r *http.Request)
@@ -612,9 +642,21 @@ type ServerInterface interface {
 	// List individual statements in a multi-statement execution
 	// (GET /workspaces/{id}/executions/{execution_id}/statements)
 	ListStatements(w http.ResponseWriter, r *http.Request, id PathId, executionId openapi_types.UUID)
+	// The stages and operators the engine measured for one executed statement
+	// (GET /workspaces/{id}/executions/{execution_id}/statements/{position}/plan)
+	GetStatementPlan(w http.ResponseWriter, r *http.Request, id PathId, executionId openapi_types.UUID, position int)
 	// Single-statement result as Arrow IPC stream or an export
 	// (GET /workspaces/{id}/executions/{execution_id}/statements/{position}/results)
 	GetStatementResults(w http.ResponseWriter, r *http.Request, id PathId, executionId openapi_types.UUID, position int, params GetStatementResultsParams)
+	// The caller's favorites in this workspace, newest first
+	// (GET /workspaces/{id}/favorites)
+	ListFavorites(w http.ResponseWriter, r *http.Request, id PathId)
+	// Remove a favorite
+	// (DELETE /workspaces/{id}/favorites/{kind}/{resource_id})
+	RemoveFavorite(w http.ResponseWriter, r *http.Request, id PathId, kind FavoriteKind, resourceId openapi_types.UUID)
+	// Mark an item as a favorite
+	// (PUT /workspaces/{id}/favorites/{kind}/{resource_id})
+	AddFavorite(w http.ResponseWriter, r *http.Request, id PathId, kind FavoriteKind, resourceId openapi_types.UUID)
 	// List folders of the spaces the caller can see
 	// (GET /workspaces/{id}/folders)
 	ListFolders(w http.ResponseWriter, r *http.Request, id PathId, params ListFoldersParams)
@@ -669,6 +711,12 @@ type ServerInterface interface {
 	// A table with its columns, typed and named for one of its catalog's bindings
 	// (GET /workspaces/{id}/metadata/tables/{table_id})
 	GetMetadataTable(w http.ResponseWriter, r *http.Request, id PathId, tableId openapi_types.UUID, params GetMetadataTableParams)
+	// An Iceberg table's snapshots, newest first, with its branches and tags
+	// (GET /workspaces/{id}/metadata/tables/{table_id}/snapshots)
+	ListTableSnapshots(w http.ResponseWriter, r *http.Request, id PathId, tableId openapi_types.UUID, params ListTableSnapshotsParams)
+	// The query that reads the table as of a snapshot, not run
+	// (GET /workspaces/{id}/metadata/tables/{table_id}/snapshots/{snapshot_id}/query)
+	GetTableSnapshotQuery(w http.ResponseWriter, r *http.Request, id PathId, tableId openapi_types.UUID, snapshotId string, params GetTableSnapshotQueryParams)
 	// Users and teams a non-admin manager may add to a space
 	// (GET /workspaces/{id}/principals)
 	ListWorkspacePrincipals(w http.ResponseWriter, r *http.Request, id PathId, params ListWorkspacePrincipalsParams)
@@ -741,6 +789,9 @@ type ServerInterface interface {
 	// Remove a set of synonyms
 	// (DELETE /workspaces/{id}/search/glossary/{entry_id})
 	DeleteSearchGlossaryEntry(w http.ResponseWriter, r *http.Request, id PathId, entryId openapi_types.UUID)
+	// Change the term and synonyms of an entry
+	// (PUT /workspaces/{id}/search/glossary/{entry_id})
+	UpdateSearchGlossaryEntry(w http.ResponseWriter, r *http.Request, id PathId, entryId openapi_types.UUID)
 	// Delete a doc — workspace editors and admins (#653)
 	// (DELETE /workspaces/{id}/semantic/docs)
 	DeleteSemanticDoc(w http.ResponseWriter, r *http.Request, id PathId, params DeleteSemanticDocParams)
@@ -750,7 +801,7 @@ type ServerInterface interface {
 	// Create or replace a doc — workspace editors and admins (#653)
 	// (PUT /workspaces/{id}/semantic/docs)
 	UpsertSemanticDoc(w http.ResponseWriter, r *http.Request, id PathId, params UpsertSemanticDocParams)
-	// Search docs by text and tag — workspace members
+	// Search or browse docs — workspace members
 	// (GET /workspaces/{id}/semantic/docs/search)
 	SearchSemanticDocs(w http.ResponseWriter, r *http.Request, id PathId, params SearchSemanticDocsParams)
 	// Compile an explore query to SQL — space viewer
@@ -1056,6 +1107,12 @@ func (_ Unimplemented) DeleteApiKey(w http.ResponseWriter, r *http.Request, id P
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// What the assistant would be given for the chosen context
+// (POST /assistant/context/preview)
+func (_ Unimplemented) PreviewAssistantContext(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // The caller's conversations in a workspace
 // (GET /assistant/conversations)
 func (_ Unimplemented) ListAssistantConversations(w http.ResponseWriter, r *http.Request, params ListAssistantConversationsParams) {
@@ -1077,6 +1134,12 @@ func (_ Unimplemented) DeleteAssistantConversation(w http.ResponseWriter, r *htt
 // A conversation and its persisted messages
 // (GET /assistant/conversations/{id})
 func (_ Unimplemented) GetAssistantConversation(w http.ResponseWriter, r *http.Request, id PathId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Rename the caller's conversation
+// (PATCH /assistant/conversations/{id})
+func (_ Unimplemented) RenameAssistantConversation(w http.ResponseWriter, r *http.Request, id PathId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1272,6 +1335,12 @@ func (_ Unimplemented) TestCatalogConnection(w http.ResponseWriter, r *http.Requ
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Test changes to a connection before saving them
+// (POST /catalog-connections/{id}/test-changes)
+func (_ Unimplemented) TestCatalogConnectionChanges(w http.ResponseWriter, r *http.Request, id PathId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Active grants and pending requests the caller manages
 // (GET /catalog-grants)
 func (_ Unimplemented) ListCatalogGrantItems(w http.ResponseWriter, r *http.Request, params ListCatalogGrantItemsParams) {
@@ -1452,9 +1521,21 @@ func (_ Unimplemented) CreateDataPolicy(w http.ResponseWriter, r *http.Request, 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// What publishing the catalog's draft would change (owner of its connection or an admin)
+// (GET /catalogs/{id}/data-policies/changes)
+func (_ Unimplemented) GetCatalogDataPolicyChanges(w http.ResponseWriter, r *http.Request, id PathId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // SECURITY DEFINER views over the catalog's policied tables, and whose policies they apply
 // (GET /catalogs/{id}/data-policies/definer-views)
 func (_ Unimplemented) ListCatalogDefinerViews(w http.ResponseWriter, r *http.Request, id PathId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// What the catalog's policies do for one subject, draft and published (owner of its connection or an admin)
+// (POST /catalogs/{id}/data-policies/preview)
+func (_ Unimplemented) PreviewCatalogDataPolicies(w http.ResponseWriter, r *http.Request, id PathId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1518,9 +1599,27 @@ func (_ Unimplemented) ListDataPolicyRevisions(w http.ResponseWriter, r *http.Re
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// What a revision published, by catalog (global admin)
+// (GET /data-policies/revisions/{id})
+func (_ Unimplemented) GetDataPolicyRevision(w http.ResponseWriter, r *http.Request, id PathId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// What a revision changes against another one, in every catalog (global admin)
+// (GET /data-policies/revisions/{id}/changes)
+func (_ Unimplemented) CompareDataPolicyRevisions(w http.ResponseWriter, r *http.Request, id PathId, params CompareDataPolicyRevisionsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Publish an earlier revision's policies again with a fresh lease (global admin)
 // (POST /data-policies/revisions/{id}/rollback)
 func (_ Unimplemented) RollbackDataPolicyRevision(w http.ResponseWriter, r *http.Request, id PathId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Every catalog and policy a rollback to the revision would change (global admin)
+// (GET /data-policies/revisions/{id}/rollback-preview)
+func (_ Unimplemented) PreviewDataPolicyRollback(w http.ResponseWriter, r *http.Request, id PathId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1551,6 +1650,12 @@ func (_ Unimplemented) UpdateDataPolicy(w http.ResponseWriter, r *http.Request, 
 // A SQL dialect with its keyword and function lists (for the editor)
 // (GET /dialects/{name})
 func (_ Unimplemented) GetDialect(w http.ResponseWriter, r *http.Request, name string, params GetDialectParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The dialect's CREATE VIEW statement for a query
+// (POST /dialects/{name}/create-view)
+func (_ Unimplemented) GenerateViewSQL(w http.ResponseWriter, r *http.Request, name string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1689,6 +1794,12 @@ func (_ Unimplemented) GetReconcileRun(w http.ResponseWriter, r *http.Request, i
 // Reach, authenticate and version the registered engine
 // (POST /engines/{id}/test)
 func (_ Unimplemented) TestEngine(w http.ResponseWriter, r *http.Request, id PathId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Find workspaces, teams, users, agents, engines and saved queries by name
+// (GET /lookup/resources)
+func (_ Unimplemented) LookupResources(w http.ResponseWriter, r *http.Request, params LookupResourcesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2064,9 +2175,33 @@ func (_ Unimplemented) ListStatements(w http.ResponseWriter, r *http.Request, id
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// The stages and operators the engine measured for one executed statement
+// (GET /workspaces/{id}/executions/{execution_id}/statements/{position}/plan)
+func (_ Unimplemented) GetStatementPlan(w http.ResponseWriter, r *http.Request, id PathId, executionId openapi_types.UUID, position int) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Single-statement result as Arrow IPC stream or an export
 // (GET /workspaces/{id}/executions/{execution_id}/statements/{position}/results)
 func (_ Unimplemented) GetStatementResults(w http.ResponseWriter, r *http.Request, id PathId, executionId openapi_types.UUID, position int, params GetStatementResultsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The caller's favorites in this workspace, newest first
+// (GET /workspaces/{id}/favorites)
+func (_ Unimplemented) ListFavorites(w http.ResponseWriter, r *http.Request, id PathId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Remove a favorite
+// (DELETE /workspaces/{id}/favorites/{kind}/{resource_id})
+func (_ Unimplemented) RemoveFavorite(w http.ResponseWriter, r *http.Request, id PathId, kind FavoriteKind, resourceId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Mark an item as a favorite
+// (PUT /workspaces/{id}/favorites/{kind}/{resource_id})
+func (_ Unimplemented) AddFavorite(w http.ResponseWriter, r *http.Request, id PathId, kind FavoriteKind, resourceId openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2175,6 +2310,18 @@ func (_ Unimplemented) SearchMetadata(w http.ResponseWriter, r *http.Request, id
 // A table with its columns, typed and named for one of its catalog's bindings
 // (GET /workspaces/{id}/metadata/tables/{table_id})
 func (_ Unimplemented) GetMetadataTable(w http.ResponseWriter, r *http.Request, id PathId, tableId openapi_types.UUID, params GetMetadataTableParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// An Iceberg table's snapshots, newest first, with its branches and tags
+// (GET /workspaces/{id}/metadata/tables/{table_id}/snapshots)
+func (_ Unimplemented) ListTableSnapshots(w http.ResponseWriter, r *http.Request, id PathId, tableId openapi_types.UUID, params ListTableSnapshotsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The query that reads the table as of a snapshot, not run
+// (GET /workspaces/{id}/metadata/tables/{table_id}/snapshots/{snapshot_id}/query)
+func (_ Unimplemented) GetTableSnapshotQuery(w http.ResponseWriter, r *http.Request, id PathId, tableId openapi_types.UUID, snapshotId string, params GetTableSnapshotQueryParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2322,6 +2469,12 @@ func (_ Unimplemented) DeleteSearchGlossaryEntry(w http.ResponseWriter, r *http.
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Change the term and synonyms of an entry
+// (PUT /workspaces/{id}/search/glossary/{entry_id})
+func (_ Unimplemented) UpdateSearchGlossaryEntry(w http.ResponseWriter, r *http.Request, id PathId, entryId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Delete a doc — workspace editors and admins (#653)
 // (DELETE /workspaces/{id}/semantic/docs)
 func (_ Unimplemented) DeleteSemanticDoc(w http.ResponseWriter, r *http.Request, id PathId, params DeleteSemanticDocParams) {
@@ -2340,7 +2493,7 @@ func (_ Unimplemented) UpsertSemanticDoc(w http.ResponseWriter, r *http.Request,
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Search docs by text and tag — workspace members
+// Search or browse docs — workspace members
 // (GET /workspaces/{id}/semantic/docs/search)
 func (_ Unimplemented) SearchSemanticDocs(w http.ResponseWriter, r *http.Request, id PathId, params SearchSemanticDocsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -3468,6 +3621,28 @@ func (siw *ServerInterfaceWrapper) DeleteApiKey(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// PreviewAssistantContext operation middleware
+func (siw *ServerInterfaceWrapper) PreviewAssistantContext(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewAssistantContext(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListAssistantConversations operation middleware
 func (siw *ServerInterfaceWrapper) ListAssistantConversations(w http.ResponseWriter, r *http.Request) {
 
@@ -3589,6 +3764,39 @@ func (siw *ServerInterfaceWrapper) GetAssistantConversation(w http.ResponseWrite
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetAssistantConversation(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RenameAssistantConversation operation middleware
+func (siw *ServerInterfaceWrapper) RenameAssistantConversation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RenameAssistantConversation(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4620,6 +4828,39 @@ func (siw *ServerInterfaceWrapper) TestCatalogConnection(w http.ResponseWriter, 
 	handler.ServeHTTP(w, r)
 }
 
+// TestCatalogConnectionChanges operation middleware
+func (siw *ServerInterfaceWrapper) TestCatalogConnectionChanges(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TestCatalogConnectionChanges(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListCatalogGrantItems operation middleware
 func (siw *ServerInterfaceWrapper) ListCatalogGrantItems(w http.ResponseWriter, r *http.Request) {
 
@@ -4838,6 +5079,22 @@ func (siw *ServerInterfaceWrapper) ListAllCatalogs(w http.ResponseWriter, r *htt
 	err = runtime.BindQueryParameter("form", true, false, "action", r.URL.Query(), &params.Action)
 	if err != nil {
 		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "action", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "sort", r.URL.Query(), &params.Sort)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "order" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "order", r.URL.Query(), &params.Order)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "order", Err: err})
 		return
 	}
 
@@ -5400,6 +5657,14 @@ func (siw *ServerInterfaceWrapper) ListTableHealth(w http.ResponseWriter, r *htt
 		return
 	}
 
+	// ------------- Optional query parameter "table" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "table", r.URL.Query(), &params.Table)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "table", Err: err})
+		return
+	}
+
 	// ------------- Optional query parameter "needs" -------------
 
 	err = runtime.BindQueryParameter("form", true, false, "needs", r.URL.Query(), &params.Needs)
@@ -5938,6 +6203,39 @@ func (siw *ServerInterfaceWrapper) CreateDataPolicy(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// GetCatalogDataPolicyChanges operation middleware
+func (siw *ServerInterfaceWrapper) GetCatalogDataPolicyChanges(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCatalogDataPolicyChanges(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListCatalogDefinerViews operation middleware
 func (siw *ServerInterfaceWrapper) ListCatalogDefinerViews(w http.ResponseWriter, r *http.Request) {
 
@@ -5962,6 +6260,39 @@ func (siw *ServerInterfaceWrapper) ListCatalogDefinerViews(w http.ResponseWriter
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListCatalogDefinerViews(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PreviewCatalogDataPolicies operation middleware
+func (siw *ServerInterfaceWrapper) PreviewCatalogDataPolicies(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewCatalogDataPolicies(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6297,6 +6628,83 @@ func (siw *ServerInterfaceWrapper) ListDataPolicyRevisions(w http.ResponseWriter
 	handler.ServeHTTP(w, r)
 }
 
+// GetDataPolicyRevision operation middleware
+func (siw *ServerInterfaceWrapper) GetDataPolicyRevision(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetDataPolicyRevision(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CompareDataPolicyRevisions operation middleware
+func (siw *ServerInterfaceWrapper) CompareDataPolicyRevisions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CompareDataPolicyRevisionsParams
+
+	// ------------- Optional query parameter "against" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "against", r.URL.Query(), &params.Against)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "against", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CompareDataPolicyRevisions(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // RollbackDataPolicyRevision operation middleware
 func (siw *ServerInterfaceWrapper) RollbackDataPolicyRevision(w http.ResponseWriter, r *http.Request) {
 
@@ -6321,6 +6729,39 @@ func (siw *ServerInterfaceWrapper) RollbackDataPolicyRevision(w http.ResponseWri
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RollbackDataPolicyRevision(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PreviewDataPolicyRollback operation middleware
+func (siw *ServerInterfaceWrapper) PreviewDataPolicyRollback(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewDataPolicyRollback(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6499,6 +6940,39 @@ func (siw *ServerInterfaceWrapper) GetDialect(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetDialect(w, r, name, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GenerateViewSQL operation middleware
+func (siw *ServerInterfaceWrapper) GenerateViewSQL(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GenerateViewSQL(w, r, name)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6991,6 +7465,14 @@ func (siw *ServerInterfaceWrapper) ListMonitoringQueries(w http.ResponseWriter, 
 		return
 	}
 
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "sort", r.URL.Query(), &params.Sort)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListMonitoringQueries(w, r, id, params)
 	}))
@@ -7339,6 +7821,80 @@ func (siw *ServerInterfaceWrapper) TestEngine(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.TestEngine(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// LookupResources operation middleware
+func (siw *ServerInterfaceWrapper) LookupResources(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params LookupResourcesParams
+
+	// ------------- Required query parameter "kind" -------------
+
+	if paramValue := r.URL.Query().Get("kind"); paramValue != "" {
+
+	} else {
+		siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "kind"})
+		return
+	}
+
+	err = runtime.BindQueryParameter("form", true, true, "kind", r.URL.Query(), &params.Kind)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "q", r.URL.Query(), &params.Q)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "ids" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "ids", r.URL.Query(), &params.Ids)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ids", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "cursor", r.URL.Query(), &params.Cursor)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "limit", r.URL.Query(), &params.Limit)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.LookupResources(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9231,6 +9787,14 @@ func (siw *ServerInterfaceWrapper) ListExecutions(w http.ResponseWriter, r *http
 		return
 	}
 
+	// ------------- Optional query parameter "table_id" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "table_id", r.URL.Query(), &params.TableId)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "table_id", Err: err})
+		return
+	}
+
 	// ------------- Optional query parameter "cursor" -------------
 
 	err = runtime.BindQueryParameter("form", true, false, "cursor", r.URL.Query(), &params.Cursor)
@@ -9501,6 +10065,57 @@ func (siw *ServerInterfaceWrapper) ListStatements(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// GetStatementPlan operation middleware
+func (siw *ServerInterfaceWrapper) GetStatementPlan(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "execution_id" -------------
+	var executionId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "execution_id", chi.URLParam(r, "execution_id"), &executionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "execution_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "position" -------------
+	var position int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "position", chi.URLParam(r, "position"), &position, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "position", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetStatementPlan(w, r, id, executionId, position)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetStatementResults operation middleware
 func (siw *ServerInterfaceWrapper) GetStatementResults(w http.ResponseWriter, r *http.Request) {
 
@@ -9576,8 +10191,151 @@ func (siw *ServerInterfaceWrapper) GetStatementResults(w http.ResponseWriter, r 
 		return
 	}
 
+	// ------------- Optional query parameter "view" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "view", r.URL.Query(), &params.View)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "view", Err: err})
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetStatementResults(w, r, id, executionId, position, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListFavorites operation middleware
+func (siw *ServerInterfaceWrapper) ListFavorites(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListFavorites(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveFavorite operation middleware
+func (siw *ServerInterfaceWrapper) RemoveFavorite(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "kind" -------------
+	var kind FavoriteKind
+
+	err = runtime.BindStyledParameterWithOptions("simple", "kind", chi.URLParam(r, "kind"), &kind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "resource_id" -------------
+	var resourceId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "resource_id", chi.URLParam(r, "resource_id"), &resourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "resource_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveFavorite(w, r, id, kind, resourceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddFavorite operation middleware
+func (siw *ServerInterfaceWrapper) AddFavorite(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "kind" -------------
+	var kind FavoriteKind
+
+	err = runtime.BindStyledParameterWithOptions("simple", "kind", chi.URLParam(r, "kind"), &kind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "resource_id" -------------
+	var resourceId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "resource_id", chi.URLParam(r, "resource_id"), &resourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "resource_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddFavorite(w, r, id, kind, resourceId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10489,6 +11247,137 @@ func (siw *ServerInterfaceWrapper) GetMetadataTable(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMetadataTable(w, r, id, tableId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListTableSnapshots operation middleware
+func (siw *ServerInterfaceWrapper) ListTableSnapshots(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "table_id" -------------
+	var tableId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "table_id", chi.URLParam(r, "table_id"), &tableId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "table_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListTableSnapshotsParams
+
+	// ------------- Optional query parameter "binding_id" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "binding_id", r.URL.Query(), &params.BindingId)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "binding_id", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "cursor", r.URL.Query(), &params.Cursor)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "limit", r.URL.Query(), &params.Limit)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTableSnapshots(w, r, id, tableId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTableSnapshotQuery operation middleware
+func (siw *ServerInterfaceWrapper) GetTableSnapshotQuery(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "table_id" -------------
+	var tableId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "table_id", chi.URLParam(r, "table_id"), &tableId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "table_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "snapshot_id" -------------
+	var snapshotId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "snapshot_id", chi.URLParam(r, "snapshot_id"), &snapshotId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "snapshot_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTableSnapshotQueryParams
+
+	// ------------- Optional query parameter "binding_id" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "binding_id", r.URL.Query(), &params.BindingId)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "binding_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTableSnapshotQuery(w, r, id, tableId, snapshotId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11566,6 +12455,48 @@ func (siw *ServerInterfaceWrapper) DeleteSearchGlossaryEntry(w http.ResponseWrit
 	handler.ServeHTTP(w, r)
 }
 
+// UpdateSearchGlossaryEntry operation middleware
+func (siw *ServerInterfaceWrapper) UpdateSearchGlossaryEntry(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "entry_id" -------------
+	var entryId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "entry_id", chi.URLParam(r, "entry_id"), &entryId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "entry_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateSearchGlossaryEntry(w, r, id, entryId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteSemanticDoc operation middleware
 func (siw *ServerInterfaceWrapper) DeleteSemanticDoc(w http.ResponseWriter, r *http.Request) {
 
@@ -11858,16 +12789,9 @@ func (siw *ServerInterfaceWrapper) SearchSemanticDocs(w http.ResponseWriter, r *
 	// Parameter object where we will unmarshal all parameters from the context
 	var params SearchSemanticDocsParams
 
-	// ------------- Required query parameter "q" -------------
+	// ------------- Optional query parameter "q" -------------
 
-	if paramValue := r.URL.Query().Get("q"); paramValue != "" {
-
-	} else {
-		siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
-		return
-	}
-
-	err = runtime.BindQueryParameter("form", true, true, "q", r.URL.Query(), &params.Q)
+	err = runtime.BindQueryParameter("form", true, false, "q", r.URL.Query(), &params.Q)
 	if err != nil {
 		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
 		return
@@ -11897,11 +12821,27 @@ func (siw *ServerInterfaceWrapper) SearchSemanticDocs(w http.ResponseWriter, r *
 		return
 	}
 
+	// ------------- Optional query parameter "catalog_id" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "catalog_id", r.URL.Query(), &params.CatalogId)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "catalog_id", Err: err})
+		return
+	}
+
 	// ------------- Optional query parameter "limit" -------------
 
 	err = runtime.BindQueryParameter("form", true, false, "limit", r.URL.Query(), &params.Limit)
 	if err != nil {
 		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "offset", r.URL.Query(), &params.Offset)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
 		return
 	}
 
@@ -12321,6 +13261,14 @@ func (siw *ServerInterfaceWrapper) GetSemanticMetricSql(w http.ResponseWriter, r
 	err = runtime.BindQueryParameter("form", true, false, "to", r.URL.Query(), &params.To)
 	if err != nil {
 		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "limit", r.URL.Query(), &params.Limit)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
 		return
 	}
 
@@ -13896,6 +14844,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Delete(options.BaseURL+"/api-keys/{id}", wrapper.DeleteApiKey)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/assistant/context/preview", wrapper.PreviewAssistantContext)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/assistant/conversations", wrapper.ListAssistantConversations)
 	})
 	r.Group(func(r chi.Router) {
@@ -13906,6 +14857,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/assistant/conversations/{id}", wrapper.GetAssistantConversation)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/assistant/conversations/{id}", wrapper.RenameAssistantConversation)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/assistant/conversations/{id}/cancel", wrapper.CancelAssistantTurn)
@@ -14004,6 +14958,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/catalog-connections/{id}/test", wrapper.TestCatalogConnection)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/catalog-connections/{id}/test-changes", wrapper.TestCatalogConnectionChanges)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/catalog-grants", wrapper.ListCatalogGrantItems)
 	})
 	r.Group(func(r chi.Router) {
@@ -14094,7 +15051,13 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/catalogs/{id}/data-policies", wrapper.CreateDataPolicy)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/catalogs/{id}/data-policies/changes", wrapper.GetCatalogDataPolicyChanges)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/catalogs/{id}/data-policies/definer-views", wrapper.ListCatalogDefinerViews)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/catalogs/{id}/data-policies/preview", wrapper.PreviewCatalogDataPolicies)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/catalogs/{id}/data-policies/publish", wrapper.PublishCatalogDataPolicies)
@@ -14127,7 +15090,16 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/data-policies/revisions", wrapper.ListDataPolicyRevisions)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/data-policies/revisions/{id}", wrapper.GetDataPolicyRevision)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/data-policies/revisions/{id}/changes", wrapper.CompareDataPolicyRevisions)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/data-policies/revisions/{id}/rollback", wrapper.RollbackDataPolicyRevision)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/data-policies/revisions/{id}/rollback-preview", wrapper.PreviewDataPolicyRollback)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/data-policies/status", wrapper.GetDataPolicyStatus)
@@ -14143,6 +15115,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/dialects/{name}", wrapper.GetDialect)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/dialects/{name}/create-view", wrapper.GenerateViewSQL)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/dialects/{name}/explain", wrapper.ExplainSQL)
@@ -14212,6 +15187,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/engines/{id}/test", wrapper.TestEngine)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/lookup/resources", wrapper.LookupResources)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/me", wrapper.GetProfile)
@@ -14400,7 +15378,19 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/workspaces/{id}/executions/{execution_id}/statements", wrapper.ListStatements)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/workspaces/{id}/executions/{execution_id}/statements/{position}/plan", wrapper.GetStatementPlan)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/workspaces/{id}/executions/{execution_id}/statements/{position}/results", wrapper.GetStatementResults)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/workspaces/{id}/favorites", wrapper.ListFavorites)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/workspaces/{id}/favorites/{kind}/{resource_id}", wrapper.RemoveFavorite)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/workspaces/{id}/favorites/{kind}/{resource_id}", wrapper.AddFavorite)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/workspaces/{id}/folders", wrapper.ListFolders)
@@ -14455,6 +15445,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/workspaces/{id}/metadata/tables/{table_id}", wrapper.GetMetadataTable)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/workspaces/{id}/metadata/tables/{table_id}/snapshots", wrapper.ListTableSnapshots)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/workspaces/{id}/metadata/tables/{table_id}/snapshots/{snapshot_id}/query", wrapper.GetTableSnapshotQuery)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/workspaces/{id}/principals", wrapper.ListWorkspacePrincipals)
@@ -14527,6 +15523,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/workspaces/{id}/search/glossary/{entry_id}", wrapper.DeleteSearchGlossaryEntry)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/workspaces/{id}/search/glossary/{entry_id}", wrapper.UpdateSearchGlossaryEntry)
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/workspaces/{id}/semantic/docs", wrapper.DeleteSemanticDoc)
@@ -15106,6 +16105,15 @@ type TestIdentityProviderTransient403JSONResponse struct{ ForbiddenJSONResponse 
 func (response TestIdentityProviderTransient403JSONResponse) VisitTestIdentityProviderTransientResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type TestIdentityProviderTransient404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response TestIdentityProviderTransient404JSONResponse) VisitTestIdentityProviderTransientResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -15946,6 +16954,52 @@ func (response DeleteApiKey404JSONResponse) VisitDeleteApiKeyResponse(w http.Res
 	return json.NewEncoder(w).Encode(response)
 }
 
+type PreviewAssistantContextRequestObject struct {
+	Body *PreviewAssistantContextJSONRequestBody
+}
+
+type PreviewAssistantContextResponseObject interface {
+	VisitPreviewAssistantContextResponse(w http.ResponseWriter) error
+}
+
+type PreviewAssistantContext200JSONResponse AssistantContextPreview
+
+func (response PreviewAssistantContext200JSONResponse) VisitPreviewAssistantContextResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewAssistantContext401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response PreviewAssistantContext401JSONResponse) VisitPreviewAssistantContextResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewAssistantContext404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response PreviewAssistantContext404JSONResponse) VisitPreviewAssistantContextResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewAssistantContext422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response PreviewAssistantContext422JSONResponse) VisitPreviewAssistantContextResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type ListAssistantConversationsRequestObject struct {
 	Params ListAssistantConversationsParams
 }
@@ -16091,6 +17145,53 @@ type GetAssistantConversation404JSONResponse struct{ NotFoundJSONResponse }
 func (response GetAssistantConversation404JSONResponse) VisitGetAssistantConversationResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type RenameAssistantConversationRequestObject struct {
+	Id   PathId `json:"id"`
+	Body *RenameAssistantConversationJSONRequestBody
+}
+
+type RenameAssistantConversationResponseObject interface {
+	VisitRenameAssistantConversationResponse(w http.ResponseWriter) error
+}
+
+type RenameAssistantConversation200JSONResponse AssistantConversation
+
+func (response RenameAssistantConversation200JSONResponse) VisitRenameAssistantConversationResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type RenameAssistantConversation401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response RenameAssistantConversation401JSONResponse) VisitRenameAssistantConversationResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type RenameAssistantConversation404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response RenameAssistantConversation404JSONResponse) VisitRenameAssistantConversationResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type RenameAssistantConversation422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response RenameAssistantConversation422JSONResponse) VisitRenameAssistantConversationResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -17363,6 +18464,71 @@ func (response TestCatalogConnection404JSONResponse) VisitTestCatalogConnectionR
 	return json.NewEncoder(w).Encode(response)
 }
 
+type TestCatalogConnectionChangesRequestObject struct {
+	Id   PathId `json:"id"`
+	Body *TestCatalogConnectionChangesJSONRequestBody
+}
+
+type TestCatalogConnectionChangesResponseObject interface {
+	VisitTestCatalogConnectionChangesResponse(w http.ResponseWriter) error
+}
+
+type TestCatalogConnectionChanges200JSONResponse TestCatalogConnectionResult
+
+func (response TestCatalogConnectionChanges200JSONResponse) VisitTestCatalogConnectionChangesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type TestCatalogConnectionChanges401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response TestCatalogConnectionChanges401JSONResponse) VisitTestCatalogConnectionChangesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type TestCatalogConnectionChanges403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response TestCatalogConnectionChanges403JSONResponse) VisitTestCatalogConnectionChangesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type TestCatalogConnectionChanges404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response TestCatalogConnectionChanges404JSONResponse) VisitTestCatalogConnectionChangesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type TestCatalogConnectionChanges422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response TestCatalogConnectionChanges422JSONResponse) VisitTestCatalogConnectionChangesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type TestCatalogConnectionChanges429JSONResponse Error
+
+func (response TestCatalogConnectionChanges429JSONResponse) VisitTestCatalogConnectionChangesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type ListCatalogGrantItemsRequestObject struct {
 	Params ListCatalogGrantItemsParams
 }
@@ -17552,6 +18718,17 @@ type ListAllCatalogs401JSONResponse struct{ UnauthorizedJSONResponse }
 func (response ListAllCatalogs401JSONResponse) VisitListAllCatalogsResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListAllCatalogs422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response ListAllCatalogs422JSONResponse) VisitListAllCatalogsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -18781,6 +19958,70 @@ func (response CreateDataPolicy422JSONResponse) VisitCreateDataPolicyResponse(w 
 	return json.NewEncoder(w).Encode(response)
 }
 
+type GetCatalogDataPolicyChangesRequestObject struct {
+	Id PathId `json:"id"`
+}
+
+type GetCatalogDataPolicyChangesResponseObject interface {
+	VisitGetCatalogDataPolicyChangesResponse(w http.ResponseWriter) error
+}
+
+type GetCatalogDataPolicyChanges200JSONResponse DataPolicyChanges
+
+func (response GetCatalogDataPolicyChanges200JSONResponse) VisitGetCatalogDataPolicyChangesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetCatalogDataPolicyChanges401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetCatalogDataPolicyChanges401JSONResponse) VisitGetCatalogDataPolicyChangesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetCatalogDataPolicyChanges403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetCatalogDataPolicyChanges403JSONResponse) VisitGetCatalogDataPolicyChangesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetCatalogDataPolicyChanges404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetCatalogDataPolicyChanges404JSONResponse) VisitGetCatalogDataPolicyChangesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetCatalogDataPolicyChanges409JSONResponse struct{ ConflictJSONResponse }
+
+func (response GetCatalogDataPolicyChanges409JSONResponse) VisitGetCatalogDataPolicyChangesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetCatalogDataPolicyChanges422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response GetCatalogDataPolicyChanges422JSONResponse) VisitGetCatalogDataPolicyChangesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type ListCatalogDefinerViewsRequestObject struct {
 	Id PathId `json:"id"`
 }
@@ -18834,8 +20075,74 @@ func (response ListCatalogDefinerViews503JSONResponse) VisitListCatalogDefinerVi
 	return json.NewEncoder(w).Encode(response)
 }
 
+type PreviewCatalogDataPoliciesRequestObject struct {
+	Id   PathId `json:"id"`
+	Body *PreviewCatalogDataPoliciesJSONRequestBody
+}
+
+type PreviewCatalogDataPoliciesResponseObject interface {
+	VisitPreviewCatalogDataPoliciesResponse(w http.ResponseWriter) error
+}
+
+type PreviewCatalogDataPolicies200JSONResponse DataPolicyPreview
+
+func (response PreviewCatalogDataPolicies200JSONResponse) VisitPreviewCatalogDataPoliciesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewCatalogDataPolicies401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response PreviewCatalogDataPolicies401JSONResponse) VisitPreviewCatalogDataPoliciesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewCatalogDataPolicies403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response PreviewCatalogDataPolicies403JSONResponse) VisitPreviewCatalogDataPoliciesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewCatalogDataPolicies404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response PreviewCatalogDataPolicies404JSONResponse) VisitPreviewCatalogDataPoliciesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewCatalogDataPolicies409JSONResponse struct{ ConflictJSONResponse }
+
+func (response PreviewCatalogDataPolicies409JSONResponse) VisitPreviewCatalogDataPoliciesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewCatalogDataPolicies422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response PreviewCatalogDataPolicies422JSONResponse) VisitPreviewCatalogDataPoliciesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type PublishCatalogDataPoliciesRequestObject struct {
-	Id PathId `json:"id"`
+	Id   PathId `json:"id"`
+	Body *PublishCatalogDataPoliciesJSONRequestBody
 }
 
 type PublishCatalogDataPoliciesResponseObject interface {
@@ -19292,8 +20599,98 @@ func (response ListDataPolicyRevisions403JSONResponse) VisitListDataPolicyRevisi
 	return json.NewEncoder(w).Encode(response)
 }
 
-type RollbackDataPolicyRevisionRequestObject struct {
+type GetDataPolicyRevisionRequestObject struct {
 	Id PathId `json:"id"`
+}
+
+type GetDataPolicyRevisionResponseObject interface {
+	VisitGetDataPolicyRevisionResponse(w http.ResponseWriter) error
+}
+
+type GetDataPolicyRevision200JSONResponse DataPolicyRevisionDetail
+
+func (response GetDataPolicyRevision200JSONResponse) VisitGetDataPolicyRevisionResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetDataPolicyRevision401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetDataPolicyRevision401JSONResponse) VisitGetDataPolicyRevisionResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetDataPolicyRevision403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetDataPolicyRevision403JSONResponse) VisitGetDataPolicyRevisionResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetDataPolicyRevision404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetDataPolicyRevision404JSONResponse) VisitGetDataPolicyRevisionResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CompareDataPolicyRevisionsRequestObject struct {
+	Id     PathId `json:"id"`
+	Params CompareDataPolicyRevisionsParams
+}
+
+type CompareDataPolicyRevisionsResponseObject interface {
+	VisitCompareDataPolicyRevisionsResponse(w http.ResponseWriter) error
+}
+
+type CompareDataPolicyRevisions200JSONResponse DataPolicyChanges
+
+func (response CompareDataPolicyRevisions200JSONResponse) VisitCompareDataPolicyRevisionsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CompareDataPolicyRevisions401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response CompareDataPolicyRevisions401JSONResponse) VisitCompareDataPolicyRevisionsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CompareDataPolicyRevisions403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CompareDataPolicyRevisions403JSONResponse) VisitCompareDataPolicyRevisionsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CompareDataPolicyRevisions404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response CompareDataPolicyRevisions404JSONResponse) VisitCompareDataPolicyRevisionsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type RollbackDataPolicyRevisionRequestObject struct {
+	Id   PathId `json:"id"`
+	Body *RollbackDataPolicyRevisionJSONRequestBody
 }
 
 type RollbackDataPolicyRevisionResponseObject interface {
@@ -19359,6 +20756,70 @@ type RollbackDataPolicyRevision503JSONResponse struct{ ServiceUnavailableJSONRes
 func (response RollbackDataPolicyRevision503JSONResponse) VisitRollbackDataPolicyRevisionResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(503)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewDataPolicyRollbackRequestObject struct {
+	Id PathId `json:"id"`
+}
+
+type PreviewDataPolicyRollbackResponseObject interface {
+	VisitPreviewDataPolicyRollbackResponse(w http.ResponseWriter) error
+}
+
+type PreviewDataPolicyRollback200JSONResponse DataPolicyChanges
+
+func (response PreviewDataPolicyRollback200JSONResponse) VisitPreviewDataPolicyRollbackResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewDataPolicyRollback401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response PreviewDataPolicyRollback401JSONResponse) VisitPreviewDataPolicyRollbackResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewDataPolicyRollback403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response PreviewDataPolicyRollback403JSONResponse) VisitPreviewDataPolicyRollbackResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewDataPolicyRollback404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response PreviewDataPolicyRollback404JSONResponse) VisitPreviewDataPolicyRollbackResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewDataPolicyRollback409JSONResponse struct{ ConflictJSONResponse }
+
+func (response PreviewDataPolicyRollback409JSONResponse) VisitPreviewDataPolicyRollbackResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PreviewDataPolicyRollback422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response PreviewDataPolicyRollback422JSONResponse) VisitPreviewDataPolicyRollbackResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -19595,6 +21056,53 @@ type GetDialect404JSONResponse struct{ NotFoundJSONResponse }
 func (response GetDialect404JSONResponse) VisitGetDialectResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GenerateViewSQLRequestObject struct {
+	Name string `json:"name"`
+	Body *GenerateViewSQLJSONRequestBody
+}
+
+type GenerateViewSQLResponseObject interface {
+	VisitGenerateViewSQLResponse(w http.ResponseWriter) error
+}
+
+type GenerateViewSQL200JSONResponse GenerateViewResult
+
+func (response GenerateViewSQL200JSONResponse) VisitGenerateViewSQLResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GenerateViewSQL401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GenerateViewSQL401JSONResponse) VisitGenerateViewSQLResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GenerateViewSQL404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GenerateViewSQL404JSONResponse) VisitGenerateViewSQLResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GenerateViewSQL422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response GenerateViewSQL422JSONResponse) VisitGenerateViewSQLResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -20219,6 +21727,17 @@ func (response ListMonitoringQueries404JSONResponse) VisitListMonitoringQueriesR
 	return json.NewEncoder(w).Encode(response)
 }
 
+type ListMonitoringQueries422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response ListMonitoringQueries422JSONResponse) VisitListMonitoringQueriesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type GetMonitoringQueryRequestObject struct {
 	Id      PathId `json:"id"`
 	QueryId string `json:"query_id"`
@@ -20629,6 +22148,52 @@ type TestEngine429JSONResponse Error
 func (response TestEngine429JSONResponse) VisitTestEngineResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(429)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type LookupResourcesRequestObject struct {
+	Params LookupResourcesParams
+}
+
+type LookupResourcesResponseObject interface {
+	VisitLookupResourcesResponse(w http.ResponseWriter) error
+}
+
+type LookupResources200JSONResponse LookupPage
+
+func (response LookupResources200JSONResponse) VisitLookupResourcesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type LookupResources401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response LookupResources401JSONResponse) VisitLookupResourcesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type LookupResources403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response LookupResources403JSONResponse) VisitLookupResourcesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type LookupResources422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response LookupResources422JSONResponse) VisitLookupResourcesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -22941,6 +24506,15 @@ func (response ListExecutions401JSONResponse) VisitListExecutionsResponse(w http
 	return json.NewEncoder(w).Encode(response)
 }
 
+type ListExecutions404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ListExecutions404JSONResponse) VisitListExecutionsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type ListExecutions422JSONResponse struct {
 	UnprocessableEntityJSONResponse
 }
@@ -23215,6 +24789,43 @@ func (response ListStatements404JSONResponse) VisitListStatementsResponse(w http
 	return json.NewEncoder(w).Encode(response)
 }
 
+type GetStatementPlanRequestObject struct {
+	Id          PathId             `json:"id"`
+	ExecutionId openapi_types.UUID `json:"execution_id"`
+	Position    int                `json:"position"`
+}
+
+type GetStatementPlanResponseObject interface {
+	VisitGetStatementPlanResponse(w http.ResponseWriter) error
+}
+
+type GetStatementPlan200JSONResponse StatementPlan
+
+func (response GetStatementPlan200JSONResponse) VisitGetStatementPlanResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetStatementPlan401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetStatementPlan401JSONResponse) VisitGetStatementPlanResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetStatementPlan404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetStatementPlan404JSONResponse) VisitGetStatementPlanResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type GetStatementResultsRequestObject struct {
 	Id          PathId             `json:"id"`
 	ExecutionId openapi_types.UUID `json:"execution_id"`
@@ -23294,6 +24905,124 @@ type GetStatementResults422JSONResponse struct {
 }
 
 func (response GetStatementResults422JSONResponse) VisitGetStatementResultsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListFavoritesRequestObject struct {
+	Id PathId `json:"id"`
+}
+
+type ListFavoritesResponseObject interface {
+	VisitListFavoritesResponse(w http.ResponseWriter) error
+}
+
+type ListFavorites200JSONResponse FavoriteList
+
+func (response ListFavorites200JSONResponse) VisitListFavoritesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListFavorites401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListFavorites401JSONResponse) VisitListFavoritesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListFavorites404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ListFavorites404JSONResponse) VisitListFavoritesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type RemoveFavoriteRequestObject struct {
+	Id         PathId             `json:"id"`
+	Kind       FavoriteKind       `json:"kind"`
+	ResourceId openapi_types.UUID `json:"resource_id"`
+}
+
+type RemoveFavoriteResponseObject interface {
+	VisitRemoveFavoriteResponse(w http.ResponseWriter) error
+}
+
+type RemoveFavorite204Response = NoContentResponse
+
+func (response RemoveFavorite204Response) VisitRemoveFavoriteResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RemoveFavorite401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response RemoveFavorite401JSONResponse) VisitRemoveFavoriteResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type RemoveFavorite404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response RemoveFavorite404JSONResponse) VisitRemoveFavoriteResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AddFavoriteRequestObject struct {
+	Id         PathId             `json:"id"`
+	Kind       FavoriteKind       `json:"kind"`
+	ResourceId openapi_types.UUID `json:"resource_id"`
+}
+
+type AddFavoriteResponseObject interface {
+	VisitAddFavoriteResponse(w http.ResponseWriter) error
+}
+
+type AddFavorite200JSONResponse Favorite
+
+func (response AddFavorite200JSONResponse) VisitAddFavoriteResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AddFavorite401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response AddFavorite401JSONResponse) VisitAddFavoriteResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AddFavorite404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response AddFavorite404JSONResponse) VisitAddFavoriteResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AddFavorite422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response AddFavorite422JSONResponse) VisitAddFavoriteResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(422)
 
@@ -24097,6 +25826,103 @@ type GetMetadataTable404JSONResponse struct{ NotFoundJSONResponse }
 func (response GetMetadataTable404JSONResponse) VisitGetMetadataTableResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListTableSnapshotsRequestObject struct {
+	Id      PathId             `json:"id"`
+	TableId openapi_types.UUID `json:"table_id"`
+	Params  ListTableSnapshotsParams
+}
+
+type ListTableSnapshotsResponseObject interface {
+	VisitListTableSnapshotsResponse(w http.ResponseWriter) error
+}
+
+type ListTableSnapshots200JSONResponse TableSnapshotPage
+
+func (response ListTableSnapshots200JSONResponse) VisitListTableSnapshotsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListTableSnapshots401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListTableSnapshots401JSONResponse) VisitListTableSnapshotsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListTableSnapshots404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ListTableSnapshots404JSONResponse) VisitListTableSnapshotsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListTableSnapshots422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response ListTableSnapshots422JSONResponse) VisitListTableSnapshotsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetTableSnapshotQueryRequestObject struct {
+	Id         PathId             `json:"id"`
+	TableId    openapi_types.UUID `json:"table_id"`
+	SnapshotId string             `json:"snapshot_id"`
+	Params     GetTableSnapshotQueryParams
+}
+
+type GetTableSnapshotQueryResponseObject interface {
+	VisitGetTableSnapshotQueryResponse(w http.ResponseWriter) error
+}
+
+type GetTableSnapshotQuery200JSONResponse TableSnapshotQuery
+
+func (response GetTableSnapshotQuery200JSONResponse) VisitGetTableSnapshotQueryResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetTableSnapshotQuery401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetTableSnapshotQuery401JSONResponse) VisitGetTableSnapshotQueryResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetTableSnapshotQuery404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetTableSnapshotQuery404JSONResponse) VisitGetTableSnapshotQueryResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetTableSnapshotQuery422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response GetTableSnapshotQuery422JSONResponse) VisitGetTableSnapshotQueryResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -25189,6 +27015,72 @@ type DeleteSearchGlossaryEntry404JSONResponse struct{ NotFoundJSONResponse }
 func (response DeleteSearchGlossaryEntry404JSONResponse) VisitDeleteSearchGlossaryEntryResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateSearchGlossaryEntryRequestObject struct {
+	Id      PathId             `json:"id"`
+	EntryId openapi_types.UUID `json:"entry_id"`
+	Body    *UpdateSearchGlossaryEntryJSONRequestBody
+}
+
+type UpdateSearchGlossaryEntryResponseObject interface {
+	VisitUpdateSearchGlossaryEntryResponse(w http.ResponseWriter) error
+}
+
+type UpdateSearchGlossaryEntry200JSONResponse SearchGlossaryEntry
+
+func (response UpdateSearchGlossaryEntry200JSONResponse) VisitUpdateSearchGlossaryEntryResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateSearchGlossaryEntry401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response UpdateSearchGlossaryEntry401JSONResponse) VisitUpdateSearchGlossaryEntryResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateSearchGlossaryEntry403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response UpdateSearchGlossaryEntry403JSONResponse) VisitUpdateSearchGlossaryEntryResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateSearchGlossaryEntry404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response UpdateSearchGlossaryEntry404JSONResponse) VisitUpdateSearchGlossaryEntryResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateSearchGlossaryEntry409JSONResponse struct{ ConflictJSONResponse }
+
+func (response UpdateSearchGlossaryEntry409JSONResponse) VisitUpdateSearchGlossaryEntryResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateSearchGlossaryEntry422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response UpdateSearchGlossaryEntry422JSONResponse) VisitUpdateSearchGlossaryEntryResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -27390,6 +29282,9 @@ type StrictServerInterface interface {
 	// Remove an API key
 	// (DELETE /api-keys/{id})
 	DeleteApiKey(ctx context.Context, request DeleteApiKeyRequestObject) (DeleteApiKeyResponseObject, error)
+	// What the assistant would be given for the chosen context
+	// (POST /assistant/context/preview)
+	PreviewAssistantContext(ctx context.Context, request PreviewAssistantContextRequestObject) (PreviewAssistantContextResponseObject, error)
 	// The caller's conversations in a workspace
 	// (GET /assistant/conversations)
 	ListAssistantConversations(ctx context.Context, request ListAssistantConversationsRequestObject) (ListAssistantConversationsResponseObject, error)
@@ -27402,6 +29297,9 @@ type StrictServerInterface interface {
 	// A conversation and its persisted messages
 	// (GET /assistant/conversations/{id})
 	GetAssistantConversation(ctx context.Context, request GetAssistantConversationRequestObject) (GetAssistantConversationResponseObject, error)
+	// Rename the caller's conversation
+	// (PATCH /assistant/conversations/{id})
+	RenameAssistantConversation(ctx context.Context, request RenameAssistantConversationRequestObject) (RenameAssistantConversationResponseObject, error)
 	// Stop the running turn
 	// (POST /assistant/conversations/{id}/cancel)
 	CancelAssistantTurn(ctx context.Context, request CancelAssistantTurnRequestObject) (CancelAssistantTurnResponseObject, error)
@@ -27498,6 +29396,9 @@ type StrictServerInterface interface {
 	// Test catalog connectivity
 	// (POST /catalog-connections/{id}/test)
 	TestCatalogConnection(ctx context.Context, request TestCatalogConnectionRequestObject) (TestCatalogConnectionResponseObject, error)
+	// Test changes to a connection before saving them
+	// (POST /catalog-connections/{id}/test-changes)
+	TestCatalogConnectionChanges(ctx context.Context, request TestCatalogConnectionChangesRequestObject) (TestCatalogConnectionChangesResponseObject, error)
 	// Active grants and pending requests the caller manages
 	// (GET /catalog-grants)
 	ListCatalogGrantItems(ctx context.Context, request ListCatalogGrantItemsRequestObject) (ListCatalogGrantItemsResponseObject, error)
@@ -27588,9 +29489,15 @@ type StrictServerInterface interface {
 	// Add a row filter or column mask to one of the catalog's tables
 	// (POST /catalogs/{id}/data-policies)
 	CreateDataPolicy(ctx context.Context, request CreateDataPolicyRequestObject) (CreateDataPolicyResponseObject, error)
+	// What publishing the catalog's draft would change (owner of its connection or an admin)
+	// (GET /catalogs/{id}/data-policies/changes)
+	GetCatalogDataPolicyChanges(ctx context.Context, request GetCatalogDataPolicyChangesRequestObject) (GetCatalogDataPolicyChangesResponseObject, error)
 	// SECURITY DEFINER views over the catalog's policied tables, and whose policies they apply
 	// (GET /catalogs/{id}/data-policies/definer-views)
 	ListCatalogDefinerViews(ctx context.Context, request ListCatalogDefinerViewsRequestObject) (ListCatalogDefinerViewsResponseObject, error)
+	// What the catalog's policies do for one subject, draft and published (owner of its connection or an admin)
+	// (POST /catalogs/{id}/data-policies/preview)
+	PreviewCatalogDataPolicies(ctx context.Context, request PreviewCatalogDataPoliciesRequestObject) (PreviewCatalogDataPoliciesResponseObject, error)
 	// Publish the catalog's current policies in a new signed revision
 	// (POST /catalogs/{id}/data-policies/publish)
 	PublishCatalogDataPolicies(ctx context.Context, request PublishCatalogDataPoliciesRequestObject) (PublishCatalogDataPoliciesResponseObject, error)
@@ -27621,9 +29528,18 @@ type StrictServerInterface interface {
 	// Published revisions, newest first (global admin)
 	// (GET /data-policies/revisions)
 	ListDataPolicyRevisions(ctx context.Context, request ListDataPolicyRevisionsRequestObject) (ListDataPolicyRevisionsResponseObject, error)
+	// What a revision published, by catalog (global admin)
+	// (GET /data-policies/revisions/{id})
+	GetDataPolicyRevision(ctx context.Context, request GetDataPolicyRevisionRequestObject) (GetDataPolicyRevisionResponseObject, error)
+	// What a revision changes against another one, in every catalog (global admin)
+	// (GET /data-policies/revisions/{id}/changes)
+	CompareDataPolicyRevisions(ctx context.Context, request CompareDataPolicyRevisionsRequestObject) (CompareDataPolicyRevisionsResponseObject, error)
 	// Publish an earlier revision's policies again with a fresh lease (global admin)
 	// (POST /data-policies/revisions/{id}/rollback)
 	RollbackDataPolicyRevision(ctx context.Context, request RollbackDataPolicyRevisionRequestObject) (RollbackDataPolicyRevisionResponseObject, error)
+	// Every catalog and policy a rollback to the revision would change (global admin)
+	// (GET /data-policies/revisions/{id}/rollback-preview)
+	PreviewDataPolicyRollback(ctx context.Context, request PreviewDataPolicyRollbackRequestObject) (PreviewDataPolicyRollbackResponseObject, error)
 	// The published revision and each engine's integration (global admin)
 	// (GET /data-policies/status)
 	GetDataPolicyStatus(ctx context.Context, request GetDataPolicyStatusRequestObject) (GetDataPolicyStatusResponseObject, error)
@@ -27639,6 +29555,9 @@ type StrictServerInterface interface {
 	// A SQL dialect with its keyword and function lists (for the editor)
 	// (GET /dialects/{name})
 	GetDialect(ctx context.Context, request GetDialectRequestObject) (GetDialectResponseObject, error)
+	// The dialect's CREATE VIEW statement for a query
+	// (POST /dialects/{name}/create-view)
+	GenerateViewSQL(ctx context.Context, request GenerateViewSQLRequestObject) (GenerateViewSQLResponseObject, error)
 	// The dialect's EXPLAIN statement for a query
 	// (POST /dialects/{name}/explain)
 	ExplainSQL(ctx context.Context, request ExplainSQLRequestObject) (ExplainSQLResponseObject, error)
@@ -27708,6 +29627,9 @@ type StrictServerInterface interface {
 	// Reach, authenticate and version the registered engine
 	// (POST /engines/{id}/test)
 	TestEngine(ctx context.Context, request TestEngineRequestObject) (TestEngineResponseObject, error)
+	// Find workspaces, teams, users, agents, engines and saved queries by name
+	// (GET /lookup/resources)
+	LookupResources(ctx context.Context, request LookupResourcesRequestObject) (LookupResourcesResponseObject, error)
 	// Current user profile
 	// (GET /me)
 	GetProfile(ctx context.Context, request GetProfileRequestObject) (GetProfileResponseObject, error)
@@ -27894,9 +29816,21 @@ type StrictServerInterface interface {
 	// List individual statements in a multi-statement execution
 	// (GET /workspaces/{id}/executions/{execution_id}/statements)
 	ListStatements(ctx context.Context, request ListStatementsRequestObject) (ListStatementsResponseObject, error)
+	// The stages and operators the engine measured for one executed statement
+	// (GET /workspaces/{id}/executions/{execution_id}/statements/{position}/plan)
+	GetStatementPlan(ctx context.Context, request GetStatementPlanRequestObject) (GetStatementPlanResponseObject, error)
 	// Single-statement result as Arrow IPC stream or an export
 	// (GET /workspaces/{id}/executions/{execution_id}/statements/{position}/results)
 	GetStatementResults(ctx context.Context, request GetStatementResultsRequestObject) (GetStatementResultsResponseObject, error)
+	// The caller's favorites in this workspace, newest first
+	// (GET /workspaces/{id}/favorites)
+	ListFavorites(ctx context.Context, request ListFavoritesRequestObject) (ListFavoritesResponseObject, error)
+	// Remove a favorite
+	// (DELETE /workspaces/{id}/favorites/{kind}/{resource_id})
+	RemoveFavorite(ctx context.Context, request RemoveFavoriteRequestObject) (RemoveFavoriteResponseObject, error)
+	// Mark an item as a favorite
+	// (PUT /workspaces/{id}/favorites/{kind}/{resource_id})
+	AddFavorite(ctx context.Context, request AddFavoriteRequestObject) (AddFavoriteResponseObject, error)
 	// List folders of the spaces the caller can see
 	// (GET /workspaces/{id}/folders)
 	ListFolders(ctx context.Context, request ListFoldersRequestObject) (ListFoldersResponseObject, error)
@@ -27951,6 +29885,12 @@ type StrictServerInterface interface {
 	// A table with its columns, typed and named for one of its catalog's bindings
 	// (GET /workspaces/{id}/metadata/tables/{table_id})
 	GetMetadataTable(ctx context.Context, request GetMetadataTableRequestObject) (GetMetadataTableResponseObject, error)
+	// An Iceberg table's snapshots, newest first, with its branches and tags
+	// (GET /workspaces/{id}/metadata/tables/{table_id}/snapshots)
+	ListTableSnapshots(ctx context.Context, request ListTableSnapshotsRequestObject) (ListTableSnapshotsResponseObject, error)
+	// The query that reads the table as of a snapshot, not run
+	// (GET /workspaces/{id}/metadata/tables/{table_id}/snapshots/{snapshot_id}/query)
+	GetTableSnapshotQuery(ctx context.Context, request GetTableSnapshotQueryRequestObject) (GetTableSnapshotQueryResponseObject, error)
 	// Users and teams a non-admin manager may add to a space
 	// (GET /workspaces/{id}/principals)
 	ListWorkspacePrincipals(ctx context.Context, request ListWorkspacePrincipalsRequestObject) (ListWorkspacePrincipalsResponseObject, error)
@@ -28023,6 +29963,9 @@ type StrictServerInterface interface {
 	// Remove a set of synonyms
 	// (DELETE /workspaces/{id}/search/glossary/{entry_id})
 	DeleteSearchGlossaryEntry(ctx context.Context, request DeleteSearchGlossaryEntryRequestObject) (DeleteSearchGlossaryEntryResponseObject, error)
+	// Change the term and synonyms of an entry
+	// (PUT /workspaces/{id}/search/glossary/{entry_id})
+	UpdateSearchGlossaryEntry(ctx context.Context, request UpdateSearchGlossaryEntryRequestObject) (UpdateSearchGlossaryEntryResponseObject, error)
 	// Delete a doc — workspace editors and admins (#653)
 	// (DELETE /workspaces/{id}/semantic/docs)
 	DeleteSemanticDoc(ctx context.Context, request DeleteSemanticDocRequestObject) (DeleteSemanticDocResponseObject, error)
@@ -28032,7 +29975,7 @@ type StrictServerInterface interface {
 	// Create or replace a doc — workspace editors and admins (#653)
 	// (PUT /workspaces/{id}/semantic/docs)
 	UpsertSemanticDoc(ctx context.Context, request UpsertSemanticDocRequestObject) (UpsertSemanticDocResponseObject, error)
-	// Search docs by text and tag — workspace members
+	// Search or browse docs — workspace members
 	// (GET /workspaces/{id}/semantic/docs/search)
 	SearchSemanticDocs(ctx context.Context, request SearchSemanticDocsRequestObject) (SearchSemanticDocsResponseObject, error)
 	// Compile an explore query to SQL — space viewer
@@ -29015,6 +30958,37 @@ func (sh *strictHandler) DeleteApiKey(w http.ResponseWriter, r *http.Request, id
 	}
 }
 
+// PreviewAssistantContext operation middleware
+func (sh *strictHandler) PreviewAssistantContext(w http.ResponseWriter, r *http.Request) {
+	var request PreviewAssistantContextRequestObject
+
+	var body PreviewAssistantContextJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PreviewAssistantContext(ctx, request.(PreviewAssistantContextRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewAssistantContext")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreviewAssistantContextResponseObject); ok {
+		if err := validResponse.VisitPreviewAssistantContextResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListAssistantConversations operation middleware
 func (sh *strictHandler) ListAssistantConversations(w http.ResponseWriter, r *http.Request, params ListAssistantConversationsParams) {
 	var request ListAssistantConversationsRequestObject
@@ -29117,6 +31091,39 @@ func (sh *strictHandler) GetAssistantConversation(w http.ResponseWriter, r *http
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetAssistantConversationResponseObject); ok {
 		if err := validResponse.VisitGetAssistantConversationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RenameAssistantConversation operation middleware
+func (sh *strictHandler) RenameAssistantConversation(w http.ResponseWriter, r *http.Request, id PathId) {
+	var request RenameAssistantConversationRequestObject
+
+	request.Id = id
+
+	var body RenameAssistantConversationJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RenameAssistantConversation(ctx, request.(RenameAssistantConversationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RenameAssistantConversation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RenameAssistantConversationResponseObject); ok {
+		if err := validResponse.VisitRenameAssistantConversationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -30006,6 +32013,39 @@ func (sh *strictHandler) TestCatalogConnection(w http.ResponseWriter, r *http.Re
 	}
 }
 
+// TestCatalogConnectionChanges operation middleware
+func (sh *strictHandler) TestCatalogConnectionChanges(w http.ResponseWriter, r *http.Request, id PathId) {
+	var request TestCatalogConnectionChangesRequestObject
+
+	request.Id = id
+
+	var body TestCatalogConnectionChangesJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.TestCatalogConnectionChanges(ctx, request.(TestCatalogConnectionChangesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "TestCatalogConnectionChanges")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(TestCatalogConnectionChangesResponseObject); ok {
+		if err := validResponse.VisitTestCatalogConnectionChangesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListCatalogGrantItems operation middleware
 func (sh *strictHandler) ListCatalogGrantItems(w http.ResponseWriter, r *http.Request, params ListCatalogGrantItemsParams) {
 	var request ListCatalogGrantItemsRequestObject
@@ -30858,6 +32898,32 @@ func (sh *strictHandler) CreateDataPolicy(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// GetCatalogDataPolicyChanges operation middleware
+func (sh *strictHandler) GetCatalogDataPolicyChanges(w http.ResponseWriter, r *http.Request, id PathId) {
+	var request GetCatalogDataPolicyChangesRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetCatalogDataPolicyChanges(ctx, request.(GetCatalogDataPolicyChangesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCatalogDataPolicyChanges")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCatalogDataPolicyChangesResponseObject); ok {
+		if err := validResponse.VisitGetCatalogDataPolicyChangesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListCatalogDefinerViews operation middleware
 func (sh *strictHandler) ListCatalogDefinerViews(w http.ResponseWriter, r *http.Request, id PathId) {
 	var request ListCatalogDefinerViewsRequestObject
@@ -30884,11 +32950,51 @@ func (sh *strictHandler) ListCatalogDefinerViews(w http.ResponseWriter, r *http.
 	}
 }
 
+// PreviewCatalogDataPolicies operation middleware
+func (sh *strictHandler) PreviewCatalogDataPolicies(w http.ResponseWriter, r *http.Request, id PathId) {
+	var request PreviewCatalogDataPoliciesRequestObject
+
+	request.Id = id
+
+	var body PreviewCatalogDataPoliciesJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PreviewCatalogDataPolicies(ctx, request.(PreviewCatalogDataPoliciesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewCatalogDataPolicies")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreviewCatalogDataPoliciesResponseObject); ok {
+		if err := validResponse.VisitPreviewCatalogDataPoliciesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // PublishCatalogDataPolicies operation middleware
 func (sh *strictHandler) PublishCatalogDataPolicies(w http.ResponseWriter, r *http.Request, id PathId) {
 	var request PublishCatalogDataPoliciesRequestObject
 
 	request.Id = id
+
+	var body PublishCatalogDataPoliciesJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.PublishCatalogDataPolicies(ctx, request.(PublishCatalogDataPoliciesRequestObject))
@@ -31162,11 +33268,71 @@ func (sh *strictHandler) ListDataPolicyRevisions(w http.ResponseWriter, r *http.
 	}
 }
 
+// GetDataPolicyRevision operation middleware
+func (sh *strictHandler) GetDataPolicyRevision(w http.ResponseWriter, r *http.Request, id PathId) {
+	var request GetDataPolicyRevisionRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetDataPolicyRevision(ctx, request.(GetDataPolicyRevisionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetDataPolicyRevision")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetDataPolicyRevisionResponseObject); ok {
+		if err := validResponse.VisitGetDataPolicyRevisionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CompareDataPolicyRevisions operation middleware
+func (sh *strictHandler) CompareDataPolicyRevisions(w http.ResponseWriter, r *http.Request, id PathId, params CompareDataPolicyRevisionsParams) {
+	var request CompareDataPolicyRevisionsRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CompareDataPolicyRevisions(ctx, request.(CompareDataPolicyRevisionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CompareDataPolicyRevisions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CompareDataPolicyRevisionsResponseObject); ok {
+		if err := validResponse.VisitCompareDataPolicyRevisionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // RollbackDataPolicyRevision operation middleware
 func (sh *strictHandler) RollbackDataPolicyRevision(w http.ResponseWriter, r *http.Request, id PathId) {
 	var request RollbackDataPolicyRevisionRequestObject
 
 	request.Id = id
+
+	var body RollbackDataPolicyRevisionJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.RollbackDataPolicyRevision(ctx, request.(RollbackDataPolicyRevisionRequestObject))
@@ -31181,6 +33347,32 @@ func (sh *strictHandler) RollbackDataPolicyRevision(w http.ResponseWriter, r *ht
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RollbackDataPolicyRevisionResponseObject); ok {
 		if err := validResponse.VisitRollbackDataPolicyRevisionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PreviewDataPolicyRollback operation middleware
+func (sh *strictHandler) PreviewDataPolicyRollback(w http.ResponseWriter, r *http.Request, id PathId) {
+	var request PreviewDataPolicyRollbackRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PreviewDataPolicyRollback(ctx, request.(PreviewDataPolicyRollbackRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewDataPolicyRollback")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreviewDataPolicyRollbackResponseObject); ok {
+		if err := validResponse.VisitPreviewDataPolicyRollbackResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -31317,6 +33509,39 @@ func (sh *strictHandler) GetDialect(w http.ResponseWriter, r *http.Request, name
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetDialectResponseObject); ok {
 		if err := validResponse.VisitGetDialectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GenerateViewSQL operation middleware
+func (sh *strictHandler) GenerateViewSQL(w http.ResponseWriter, r *http.Request, name string) {
+	var request GenerateViewSQLRequestObject
+
+	request.Name = name
+
+	var body GenerateViewSQLJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GenerateViewSQL(ctx, request.(GenerateViewSQLRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GenerateViewSQL")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GenerateViewSQLResponseObject); ok {
+		if err := validResponse.VisitGenerateViewSQLResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -31953,6 +34178,32 @@ func (sh *strictHandler) TestEngine(w http.ResponseWriter, r *http.Request, id P
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(TestEngineResponseObject); ok {
 		if err := validResponse.VisitTestEngineResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// LookupResources operation middleware
+func (sh *strictHandler) LookupResources(w http.ResponseWriter, r *http.Request, params LookupResourcesParams) {
+	var request LookupResourcesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.LookupResources(ctx, request.(LookupResourcesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "LookupResources")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(LookupResourcesResponseObject); ok {
+		if err := validResponse.VisitLookupResourcesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -33699,6 +35950,34 @@ func (sh *strictHandler) ListStatements(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
+// GetStatementPlan operation middleware
+func (sh *strictHandler) GetStatementPlan(w http.ResponseWriter, r *http.Request, id PathId, executionId openapi_types.UUID, position int) {
+	var request GetStatementPlanRequestObject
+
+	request.Id = id
+	request.ExecutionId = executionId
+	request.Position = position
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetStatementPlan(ctx, request.(GetStatementPlanRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetStatementPlan")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetStatementPlanResponseObject); ok {
+		if err := validResponse.VisitGetStatementPlanResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetStatementResults operation middleware
 func (sh *strictHandler) GetStatementResults(w http.ResponseWriter, r *http.Request, id PathId, executionId openapi_types.UUID, position int, params GetStatementResultsParams) {
 	var request GetStatementResultsRequestObject
@@ -33721,6 +36000,88 @@ func (sh *strictHandler) GetStatementResults(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetStatementResultsResponseObject); ok {
 		if err := validResponse.VisitGetStatementResultsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListFavorites operation middleware
+func (sh *strictHandler) ListFavorites(w http.ResponseWriter, r *http.Request, id PathId) {
+	var request ListFavoritesRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListFavorites(ctx, request.(ListFavoritesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListFavorites")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListFavoritesResponseObject); ok {
+		if err := validResponse.VisitListFavoritesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RemoveFavorite operation middleware
+func (sh *strictHandler) RemoveFavorite(w http.ResponseWriter, r *http.Request, id PathId, kind FavoriteKind, resourceId openapi_types.UUID) {
+	var request RemoveFavoriteRequestObject
+
+	request.Id = id
+	request.Kind = kind
+	request.ResourceId = resourceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RemoveFavorite(ctx, request.(RemoveFavoriteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemoveFavorite")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RemoveFavoriteResponseObject); ok {
+		if err := validResponse.VisitRemoveFavoriteResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddFavorite operation middleware
+func (sh *strictHandler) AddFavorite(w http.ResponseWriter, r *http.Request, id PathId, kind FavoriteKind, resourceId openapi_types.UUID) {
+	var request AddFavoriteRequestObject
+
+	request.Id = id
+	request.Kind = kind
+	request.ResourceId = resourceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AddFavorite(ctx, request.(AddFavoriteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddFavorite")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddFavoriteResponseObject); ok {
+		if err := validResponse.VisitAddFavoriteResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -34233,6 +36594,63 @@ func (sh *strictHandler) GetMetadataTable(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMetadataTableResponseObject); ok {
 		if err := validResponse.VisitGetMetadataTableResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListTableSnapshots operation middleware
+func (sh *strictHandler) ListTableSnapshots(w http.ResponseWriter, r *http.Request, id PathId, tableId openapi_types.UUID, params ListTableSnapshotsParams) {
+	var request ListTableSnapshotsRequestObject
+
+	request.Id = id
+	request.TableId = tableId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListTableSnapshots(ctx, request.(ListTableSnapshotsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTableSnapshots")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTableSnapshotsResponseObject); ok {
+		if err := validResponse.VisitListTableSnapshotsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTableSnapshotQuery operation middleware
+func (sh *strictHandler) GetTableSnapshotQuery(w http.ResponseWriter, r *http.Request, id PathId, tableId openapi_types.UUID, snapshotId string, params GetTableSnapshotQueryParams) {
+	var request GetTableSnapshotQueryRequestObject
+
+	request.Id = id
+	request.TableId = tableId
+	request.SnapshotId = snapshotId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetTableSnapshotQuery(ctx, request.(GetTableSnapshotQueryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTableSnapshotQuery")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTableSnapshotQueryResponseObject); ok {
+		if err := validResponse.VisitGetTableSnapshotQueryResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -34932,6 +37350,40 @@ func (sh *strictHandler) DeleteSearchGlossaryEntry(w http.ResponseWriter, r *htt
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeleteSearchGlossaryEntryResponseObject); ok {
 		if err := validResponse.VisitDeleteSearchGlossaryEntryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateSearchGlossaryEntry operation middleware
+func (sh *strictHandler) UpdateSearchGlossaryEntry(w http.ResponseWriter, r *http.Request, id PathId, entryId openapi_types.UUID) {
+	var request UpdateSearchGlossaryEntryRequestObject
+
+	request.Id = id
+	request.EntryId = entryId
+
+	var body UpdateSearchGlossaryEntryJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateSearchGlossaryEntry(ctx, request.(UpdateSearchGlossaryEntryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateSearchGlossaryEntry")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateSearchGlossaryEntryResponseObject); ok {
+		if err := validResponse.VisitUpdateSearchGlossaryEntryResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

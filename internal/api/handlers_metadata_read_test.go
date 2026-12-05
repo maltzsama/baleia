@@ -430,7 +430,7 @@ func TestSearch_ZeroResultTelemetry(t *testing.T) {
 	if _, err := f.h.SearchContent(ctx, SearchContentRequestObject{Id: f.ws, Params: SearchContentParams{Q: "zzzzzz"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.h.SearchSemanticDocs(ctx, SearchSemanticDocsRequestObject{Id: f.ws, Params: SearchSemanticDocsParams{Q: "zzzzzz"}}); err != nil {
+	if _, err := f.h.SearchSemanticDocs(ctx, SearchSemanticDocsRequestObject{Id: f.ws, Params: SearchSemanticDocsParams{Q: strPtr("zzzzzz")}}); err != nil {
 		t.Fatal(err)
 	}
 	families, err := reg.Prometheus().Gather()

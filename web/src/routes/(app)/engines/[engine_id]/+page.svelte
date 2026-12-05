@@ -1,11 +1,14 @@
 <script lang="ts">
+	import { bindingModeLabel, engineClassLabel } from '#lib/i18n/enumLabel.js';
 	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { m } from '#lib/paraglide/messages.js';
 	import { plural } from '#lib/i18n/plural.js';
-	import { onMount } from 'svelte';
+	import { untrack } from 'svelte';
+	import { withParams } from '#lib/util/urlParams.js';
 	import { page } from '$app/state';
+	import { can } from '#lib/authz/can.js';
 	import ActivityPanel from '#lib/audit/ActivityPanel.svelte';
 	import {
 		deleteEngine,
@@ -39,13 +42,37 @@
 	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 	import StatusBadge from '#lib/ui/patterns/StatusBadge.svelte';
 	import { describeGuarantees } from '#lib/engines/guarantees.js';
+	import EngineSettings from '#lib/engines/EngineSettings.svelte';
+	import { hasEngineSettings } from '#lib/ui/patterns/kindIcon.js';
 
-	type Tab = 'overview' | 'catalogs' | 'observed' | 'reconcile' | 'activity';
+	type Tab = 'overview' | 'catalogs' | 'observed' | 'reconcile' | 'settings' | 'activity';
 
 	const engineId = $derived(page.params.engine_id ?? '');
 
-	let tab = $state<Tab>('overview');
+	// The tab follows the URL, so a reload, Back and Forward show what it names;
+	// a click sets it at once and the navigation then confirms it.
+	const TABS: readonly string[] = [
+		'overview',
+		'catalogs',
+		'observed',
+		'reconcile',
+		'settings',
+		'activity'
+	];
 	let engine = $state<Engine | null>(null);
+	// The Settings tab exists only for an engine kind that has settings to change (#1258).
+	const hasSettings = $derived(hasEngineSettings(engine?.kind));
+	let tab = $derived<Tab>(
+		TABS.includes(page.url.searchParams.get('tab') ?? '') &&
+			(page.url.searchParams.get('tab') !== 'settings' || hasSettings)
+			? (page.url.searchParams.get('tab') as Tab)
+			: 'overview'
+	);
+	// What the caller may do with this engine, from the API (#1230).
+	const mayTest = $derived(can(engine, 'test'));
+	const mayUpdate = $derived(can(engine, 'update'));
+	const mayDelete = $derived(can(engine, 'delete'));
+	const mayReconcile = $derived(can(engine, 'reconcile'));
 	let impact = $state<EngineImpact | null>(null);
 	let bindings = $state<CatalogBinding[]>([]);
 	let observations = $state<EngineObservation[]>([]);
@@ -73,10 +100,44 @@
 	let runDrawer = $state(false);
 	let selectedRun = $state<ReconcileRun | null>(null);
 
+	/**
+	 * Bumped when the page moves to another engine. Every request captures it and
+	 * drops its answer when it changed: SPA navigation between two engines reuses
+	 * this component, so a late response of the previous engine must not land on
+	 * the new one (#1223).
+	 */
+	let generation = 0;
+
+	function resetForEngine() {
+		generation++;
+		engine = null;
+		impact = null;
+		bindings = [];
+		observations = [];
+		runs = [];
+		error = '';
+		testOpen = false;
+		testing = false;
+		testResult = null;
+		testError = '';
+		confirmOpen = false;
+		discovering = false;
+		discoverResult = null;
+		discoverError = '';
+		driftLoading = false;
+		driftError = '';
+		report = null;
+		applyOpen = false;
+		runDrawer = false;
+		selectedRun = null;
+	}
+
 	const federated = $derived(engine?.class === 'federated');
 	const guarantees = $derived(engine ? describeGuarantees(engine) : []);
+	// Apply needs a report of the engine on screen, never another engine's.
+	const reportOfThisEngine = $derived(report?.engine_id === engineId ? report : null);
 	const mutating = $derived(
-		(report?.actions ?? []).filter((a) => a.kind !== 'none' && a.result !== 'reported')
+		(reportOfThisEngine?.actions ?? []).filter((a) => a.kind !== 'none' && a.result !== 'reported')
 	);
 
 	function healthStatus(e: Engine): string {
@@ -91,50 +152,80 @@
 	}
 
 	async function load() {
-		if (!engineId) return;
+		const id = engineId;
+		if (!id) return;
+		const gen = generation;
 		loading = true;
 		error = '';
 		try {
-			engine = await getEngine(engineId);
-			impact = await engineImpact(engineId);
-			bindings = await engineBindings(engineId);
-			if (engine.class === 'federated') {
-				observations = await engineObservations(engineId);
-				runs = await listReconcileRuns(engineId);
+			const nextEngine = await getEngine(id);
+			if (gen !== generation) return;
+			const nextImpact = await engineImpact(id);
+			if (gen !== generation) return;
+			const nextBindings = await engineBindings(id);
+			if (gen !== generation) return;
+			let nextObservations: EngineObservation[] = [];
+			let nextRuns: ReconcileRun[] = [];
+			if (nextEngine.class === 'federated') {
+				nextObservations = await engineObservations(id);
+				if (gen !== generation) return;
+				nextRuns = await listReconcileRuns(id);
+				if (gen !== generation) return;
 			}
+			engine = nextEngine;
+			impact = nextImpact;
+			bindings = nextBindings;
+			observations = nextObservations;
+			runs = nextRuns;
 		} catch (e) {
-			error = apiErrorMessage(e);
+			if (gen === generation) error = apiErrorMessage(e);
 		} finally {
-			loading = false;
+			if (gen === generation) loading = false;
 		}
 	}
 
 	async function refresh() {
-		if (!engineId) return;
-		engine = await getEngine(engineId);
-		impact = await engineImpact(engineId);
-		bindings = await engineBindings(engineId);
+		const id = engineId;
+		if (!id) return;
+		const gen = generation;
+		const nextEngine = await getEngine(id);
+		const nextImpact = await engineImpact(id);
+		const nextBindings = await engineBindings(id);
+		if (gen !== generation) return;
+		engine = nextEngine;
+		impact = nextImpact;
+		bindings = nextBindings;
 	}
 
 	function selectTab(next: Tab) {
 		tab = next;
-		window.history.replaceState(null, '', `${page.url.pathname}?tab=${next}`);
+		// SvelteKit navigation keeps its history state and the other parameters (#1235).
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		void goto(withParams(page.url, { tab: next }), {
+			replace: true,
+			reset: false
+		});
 	}
 
 	async function runTest() {
-		if (!engineId) return;
+		const id = engineId;
+		if (!id) return;
+		const gen = generation;
 		testing = true;
 		testError = '';
 		testResult = null;
 		try {
-			testResult = await testEngine(engineId);
+			const result = await testEngine(id);
+			if (gen !== generation) return;
+			testResult = result;
 			testOpen = true;
 			await refresh();
 		} catch (e) {
+			if (gen !== generation) return;
 			testError = apiErrorMessage(e);
 			testOpen = true;
 		} finally {
-			testing = false;
+			if (gen === generation) testing = false;
 		}
 	}
 
@@ -144,52 +235,76 @@
 	}
 
 	async function confirmAction() {
-		if (!engineId || !engine) return;
+		const id = engineId;
+		if (!id || !engine) return;
 		if (pending === 'delete') {
-			await deleteEngine(engineId);
-			void goto(resolve('engines'));
+			const gen = generation;
+			await deleteEngine(id);
+			// Leave for the list only if the user is still on the deleted engine.
+			if (gen === generation) void goto(resolve('engines'));
 			return;
 		}
-		await updateEngine(engineId, { enabled: pending === 'enable' });
+		await updateEngine(id, { enabled: pending === 'enable' });
 		await refresh();
 	}
 
 	async function discover() {
-		if (!engineId) return;
+		const id = engineId;
+		if (!id) return;
+		const gen = generation;
 		discovering = true;
 		discoverError = '';
 		discoverResult = null;
 		try {
-			discoverResult = await discoverEngineCatalogs(engineId);
+			const result = await discoverEngineCatalogs(id);
+			if (gen !== generation) return;
+			discoverResult = result;
 			await refresh();
 		} catch (e) {
-			discoverError = apiErrorMessage(e);
+			if (gen === generation) discoverError = apiErrorMessage(e);
 		} finally {
-			discovering = false;
+			if (gen === generation) discovering = false;
 		}
 	}
 
 	async function checkDrift() {
-		if (!engineId) return;
+		const id = engineId;
+		if (!id) return;
+		const gen = generation;
 		driftLoading = true;
 		driftError = '';
 		try {
-			report = await reconcileEngine(engineId, true);
-			runs = await listReconcileRuns(engineId);
+			const next = await reconcileEngine(id, true);
+			if (gen !== generation) return;
+			report = next;
+			const history = await listReconcileRuns(id);
+			if (gen !== generation) return;
+			runs = history;
 		} catch (e) {
-			driftError = apiErrorMessage(e);
+			if (gen === generation) driftError = apiErrorMessage(e);
 		} finally {
-			driftLoading = false;
+			if (gen === generation) driftLoading = false;
 		}
 	}
 
 	async function applyDrift() {
-		if (!engineId) return;
+		const id = engineId;
+		// Apply works only on a report of the engine on screen.
+		if (!id || !reportOfThisEngine) {
+			applyOpen = false;
+			return;
+		}
+		const gen = generation;
 		try {
-			report = await reconcileEngine(engineId, false);
-			runs = await listReconcileRuns(engineId);
+			const next = await reconcileEngine(id, false);
+			if (gen !== generation) return;
+			report = next;
+			const history = await listReconcileRuns(id);
+			if (gen !== generation) return;
+			runs = history;
 			applyOpen = false;
 		} catch (e) {
+			if (gen !== generation) return;
 			driftError = apiErrorMessage(e);
 			applyOpen = false;
 		}
@@ -243,24 +358,16 @@
 		];
 	}
 
-	onMount(() => {
-		const requested = page.url.searchParams.get('tab');
-		if (
-			requested &&
-			['overview', 'catalogs', 'observed', 'reconcile', 'activity'].includes(requested)
-		) {
-			tab = requested as Tab;
-		}
-	});
-
 	// Reload when the URL id changes (#739): SPA navigation between two engines
 	// of the same route reuses this component, so onMount alone would keep stale
 	// data under the new URL.
 	$effect(() => {
 		const id = engineId;
 		if (!id) return;
-		engine = null;
-		void load();
+		untrack(() => {
+			resetForEngine();
+			void load();
+		});
 	});
 </script>
 
@@ -299,13 +406,21 @@
 				</p>
 			</div>
 			<div class="flex flex-wrap gap-2">
-				<Button loading={testing} disabled={testing} onclick={runTest}>
-					{m.engines_detail_test()}
-				</Button>
-				<Button onclick={() => ask(engine?.enabled ? 'disable' : 'enable')}>
-					{engine.enabled ? m.engines_detail_disable() : m.engines_detail_enable()}
-				</Button>
-				<Button variant="danger" onclick={() => ask('delete')}>{m.engines_detail_delete()}</Button>
+				{#if mayTest}
+					<Button loading={testing} disabled={testing} onclick={runTest}>
+						{m.engines_detail_test()}
+					</Button>
+				{/if}
+				{#if mayUpdate}
+					<Button onclick={() => ask(engine?.enabled ? 'disable' : 'enable')}>
+						{engine.enabled ? m.engines_detail_disable() : m.engines_detail_enable()}
+					</Button>
+				{/if}
+				{#if mayDelete}
+					<Button variant="danger" onclick={() => ask('delete')}>
+						{m.engines_detail_delete()}
+					</Button>
+				{/if}
 			</div>
 		</div>
 
@@ -314,7 +429,7 @@
 			role="tablist"
 			aria-label={m.engines_detail_engine_tabs()}
 		>
-			{#each [['overview', m.engines_detail_overview()], ['catalogs', m.engines_detail_catalogs()], ...(federated ? [['observed', m.engines_observed()], ['reconcile', m.settings_system_reconcile()]] : []), ['activity', m.engines_detail_activity()]] as [value, label] (value)}
+			{#each [['overview', m.engines_detail_overview()], ['catalogs', m.engines_detail_catalogs()], ...(federated ? [['observed', m.engines_observed()], ['reconcile', m.settings_system_reconcile()]] : []), ...(hasSettings ? [['settings', m.engine_settings_tab()]] : []), ['activity', m.engines_detail_activity()]] as [value, label] (value)}
 				<button
 					type="button"
 					role="tab"
@@ -337,7 +452,7 @@
 						<dt class="text-slate-600 dark:text-slate-300">{m.engines_detail_kind()}</dt>
 						<dd class="font-mono">{engine.kind}</dd>
 						<dt class="text-slate-600 dark:text-slate-300">{m.engines_detail_class()}</dt>
-						<dd>{engine.class}</dd>
+						<dd>{engineClassLabel(engine.class)}</dd>
 						<dt class="text-slate-600 dark:text-slate-300">{m.engines_detail_version()}</dt>
 						<dd class="font-mono">{engine.version ?? '—'}</dd>
 						<dt class="text-slate-600 dark:text-slate-300">{m.engines_detail_connection()}</dt>
@@ -383,7 +498,7 @@
 						? m.engines_native_catalogs_discovered_on_this_engine()
 						: m.engines_catalogs_hosted_by_this_engine_managed_by()}
 				</p>
-				{#if engine.class === 'direct'}
+				{#if engine.class === 'direct' && mayUpdate}
 					<Button loading={discovering} disabled={discovering} onclick={discover}>
 						{m.engines_detail_discover_catalogs()}
 					</Button>
@@ -493,7 +608,7 @@
 									<td class="px-3 py-1.5">{observation.connector ?? '—'}</td>
 									<td class="px-3 py-1.5">
 										<Badge tone={observation.mode === 'managed' ? 'info' : 'neutral'}>
-											{observation.mode}
+											{bindingModeLabel(observation.mode)}
 										</Badge>
 									</td>
 									<td class="px-3 py-1.5">
@@ -512,38 +627,41 @@
 				</div>
 			{/if}
 		{:else if tab === 'reconcile'}
-			<div class="mb-3 flex flex-wrap gap-2">
-				<Button loading={driftLoading} disabled={driftLoading} onclick={checkDrift}>
-					{m.engines_detail_check_drift()}
-				</Button>
-				<span
-					title={mutating.length === 0
-						? m.engines_run_a_drift_check_with_changes_first()
-						: undefined}
-				>
-					<Button
-						variant="primary"
-						disabled={mutating.length === 0}
-						onclick={() => (applyOpen = true)}
-					>
-						{m.engines_detail_apply({ value: mutating.length > 0 ? `(${mutating.length})` : '' })}
+			{#if mayReconcile}
+				<div class="mb-3 flex flex-wrap gap-2">
+					<Button loading={driftLoading} disabled={driftLoading} onclick={checkDrift}>
+						{m.engines_detail_check_drift()}
 					</Button>
-				</span>
-			</div>
+					<span
+						title={mutating.length === 0
+							? m.engines_run_a_drift_check_with_changes_first()
+							: undefined}
+					>
+						<Button
+							variant="primary"
+							disabled={mutating.length === 0}
+							onclick={() => (applyOpen = true)}
+						>
+							{m.engines_detail_apply({ value: mutating.length > 0 ? `(${mutating.length})` : '' })}
+						</Button>
+					</span>
+				</div>
+			{/if}
 			{#if driftError}
 				<p class="mb-3 text-[11px] text-danger" role="alert">{driftError}</p>
 			{/if}
-			{#if report}
+			{#if reportOfThisEngine}
+				{@const shown = reportOfThisEngine}
 				<div class="mb-4 rounded-lg border border-border bg-bg-panel p-3">
 					<p class="text-[12px] font-semibold">
-						{report.dry_run ? m.engines_dry_run() : m.engines_applied()} · {counts(report) ||
+						{shown.dry_run ? m.engines_dry_run() : m.engines_applied()} · {counts(shown) ||
 							m.engines_no_actions()}
-						{#if report.max_actions != null}
-							{m.engines_detail_cap({ max_actions: report.max_actions })}
+						{#if shown.max_actions != null}
+							{m.engines_detail_cap({ max_actions: shown.max_actions })}
 						{/if}
 					</p>
-					{#if report.error}
-						<p class="mt-1 text-[11px] text-danger">{report.error}</p>
+					{#if shown.error}
+						<p class="mt-1 text-[11px] text-danger">{shown.error}</p>
 					{/if}
 					<table class="mt-2 w-full text-left text-[11px]">
 						<thead class="text-[10px] uppercase tracking-wide text-slate-600 dark:text-slate-300">
@@ -555,7 +673,7 @@
 							</tr>
 						</thead>
 						<tbody>
-							{#each report.actions as action, index (`${action.catalog}-${action.kind}-${index}`)}
+							{#each shown.actions as action, index (`${action.catalog}-${action.kind}-${index}`)}
 								<tr class="border-t border-border/60">
 									<td class="py-1 font-mono">{action.catalog}</td>
 									<td class="py-1"><Badge tone={actionTone(action)}>{action.kind}</Badge></td>
@@ -567,10 +685,10 @@
 							{/each}
 						</tbody>
 					</table>
-					{#if report.adopted.length > 0}
+					{#if shown.adopted.length > 0}
 						<p class="mt-2 text-[11px] text-slate-600 dark:text-slate-300">
 							{m.engines_detail_adopted_never_changed_by_baleia()}
-							<span class="font-mono">{report.adopted.join(', ')}</span>
+							<span class="font-mono">{shown.adopted.join(', ')}</span>
 						</p>
 					{/if}
 				</div>
@@ -623,6 +741,14 @@
 					</table>
 				</div>
 			{/if}
+		{:else if tab === 'settings' && engine}
+			<EngineSettings
+				{engine}
+				onupdated={(updated) => {
+					// An answer for another engine than the one on screen is dropped.
+					if (updated.id === engineId) engine = { ...engine!, ...updated };
+				}}
+			/>
 		{:else if tab === 'activity'}
 			<ActivityPanel
 				resourceType="engine"
@@ -695,7 +821,7 @@
 	consequences={[
 		...mutating.map((a) => `${a.kind} ${a.catalog} (${a.reason})`),
 		m.engines_detail_at_most_changes_run_the_rest({
-			engines_the_configured_cap: report?.max_actions ?? m.engines_the_configured_cap()
+			engines_the_configured_cap: reportOfThisEngine?.max_actions ?? m.engines_the_configured_cap()
 		}),
 		m.engines_detail_catalogs_baleia_does_not_manage_are()
 	]}

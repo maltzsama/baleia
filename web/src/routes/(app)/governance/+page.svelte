@@ -12,6 +12,7 @@
 	import AttributeFreshness from '#lib/governance/AttributeFreshness.svelte';
 	import EngineStates from '#lib/governance/EngineStates.svelte';
 	import GuaranteeNotice from '#lib/governance/GuaranteeNotice.svelte';
+	import ChangesReview from '#lib/governance/ChangesReview.svelte';
 	import PolicyEditor from '#lib/governance/PolicyEditor.svelte';
 	import WritesSummary from '#lib/governance/WritesSummary.svelte';
 	import {
@@ -22,7 +23,9 @@
 		listDefinerViews,
 		listManageableCatalogs,
 		policyDialect,
+		getCatalogChanges,
 		publishCatalog,
+		type DataPolicyChanges,
 		type CatalogDataPolicies,
 		type DataPolicy,
 		type DataPolicyDefinerView,
@@ -82,6 +85,10 @@
 	let deleting = $state.raw<DataPolicy | null>(null);
 	let deleteOpen = $state(false);
 	let publishOpen = $state(false);
+	// The changes the person reads before publishing; the publish names them.
+	let publishChanges = $state.raw<DataPolicyChanges | null>(null);
+	let publishKey = $state(0);
+	let publishNote = $state('');
 	let problems = $state.raw<DataPolicyProblem[]>([]);
 
 	const isAdmin = $derived(canGlobal(authStore.user, 'manage_data_policies'));
@@ -228,15 +235,28 @@
 		await loadCatalog();
 	}
 
+	function askPublish() {
+		publishNote = '';
+		publishChanges = null;
+		publishOpen = true;
+	}
+
 	async function confirmPublish() {
 		problems = [];
+		const review = publishChanges?.review;
+		if (review === undefined) return;
 		try {
-			const revision = await publishCatalog(catalogId);
+			const revision = await publishCatalog(catalogId, review);
 			toasts.success(m.governance_published({ number: String(revision.number) }));
 			if (isAdmin) void loadStatus();
 		} catch (e) {
 			if (e instanceof DataPolicyError) {
 				problems = e.problems;
+				// The draft is not what was read: read it again before another try.
+				if (e.code === 'concurrent_change') {
+					publishNote = m.governance_changes_stale();
+					publishKey++;
+				}
 				throw e.body;
 			}
 			throw e;
@@ -302,11 +322,7 @@
 						<PlusIcon class="h-4 w-4" aria-hidden="true" />
 						{m.governance_add_policy()}
 					</Button>
-					<Button
-						variant="primary"
-						disabled={!data.draft || loading}
-						onclick={() => (publishOpen = true)}
-					>
+					<Button variant="primary" disabled={!data.draft || loading} onclick={askPublish}>
 						{m.governance_publish()}
 					</Button>
 				{/if}
@@ -568,6 +584,7 @@
 			policy={editing}
 			table={editingTable}
 			{directory}
+			{dialect}
 			onsaved={(saved) => {
 				toasts.success(m.governance_policy_saved({ name: saved.name }));
 				void loadCatalog();
@@ -580,6 +597,7 @@
 	<ConfirmDialog
 		bind:open={deleteOpen}
 		title={m.governance_delete_policy({ name: deleting.name })}
+		titleNamesResource
 		resourceName={deleting.name}
 		confirmLabel={m.common_delete()}
 		consequences={[
@@ -593,13 +611,36 @@
 <ConfirmDialog
 	bind:open={publishOpen}
 	title={m.governance_publish_title({ catalog: catalog?.name ?? '' })}
+	titleNamesResource
 	resourceName={catalog?.name ?? ''}
 	confirmLabel={m.governance_publish()}
 	danger={false}
+	size="lg"
+	blocked={publishChanges === null}
 	consequences={[
 		m.governance_publish_consequence_engines(),
 		m.governance_publish_consequence_writes(),
 		m.governance_publish_consequence_lease()
 	]}
+	details={publishDetails}
 	onconfirm={confirmPublish}
 />
+
+{#snippet publishDetails()}
+	{#if publishOpen}
+		<section aria-labelledby="governance-publish-changes" class="flex flex-col gap-2">
+			<h3 id="governance-publish-changes" class="text-[13px] font-semibold">
+				{m.governance_publish_review_title()}
+			</h3>
+			{#key publishKey}
+				<ChangesReview
+					load={() => getCatalogChanges(catalogId)}
+					{directory}
+					{dialect}
+					note={publishNote}
+					bind:changes={publishChanges}
+				/>
+			{/key}
+		</section>
+	{/if}
+{/snippet}

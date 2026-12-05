@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/maltzsama/baleia/internal/dialect"
 	"github.com/maltzsama/baleia/internal/semantic"
@@ -429,5 +430,138 @@ func TestCompileRejectsBaseMetricWithOneToMany(t *testing.T) {
 	q := semantic.ExploreQuery{Model: "orders", Dimensions: []string{"segment"}, Metrics: []string{"orders"}}
 	if _, err := Compile(q, m, pg(t), Options{}); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("Compile = %v, want ErrUnsupported", err)
+	}
+}
+
+// modelsWithDates adds a date and a timestamptz dimension to the orders model.
+func modelsWithDates() map[string]semantic.Model {
+	ms := models()
+	orders := ms["orders"]
+	orders.Dimensions = append(orders.Dimensions,
+		semantic.Dimension{Name: "shipped_on", Type: dialect.TypeDate},
+		semantic.Dimension{Name: "paid_at", Type: dialect.TypeTimestampTZ},
+	)
+	ms["orders"] = orders
+	return ms
+}
+
+// TestCompileTypedFilterValues: a value is rendered as its dimension's type when
+// it says so unambiguously, and left as sent otherwise (#1272).
+func TestCompileTypedFilterValues(t *testing.T) {
+	t.Parallel()
+	d := pg(t)
+	wall := time.Date(2026, 1, 31, 10, 30, 0, 0, time.UTC)
+	wallLit, err := d.Literal(wall, dialect.TypeTimestamp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dateLit, err := d.Literal("2026-01-31", dialect.TypeDate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name   string
+		filter semantic.ExploreFilter
+		want   string
+	}{
+		{"a 64-bit integer sent as text stays exact", semantic.ExploreFilter{Field: "order_id", Op: semantic.OpEq, Values: []any{"9007199254740993"}}, `"order_id" = 9007199254740993`},
+		{"integers in a list", semantic.ExploreFilter{Field: "order_id", Op: semantic.OpIn, Values: []any{"9007199254740993", float64(2)}}, `"order_id" IN (9007199254740993, 2)`},
+		{"a text that is not an integer is left alone", semantic.ExploreFilter{Field: "order_id", Op: semantic.OpEq, Values: []any{"12abc"}}, `"order_id" = '12abc'`},
+		{"an integer past 64 bits is left alone", semantic.ExploreFilter{Field: "order_id", Op: semantic.OpEq, Values: []any{"99999999999999999999"}}, `"order_id" = '99999999999999999999'`},
+		{"a date", semantic.ExploreFilter{Field: "shipped_on", Op: semantic.OpGte, Values: []any{"2026-01-31"}}, `"shipped_on" >= ` + dateLit},
+		{"a date that does not exist is left alone", semantic.ExploreFilter{Field: "shipped_on", Op: semantic.OpGte, Values: []any{"2026-02-31"}}, `"shipped_on" >= '2026-02-31'`},
+		{"a wall-clock timestamp", semantic.ExploreFilter{Field: "created_at", Op: semantic.OpLt, Values: []any{"2026-01-31T10:30"}}, `"created_at" < ` + wallLit},
+		{"a timestamp with an offset on a timestamp without one is left alone", semantic.ExploreFilter{Field: "created_at", Op: semantic.OpLt, Values: []any{"2026-01-31T10:30:00Z"}}, `"created_at" < '2026-01-31T10:30:00Z'`},
+		{"text that is not a time is left alone", semantic.ExploreFilter{Field: "created_at", Op: semantic.OpLt, Values: []any{"yesterday"}}, `"created_at" < 'yesterday'`},
+		{"a string dimension keeps digits, commas, spaces and the empty string", semantic.ExploreFilter{Field: "status", Op: semantic.OpIn, Values: []any{"12", "a,b", " x ", ""}}, `"status" IN ('12', 'a,b', ' x ', '')`},
+		{"NULL in a list is still NULL", semantic.ExploreFilter{Field: "status", Op: semantic.OpIn, Values: []any{nil, "a"}}, `"status" IN (NULL, 'a')`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			q := semantic.ExploreQuery{Model: "orders", Dimensions: []string{"status"}, Filters: []semantic.ExploreFilter{tt.filter}}
+			got, err := Compile(q, modelsWithDates(), d, Options{})
+			if err != nil {
+				t.Fatalf("Compile: %v", err)
+			}
+			if !strings.Contains(got.SQL, tt.want) {
+				t.Errorf("SQL missing %q:\n%s", tt.want, got.SQL)
+			}
+		})
+	}
+}
+
+func TestCompileTimestampTZFilterValue(t *testing.T) {
+	t.Parallel()
+	d := pg(t)
+	ts := time.Date(2026, 1, 31, 10, 30, 0, 0, time.UTC)
+	want, err := d.Literal(ts, dialect.TypeTimestampTZ)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := semantic.ExploreQuery{Model: "orders", Dimensions: []string{"status"},
+		Filters: []semantic.ExploreFilter{{Field: "paid_at", Op: semantic.OpGte, Values: []any{"2026-01-31T10:30:00Z"}}}}
+	got, err := Compile(q, modelsWithDates(), d, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got.SQL, `"paid_at" >= `+want) {
+		t.Errorf("SQL missing %q:\n%s", want, got.SQL)
+	}
+	// Without an offset the wall time would be read in the session's zone, so it
+	// is left as the text it was.
+	q.Filters[0].Values = []any{"2026-01-31T10:30"}
+	got, err = Compile(q, modelsWithDates(), d, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got.SQL, `"paid_at" >= '2026-01-31T10:30'`) {
+		t.Errorf("untyped value changed:\n%s", got.SQL)
+	}
+}
+
+// TestCompileValueSuggestionQuery: the query behind a filter's suggested values
+// is one dimension, ordered, one row over the limit so "incomplete" is known.
+func TestCompileValueSuggestionQuery(t *testing.T) {
+	t.Parallel()
+	q := semantic.ExploreQuery{Model: "orders", Dimensions: []string{"status"}, Sorts: []semantic.Sort{{Field: "status"}}, Limit: 51}
+	got, err := Compile(q, models(), pg(t), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`SELECT "status" AS "status"`, `GROUP BY "status"`, `ORDER BY 1`, `51`} {
+		if !strings.Contains(got.SQL, want) {
+			t.Errorf("SQL missing %q:\n%s", want, got.SQL)
+		}
+	}
+}
+
+// TestCompileTimestampTZFilterKeepsTheInstant: an offset is converted, never
+// dropped, on engines that only have a timestamp without a time zone.
+func TestCompileTimestampTZFilterKeepsTheInstant(t *testing.T) {
+	t.Parallel()
+	registry := dialect.NewRegistry()
+	for _, name := range []string{dialect.PostgreSQL, dialect.MySQL, dialect.SQLite} {
+		d, ok := registry.Get(name)
+		if !ok {
+			t.Fatalf("%s dialect missing", name)
+		}
+		utc := time.Date(2026, 1, 31, 8, 30, 0, 0, time.UTC)
+		want, err := d.Literal(utc, dialect.TypeTimestampTZ)
+		if errors.Is(err, dialect.ErrUnsupported) {
+			want, err = d.Literal(utc, dialect.TypeTimestamp)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := semantic.ExploreQuery{Model: "orders", Dimensions: []string{"status"},
+			Filters: []semantic.ExploreFilter{{Field: "paid_at", Op: semantic.OpGte, Values: []any{"2026-01-31T10:30:00+02:00"}}}}
+		got, err := Compile(q, modelsWithDates(), d, Options{})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !strings.Contains(got.SQL, `>= `+want) {
+			t.Errorf("%s: SQL missing the UTC instant %s:\n%s", name, want, got.SQL)
+		}
 	}
 }

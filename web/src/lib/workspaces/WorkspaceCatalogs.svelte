@@ -117,7 +117,7 @@
 						body: { workspace_id: id, catalog_id: choice.id }
 					});
 			if (result.error) throw result.error;
-			if (!result.data) throw new Error('Missing catalog grant response');
+			if (!result.data) throw new Error(m.workspace_catalogs_no_grant_response());
 			if (result.data.state === 'active') catalogAccessStore.changed();
 			if (version !== generation) return;
 			grants = [...grants.filter((item) => item.catalog_id !== choice.id), result.data];

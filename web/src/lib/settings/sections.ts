@@ -49,7 +49,9 @@ export const settingsSections: SettingsSection[] = [
 			return m.settings_sections_assistant();
 		},
 		group: 'platform',
-		feature: 'assistant'
+		// Configuring the assistant is a permission, not a feature flag: an
+		// administrator can open the page to turn the assistant on (#1237).
+		action: 'manage_assistant'
 	},
 	{
 		href: '/settings/workload',

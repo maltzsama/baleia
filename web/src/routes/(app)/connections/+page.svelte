@@ -3,7 +3,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { plural } from '#lib/i18n/plural.js';
 	import { authStore } from '#lib/stores/auth.svelte.js';
-	import { canGlobal } from '#lib/authz/can.js';
+	import { can, canGlobal } from '#lib/authz/can.js';
 	import { eachLimited } from '#lib/util/limit.js';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -15,6 +15,7 @@
 	import Input from '#lib/ui/Input.svelte';
 	import Drawer from '#lib/ui/Drawer.svelte';
 	import Modal from '#lib/ui/Modal.svelte';
+	import Select from '#lib/ui/Select.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
 	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
 	import KindIcon from '#lib/ui/patterns/KindIcon.svelte';
@@ -36,11 +37,18 @@
 		type Catalog,
 		type CatalogBinding,
 		type CatalogConnection,
-		type CatalogConnectionImpact,
 		type ConnectionProvider,
-		type Engine
+		type Engine,
+		type TestResult
 	} from '#lib/connections/api.js';
+	import { createLatest } from '#lib/util/latest.js';
+	import { connectionDeleteImpact } from '#lib/connections/deleteImpact.js';
+	import ConnectionTestResult from '#lib/connections/ConnectionTestResult.svelte';
 	import EditConnectionDialog from '#lib/connections/EditConnectionDialog.svelte';
+	import { filterConnections } from '#lib/connections/filter.js';
+	import { sortRows } from '#lib/util/sort.js';
+	import { readUrlState, useUrlState, type UrlSpec } from '#lib/util/urlState.svelte.js';
+	import { page } from '$app/state';
 	import ActivityPanel from '#lib/audit/ActivityPanel.svelte';
 	import ProviderForm from '#lib/connections/ProviderForm.svelte';
 	import {
@@ -67,13 +75,34 @@
 	let cards = $state<Record<string, CardState>>({});
 	let loading = $state(true);
 	let error = $state('');
-	let search = $state('');
+	// The search and the type are in the URL (#1265): a reload or a shared link
+	// restores them, and typing replaces the entry instead of adding one.
+	const SORTS = ['name', 'type', 'newest'];
+	const VIEW = {
+		q: { param: 'q' },
+		type: { param: 'type', max: 64 },
+		sort: { param: 'sort', fallback: 'name', allowed: SORTS }
+	} satisfies UrlSpec;
+	const initial = readUrlState(page.url, VIEW);
+	let search = $state(initial.q);
+	let typeFilter = $state(initial.type);
+	// How the cards are ordered (#1267).
+	let sortKey = $state(initial.sort);
+	const urlState = useUrlState(VIEW, (next) => {
+		search = next.q;
+		typeFilter = next.type;
+		sortKey = next.sort;
+	});
+	$effect(() => {
+		urlState.commit({ q: search.trim(), type: typeFilter, sort: sortKey }, { debounce: 250 });
+	});
 
 	let editing = $state<CatalogConnection | null>(null);
 	let editOpen = $state(false);
 	let deleting = $state<CatalogConnection | null>(null);
 	let deleteOpen = $state(false);
 	let deleteBlocked = $state(false);
+	let deleteEngine = $state<{ id: string; name: string } | null>(null);
 	/** The latest delete-impact call; an older one cannot change the dialog. */
 	let deleteLoad = 0;
 	let adding = $state<CatalogConnection | null>(null);
@@ -82,12 +111,48 @@
 	let addConfig = $state<Record<string, string>>({});
 	let addingBusy = $state(false);
 	let testingId = $state('');
+	let testTarget = $state<CatalogConnection | null>(null);
+	let testResult = $state<TestResult | null>(null);
+	let testError = $state('');
+	let testOpen = $state(false);
 	let activity = $state<CatalogConnection | null>(null);
 	let activityOpen = $state(false);
 
 	const filtered = $derived(
-		connections.filter((c) => !search || c.name.toLowerCase().includes(search.toLowerCase()))
+		sortRows(
+			filterConnections(connections, search, typeFilter, (kind) => providerOf(kind)?.label),
+			{ key: sortKey, direction: sortKey === 'newest' ? 'desc' : 'asc' },
+			(connection, key) => {
+				switch (key) {
+					case 'type':
+						return providerOf(connection.type)?.label ?? connection.type;
+					case 'newest':
+						return Date.parse(connection.created_at);
+					default:
+						return connection.name;
+				}
+			}
+		)
 	);
+	const typeOptions = $derived([
+		{ value: '', label: m.connections_filter_all_types() },
+		...[...new Set(connections.map((c) => c.type))]
+			.map((kind) => ({ value: kind, label: providerOf(kind)?.label ?? kind }))
+			.sort((a, b) => a.label.localeCompare(b.label))
+	]);
+
+	// A type that no connection has any more cannot stay selected: it would
+	// hide every connection that is left.
+	$effect(() => {
+		// A failed load has no types to compare with: it must not drop the link's.
+		if (
+			!loading &&
+			!error &&
+			typeFilter &&
+			!typeOptions.some((option) => option.value === typeFilter)
+		)
+			typeFilter = '';
+	});
 
 	function providerOf(type: string): ConnectionProvider | undefined {
 		return providers.find((p) => p.kind === type);
@@ -191,24 +256,26 @@
 		}
 	}
 
+	/** The latest test; a slower answer for another connection is dropped. */
+	const testRun = createLatest();
+
 	async function test(connection: CatalogConnection) {
+		const current = testRun.begin();
 		testingId = connection.id;
 		try {
 			const result = await testStored(connection.id);
-			if (result.success) {
-				toasts.success(
-					m.connections_reachable({ name: connection.name, latency: result.latency_ms })
-				);
-			} else {
-				toasts.error(
-					`${connection.name}: ${result.error_message ?? m.connections_the_test_failed()}`
-				);
-			}
+			if (!current()) return;
+			testResult = result;
+			testError = '';
 		} catch (e) {
-			toasts.error(apiErrorMessage(e));
+			if (!current()) return;
+			testResult = null;
+			testError = apiErrorMessage(e);
 		} finally {
-			testingId = '';
+			if (current()) testingId = '';
 		}
+		testTarget = connection;
+		testOpen = true;
 	}
 
 	function openAdd(connection: CatalogConnection) {
@@ -259,30 +326,6 @@
 		toasts.success(m.connections_connection_saved());
 	}
 
-	function consequences(impact: CatalogConnectionImpact, listed: CatalogInfo[]): string[] {
-		const items: string[] = [];
-		// The impact endpoint is authoritative: an engine attached after the
-		// page loaded is not in the cached engine list yet.
-		if (impact.engine) {
-			items.push(m.connections_its_engine_must_be_deleted_first({ value: impact.engine.name }));
-		}
-		if (listed.length > 0) {
-			items.push(
-				m.connections_catalog_s_and_their_bindings_will({
-					length: listed.length,
-					value: listed.map((item) => item.catalog.name).join(', ')
-				})
-			);
-		}
-		items.push(
-			m.connections_detail_execution_s_are_running_now({
-				running_executions: impact.running_executions
-			})
-		);
-		items.push(m.connections_saved_queries_and_metrics_that_target());
-		return items;
-	}
-
 	/**
 	 * The cards load their catalogs in the background (#477); the delete dialog
 	 * waits for a fresh lookup and the current impact so it never omits a
@@ -292,6 +335,9 @@
 		const connection = deleting;
 		if (!connection) return [];
 		const token = ++deleteLoad;
+		// Nothing of the previous connection's engine stays on screen meanwhile.
+		deleteBlocked = false;
+		deleteEngine = null;
 		const [impact, lookup] = await Promise.all([
 			getConnectionImpact(connection.id),
 			loadCatalogs(connection)
@@ -302,8 +348,15 @@
 		if (lookup.error) throw new Error(lookup.error);
 		// A dialog opened for another connection (or reopened) supersedes this
 		// call; only the latest one may decide whether removal is blocked.
-		if (token === deleteLoad) deleteBlocked = !!impact.engine;
-		return consequences(impact, lookup.list);
+		const result = connectionDeleteImpact(
+			impact,
+			lookup.list.map((item) => item.catalog.name ?? item.catalog.id ?? '')
+		);
+		if (token === deleteLoad) {
+			deleteBlocked = result.blocked;
+			deleteEngine = result.engine;
+		}
+		return result.items;
 	}
 
 	async function remove() {
@@ -328,16 +381,40 @@
 				{m.connections_providers_engines_catalogs_and_the_engines()}
 			</p>
 		</div>
-		<Button variant="primary" onclick={() => goto(resolve('connections/new'))}>
-			{m.connections_new_connection()}
-		</Button>
+		{#if canGlobal(authStore.user, 'create_connection')}
+			<Button variant="primary" onclick={() => goto(resolve('connections/new'))}>
+				{m.connections_new_connection()}
+			</Button>
+		{/if}
 	</div>
 
 	<div class="mb-5 flex items-center gap-2.5">
 		<div class="w-64">
-			<Input bind:value={search} placeholder={m.connections_search_connections()} />
+			<Input
+				bind:value={search}
+				placeholder={m.connections_search_connections()}
+				ariaLabel={m.connections_search_connections()}
+			/>
 		</div>
-		<span class="ml-auto font-mono text-xs text-slate-600 dark:text-slate-300">
+		<div class="w-44">
+			<Select
+				bind:value={typeFilter}
+				options={typeOptions}
+				ariaLabel={m.connections_filter_type()}
+			/>
+		</div>
+		<div class="w-44">
+			<Select
+				bind:value={sortKey}
+				ariaLabel={m.connections_sort_by()}
+				options={[
+					{ value: 'name', label: m.connections_sort_name() },
+					{ value: 'type', label: m.connections_sort_type() },
+					{ value: 'newest', label: m.connections_sort_newest() }
+				]}
+			/>
+		</div>
+		<span class="ml-auto font-mono text-xs text-slate-600 dark:text-slate-300" role="status">
 			{plural(filtered.length, m.connections_count_one, m.connections_count_other)}
 		</span>
 	</div>
@@ -372,7 +449,14 @@
 				title={m.connections_no_connection_matches({ query: search })}
 				description={m.common_try_other_words_or_clear_the_search()}
 			>
-				<Button onclick={() => (search = '')}>{m.common_clear_search()}</Button>
+				<Button
+					onclick={() => {
+						search = '';
+						typeFilter = '';
+					}}
+				>
+					{m.common_clear_search()}
+				</Button>
 			</EmptyState>
 		</div>
 	{:else}
@@ -385,13 +469,12 @@
 					<div class="flex items-center gap-2">
 						<KindIcon kind={connection.type} family={provider?.family} size={20} />
 						<div class="min-w-0 flex-1">
-							<button
-								type="button"
-								class="truncate text-left text-[13px] font-semibold hover:underline"
-								onclick={() => goto(resolve(`connections/${connection.id}`))}
+							<a
+								class="block truncate text-left text-[13px] font-semibold hover:underline"
+								href={resolve(`connections/${connection.id}`)}
 							>
 								{connection.name}
-							</button>
+							</a>
 							<div class="truncate font-mono text-[10px] text-slate-600 dark:text-slate-300">
 								{provider?.label ?? connection.type}{summary(connection)
 									? ` · ${summary(connection)}`
@@ -469,23 +552,27 @@
 					{/if}
 
 					<div class="mt-auto flex flex-wrap gap-1.5">
-						<Button
-							size="sm"
-							onclick={() => {
-								editing = connection;
-								editOpen = true;
-							}}
-						>
-							{m.connections_edit()}
-						</Button>
-						<Button
-							size="sm"
-							loading={testingId === connection.id}
-							onclick={() => test(connection)}
-						>
-							{m.connections_test()}
-						</Button>
-						{#if compatibleEngines(connection.type).length > 0}
+						{#if can(connection, 'update')}
+							<Button
+								size="sm"
+								onclick={() => {
+									editing = connection;
+									editOpen = true;
+								}}
+							>
+								{m.connections_edit()}
+							</Button>
+						{/if}
+						{#if can(connection, 'test')}
+							<Button
+								size="sm"
+								loading={testingId === connection.id}
+								onclick={() => test(connection)}
+							>
+								{m.connections_test()}
+							</Button>
+						{/if}
+						{#if can(connection, 'create_catalog') && compatibleEngines(connection.type).length > 0}
 							<Button size="sm" onclick={() => openAdd(connection)}>
 								{m.connections_add_catalog()}
 							</Button>
@@ -499,28 +586,43 @@
 						>
 							{m.connections_activity()}
 						</Button>
-						<span
-							title={ownEngines.length > 0 ? m.connections_delete_the_engine_first() : ''}
-							class="inline-flex"
-						>
-							<Button
-								size="sm"
-								variant="danger"
-								disabled={ownEngines.length > 0}
-								onclick={() => {
-									deleting = connection;
-									deleteOpen = true;
-								}}
+						{#if can(connection, 'delete')}
+							<span
+								title={ownEngines.length > 0 ? m.connections_delete_the_engine_first() : ''}
+								class="inline-flex"
 							>
-								{m.connections_delete()}
-							</Button>
-						</span>
+								<Button
+									size="sm"
+									variant="danger"
+									disabled={ownEngines.length > 0}
+									onclick={() => {
+										deleting = connection;
+										deleteOpen = true;
+									}}
+								>
+									{m.connections_delete()}
+								</Button>
+							</span>
+						{/if}
 					</div>
 				</article>
 			{/each}
 		</div>
 	{/if}
 </div>
+
+<Modal
+	bind:open={testOpen}
+	title={testTarget
+		? `${m.connections_connection_test()}: ${testTarget.name}`
+		: m.connections_connection_test()}
+>
+	{#if testError}
+		<p class="text-[12px] text-danger" role="alert">{testError}</p>
+	{:else if testResult}
+		<ConnectionTestResult result={testResult} />
+	{/if}
+</Modal>
 
 {#if editing}
 	<EditConnectionDialog
@@ -546,7 +648,18 @@
 		confirmLabel={m.connections_remove_connection()}
 		typeToConfirm
 		onconfirm={remove}
-	/>
+	>
+		{#snippet details()}
+			{#if deleteEngine}
+				<a
+					class="font-semibold text-primary hover:underline"
+					href={resolve(`engines/${deleteEngine.id}`)}
+				>
+					{m.connections_open_engine({ name: deleteEngine.name })}
+				</a>
+			{/if}
+		{/snippet}
+	</ConfirmDialog>
 {/if}
 
 {#if adding}

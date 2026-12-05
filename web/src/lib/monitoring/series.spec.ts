@@ -31,6 +31,34 @@ describe('seriesTimeline', () => {
 	});
 });
 
+describe('seriesTimeline with shared instants', () => {
+	const all = points(Array.from({ length: 300 }, (_, i) => i));
+
+	it('keeps both sides of a gap and a lone sample when the window is downsampled', () => {
+		// Samples at 10 and 12 only: instant 11 has none and must stay between them.
+		const sparse = [all[10]!, all[12]!];
+		const times = seriesTimeline(
+			[{ key: 'm', label: 'M', points: sparse }],
+			all.map((point) => point.t)
+		);
+		const at = (index: number) => Date.parse(all[index]!.t);
+		for (const index of [9, 10, 11, 12, 13]) expect(times).toContain(at(index));
+		expect(times).toContain(at(0));
+		expect(times).toContain(at(299));
+		expect(times.length).toBeLessThan(300);
+	});
+
+	it('keeps a series whose only sample would fall between the evenly spaced ones', () => {
+		const times = seriesTimeline(
+			[{ key: 'm', label: 'M', points: [all[151]!] }],
+			all.map((point) => point.t)
+		);
+		expect(times).toContain(Date.parse(all[151]!.t));
+		const [values] = alignSeries([{ key: 'm', label: 'M', points: [all[151]!] }], times);
+		expect(values!.filter((v) => v !== null)).toHaveLength(1);
+	});
+});
+
 describe('alignSeries', () => {
 	it('lines a series up with the timeline and leaves gaps as null', () => {
 		const times = [base, base + 60_000, base + 120_000];

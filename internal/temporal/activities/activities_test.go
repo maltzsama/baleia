@@ -59,6 +59,7 @@ type fakeEngine struct {
 	lastSpec  queryengine.SessionSpec
 	gotEngine []string // engine ids asked for through Get ("default" for DefaultTrino)
 	failOn    string   // this statement fails with a syntax error
+	updated   *int64   // rows a statement without columns reports it affected
 	sessions  int      // sessions opened
 	closed    int      // sessions closed
 	cancelled []queryengine.QueryHandle
@@ -177,7 +178,7 @@ func (s *fakeSession) Execute(ctx context.Context, sql string, cb queryengine.Ca
 		if err := sink.Begin(arrow.NewSchema(nil, nil)); err != nil {
 			return err
 		}
-		return sink.End(queryengine.Stats{})
+		return sink.End(queryengine.Stats{UpdateCount: f.updated})
 	}
 	n := f.deliver
 	if n == 0 {

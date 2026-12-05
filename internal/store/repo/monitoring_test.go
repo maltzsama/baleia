@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -536,6 +537,71 @@ func TestMonitoringSnapshots(t *testing.T) {
 		EngineID: f.engineID(), TrinoQueryID: "missing",
 	}); !errors.Is(err, db.ErrNoRows) {
 		t.Fatalf("GetTrinoQuerySnapshotByEngine(missing) = %v, want ErrNoRows", err)
+	}
+}
+
+// A sorted query list is ordered across every page, largest first; rows with
+// no value for the column come after the rest, newest first (#1238).
+func TestListTrinoQuerySnapshotsByEngine_SortsAcrossPages(t *testing.T) {
+	t.Parallel()
+	f := monitoringFixture(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	// Newest first by creation: q-a, q-b, q-c, q-d, q-e. The costly ones are
+	// the oldest, so a page of the newest never holds them.
+	rows := []struct {
+		id      string
+		age     time.Duration
+		elapsed *int32
+	}{
+		{"q-a", 1 * time.Minute, nil},
+		{"q-b", 2 * time.Minute, int32Ptr(10)},
+		{"q-c", 3 * time.Minute, nil},
+		{"q-d", 4 * time.Minute, int32Ptr(900)},
+		{"q-e", 5 * time.Minute, int32Ptr(500)},
+	}
+	for _, row := range rows {
+		if _, err := f.r.UpsertTrinoQuerySnapshot(ctx, db.UpsertTrinoQuerySnapshotParams{
+			TrinoQueryID: row.id, EngineID: f.engineID(), Origin: "baleia", User: "alice",
+			State: "finished", Sql: "SELECT 1", CreatedAt: PGTime(now.Add(-row.age)),
+			ElapsedMs: row.elapsed,
+		}); err != nil {
+			t.Fatalf("UpsertTrinoQuerySnapshot(%s): %v", row.id, err)
+		}
+	}
+	page := func(sort string, lim, off int32) []string {
+		t.Helper()
+		got, err := f.r.ListTrinoQuerySnapshotsByEngine(ctx, db.ListTrinoQuerySnapshotsByEngineParams{
+			EngineID: f.engineID(), Sort: sort, Lim: lim, Off: off,
+		})
+		if err != nil {
+			t.Fatalf("ListTrinoQuerySnapshotsByEngine(%q, %d, %d): %v", sort, lim, off, err)
+		}
+		ids := make([]string, len(got))
+		for i, row := range got {
+			ids[i] = row.TrinoQueryID
+		}
+		return ids
+	}
+	want := []string{"q-d", "q-e", "q-b", "q-a", "q-c"}
+	if got := page("elapsed_ms", 10, 0); !slices.Equal(got, want) {
+		t.Fatalf("sorted = %v, want %v", got, want)
+	}
+	// The same order read two rows at a time: the page boundary falls inside
+	// the rows with a value and then across to the ones without.
+	var paged []string
+	for off := int32(0); off < 5; off += 2 {
+		paged = append(paged, page("elapsed_ms", 2, off)...)
+	}
+	if !slices.Equal(paged, want) {
+		t.Fatalf("paged = %v, want %v", paged, want)
+	}
+	if got := page("", 10, 0); !slices.Equal(got, []string{"q-a", "q-b", "q-c", "q-d", "q-e"}) {
+		t.Fatalf("default order = %v, want newest first", got)
+	}
+	// A column that is not on the allowlist is not an order.
+	if got := page("sql; DROP TABLE x", 10, 0); !slices.Equal(got, []string{"q-a", "q-b", "q-c", "q-d", "q-e"}) {
+		t.Fatalf("unknown sort = %v, want newest first", got)
 	}
 }
 

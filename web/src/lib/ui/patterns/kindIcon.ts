@@ -227,6 +227,12 @@ export function hasTrinoResourceGroups(kind: string | null | undefined): boolean
 	return kind === 'trino';
 }
 
+/** hasEngineSettings: the engine kind that has data policy enforcement and cost
+ * routing to set (ADR 0028, #550). Kept here so no other file spells the kind (#1258, FD6). */
+export function hasEngineSettings(kind: string | null | undefined): boolean {
+	return kind === 'trino';
+}
+
 /** canOpenInBI: the engine kind a BI data-source file can point at (ADR 0017).
  * The BI gateway relays Trino's HTTP protocol and nothing else. */
 export function canOpenInBI(kind: string): boolean {

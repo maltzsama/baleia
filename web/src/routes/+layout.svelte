@@ -24,6 +24,7 @@
 	import { initLocale } from '#lib/i18n/locale.svelte.js';
 	import { recordNavigation } from '#lib/navigation/history.js';
 	import { authStore } from '#lib/stores/auth.svelte.js';
+	import { applyMode, preferences } from '#lib/stores/preferences.svelte.js';
 
 	let { children } = $props();
 
@@ -43,10 +44,11 @@
 			}
 		});
 
-		// Apply the persisted theme on every route so it survives navigation.
-		const dark = localStorage.getItem('theme') === 'dark';
-		document.body.classList.toggle('dark', dark);
+		// The theme follows the choice, or the system's mode, on every route.
+		return preferences.start();
 	});
+
+	$effect(() => applyMode(preferences.dark));
 </script>
 
 {@render children()}

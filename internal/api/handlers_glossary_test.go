@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/db"
@@ -76,6 +77,137 @@ func TestSearchGlossary_CreateListDelete(t *testing.T) {
 	}
 	if got := f.glossary(t, f.owner); len(got.Entries) != 0 {
 		t.Errorf("glossary after delete = %+v", got)
+	}
+}
+
+func (f *metaFixture) editSynonyms(t *testing.T, user string, id openapi_types.UUID, body SearchGlossaryEntryUpdate) UpdateSearchGlossaryEntryResponseObject {
+	t.Helper()
+	r, err := f.h.UpdateSearchGlossaryEntry(f.as(user), UpdateSearchGlossaryEntryRequestObject{Id: f.ws, EntryId: id, Body: &body})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// An edit changes the term and synonyms of an entry with the validation of a
+// new one, writes only when the entry is still what the editor read, and does
+// not move an entry onto a term another one has (#1276).
+func TestSearchGlossary_Update(t *testing.T) {
+	t.Parallel()
+	f := newMetaFixture(t)
+	first, ok := f.addSynonyms(t, f.owner, "Receita", "faturamento").(CreateSearchGlossaryEntry201JSONResponse)
+	if !ok {
+		t.Fatal("could not add the entry")
+	}
+	second, ok := f.addSynonyms(t, f.owner, "churn", "cancelamento").(CreateSearchGlossaryEntry201JSONResponse)
+	if !ok {
+		t.Fatal("could not add the second entry")
+	}
+	created, other := SearchGlossaryEntry(first), SearchGlossaryEntry(second)
+
+	// saves a folded entry and moves its update time
+	{
+		got, ok := f.editSynonyms(t, f.owner, created.Id, SearchGlossaryEntryUpdate{
+			Term: "Receita Líquida", Synonyms: []string{"Faturamento", "REVENUE"}, ExpectedUpdatedAt: created.UpdatedAt,
+		}).(UpdateSearchGlossaryEntry200JSONResponse)
+		if !ok {
+			t.Fatal("the edit was refused")
+		}
+		if got.Term != "receita liquida" || !slices.Equal(got.Synonyms, []string{"faturamento", "revenue"}) {
+			t.Errorf("entry = %+v, want it folded", got)
+		}
+		if !got.UpdatedAt.After(created.UpdatedAt) || !got.CreatedAt.Equal(created.CreatedAt) {
+			t.Errorf("times = created %v updated %v, want the update to move only updated_at", got.CreatedAt, got.UpdatedAt)
+		}
+		listed := f.glossary(t, f.owner)
+		if i := slices.IndexFunc(listed.Entries, func(e SearchGlossaryEntry) bool { return e.Id == created.Id }); i < 0 ||
+			listed.Entries[i].Term != "receita liquida" || !listed.Entries[i].UpdatedAt.Equal(got.UpdatedAt) {
+			t.Errorf("the list does not show the edit: %+v", listed.Entries)
+		}
+		created = SearchGlossaryEntry(got)
+	}
+
+	// a change made meanwhile is a conflict, not an overwrite
+	{
+		stale := created.UpdatedAt.Add(-time.Second)
+		r := f.editSynonyms(t, f.owner, created.Id, SearchGlossaryEntryUpdate{
+			Term: "receita liquida", Synonyms: []string{"overwritten"}, ExpectedUpdatedAt: stale,
+		})
+		conflict, ok := r.(UpdateSearchGlossaryEntry409JSONResponse)
+		if !ok {
+			t.Fatalf("stale edit = %T, want 409", r)
+		}
+		if conflict.Code != ErrorCodeVersionConflict || conflict.Params == nil || (*conflict.Params)["updated_at"] == nil {
+			t.Errorf("conflict = %+v, want version_conflict with the current time", conflict)
+		}
+		for _, e := range f.glossary(t, f.owner).Entries {
+			if e.Id == created.Id && slices.Contains(e.Synonyms, "overwritten") {
+				t.Fatal("the stale edit was written")
+			}
+		}
+	}
+
+	// a term another entry has is a conflict
+	{
+		r := f.editSynonyms(t, f.owner, other.Id, SearchGlossaryEntryUpdate{
+			Term: "RECEITA liquida", Synonyms: []string{"x1"}, ExpectedUpdatedAt: other.UpdatedAt,
+		})
+		conflict, ok := r.(UpdateSearchGlossaryEntry409JSONResponse)
+		if !ok || conflict.Code != ErrorCodeConflict {
+			t.Fatalf("duplicate term = %#v, want 409 conflict", r)
+		}
+	}
+
+	// an entry can keep its own term
+	{
+		if _, ok := f.editSynonyms(t, f.owner, other.Id, SearchGlossaryEntryUpdate{
+			Term: "Churn", Synonyms: []string{"cancelamento", "attrition"}, ExpectedUpdatedAt: other.UpdatedAt,
+		}).(UpdateSearchGlossaryEntry200JSONResponse); !ok {
+			t.Fatal("changing only the synonyms was refused")
+		}
+	}
+
+	// an unknown entry is 404
+	{
+		if _, ok := f.editSynonyms(t, f.owner, openapi_types.UUID(uuid.New()), SearchGlossaryEntryUpdate{
+			Term: "x1", Synonyms: []string{"y1"}, ExpectedUpdatedAt: created.UpdatedAt,
+		}).(UpdateSearchGlossaryEntry404JSONResponse); !ok {
+			t.Error("an unknown entry is 404")
+		}
+	}
+
+	// invalid words are 422 and nothing is written
+	{
+		many := make([]string, glossaryMaxSynonyms+1)
+		for i := range many {
+			many[i] = "word" + string(rune('a'+i))
+		}
+		for name, body := range map[string]SearchGlossaryEntryUpdate{
+			"empty term":        {Term: " ", Synonyms: []string{"a1"}},
+			"no synonyms":       {Term: "revenue"},
+			"too many":          {Term: "revenue", Synonyms: many},
+			"the term itself":   {Term: "Revenue", Synonyms: []string{"REVENUE"}},
+			"a repeated one":    {Term: "revenue", Synonyms: []string{"sales", "Sales"}},
+			"only punctuation":  {Term: "revenue", Synonyms: []string{"--"}},
+			"a too long synoym": {Term: "revenue", Synonyms: []string{string(make([]rune, glossaryMaxWords+1))}},
+		} {
+			body.ExpectedUpdatedAt = created.UpdatedAt
+			if _, ok := f.editSynonyms(t, f.owner, created.Id, body).(UpdateSearchGlossaryEntry422JSONResponse); !ok {
+				t.Errorf("%s: want 422", name)
+			}
+		}
+	}
+
+	// a viewer cannot edit and a stranger does not know the workspace
+	{
+		viewer := f.addMember(t, "viewer")
+		body := SearchGlossaryEntryUpdate{Term: "receita liquida", Synonyms: []string{"x1"}, ExpectedUpdatedAt: created.UpdatedAt}
+		if _, ok := f.editSynonyms(t, viewer, created.Id, body).(UpdateSearchGlossaryEntry403JSONResponse); !ok {
+			t.Error("a viewer gets 403")
+		}
+		if _, ok := f.editSynonyms(t, f.stranger, created.Id, body).(UpdateSearchGlossaryEntry404JSONResponse); !ok {
+			t.Error("a stranger gets 404")
+		}
 	}
 }
 

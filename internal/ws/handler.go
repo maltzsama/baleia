@@ -81,6 +81,9 @@ type QuerierQueryStatement struct {
 	Truncated    bool
 	StartedAt    db.Timestamptz
 	FinishedAt   db.Timestamptz
+	UpdateCount  *int64
+	ErrorLine    *int32
+	ErrorColumn  *int32
 }
 
 type Handler struct {
@@ -161,6 +164,9 @@ type StatementSnapshot struct {
 	DurationMs   *int64  `json:"duration_ms,omitempty"`
 	StartedAt    *string `json:"started_at,omitempty"`
 	FinishedAt   *string `json:"finished_at,omitempty"`
+	UpdateCount  *int64  `json:"update_count,omitempty"`
+	ErrorLine    *int32  `json:"error_line,omitempty"`
+	ErrorColumn  *int32  `json:"error_column,omitempty"`
 }
 
 // WSEvent is one ExecutionEvent: snapshot, execution_status,
@@ -180,6 +186,9 @@ type WSEvent struct {
 	ResultCount  *int                `json:"result_count,omitempty"`
 	Truncated    *bool               `json:"truncated,omitempty"`
 	DurationMs   *int64              `json:"duration_ms,omitempty"`
+	UpdateCount  *int64              `json:"update_count,omitempty"`
+	ErrorLine    *int32              `json:"error_line,omitempty"`
+	ErrorColumn  *int32              `json:"error_column,omitempty"`
 	RowsSoFar    *int64              `json:"rows_so_far,omitempty"`
 	Queue        *QueueSnapshot      `json:"queue,omitempty"`
 }
@@ -441,6 +450,9 @@ func (h *Handler) poll(ctx context.Context, conn *websocket.Conn, executionID st
 			ResultCount:  &count,
 			Truncated:    &truncated,
 			DurationMs:   stmt.DurationMs,
+			UpdateCount:  stmt.UpdateCount,
+			ErrorLine:    stmt.ErrorLine,
+			ErrorColumn:  stmt.ErrorColumn,
 		})
 	}
 
@@ -591,6 +603,9 @@ func statementSnapshot(s QuerierQueryStatement) StatementSnapshot {
 		RowsReturned: s.RowsReturned,
 		Truncated:    s.Truncated,
 		DurationMs:   s.DurationMs,
+		UpdateCount:  s.UpdateCount,
+		ErrorLine:    s.ErrorLine,
+		ErrorColumn:  s.ErrorColumn,
 	}
 	if len(s.ResultSets) > 0 {
 		var sets []json.RawMessage

@@ -7,17 +7,27 @@ import { http, server } from '../../../test/server';
 import {
 	makeCatalogBinding,
 	makeEngine,
+	makeMe,
 	makeSearchResult,
 	makeSemanticModel,
 	makeSpace,
 	makeTableDetail,
 	makeWorkspace
 } from '../../../test/factories';
+import { renderPage } from '../../../test/render';
 
 const WS = '00000000-0000-0000-0000-000000000001';
 
-const nav = vi.hoisted(() => ({ goto: vi.fn() }));
-vi.mock('$app/navigation', () => ({ goto: nav.goto }));
+type Leave = (navigation: {
+	cancel: () => void;
+	to: { url: URL } | null;
+	willUnload: boolean;
+}) => void;
+const nav = vi.hoisted(() => ({ goto: vi.fn(), guards: [] as Leave[] }));
+vi.mock('$app/navigation', () => ({
+	goto: nav.goto,
+	beforeNavigate: (callback: Leave) => nav.guards.push(callback)
+}));
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/models'), params: {} } }));
 
 import ModelsPage from './+page.svelte';
@@ -407,5 +417,92 @@ describe('v1 migration dialog', () => {
 		expect(bar).toBeTruthy();
 		expect(bar?.className).toContain('bottom-0');
 		expect(bar?.querySelector('button')?.textContent?.trim()).toBe('Cancel');
+	});
+});
+
+// #1236: leaving the model editor with edits asks first.
+describe('model editor leaving', () => {
+	beforeEach(() => {
+		nav.guards.length = 0;
+		workspaceStore.select(makeWorkspace({ id: WS }));
+		baseHandlers();
+	});
+
+	function leave() {
+		const cancel = vi.fn();
+		nav.guards.at(-1)?.({
+			cancel,
+			to: { url: new URL('/models', window.location.origin) },
+			willUnload: false
+		});
+		return cancel;
+	}
+
+	it('asks after an edit and not before', async () => {
+		render(ModelEditor, {});
+		const label = await screen.findByLabelText(/^Label/);
+		await waitFor(() => expect(nav.guards.length).toBeGreaterThan(0));
+		// Let the lookups the editor starts with settle before taking the baseline.
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		expect(leave()).not.toHaveBeenCalled();
+		await fireEvent.input(label, { target: { value: 'Orders v2' } });
+		expect(leave()).toHaveBeenCalledOnce();
+	});
+});
+
+// #1230: creating or migrating a model needs a space the user can edit.
+describe('models page actions', () => {
+	beforeEach(() => {
+		workspaceStore.select(makeWorkspace({ id: WS }));
+	});
+
+	it('hides New model and Migrate when no space can be edited', async () => {
+		baseHandlers();
+		server.use(
+			http.get('/workspaces/{id}/spaces', ({ response }) =>
+				response(200).json([makeSpace({ allowed_actions: ['view'] })])
+			)
+		);
+		renderPage(ModelsPage, { me: makeMe(), url: '/models' });
+		await screen.findByText('Orders');
+
+		expect(screen.queryByRole('button', { name: 'New model' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Migrate v1 metrics' })).toBeNull();
+		expect(screen.getByRole('button', { name: 'Search glossary' })).toBeTruthy();
+	});
+
+	it('shows them when a space can be edited', async () => {
+		baseHandlers();
+		renderPage(ModelsPage, { me: makeMe(), url: '/models' });
+
+		expect(await screen.findByRole('button', { name: 'New model' })).toBeTruthy();
+	});
+});
+
+// #1239: a list with no match for its filters is not an empty workspace.
+describe('models empty states', () => {
+	beforeEach(() => workspaceStore.select(makeWorkspace({ id: WS })));
+
+	it('says there are no models when nothing is filtered', async () => {
+		baseHandlers([]);
+		renderPage(ModelsPage, { me: makeMe(), url: '/models' });
+
+		expect(await screen.findByText('No models')).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+	});
+
+	it('says nothing matches a search, and clears it', async () => {
+		baseHandlers([makeSemanticModel({ label: 'Orders model', slug: 'orders' })]);
+		renderPage(ModelsPage, { me: makeMe(), url: '/models' });
+		await screen.findByText('Orders model');
+
+		await fireEvent.input(screen.getByLabelText('Search'), { target: { value: 'zzz' } });
+
+		expect(await screen.findByText('No models match these filters')).toBeTruthy();
+		expect(screen.queryByText('No models')).toBeNull();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+		expect(await screen.findByText('Orders model')).toBeTruthy();
 	});
 });

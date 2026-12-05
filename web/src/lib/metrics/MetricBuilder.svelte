@@ -4,6 +4,7 @@
 	import { goto } from '$app/navigation';
 	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
+	import { createLatest } from '#lib/util/latest.js';
 	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 	import { savedQueries } from '#lib/stores/savedQueries.svelte.js';
 	import { listCatalogBindings } from '#lib/connections/api.js';
@@ -22,13 +23,16 @@
 		type SemanticMetric,
 		type TableDetail
 	} from '#lib/metrics/client.js';
-	import { describeDefinition, slugify } from '#lib/metrics/definition.js';
+	import { describeDefinition, describeFilters, slugify } from '#lib/metrics/definition.js';
+	import MetricPreview from '#lib/metrics/MetricPreview.svelte';
 	import Badge from '#lib/ui/Badge.svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import Input from '#lib/ui/Input.svelte';
 	import Select from '#lib/ui/Select.svelte';
 	import Textarea from '#lib/ui/Textarea.svelte';
 	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
+	import UnsavedChanges from '#lib/ui/patterns/UnsavedChanges.svelte';
+	import { trackChanges } from '#lib/util/changes.svelte.js';
 
 	let { metric = null }: { metric?: SemanticMetric | null } = $props();
 
@@ -60,6 +64,8 @@
 	let searching = $state(false);
 	let table = $state<TableDetail | null>(null);
 	let tableLoading = $state(false);
+	// A failed search or table read is said next to the table field.
+	let tableError = $state('');
 
 	let aggregation = $state('sum');
 	let column = $state('');
@@ -75,7 +81,7 @@
 	let previewError = $state('');
 	let rendering = $state(false);
 	let validating = $state(false);
-	let validateOk = $state('');
+	let validateOk = $state(false);
 	let validateError = $state('');
 	// The definition a validation ran on (#462): its result is only shown
 	// while the table, binding and definition are still the same.
@@ -109,8 +115,35 @@
 		time_grains: timeColumn ? grains : [],
 		custom_sql: useCustom && customSql.trim() ? customSql.trim() : null
 	});
+	// What the user can lose by leaving: the fields they filled in (#1236).
+	const changes = trackChanges(() => ({
+		label,
+		slug,
+		description,
+		spaceId,
+		table: table?.id ?? '',
+		aggregation,
+		column,
+		filters,
+		timeColumn,
+		grains,
+		useCustom,
+		customSql,
+		bindingId
+	}));
 	const validationKey = $derived(JSON.stringify([table?.id ?? '', bindingId, definition]));
 	const validationCurrent = $derived(validatedKey === validationKey);
+
+	// The preview runs the metric as it is on screen, on the engine picked here.
+	let previewGrain = $state('');
+	const previewTarget = $derived(
+		bindingId ? { binding_id: bindingId } : table ? { catalog_id: table.catalog_id } : null
+	);
+	const previewGrains = $derived(timeColumn ? grains : []);
+	// A grain the definition no longer offers cannot stay selected.
+	$effect(() => {
+		if (previewGrain && !previewGrains.includes(previewGrain)) previewGrain = '';
+	});
 
 	let renderTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -166,36 +199,60 @@
 		}
 	}
 
-	async function loadBindings(catalogId: string) {
+	async function fetchBindings(catalogId: string) {
 		const rows = await listCatalogBindings(catalogId);
-		bindings = rows
+		return rows
 			.filter((b) => b.enabled)
 			.map((b) => ({ id: b.id, label: `${b.engine_catalog_name} (${b.connector ?? 'default'})` }));
+	}
+
+	async function loadBindings(catalogId: string) {
+		bindings = await fetchBindings(catalogId);
 		if (!bindingId) bindingId = bindings[0]?.id ?? '';
 	}
 
+	// Each keystroke may start a search; only the latest one may answer (#1250).
+	const searches = createLatest();
+
 	async function search() {
+		const current = searches.begin();
 		if (!workspaceId || tableQuery.trim().length < 2) {
 			results = [];
+			searching = false;
 			return;
 		}
 		searching = true;
+		tableError = '';
 		try {
-			results = await searchTables(workspaceId, tableQuery.trim());
+			const found = await searchTables(workspaceId, tableQuery.trim());
+			if (current()) results = found;
+		} catch (e) {
+			if (!current()) return;
+			results = [];
+			tableError = apiErrorMessage(e);
 		} finally {
-			searching = false;
+			if (current()) searching = false;
 		}
 	}
 
 	async function selectTable(tableId: string) {
 		if (!workspaceId) return;
 		tableLoading = true;
+		tableError = '';
 		try {
-			table = await getTable(workspaceId, tableId);
+			const loaded = await getTable(workspaceId, tableId);
+			// Everything the selection needs is read before any of it is applied, so a
+			// failed binding read leaves the results to pick the table again.
+			const available = await fetchBindings(loaded.catalog_id);
+			table = loaded;
 			results = [];
-			tableQuery = `${table.namespace.join('.')}.${table.name}`;
-			await loadBindings(table.catalog_id);
+			tableQuery = `${loaded.namespace.join('.')}.${loaded.name}`;
+			bindings = available;
+			if (!bindingId) bindingId = bindings[0]?.id ?? '';
 			if (!measureColumns.some((c) => c.name === column)) column = measureColumns[0]?.name ?? '';
+		} catch (e) {
+			// The list of results stays, so another table (or the same) can be tried.
+			tableError = apiErrorMessage(e);
 		} finally {
 			tableLoading = false;
 		}
@@ -224,7 +281,7 @@
 	async function doValidate() {
 		if (!workspaceId || !table) return;
 		validating = true;
-		validateOk = '';
+		validateOk = false;
 		validateError = '';
 		validatedKey = validationKey;
 		try {
@@ -235,7 +292,7 @@
 				definition,
 				binding_id: bindingId || null
 			});
-			validateOk = 'Valid on this engine.';
+			validateOk = true;
 		} catch (e) {
 			validateError = apiErrorMessage(e);
 		} finally {
@@ -263,6 +320,7 @@
 					definition: definition as unknown as Record<string, unknown>,
 					expected_version: metric.version
 				});
+				changes.markClean();
 				void goto(resolve(`metrics/${updated.id}`));
 			} else {
 				const created = await createMetric(workspaceId, {
@@ -276,6 +334,7 @@
 					space_id: spaceId || undefined,
 					definition: definition as unknown as Record<string, unknown>
 				});
+				changes.markClean();
 				void goto(resolve(`metrics/${created.id}`));
 			}
 		} catch (e) {
@@ -316,7 +375,14 @@
 		return base;
 	}
 
-	onMount(init);
+	onMount(async () => {
+		try {
+			await init();
+		} catch (e) {
+			tableError = apiErrorMessage(e);
+		}
+		changes.markClean();
+	});
 </script>
 
 <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -344,6 +410,9 @@
 			placeholder={m.common_orders()}
 			oninput={search}
 		/>
+		{#if tableError}
+			<p class="text-[11px] text-danger" role="alert">{tableError}</p>
+		{/if}
 		{#if searching}<p class="text-[11px] text-slate-600 dark:text-slate-300">
 				{m.common_searching()}
 			</p>{/if}
@@ -524,12 +593,39 @@
 					class="mt-2 overflow-x-auto rounded bg-bg-toolbar p-2 font-mono text-[11px]">{preview ||
 						'—'}</pre>
 			{/if}
-			{#if validateOk && validationCurrent}<Badge tone="success">{validateOk}</Badge>{/if}
+			{#if validateOk && validationCurrent}<Badge tone="success">
+					{m.metrics_metricbuilder_valid_on_this_engine()}
+				</Badge>{/if}
 			{#if validateError && validationCurrent}
 				<div class="mt-2">
 					<ErrorPanel error={{ code: 'engine_error', message: validateError }} />
 				</div>
 			{/if}
 		</div>
+		<MetricPreview
+			target={previewTarget}
+			engine={bindings.find((binding) => binding.id === bindingId)?.label ?? ''}
+			definitionKey={validationKey}
+			filters={describeFilters(definition)}
+			grains={previewGrains}
+			bind:grain={previewGrain}
+			disabled={!table}
+			render={async (options) => {
+				if (!table) throw new Error(m.metrics_preview_choose_table());
+				return renderMetric(workspaceId, {
+					catalog_id: table.catalog_id,
+					namespace: table.namespace,
+					table: table.name,
+					definition,
+					binding_id: bindingId || null,
+					grain: options.grain || null,
+					from: options.from ?? null,
+					to: options.to ?? null,
+					limit: options.limit
+				});
+			}}
+		/>
 	</div>
 </div>
+
+<UnsavedChanges dirty={changes.dirty} />

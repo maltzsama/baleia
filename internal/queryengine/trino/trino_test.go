@@ -128,6 +128,23 @@ func TestErrorMapping_CatalogRefusal(t *testing.T) {
 	}
 }
 
+// TestMapErrorPosition: the position Trino reported crosses the adapter as
+// structured fields, and an error without one has none (#1204).
+func TestMapErrorPosition(t *testing.T) {
+	t.Parallel()
+	err := mapError(&trinoclient.QueryError{
+		ErrorName: "COLUMN_NOT_FOUND", ErrorType: "USER_ERROR", Message: "line 2:8: Column 'regionn' cannot be resolved",
+		Line: 2, Column: 8,
+	})
+	line, column, ok := queryengine.PositionOf(err)
+	if !ok || line != 2 || column != 8 {
+		t.Errorf("position = %d:%d ok=%v, want 2:8", line, column, ok)
+	}
+	if _, _, ok := queryengine.PositionOf(mapError(&trinoclient.QueryError{ErrorName: "SYNTAX_ERROR", Message: "m"})); ok {
+		t.Error("an error without a position must report none")
+	}
+}
+
 // fakeCoordinator answers the statement protocol and records request headers.
 type fakeCoordinator struct {
 	mu       sync.Mutex
@@ -160,6 +177,7 @@ func (f *fakeCoordinator) last() http.Header {
 type collect struct {
 	schemas []*arrow.Schema
 	rows    int64
+	stats   queryengine.Stats
 }
 
 func (c *collect) Begin(s *arrow.Schema) error { c.schemas = append(c.schemas, s); return nil }
@@ -168,7 +186,7 @@ func (c *collect) Write(r arrow.RecordBatch) error {
 	r.Release()
 	return nil
 }
-func (c *collect) End(queryengine.Stats) error { return nil }
+func (c *collect) End(s queryengine.Stats) error { c.stats = s; return nil }
 
 func testEngine(t *testing.T, f *fakeCoordinator) *Engine {
 	t.Helper()
@@ -359,6 +377,44 @@ func TestStatementWithoutColumnsHasOneResultSet(t *testing.T) {
 	}
 }
 
+// TestExecuteReportsUpdateCount: the rows a write affected come from Trino's
+// updateCount, kept apart from the rows it returned; a statement without a
+// count has none, and a reported zero stays zero (#1209).
+func TestExecuteReportsUpdateCount(t *testing.T) {
+	t.Parallel()
+	count := func(n int64) *int64 { return &n }
+	cases := []struct {
+		name string
+		body map[string]any
+		want *int64
+	}{
+		{"insert with a row count column", map[string]any{
+			"id": "q1", "columns": []map[string]string{{"name": "rows", "type": "bigint"}},
+			"data": [][]any{{json.Number("12")}}, "updateType": "INSERT", "updateCount": 12,
+		}, count(12)},
+		{"delete that matched nothing", map[string]any{"id": "q2", "updateType": "DELETE", "updateCount": 0}, count(0)},
+		{"select", map[string]any{
+			"id": "q3", "columns": []map[string]string{{"name": "n", "type": "bigint"}}, "data": [][]any{{json.Number("1")}},
+		}, nil},
+		{"ddl", map[string]any{"id": "q4"}, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := &fakeCoordinator{respond: func(string) (http.Header, map[string]any) { return nil, c.body }}
+			s, _ := testEngine(t, f).OpenSession(context.Background(), queryengine.SessionSpec{})
+			sink := &collect{}
+			if err := s.Execute(context.Background(), "DELETE FROM t", queryengine.Callbacks{}, sink); err != nil {
+				t.Fatal(err)
+			}
+			got := sink.stats.UpdateCount
+			if (got == nil) != (c.want == nil) || (got != nil && *got != *c.want) {
+				t.Errorf("update count = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
 func TestQueryErrorsAreTyped(t *testing.T) {
 	t.Parallel()
 	f := &fakeCoordinator{respond: func(string) (http.Header, map[string]any) {
@@ -504,6 +560,78 @@ func TestIcebergHealthStatements(t *testing.T) {
 	}
 	if _, err := e.IcebergHealthStatements([]string{"lake", "x\x00y", "t"}, now); err == nil {
 		t.Error("an unquotable name was accepted")
+	}
+}
+
+// TestIcebergSnapshotStatements: the snapshot reads go to the table's
+// metadata tables, quoted, numbered newest first and cut by that number, paged
+// by a keyset on commit time and id (#1215). No LIMIT is spelled here: row
+// limits are dialect SQL.
+func TestIcebergSnapshotStatements(t *testing.T) {
+	t.Parallel()
+	e := testEngine(t, &fakeCoordinator{})
+	table := []string{"glue_iceberg", "sales", "orders"}
+	const head = `SELECT CAST(snapshot_id AS varchar), CAST(ms AS varchar), operation, CAST(parent_id AS varchar), summary_json ` +
+		`FROM (SELECT snapshot_id, CAST(round(to_unixtime(committed_at) * 1000) AS bigint) AS ms, operation, parent_id, ` +
+		`json_format(CAST(summary AS json)) AS summary_json, row_number() OVER (ORDER BY committed_at DESC, snapshot_id DESC) AS rn ` +
+		`FROM "glue_iceberg"."sales"."orders$snapshots"`
+	const at = `CAST(round(to_unixtime(committed_at) * 1000) AS bigint)`
+	big := int64(9223372036854775807) // beyond a float's 2^53: it must stay an integer
+	tests := []struct {
+		name string
+		page queryengine.IcebergSnapshotPage
+		want string
+	}{
+		{"first page", queryengine.IcebergSnapshotPage{Limit: 26, MaxRefs: 1000}, head + `) AS page WHERE rn <= 26 ORDER BY rn`},
+		{"next page", queryengine.IcebergSnapshotPage{Limit: 26, MaxRefs: 1000, After: &queryengine.IcebergSnapshotKey{CommittedMs: 1800000000123, SnapshotID: big}},
+			head + " WHERE " + at + " < 1800000000123 OR (" + at + " = 1800000000123 AND snapshot_id < 9223372036854775807)) AS page WHERE rn <= 26 ORDER BY rn"},
+		{"one snapshot", queryengine.IcebergSnapshotPage{Limit: 1, MaxRefs: 1, ID: &big}, head + " WHERE snapshot_id = 9223372036854775807) AS page WHERE rn <= 1 ORDER BY rn"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := e.IcebergSnapshotStatements(table, tt.page)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Snapshots != tt.want {
+				t.Errorf("snapshots = %q\nwant        %q", got.Snapshots, tt.want)
+			}
+			if strings.Contains(strings.ToUpper(got.Snapshots+got.Refs), "LIMIT") {
+				t.Errorf("a LIMIT clause is spelled: %q %q", got.Snapshots, got.Refs)
+			}
+		})
+	}
+	// The refs are cut by number too, main first, so a table with many keeps its current snapshot.
+	got, err := e.IcebergSnapshotStatements(table, queryengine.IcebergSnapshotPage{Limit: 1, MaxRefs: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `SELECT name, type, CAST(snapshot_id AS varchar) FROM (SELECT name, type, snapshot_id, ` +
+		`row_number() OVER (ORDER BY CASE WHEN name = 'main' THEN 0 ELSE 1 END, name) AS rn FROM "glue_iceberg"."sales"."orders$refs") AS refs ` +
+		`WHERE rn <= 1000 ORDER BY rn`; got.Refs != want {
+		t.Errorf("refs = %q\nwant   %q", got.Refs, want)
+	}
+	if _, err := e.IcebergSnapshotStatements(nil, queryengine.IcebergSnapshotPage{Limit: 1, MaxRefs: 1}); err == nil {
+		t.Error("an empty table name was accepted")
+	}
+	if _, err := e.IcebergSnapshotStatements([]string{"lake", "x\x00y", "t"}, queryengine.IcebergSnapshotPage{Limit: 1, MaxRefs: 1}); err == nil {
+		t.Error("an unquotable name was accepted")
+	}
+	if _, err := e.IcebergSnapshotStatements(table, queryengine.IcebergSnapshotPage{MaxRefs: 1}); err == nil {
+		t.Error("a page without a limit was accepted")
+	}
+	if _, err := e.IcebergSnapshotStatements(table, queryengine.IcebergSnapshotPage{Limit: 1}); err == nil {
+		t.Error("a page without a ref limit was accepted")
+	}
+}
+
+func TestTimeTravelSQL(t *testing.T) {
+	t.Parallel()
+	e := testEngine(t, &fakeCoordinator{})
+	got := e.TimeTravelSQL(`"lake"."sales"."orders"`, 9223372036854775807)
+	if want := "SELECT *\nFROM \"lake\".\"sales\".\"orders\" FOR VERSION AS OF 9223372036854775807"; got != want {
+		t.Errorf("time travel = %q, want %q", got, want)
 	}
 }
 

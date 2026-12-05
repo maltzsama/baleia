@@ -100,6 +100,32 @@ func (p *Publisher) now() time.Time {
 // concurrent publish never writes a snapshot older than what that publish
 // saw.
 func (p *Publisher) PublishCatalog(ctx context.Context, catalogID uuid.UUID, names []string, views ViewInspection, by uuid.UUID) (Revision, error) {
+	return p.PublishCatalogReviewed(ctx, catalogID, names, views, by, "")
+}
+
+// ErrReviewStale refuses a publish or rollback whose changes are not the ones
+// the caller reviewed: a draft or the published revision changed since.
+var ErrReviewStale = errors.New("datapolicy: the changes are not the ones that were reviewed")
+
+// CatalogAfter is what publishing a catalog's policies under names would make
+// of it: its enabled, valid policies, or no content when it has none.
+func CatalogAfter(names []string, policies []Policy) (CatalogContent, bool) {
+	catalog := CatalogContentOf(names, policies)
+	return catalog, len(catalog.Tables) > 0
+}
+
+// CatalogReview names the change of publishing a catalog from what the
+// published revision holds (from) to after.
+func CatalogReview(catalogID uuid.UUID, from CatalogContent, to CatalogContent) string {
+	key := catalogID.String()
+	return ReviewToken(map[string]CatalogContent{key: from}, map[string]CatalogContent{key: to})
+}
+
+// PublishCatalogReviewed is PublishCatalog for changes a person reviewed:
+// review is CatalogReview of the change they read, and the publish fails with
+// ErrReviewStale when the change it would make is another one. An empty review
+// publishes whatever is current.
+func (p *Publisher) PublishCatalogReviewed(ctx context.Context, catalogID uuid.UUID, names []string, views ViewInspection, by uuid.UUID, review string) (Revision, error) {
 	return p.publish(ctx, ReasonPublish, nil, &by, views, func(ctx context.Context, content *Content) error {
 		policies, err := p.Store.ListByCatalog(ctx, catalogID)
 		if err != nil {
@@ -108,8 +134,13 @@ func (p *Publisher) PublishCatalog(ctx context.Context, catalogID uuid.UUID, nam
 		if problems := PublishProblems(policies); len(problems) > 0 {
 			return &RefusedError{Problems: problems}
 		}
-		catalog := CatalogContentOf(names, policies)
-		if len(catalog.Tables) == 0 {
+		catalog, has := CatalogAfter(names, policies)
+		// The review is judged against the published content this attempt
+		// starts from, so a retry after a concurrent publish checks it again.
+		if review != "" && review != CatalogReview(catalogID, content.Catalogs[catalogID.String()], catalog) {
+			return ErrReviewStale
+		}
+		if !has {
 			delete(content.Catalogs, catalogID.String())
 			return nil
 		}
@@ -131,35 +162,75 @@ type CatalogNames func(ctx context.Context, catalogID uuid.UUID) ([]string, erro
 // today: a binding added since then may be on an engine that would not
 // enforce them.
 func (p *Publisher) Rollback(ctx context.Context, revisionID uuid.UUID, views ViewInspection, by uuid.UUID, names CatalogNames) (Revision, error) {
+	return p.RollbackReviewed(ctx, revisionID, views, by, names, "")
+}
+
+// restored is what a rollback to source makes of the catalogs: the revision's
+// policies, each catalog under the names it has today.
+func restored(ctx context.Context, source Revision, names CatalogNames) (map[string]CatalogContent, error) {
+	var earlier Content
+	if err := json.Unmarshal(source.Content, &earlier); err != nil {
+		return nil, fmt.Errorf("read revision %s: %w", source.ID, err)
+	}
+	out := make(map[string]CatalogContent, len(earlier.Catalogs))
+	for _, key := range slices.Sorted(maps.Keys(earlier.Catalogs)) {
+		catalogID, err := uuid.Parse(key)
+		if err != nil {
+			return nil, fmt.Errorf("read revision %s: catalog %q: %w", source.ID, key, err)
+		}
+		current, err := names(ctx, catalogID)
+		if err != nil {
+			return nil, err
+		}
+		if current == nil {
+			continue
+		}
+		catalog := earlier.Catalogs[key]
+		catalog.Names = normalNames(current)
+		out[key] = catalog
+	}
+	return out, nil
+}
+
+// RollbackPreview is what rolling back to a revision would change: the
+// catalogs as published now, as the rollback would leave them, and the review
+// that names the change.
+func (p *Publisher) RollbackPreview(ctx context.Context, revisionID uuid.UUID, names CatalogNames) (from, to map[string]CatalogContent, review string, err error) {
+	source, err := p.Store.GetRevision(ctx, revisionID)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	current, _, err := p.published(ctx)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	to, err = restored(ctx, source, names)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	return current.Catalogs, to, ReviewToken(current.Catalogs, to), nil
+}
+
+// RollbackReviewed is Rollback for changes a person reviewed: review is the
+// RollbackPreview review they read, and the rollback fails with ErrReviewStale
+// when the change it would make is another one. An empty review rolls back
+// whatever is current.
+func (p *Publisher) RollbackReviewed(ctx context.Context, revisionID uuid.UUID, views ViewInspection, by uuid.UUID, names CatalogNames, review string) (Revision, error) {
 	source, err := p.Store.GetRevision(ctx, revisionID)
 	if err != nil {
 		return Revision{}, err
 	}
-	var earlier Content
-	if err := json.Unmarshal(source.Content, &earlier); err != nil {
-		return Revision{}, fmt.Errorf("read revision %s: %w", source.ID, err)
-	}
 	// The names are resolved on every attempt: a retry after a concurrent
 	// publish also sees a binding renamed in between.
 	return p.publish(ctx, ReasonRollback, &source.ID, &by, views, func(ctx context.Context, content *Content) error {
-		restored := make(map[string]CatalogContent, len(earlier.Catalogs))
-		for _, key := range slices.Sorted(maps.Keys(earlier.Catalogs)) {
-			catalogID, err := uuid.Parse(key)
-			if err != nil {
-				return fmt.Errorf("read revision %s: catalog %q: %w", source.ID, key, err)
-			}
-			current, err := names(ctx, catalogID)
-			if err != nil {
-				return err
-			}
-			if current == nil {
-				continue
-			}
-			catalog := earlier.Catalogs[key]
-			catalog.Names = normalNames(current)
-			restored[key] = catalog
+		to, err := restored(ctx, source, names)
+		if err != nil {
+			return err
 		}
-		content.Catalogs = restored
+		if review != "" && review != ReviewToken(content.Catalogs, to) {
+			return ErrReviewStale
+		}
+		content.Catalogs = to
 		return nil
 	})
 }

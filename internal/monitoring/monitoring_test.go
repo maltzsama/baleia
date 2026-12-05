@@ -104,6 +104,9 @@ func TestQueries(t *testing.T) {
 	if _, err := s.Queries(ctx, newID(), QueryFilter{}); err != nil || st.queries.Lim != DefaultQueries || st.queries.UserName != nil {
 		t.Errorf("defaults = %+v, %v", st.queries, err)
 	}
+	if _, err := s.Queries(ctx, newID(), QueryFilter{Sort: "cpu_ms"}); err != nil || st.queries.Sort != "cpu_ms" {
+		t.Errorf("sort = %q, %v; want it passed to the store", st.queries.Sort, err)
+	}
 	huge := math.MaxInt32 + 10
 	_, _ = s.Queries(ctx, newID(), QueryFilter{Offset: &huge})
 	if st.queries.Off != math.MaxInt32 {

@@ -157,7 +157,7 @@ function withoutCatalog(scope: CompletionScope, path: string[]): string[] | null
 }
 
 /** The metadata of a table named in the statement, or null if unknown. */
-async function resolveTable(scope: CompletionScope, table: StatementTable) {
+export async function resolveTable(scope: CompletionScope, table: StatementTable) {
 	if (table.path.length === 0) return null;
 	const name = table.path[table.path.length - 1];
 	const qualifier = withoutCatalog(scope, table.path.slice(0, -1));

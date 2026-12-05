@@ -47,11 +47,27 @@ func (s *APIKeys) GetAPIKeyByID(ctx context.Context, arg db.GetAPIKeyByIDParams)
 	return toDBApiKey(row), nil
 }
 
+// APIKeyTouchInterval is how stale a key's last use may be before a request
+// writes it again. A busy key would otherwise write its row on every request;
+// the stored time is therefore approximate, to this interval (#1275).
+const APIKeyTouchInterval = 5 * time.Minute
+
 // TouchAPIKey records that the key was used.
 func (s *APIKeys) TouchAPIKey(ctx context.Context, id db.UUID) error {
-	return s.db.WithContext(ctx).Model(&model.APIKey{}).
-		Where("id = ?", UUIDString(id)).
-		Update("last_used_at", time.Now().UTC()).Error
+	_, err := s.TouchAPIKeyAt(ctx, id, time.Now())
+	return err
+}
+
+// TouchAPIKeyAt records a use at the given time and reports whether it wrote.
+// The condition is in the statement, so replicas racing each other write at
+// most once per interval and the stored time only ever moves forward: a use
+// not newer than the stored time by a whole interval changes nothing.
+func (s *APIKeys) TouchAPIKeyAt(ctx context.Context, id db.UUID, now time.Time) (bool, error) {
+	now = now.UTC()
+	res := s.db.WithContext(ctx).Model(&model.APIKey{}).
+		Where("id = ? AND (last_used_at IS NULL OR last_used_at < ?)", UUIDString(id), now.Add(-APIKeyTouchInterval)).
+		Update("last_used_at", now)
+	return res.RowsAffected > 0, res.Error
 }
 
 // ── sessions ─────────────────────────────────────────────────────────────────

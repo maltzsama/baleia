@@ -16,6 +16,8 @@ var optionalBodyRoutes = []*regexp.Regexp{
 	regexp.MustCompile(`^/api/v1/ws-tickets$`),
 	regexp.MustCompile(`^/api/v1/workspaces/[^/]+/retrievers/[^/]+/refresh$`),
 	regexp.MustCompile(`^/api/v1/users/[^/]+/suspend$`),
+	regexp.MustCompile(`^/api/v1/catalogs/[^/]+/data-policies/publish$`),
+	regexp.MustCompile(`^/api/v1/data-policies/revisions/[^/]+/rollback$`),
 }
 
 // OptionalJSONBody gives a POST to those operations an empty JSON object

@@ -3,8 +3,12 @@
 import type { components } from '#lib/api/schema.js';
 
 type Workspace = components['schemas']['Workspace'];
+type ApiKey = components['schemas']['ApiKey'];
+type Execution = components['schemas']['Execution'];
+type TableSnapshot = components['schemas']['TableSnapshot'];
 type SavedQuery = components['schemas']['SavedQuery'];
 type SemanticModel = components['schemas']['SemanticModel'];
+type SemanticMetric = components['schemas']['SemanticMetric'];
 type Space = components['schemas']['Space'];
 type SpaceMember = components['schemas']['SpaceMember'];
 type QueryFolder = components['schemas']['QueryFolder'];
@@ -35,7 +39,41 @@ type MaintenancePlan = components['schemas']['MaintenancePlan'];
 type TableMaintenance = components['schemas']['TableMaintenance'];
 type DataPolicy = components['schemas']['DataPolicy'];
 type DataPolicyRevision = components['schemas']['DataPolicyRevision'];
+type DataPolicyPreview = components['schemas']['DataPolicyPreview'];
+type DataPolicyPublished = components['schemas']['DataPolicyPublished'];
+type DataPolicyChanges = components['schemas']['DataPolicyChanges'];
+type DataPolicyChange = components['schemas']['DataPolicyChange'];
+type DataPolicyRevisionDetail = components['schemas']['DataPolicyRevisionDetail'];
 type DataPolicyStatus = components['schemas']['DataPolicyStatus'];
+
+/** An API key or service account token that has never been used. */
+export function makeApiKey(overrides: Partial<ApiKey> = {}): ApiKey {
+	return {
+		id: '00000000-0000-0000-0000-0000000000e1',
+		name: 'ci-pipeline',
+		key_prefix: 'bal_abc',
+		expires_at: null,
+		last_used_at: null,
+		usage_tracked: true,
+		created_at: '2026-01-01T00:00:00Z',
+		...overrides
+	};
+}
+
+/** A finished run in the workspace history. */
+export function makeExecution(overrides: Partial<Execution> = {}): Execution {
+	return {
+		id: '00000000-0000-0000-0000-0000000000f1',
+		workspace_id: '00000000-0000-0000-0000-000000000001',
+		status: 'finished',
+		sql: 'SELECT * FROM sales.orders',
+		started_at: '2026-01-01T00:00:00Z',
+		user_name: 'Ada',
+		duration_ms: 1200,
+		rows_returned: 3,
+		...overrides
+	} as Execution;
+}
 
 export function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
 	return {
@@ -51,7 +89,15 @@ export function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
 		created_at: '2026-01-01T00:00:00Z',
 		updated_at: '2026-01-01T00:00:00Z',
 		bi_enabled: true,
-		allowed_actions: ['view', 'update', 'delete', 'manage_grants', 'set_defaults'],
+		allowed_actions: [
+			'view',
+			'update',
+			'delete',
+			'manage_grants',
+			'set_defaults',
+			'create_space',
+			'edit_content'
+		],
 		...overrides
 	};
 }
@@ -84,6 +130,7 @@ export function makeSpace(overrides: Partial<Space> = {}): Space {
 		default_role: 'editor',
 		is_default: true,
 		my_role: 'manager',
+		allowed_actions: ['view', 'edit_content'],
 		created_by: null,
 		created_at: '2026-01-01T00:00:00Z',
 		updated_at: '2026-01-01T00:00:00Z',
@@ -126,7 +173,7 @@ export function makeEngine(overrides: Partial<Engine> = {}): Engine {
 		enabled: true,
 		data_policies: false,
 		created_at: '2026-01-01T00:00:00Z',
-		allowed_actions: ['view', 'update', 'delete'],
+		allowed_actions: ['view', 'update', 'delete', 'test', 'reconcile', 'bind_into'],
 		...overrides
 	} as Engine;
 }
@@ -300,6 +347,7 @@ export function makeGlossaryEntry(
 		term: 'receita',
 		synonyms: ['faturamento', 'revenue'],
 		created_at: '2026-01-01T00:00:00Z',
+		updated_at: '2026-01-01T00:00:00Z',
 		...overrides
 	};
 }
@@ -355,7 +403,7 @@ export function makeConnection(overrides: Partial<CatalogConnection> = {}): Cata
 		credentials_read_only: false,
 		created_at: '2026-01-01T00:00:00Z',
 		updated_at: '2026-01-01T00:00:00Z',
-		allowed_actions: ['view', 'update', 'delete'],
+		allowed_actions: ['view', 'update', 'delete', 'test', 'create_catalog'],
 		...overrides
 	};
 }
@@ -379,7 +427,15 @@ export function makeCatalog(overrides: Partial<Catalog> = {}): Catalog {
 		discoverable: false,
 		metadata_sync_status: 'finished',
 		metadata_synced_at: '2026-01-01T00:00:00Z',
-		allowed_actions: ['view', 'update', 'delete'],
+		allowed_actions: [
+			'view',
+			'browse',
+			'update',
+			'delete',
+			'sync_metadata',
+			'grant',
+			'create_binding'
+		],
 		...overrides
 	};
 }
@@ -395,7 +451,7 @@ export function makeCatalogBinding(overrides: Partial<CatalogBinding> = {}): Cat
 		enabled: true,
 		lifecycle_state: 'active',
 		sync_status: 'synced',
-		allowed_actions: ['view', 'update', 'delete'],
+		allowed_actions: ['view', 'update', 'delete', 'sync'],
 		...overrides
 	};
 }
@@ -448,6 +504,40 @@ export function makeSemanticModel(overrides: Partial<SemanticModel> = {}): Seman
 		updated_at: '2026-01-01T00:00:00Z',
 		version: 1,
 		allowed_actions: ['view', 'update', 'delete'],
+		...overrides
+	};
+}
+
+export function makeSemanticMetric(overrides: Partial<SemanticMetric> = {}): SemanticMetric {
+	return {
+		id: '00000000-0000-0000-0000-0000000000a9',
+		workspace_id: '00000000-0000-0000-0000-000000000001',
+		space_id: '00000000-0000-0000-0000-000000000011',
+		slug: 'revenue',
+		label: 'Revenue',
+		description: '',
+		certified: false,
+		catalog_id: '00000000-0000-0000-0000-0000000000e2',
+		namespace: ['public'],
+		table: 'orders',
+		binding_id: '00000000-0000-0000-0000-0000000000e3',
+		definition: { type: 'simple', aggregation: 'sum', column: 'amount' },
+		format_version: 1,
+		updated_at: '2026-01-01T00:00:00Z',
+		version: 1,
+		allowed_actions: ['view', 'update', 'delete'],
+		...overrides
+	};
+}
+
+export function makeTableSnapshot(overrides: Partial<TableSnapshot> = {}): TableSnapshot {
+	return {
+		snapshot_id: '8124759283746501923',
+		committed_at: '2026-01-01T00:00:00Z',
+		operation: 'append',
+		current: false,
+		refs: [],
+		summary: {},
 		...overrides
 	};
 }
@@ -724,6 +814,19 @@ export function makeDataPolicy(overrides: Partial<DataPolicy> = {}): DataPolicy 
 	};
 }
 
+export function makeDataPolicyPreview(
+	overrides: Partial<DataPolicyPreview> = {}
+): DataPolicyPreview {
+	return {
+		identity: { teams: [], assumed_groups: [], missing: ['groups'] },
+		referenced_groups: [],
+		draft: { tables: [], excluded: [] },
+		published: null,
+		published_revision_id: null,
+		...overrides
+	};
+}
+
 export function makeDataPolicyRevision(
 	overrides: Partial<DataPolicyRevision> = {}
 ): DataPolicyRevision {
@@ -737,6 +840,67 @@ export function makeDataPolicyRevision(
 		created_by: null,
 		created_at: '2026-01-01T00:00:00Z',
 		published: true,
+		...overrides
+	};
+}
+
+/** A policy as a revision holds it: a row filter unless `kind` says otherwise. */
+export function makeDataPolicyPublished(
+	overrides: Partial<DataPolicyPublished> = {}
+): DataPolicyPublished {
+	return {
+		kind: 'row_filter',
+		schema: 'sales',
+		table: 'customers',
+		column: null,
+		name: 'eu-only',
+		mode: 'permissive',
+		priority: null,
+		subjects: [{ everyone: true }],
+		expression: "region = 'EU'",
+		...overrides
+	};
+}
+
+export const catalogOfChanges = '00000000-0000-0000-0000-0000000000e2';
+
+/** The changes of one catalog: `policies` are what the review lists. */
+export function makeDataPolicyChanges(
+	policies: DataPolicyChange[] = [
+		{ change: 'added', after: makeDataPolicyPublished(), fields: [] }
+	],
+	overrides: Partial<DataPolicyChanges> = {}
+): DataPolicyChanges {
+	return {
+		review: 'review-1',
+		catalogs: policies.length
+			? [
+					{
+						catalog_id: catalogOfChanges,
+						catalog_name: 'governed',
+						names_from: [],
+						names_to: [],
+						policies
+					}
+				]
+			: [],
+		...overrides
+	};
+}
+
+export function makeDataPolicyRevisionDetail(
+	overrides: Partial<DataPolicyRevisionDetail> = {}
+): DataPolicyRevisionDetail {
+	return {
+		revision: makeDataPolicyRevision(),
+		catalogs: [
+			{
+				catalog_id: catalogOfChanges,
+				catalog_name: 'governed',
+				names: ['lake'],
+				policies: [makeDataPolicyPublished()]
+			}
+		],
 		...overrides
 	};
 }

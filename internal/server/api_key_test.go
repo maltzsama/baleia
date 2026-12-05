@@ -106,6 +106,43 @@ func TestAPIKey_Authenticates(t *testing.T) {
 	}
 }
 
+// keyLastUsed reads the key's recorded last use back.
+func keyLastUsed(t *testing.T, q db.Querier, user db.User, key db.ApiKey) db.Timestamptz {
+	t.Helper()
+	got, err := q.GetAPIKeyByID(context.Background(), db.GetAPIKeyByIDParams{ID: key.ID, UserID: user.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got.LastUsedAt
+}
+
+// TestAPIKey_LastUseIsApproximate: a request inside the write interval does
+// not write again, so a busy key does not write its row on every request, and
+// the recorded time stays where the first use put it (#1275).
+func TestAPIKey_LastUseIsApproximate(t *testing.T) {
+	t.Parallel()
+	q, secret, user, key := apiKeyFixture(t, nil)
+	if keyLastUsed(t, q, user, key).Valid {
+		t.Fatal("a new key has a last use")
+	}
+
+	if rec, _, called := runAuth(t, q, http.MethodGet, "/api/v1/workspaces", "ListWorkspaces", secret); rec.Code != http.StatusOK || !called {
+		t.Fatalf("first request: status=%d called=%v", rec.Code, called)
+	}
+	first := keyLastUsed(t, q, user, key)
+	if !first.Valid {
+		t.Fatal("the first use was not recorded")
+	}
+	for range 3 {
+		if rec, _, called := runAuth(t, q, http.MethodGet, "/api/v1/workspaces", "ListWorkspaces", secret); rec.Code != http.StatusOK || !called {
+			t.Fatalf("later request: status=%d called=%v", rec.Code, called)
+		}
+	}
+	if again := keyLastUsed(t, q, user, key); !again.Time.Equal(first.Time) {
+		t.Errorf("last use moved from %s to %s inside the interval", first.Time, again.Time)
+	}
+}
+
 func TestAPIKey_CannotMintKeys(t *testing.T) {
 	t.Parallel()
 	q, secret, _, _ := apiKeyFixture(t, nil)
@@ -126,21 +163,28 @@ func TestAPIKey_CannotMintKeys(t *testing.T) {
 func TestAPIKey_Expired(t *testing.T) {
 	t.Parallel()
 	past := time.Now().Add(-time.Minute)
-	q, secret, _, _ := apiKeyFixture(t, &past)
+	q, secret, user, key := apiKeyFixture(t, &past)
 
 	rec, _, called := runAuth(t, q, http.MethodGet, "/api/v1/workspaces", "ListWorkspaces", secret)
 	if rec.Code != http.StatusUnauthorized || called {
 		t.Fatalf("status=%d called=%v, want 401", rec.Code, called)
 	}
+	// A failed attempt is not a use.
+	if keyLastUsed(t, q, user, key).Valid {
+		t.Error("an expired key recorded a use")
+	}
 }
 
 func TestAPIKey_Invalid(t *testing.T) {
 	t.Parallel()
-	q, _, _, _ := apiKeyFixture(t, nil)
+	q, _, user, key := apiKeyFixture(t, nil)
 
 	rec, _, called := runAuth(t, q, http.MethodGet, "/api/v1/workspaces", "ListWorkspaces", "bal_wrong")
 	if rec.Code != http.StatusUnauthorized || called {
 		t.Fatalf("status=%d called=%v, want 401", rec.Code, called)
+	}
+	if keyLastUsed(t, q, user, key).Valid {
+		t.Error("a wrong secret recorded a use of another key")
 	}
 }
 
@@ -148,7 +192,7 @@ func TestAPIKey_Invalid(t *testing.T) {
 // suspended account cannot authenticate with a surviving key (#283).
 func TestSuspendedCannotUseAPIKey(t *testing.T) {
 	t.Parallel()
-	q, secret, user, _ := apiKeyFixture(t, nil)
+	q, secret, user, key := apiKeyFixture(t, nil)
 	reason := "admin"
 	if _, err := q.SuspendUser(context.Background(), db.SuspendUserParams{ID: user.ID, SuspendedReason: &reason}); err != nil {
 		t.Fatal(err)
@@ -157,6 +201,9 @@ func TestSuspendedCannotUseAPIKey(t *testing.T) {
 	rec, _, called := runAuth(t, q, http.MethodGet, "/api/v1/workspaces", "ListWorkspaces", secret)
 	if rec.Code != http.StatusUnauthorized || called {
 		t.Fatalf("status=%d called=%v, want 401", rec.Code, called)
+	}
+	if keyLastUsed(t, q, user, key).Valid {
+		t.Error("a suspended owner's key recorded a use")
 	}
 }
 

@@ -303,6 +303,15 @@ func (r *Repo) ListExecutionHistory(ctx context.Context, arg db.ListExecutionHis
 	if arg.EngineID.Valid {
 		q = q.Where("engine_id = ?", UUIDString(arg.EngineID))
 	}
+	if t := arg.Table; t != nil {
+		// The parsed references of each statement, not a text match (#1210).
+		refs := r.Users.db.Model(&model.StatementReference{}).Select("statement_id").
+			Where("workspace_id = ? AND catalog_id = ? AND namespace = ? AND table_name = ?",
+				UUIDString(arg.WorkspaceID), UUIDString(t.CatalogID), t.Namespace, t.Name)
+		statements := r.Users.db.Model(&model.QueryStatement{}).Select("execution_id").
+			Where("id IN (?)", refs)
+		q = q.Where("id IN (?)", statements)
+	}
 	if arg.CursorAt.Valid && arg.CursorID.Valid {
 		at := arg.CursorAt.Time
 		q = q.Where("started_at < ? OR (started_at = ? AND id < ?)", at, at, UUIDString(arg.CursorID))
@@ -461,6 +470,9 @@ func (r *Repo) UpdateQueryStatement(ctx context.Context, arg db.UpdateQueryState
 				"truncated":       arg.Truncated,
 				"result_sets":     model.JSON(resultSets),
 				"error_code":      arg.ErrorCode,
+				"update_count":    arg.UpdateCount,
+				"error_line":      arg.ErrorLine,
+				"error_column":    arg.ErrorColumn,
 			})
 		if res.Error != nil {
 			return res.Error
@@ -691,6 +703,9 @@ func toDBQueryStatement(s model.QueryStatement) db.QueryStatement {
 		QueryHandle:   []byte(modelJSONValue(s.QueryHandle)),
 		ResultSets:    []byte(s.ResultSets),
 		ErrorCode:     s.ErrorCode,
+		UpdateCount:   s.UpdateCount,
+		ErrorLine:     s.ErrorLine,
+		ErrorColumn:   s.ErrorColumn,
 	}
 }
 

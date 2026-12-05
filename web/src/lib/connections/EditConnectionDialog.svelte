@@ -6,7 +6,15 @@
 	import Input from '#lib/ui/Input.svelte';
 	import Modal from '#lib/ui/Modal.svelte';
 	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
-	import { testStored, updateConnection, type CatalogConnection, type TestResult } from './api';
+	import { untrack } from 'svelte';
+	import {
+		ConnectionRequestError,
+		testChanges,
+		updateConnection,
+		type CatalogConnection,
+		type TestResult
+	} from './api';
+	import ConnectionTestResult from './ConnectionTestResult.svelte';
 	import ProviderForm from './ProviderForm.svelte';
 	import { missingFields, type ConnectionProvider } from './providers';
 
@@ -38,7 +46,11 @@
 	let saving = $state(false);
 	let testing = $state(false);
 	let error = $state('');
+	/** A refusal of the test: it describes the draft that was tested, not a save. */
+	let testError = $state('');
 	let testResult = $state<TestResult | null>(null);
+	let testFieldErrors = $state<Record<string, string>>({});
+	let askAgain = $state(false);
 	let testRun = 0;
 
 	$effect(() => {
@@ -60,6 +72,19 @@
 		credentialsReadOnly = connection.credentials_read_only;
 		error = '';
 		testResult = null;
+	});
+
+	// Editing anything the test used makes its result stale (#1259).
+	$effect(() => {
+		void [name, credentialsReadOnly, $state.snapshot(values), $state.snapshot(secrets)];
+		untrack(() => {
+			testRun++;
+			testing = false;
+			testResult = null;
+			testFieldErrors = {};
+			testError = '';
+			askAgain = false;
+		});
 	});
 
 	const missing = $derived(
@@ -87,16 +112,32 @@
 	}
 
 	async function test() {
-		const run = testRun;
+		const run = ++testRun;
 		testing = true;
 		testResult = null;
+		testFieldErrors = {};
+		askAgain = false;
+		testError = '';
 		try {
-			const result = await testStored(connection.id);
+			const result = await testChanges(connection.id, {
+				name,
+				config: values,
+				credentials: secrets,
+				credentials_read_only: credentialsReadOnly
+			});
 			if (run !== testRun || !open) return;
 			testResult = result;
 		} catch (e) {
 			if (run !== testRun || !open) return;
-			error = apiErrorMessage(e);
+			if (e instanceof ConnectionRequestError && e.status === 422 && e.fields) {
+				testFieldErrors = e.fields;
+				// A new destination asks for the credentials again; any other
+				// field error is the ordinary validation of the form.
+				askAgain = Object.values(e.fieldCodes ?? {}).includes('required');
+				if (!askAgain) testError = e.message;
+			} else {
+				testError = apiErrorMessage(e);
+			}
 		} finally {
 			if (run === testRun) testing = false;
 		}
@@ -114,6 +155,7 @@
 				editing
 				hasStoredSecrets={connection.has_credentials}
 				allowReferences={canBind}
+				errors={testFieldErrors}
 			/>
 		{:else}
 			<p class="text-[12px] text-danger">
@@ -134,22 +176,24 @@
 		{#if error}
 			<ErrorPanel error={{ code: 'validation_error', message: error }} />
 		{/if}
+		{#if testError}
+			<ErrorPanel error={{ code: 'validation_error', message: testError }} />
+		{/if}
+		{#if askAgain}
+			<p class="text-[12px] text-warning" role="alert">{m.conntest_enter_again()}</p>
+		{/if}
 		{#if testResult}
-			<p class="text-[11px] {testResult.success ? 'text-success' : 'text-danger'}">
-				{testResult.success
-					? m.connections_editconnectiondialog_stored_settings_are_reachable_ms({
-							latency_ms: testResult.latency_ms
-						})
-					: (testResult.error_message ??
-						m.connections_editconnectiondialog_the_stored_settings_failed_the_test())}
-			</p>
+			<ConnectionTestResult result={testResult} />
 		{/if}
 	</div>
 	{#snippet footer()}
 		<div class="flex items-center justify-between gap-2">
-			<Button size="sm" loading={testing} disabled={testing} onclick={test}>
-				{m.connections_editconnectiondialog_test_saved_settings()}
-			</Button>
+			<div class="flex items-center gap-2">
+				<Button size="sm" loading={testing} disabled={testing || !provider} onclick={test}>
+					{m.conntest_test_changes()}
+				</Button>
+				<span class="text-[11px] text-text-muted">{m.conntest_changes_hint()}</span>
+			</div>
 			<div class="flex gap-2">
 				<Button onclick={() => (open = false)} disabled={saving}>{m.common_cancel()}</Button>
 				<Button

@@ -3,17 +3,18 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
-	import { client } from '#lib/api/client.js';
 	import { apiErrorMessage } from '#lib/api/errors.js';
 	import AttributeFreshness from '#lib/governance/AttributeFreshness.svelte';
 	import GuaranteeNotice from '#lib/governance/GuaranteeNotice.svelte';
+	import PreviewEffect from '#lib/governance/PreviewEffect.svelte';
 	import SubjectPicker from '#lib/governance/SubjectPicker.svelte';
 	import {
 		DataPolicyError,
 		listCatalogPolicies,
 		listManageableCatalogs,
 		policyDialect,
-		type DataPolicy,
+		previewPolicies,
+		type DataPolicyPreview,
 		type DataPolicySubject
 	} from '#lib/governance/api.js';
 	import {
@@ -22,54 +23,51 @@
 		subjectLabel,
 		type Directory
 	} from '#lib/governance/directory.js';
-	import {
-		combinedFilter,
-		effectsFor,
-		subjectFromKey,
-		subjectKey
-	} from '#lib/governance/policies.js';
+	import { subjectFromKey, subjectKey } from '#lib/governance/policies.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import Badge from '#lib/ui/Badge.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import ErrorState from '#lib/ui/ErrorState.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
-	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
 
-	type CatalogPolicies = {
+	type ManagedCatalog = {
 		id: string;
 		name: string;
-		policies: DataPolicy[];
 		/** The enforcing engine's CodeMirror base, for the policy SQL. */
 		dialect: string | null;
 	};
+	type CatalogPreview = { catalog: ManagedCatalog; preview: DataPolicyPreview };
 
 	let directory = $state.raw<Directory>(emptyDirectory);
-	let catalogs = $state.raw<CatalogPolicies[]>([]);
+	let catalogs = $state.raw<ManagedCatalog[]>([]);
 	let enabled = $state(true);
 	let subject = $state.raw<DataPolicySubject | null>(
 		subjectFromKey(page.url.searchParams.get('subject') ?? '')
 	);
-	let teamKeys = $state.raw<string[]>([]);
-	let teamsLoading = $state(false);
-	let teamsError = $state('');
+	// Identity-provider groups are not read for a person: the manager chooses which
+	// of the groups the policies name to treat the subject as a member of (ADR 0031).
+	let assumed = $state.raw<string[]>([]);
+	let previews = $state.raw<CatalogPreview[]>([]);
+	let previewing = $state(false);
+	let previewError = $state('');
 	let loading = $state(true);
 	let error = $state('');
-	// Each team lookup takes a number: one for an earlier subject, finishing
-	// late, does not replace the current subject's teams.
-	let teamsRequest = 0;
+	// Each preview takes a number: one for an earlier subject, finishing late,
+	// does not replace the current one.
+	let previewRequest = 0;
 
-	// Who the subject is known as: itself, and for a user its teams. Identity-
-	// provider groups come from the user's sign-ins, which this screen cannot
-	// read, so they are chosen as subjects of their own.
-	const refs = $derived(
-		new Set(subject && !subject.everyone ? [subjectKey(subject), ...teamKeys] : teamKeys)
-	);
-	const effects = $derived(
-		subject
-			? catalogs
-					.map((c) => ({ catalog: c, tables: effectsFor(c.policies, refs) }))
-					.filter((c) => c.tables.length > 0)
-			: []
+	// The groups to offer, kept from the last preview of this subject so the
+	// controls stay (with their focus) while it refreshes or after it fails.
+	let groupChoices = $state.raw<string[]>([]);
+	const teamsHidden = $derived(previews.some((p) => p.preview.identity.missing.includes('teams')));
+	const nothingApplies = $derived(
+		previews.every(
+			(p) =>
+				p.preview.draft.tables.length === 0 &&
+				p.preview.draft.excluded.length === 0 &&
+				(p.preview.published?.tables.length ?? 0) === 0
+		)
 	);
 
 	async function load() {
@@ -85,7 +83,6 @@
 			catalogs = managed.map((c, i) => ({
 				id: c.id ?? '',
 				name: c.name ?? c.id ?? '',
-				policies: lists[i][0].policies,
 				dialect: lists[i][1]
 			}));
 		} catch (e) {
@@ -93,46 +90,44 @@
 		} finally {
 			loading = false;
 		}
-		if (!error) await loadTeams();
+		if (!error) await preview();
 	}
 
-	// A user's teams, from the teams the caller can read. A failed lookup is an
-	// error, not "member of none": the effects would leave out what the teams
-	// grant.
-	async function loadTeams() {
-		const request = ++teamsRequest;
-		teamKeys = [];
-		teamsError = '';
-		teamsLoading = false;
-		const user = subject?.user;
-		if (!user) return;
-		if (directory.teamsFailed) {
-			teamsError = m.governance_teams_unavailable();
-			return;
-		}
-		teamsLoading = true;
+	// What each managed catalog's policies do for the subject, draft and published,
+	// computed on the server from the policies alone: no data is read.
+	async function preview() {
+		const request = ++previewRequest;
+		previews = [];
+		previewError = '';
+		previewing = false;
+		const chosen = subject;
+		if (!chosen || !enabled) return;
+		previewing = true;
 		try {
 			const found = await Promise.all(
-				directory.teams.map(async (team) => {
-					const { data, error: failed } = await client.GET('/teams/{id}/members', {
-						params: { path: { id: team.id } }
-					});
-					if (failed || !data) throw failed ?? new Error(team.id);
-					return data.some((member) => member.user.id === user) ? `team:${team.id}` : null;
-				})
+				catalogs.map(async (catalog) => ({
+					catalog,
+					preview: await previewPolicies(catalog.id, chosen, assumed)
+				}))
 			);
-			if (request !== teamsRequest) return;
-			teamKeys = found.filter((key): key is string => key !== null);
+			if (request !== previewRequest) return;
+			previews = found;
+			groupChoices =
+				chosen.group === undefined
+					? [...new Set(found.flatMap((p) => p.preview.referenced_groups))].sort()
+					: [];
 		} catch (e) {
-			if (request !== teamsRequest) return;
-			teamsError = apiErrorMessage(e);
+			if (request !== previewRequest) return;
+			previewError = apiErrorMessage(e instanceof DataPolicyError ? e.body : e);
 		} finally {
-			if (request === teamsRequest) teamsLoading = false;
+			if (request === previewRequest) previewing = false;
 		}
 	}
 
 	function choose(next: DataPolicySubject) {
 		subject = next;
+		assumed = [];
+		groupChoices = [];
 		const params = new SvelteURLSearchParams(page.url.search);
 		params.set('subject', subjectKey(next));
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
@@ -140,7 +135,16 @@
 			replace: true,
 			reset: false
 		});
-		void loadTeams();
+		void preview();
+	}
+
+	function toggleGroup(group: string, on: boolean) {
+		assumed = on ? [...assumed, group].sort() : assumed.filter((g) => g !== group);
+		void preview();
+	}
+
+	function sameEffect(entry: DataPolicyPreview): boolean {
+		return JSON.stringify(entry.draft.tables) === JSON.stringify(entry.published?.tables ?? []);
 	}
 
 	onMount(load);
@@ -187,6 +191,22 @@
 			{:else if subject?.user}
 				<p class="mt-2 text-[12px] text-text-muted">{m.governance_user_note()}</p>
 			{/if}
+			{#if groupChoices.length > 0}
+				<fieldset class="mt-3">
+					<legend class="text-[12px] font-medium">{m.governance_preview_groups_legend()}</legend>
+					<p class="mb-1 text-[12px] text-text-muted">{m.governance_preview_groups_note()}</p>
+					<div class="flex flex-wrap gap-x-4 gap-y-1">
+						{#each groupChoices as group (group)}
+							<Checkbox
+								label={group}
+								checked={assumed.includes(group)}
+								onchange={(event) =>
+									toggleGroup(group, (event.currentTarget as HTMLInputElement).checked)}
+							/>
+						{/each}
+					</div>
+				</fieldset>
+			{/if}
 		</div>
 
 		{#if !subject}
@@ -199,103 +219,83 @@
 				{m.governance_effects_for({ name: subjectLabel(subject, directory) })}
 			</h2>
 			<p class="mb-3 text-[12px] text-text-muted">{m.governance_effects_draft_note()}</p>
-			{#if teamsLoading}
+			{#if teamsHidden}
+				<p class="mb-3 text-[12px] text-text-muted" role="status">
+					{m.governance_preview_teams_hidden()}
+				</p>
+			{/if}
+			{#if previewing}
 				<div class="flex flex-col gap-2" role="status" aria-label={m.governance_loading()}>
 					{#each [0, 1] as item (item)}
 						<Skeleton class="h-12 w-full" />
 					{/each}
 				</div>
-			{:else if teamsError}
+			{:else if previewError}
 				<ErrorState
-					title={m.governance_could_not_load_teams()}
-					message={teamsError}
-					onretry={loadTeams}
+					title={m.governance_preview_failed()}
+					message={previewError}
+					onretry={preview}
 				/>
-			{:else if effects.length === 0}
+			{:else if nothingApplies}
 				<EmptyState
 					title={m.governance_nothing_applies_title()}
 					description={m.governance_nothing_applies_description()}
 				/>
 			{:else}
 				<div class="flex flex-col gap-4">
-					{#each effects as entry (entry.catalog.id)}
-						<section
-							aria-label={entry.catalog.name}
-							class="rounded-lg border border-border bg-bg-panel"
-						>
-							<h3 class="border-b border-border px-3 py-2 text-[13px] font-semibold">
-								{entry.catalog.name}
-							</h3>
-							<table class="w-full text-left text-[12px]">
-								<thead class="text-[10px] uppercase tracking-wide text-text-muted">
-									<tr>
-										<th class="px-3 py-2">{m.governance_table()}</th>
-										<th class="px-3 py-2">{m.governance_filtered()}</th>
-										<th class="px-3 py-2">{m.governance_masked()}</th>
-									</tr>
-								</thead>
-								<tbody>
-									{#each entry.tables as effect (effect.key)}
-										<tr class="border-t border-border/60 align-top">
-											<td class="px-3 py-2 font-mono">{effect.table}</td>
-											<td class="px-3 py-2">
-												{#if !effect.filtered}
-													<span class="text-text-muted">{m.governance_all_rows()}</span>
-												{:else if effect.noRows}
-													<Badge tone="danger">{m.governance_no_rows()}</Badge>
-													<div class="mt-1 text-text-muted">{m.governance_default_deny()}</div>
-												{:else}
-													<CodeBlock
-														code={combinedFilter(effect)}
-														language="sql"
-														dialect={entry.catalog.dialect}
-														label={m.governance_filter_of({ table: effect.table })}
-														maxHeight="120px"
-													/>
-													<div class="mt-1 text-text-muted">
-														{[...effect.permissive, ...effect.restrictive]
-															.map((p) => p.name)
-															.join(', ')}
-													</div>
-												{/if}
-											</td>
-											<td class="px-3 py-2">
-												{#if effect.masks.length === 0}
-													<span class="text-text-muted">{m.governance_no_masks()}</span>
-												{:else}
-													<ul class="flex flex-col gap-1">
-														{#each effect.masks as mask (mask.column)}
-															<li>
-																<span class="font-mono">{mask.column}</span>
-																→
-																<CodeBlock
-																	code={mask.applied.expression}
-																	language="sql"
-																	dialect={entry.catalog.dialect}
-																	label={m.governance_mask_of({
-																		column: mask.column,
-																		table: effect.table
-																	})}
-																	maxHeight="80px"
-																/>
-																<span class="text-text-muted">({mask.applied.name})</span>
-																{#if mask.shadowed.length > 0}
-																	<div class="text-text-muted">
-																		{m.governance_shadowed({
-																			names: mask.shadowed.map((p) => p.name).join(', ')
-																		})}
-																	</div>
-																{/if}
-															</li>
-														{/each}
-													</ul>
-												{/if}
-											</td>
-										</tr>
-									{/each}
-								</tbody>
-							</table>
-						</section>
+					{#each previews as entry (entry.catalog.id)}
+						{#if entry.preview.draft.tables.length > 0 || (entry.preview.published?.tables.length ?? 0) > 0 || entry.preview.draft.excluded.length > 0}
+							<section
+								aria-label={entry.catalog.name}
+								class="rounded-lg border border-border bg-bg-panel"
+							>
+								<h3
+									class="flex items-center gap-2 border-b border-border px-3 py-2 text-[13px] font-semibold"
+								>
+									{entry.catalog.name}
+									{#if entry.preview.published}
+										<Badge tone={sameEffect(entry.preview) ? 'neutral' : 'warning'}>
+											{sameEffect(entry.preview)
+												? m.governance_preview_matches()
+												: m.governance_preview_differs()}
+										</Badge>
+									{/if}
+								</h3>
+								<section
+									aria-label={m.governance_preview_draft_of({ catalog: entry.catalog.name })}
+								>
+									<h4 class="px-3 pt-2 text-[12px] font-semibold">
+										{m.governance_preview_draft()}
+									</h4>
+									{#if entry.preview.draft.excluded.length > 0}
+										<p class="px-3 pt-1 text-[12px] text-text-muted" role="status">
+											{m.governance_preview_excluded({
+												names: entry.preview.draft.excluded.join(', ')
+											})}
+										</p>
+									{/if}
+									<PreviewEffect effect={entry.preview.draft} dialect={entry.catalog.dialect} />
+								</section>
+								<section
+									aria-label={m.governance_preview_published_of({ catalog: entry.catalog.name })}
+									class="border-t border-border"
+								>
+									<h4 class="px-3 pt-2 text-[12px] font-semibold">
+										{m.governance_preview_published()}
+									</h4>
+									{#if entry.preview.published}
+										<PreviewEffect
+											effect={entry.preview.published}
+											dialect={entry.catalog.dialect}
+										/>
+									{:else}
+										<p class="px-3 py-2 text-[12px] text-text-muted">
+											{m.governance_preview_published_none()}
+										</p>
+									{/if}
+								</section>
+							</section>
+						{/if}
 					{/each}
 				</div>
 			{/if}

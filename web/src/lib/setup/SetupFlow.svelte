@@ -1,13 +1,14 @@
 <script lang="ts">
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import LayersIcon from '@lucide/svelte/icons/layers';
 	import TerminalIcon from '@lucide/svelte/icons/terminal';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { m } from '#lib/paraglide/messages.js';
 	import { apiErrorMessage, client, setAccessToken } from '#lib/api/client.js';
 	import { PasswordInput } from '#lib/ui/index.js';
+	import Logo from '#lib/components/Logo.svelte';
+	import ThemeSwitch from '#lib/components/ThemeSwitch.svelte';
 	import ConnectionWizard from '#lib/connections/ConnectionWizard.svelte';
 
 	// Each step has its own URL (/setup, /setup/connect, /setup/done), so a refresh
@@ -84,11 +85,7 @@
 	>
 		<div class="relative z-[1] flex flex-col h-full">
 			<div class="flex items-center gap-2.5 mb-12">
-				<div
-					class="w-8 h-8 bg-white/10 border border-white/15 rounded-lg flex items-center justify-center"
-				>
-					<LayersIcon class="w-4 h-4 stroke-[#ffeb87]" />
-				</div>
+				<Logo class="h-8 w-8" />
 				<span class="text-base font-bold text-slate-100 tracking-[-.3px]">{m.common_baleia()}</span>
 			</div>
 
@@ -104,7 +101,7 @@
 								? 'bg-green-500 border-green-500 text-white'
 								: active
 									? 'bg-primary-solid border-primary-solid text-white'
-									: 'border-slate-800 text-slate-600'}"
+									: 'border-slate-500 text-slate-400'}"
 						>
 							{#if done}
 								<CheckIcon class="w-[11px] h-[11px] stroke-white" strokeWidth={3} />
@@ -115,29 +112,35 @@
 						<div class="pt-0.5">
 							<div
 								class="text-xs font-semibold transition-colors duration-200
-								{active ? 'text-slate-100' : done ? 'text-slate-400' : 'text-slate-600'}"
+								{active ? 'text-slate-100' : done ? 'text-slate-300' : 'text-slate-400'}"
 							>
 								{s.label}{#if s.optional}
-									<span class="text-[10px] font-semibold text-slate-700">
+									<span class="text-[10px] font-semibold text-slate-400">
 										{m.setup_optional()}
 									</span>{/if}
 							</div>
-							<div class="text-[11px] text-slate-700 mt-px">{s.sub}</div>
+							<div class="text-[11px] text-slate-400 mt-px">{s.sub}</div>
 						</div>
 					</div>
 				{/each}
 			</div>
 
-			<div class="relative z-[1] text-[11px] text-slate-700 leading-relaxed">
+			<div class="relative z-[1] text-[11px] text-slate-400 leading-relaxed">
 				{m.setup_baleia_is_open_source()}<br />
-				<a href="https://github.com" target="_blank" class="text-primary no-underline">
+				<a
+					href="https://github.com/maltzsama/baleia"
+					target="_blank"
+					rel="noopener noreferrer"
+					class="text-[#ffeb87] underline underline-offset-2 hover:no-underline"
+				>
 					{m.setup_github_com_baleia()}
 				</a>
 			</div>
 		</div>
 	</div>
 
-	<div class="min-w-0 flex-1 flex flex-col items-center py-12 px-10 overflow-y-auto">
+	<div class="min-w-0 flex-1 flex flex-col items-center py-12 px-10 overflow-y-auto relative">
+		<ThemeSwitch class="absolute top-5 right-6" />
 		{#if step === 1}
 			<div class="my-auto w-full max-w-[480px] animate-[fadeIn_.2s_ease]">
 				<div class="mb-7">
@@ -261,7 +264,7 @@
 					</div>
 				</div>
 				<div class="rounded-xl border border-border bg-bg-panel p-5">
-					<ConnectionWizard ondone={() => goto(resolve('setup/done'))} />
+					<ConnectionWizard nextActions={false} ondone={() => goto(resolve('setup/done'))} />
 				</div>
 				<div class="mt-4 text-center">
 					<button

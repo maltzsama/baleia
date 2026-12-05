@@ -48,6 +48,28 @@ const (
 	N1 AgentPolicyVersion = 1
 )
 
+// Defines values for AssistantContextItemKind.
+const (
+	AssistantContextItemKindExecution AssistantContextItemKind = "execution"
+	AssistantContextItemKindModel     AssistantContextItemKind = "model"
+	AssistantContextItemKindQuery     AssistantContextItemKind = "query"
+	AssistantContextItemKindTable     AssistantContextItemKind = "table"
+)
+
+// Defines values for AssistantContextPreviewDataSharing.
+const (
+	AssistantContextPreviewDataSharingMetadataAndSamples AssistantContextPreviewDataSharing = "metadata_and_samples"
+	AssistantContextPreviewDataSharingMetadataOnly       AssistantContextPreviewDataSharing = "metadata_only"
+)
+
+// Defines values for AssistantContextRefKind.
+const (
+	AssistantContextRefKindExecution AssistantContextRefKind = "execution"
+	AssistantContextRefKindModel     AssistantContextRefKind = "model"
+	AssistantContextRefKindQuery     AssistantContextRefKind = "query"
+	AssistantContextRefKindTable     AssistantContextRefKind = "table"
+)
+
 // Defines values for AssistantConversationState.
 const (
 	AssistantConversationStateIdle        AssistantConversationState = "idle"
@@ -368,14 +390,14 @@ const (
 
 // Defines values for ConnectionProviderFieldType.
 const (
-	Bool     ConnectionProviderFieldType = "bool"
-	FilePath ConnectionProviderFieldType = "file_path"
-	Int      ConnectionProviderFieldType = "int"
-	Secret   ConnectionProviderFieldType = "secret"
-	Select   ConnectionProviderFieldType = "select"
-	Text     ConnectionProviderFieldType = "text"
-	Textarea ConnectionProviderFieldType = "textarea"
-	Url      ConnectionProviderFieldType = "url"
+	ConnectionProviderFieldTypeBool     ConnectionProviderFieldType = "bool"
+	ConnectionProviderFieldTypeFilePath ConnectionProviderFieldType = "file_path"
+	ConnectionProviderFieldTypeInt      ConnectionProviderFieldType = "int"
+	ConnectionProviderFieldTypeSecret   ConnectionProviderFieldType = "secret"
+	ConnectionProviderFieldTypeSelect   ConnectionProviderFieldType = "select"
+	ConnectionProviderFieldTypeText     ConnectionProviderFieldType = "text"
+	ConnectionProviderFieldTypeTextarea ConnectionProviderFieldType = "textarea"
+	ConnectionProviderFieldTypeUrl      ConnectionProviderFieldType = "url"
 )
 
 // Defines values for ContentVersionChangeKind.
@@ -459,6 +481,21 @@ const (
 	DataPolicyAllowedActionUpdate DataPolicyAllowedAction = "update"
 )
 
+// Defines values for DataPolicyChangeField.
+const (
+	DataPolicyChangeFieldExpression DataPolicyChangeField = "expression"
+	DataPolicyChangeFieldMode       DataPolicyChangeField = "mode"
+	DataPolicyChangeFieldPriority   DataPolicyChangeField = "priority"
+	DataPolicyChangeFieldSubjects   DataPolicyChangeField = "subjects"
+)
+
+// Defines values for DataPolicyChangeKind.
+const (
+	DataPolicyChangeKindAdded   DataPolicyChangeKind = "added"
+	DataPolicyChangeKindChanged DataPolicyChangeKind = "changed"
+	DataPolicyChangeKindRemoved DataPolicyChangeKind = "removed"
+)
+
 // Defines values for DataPolicyEngineStateHealth.
 const (
 	DataPolicyHealthDisabled  DataPolicyEngineStateHealth = "disabled"
@@ -476,6 +513,19 @@ const (
 const (
 	DataPolicyModePermissive  DataPolicyMode = "permissive"
 	DataPolicyModeRestrictive DataPolicyMode = "restrictive"
+)
+
+// Defines values for DataPolicyPreviewMissing.
+const (
+	DataPolicyPreviewMissingGroups DataPolicyPreviewMissing = "groups"
+	DataPolicyPreviewMissingTeams  DataPolicyPreviewMissing = "teams"
+)
+
+// Defines values for DataPolicyPreviewRows.
+const (
+	DataPolicyPreviewRowsFiltered   DataPolicyPreviewRows = "filtered"
+	DataPolicyPreviewRowsNone       DataPolicyPreviewRows = "none"
+	DataPolicyPreviewRowsUnfiltered DataPolicyPreviewRows = "unfiltered"
 )
 
 // Defines values for DataPolicyProblemCode.
@@ -624,6 +674,7 @@ const (
 	ErrorCodeDataPoliciesUnsupported   ErrorCode = "data_policies_unsupported"
 	ErrorCodeDataPolicyInvalid         ErrorCode = "data_policy_invalid"
 	ErrorCodeDestinationNotEligible    ErrorCode = "destination_not_eligible"
+	ErrorCodeDestinationTableExists    ErrorCode = "destination_table_exists"
 	ErrorCodeDropFailed                ErrorCode = "drop_failed"
 	ErrorCodeEncryptionFailed          ErrorCode = "encryption_failed"
 	ErrorCodeEncryptionUnavailable     ErrorCode = "encryption_unavailable"
@@ -666,6 +717,7 @@ const (
 	ErrorCodeResourceExhausted         ErrorCode = "resource_exhausted"
 	ErrorCodeServiceUnavailable        ErrorCode = "service_unavailable"
 	ErrorCodeSlugConflict              ErrorCode = "slug_conflict"
+	ErrorCodeSnapshotExpired           ErrorCode = "snapshot_expired"
 	ErrorCodeSpaceMissing              ErrorCode = "space_missing"
 	ErrorCodeSpaceNotFound             ErrorCode = "space_not_found"
 	ErrorCodeSyncInProgress            ErrorCode = "sync_in_progress"
@@ -733,14 +785,28 @@ const (
 	NotIn            ExploreQueryFiltersOp = "not_in"
 )
 
+// Defines values for FavoriteKind.
+const (
+	FavoriteKindSavedQuery FavoriteKind = "saved_query"
+	FavoriteKindTable      FavoriteKind = "table"
+)
+
 // Defines values for FieldCode.
 const (
-	FieldCodeInvalidFormat FieldCode = "invalid_format"
-	FieldCodeNotAllowed    FieldCode = "not_allowed"
-	FieldCodeNotUnique     FieldCode = "not_unique"
-	FieldCodeOutOfRange    FieldCode = "out_of_range"
-	FieldCodeRequired      FieldCode = "required"
-	FieldCodeTooLong       FieldCode = "too_long"
+	FieldCodeInvalidFormat   FieldCode = "invalid_format"
+	FieldCodeNotAllowed      FieldCode = "not_allowed"
+	FieldCodeNotUnique       FieldCode = "not_unique"
+	FieldCodeOutOfRange      FieldCode = "out_of_range"
+	FieldCodeRequired        FieldCode = "required"
+	FieldCodeSelectOnly      FieldCode = "select_only"
+	FieldCodeSingleStatement FieldCode = "single_statement"
+	FieldCodeTooLong         FieldCode = "too_long"
+)
+
+// Defines values for GenerateViewResultReason.
+const (
+	ReplaceUnsupported GenerateViewResultReason = "replace_unsupported"
+	ViewsUnsupported   GenerateViewResultReason = "views_unsupported"
 )
 
 // Defines values for GlobalAction.
@@ -754,6 +820,7 @@ const (
 	ManageUsers           GlobalAction = "manage_users"
 	ManageWorkload        GlobalAction = "manage_workload"
 	ViewAllAudit          GlobalAction = "view_all_audit"
+	ViewAllQueries        GlobalAction = "view_all_queries"
 	ViewSystem            GlobalAction = "view_system"
 )
 
@@ -850,6 +917,16 @@ const (
 const (
 	LocaleEn   Locale = "en"
 	LocalePtBR Locale = "pt-BR"
+)
+
+// Defines values for LookupKind.
+const (
+	LookupKindAgent      LookupKind = "agent"
+	LookupKindEngine     LookupKind = "engine"
+	LookupKindSavedQuery LookupKind = "saved_query"
+	LookupKindTeam       LookupKind = "team"
+	LookupKindUser       LookupKind = "user"
+	LookupKindWorkspace  LookupKind = "workspace"
 )
 
 // Defines values for MaintenanceMode.
@@ -1046,6 +1123,15 @@ const (
 	OIDCProviderTypeOidc OIDCProviderType = "oidc"
 )
 
+// Defines values for QueryParameterType.
+const (
+	QueryParameterTypeBoolean   QueryParameterType = "boolean"
+	QueryParameterTypeDate      QueryParameterType = "date"
+	QueryParameterTypeNumber    QueryParameterType = "number"
+	QueryParameterTypeText      QueryParameterType = "text"
+	QueryParameterTypeTimestamp QueryParameterType = "timestamp"
+)
+
 // Defines values for QueryStatementStatus.
 const (
 	QueryStatementStatusCancelled QueryStatementStatus = "cancelled"
@@ -1107,10 +1193,10 @@ const (
 
 // Defines values for ServiceAccountAllowedActions.
 const (
-	Delete       ServiceAccountAllowedActions = "delete"
-	ManageTokens ServiceAccountAllowedActions = "manage_tokens"
-	Update       ServiceAccountAllowedActions = "update"
-	View         ServiceAccountAllowedActions = "view"
+	ServiceAccountAllowedActionsDelete       ServiceAccountAllowedActions = "delete"
+	ServiceAccountAllowedActionsManageTokens ServiceAccountAllowedActions = "manage_tokens"
+	ServiceAccountAllowedActionsUpdate       ServiceAccountAllowedActions = "update"
+	ServiceAccountAllowedActionsView         ServiceAccountAllowedActions = "view"
 )
 
 // Defines values for ServiceAccountStatus.
@@ -1158,6 +1244,26 @@ const (
 	SpaceMemberRoleViewer  SpaceMemberRole = "viewer"
 )
 
+// Defines values for StatementPlanAvailability.
+const (
+	Available   StatementPlanAvailability = "available"
+	Unavailable StatementPlanAvailability = "unavailable"
+)
+
+// Defines values for StatementPlanBasis.
+const (
+	Measured StatementPlanBasis = "measured"
+)
+
+// Defines values for StatementPlanReason.
+const (
+	EngineError       StatementPlanReason = "engine_error"
+	EngineUnsupported StatementPlanReason = "engine_unsupported"
+	NoEngineQuery     StatementPlanReason = "no_engine_query"
+	NoStages          StatementPlanReason = "no_stages"
+	NotRetained       StatementPlanReason = "not_retained"
+)
+
 // Defines values for SuspendUserRequestReason.
 const (
 	SuspendUserRequestReasonAdmin  SuspendUserRequestReason = "admin"
@@ -1191,6 +1297,12 @@ const (
 const (
 	TableMaintenanceAllowedActionUpdate TableMaintenanceAllowedAction = "update"
 	TableMaintenanceAllowedActionView   TableMaintenanceAllowedAction = "view"
+)
+
+// Defines values for TableSnapshotRefType.
+const (
+	Branch TableSnapshotRefType = "branch"
+	Tag    TableSnapshotRefType = "tag"
 )
 
 // Defines values for TeamMemberRole.
@@ -1235,8 +1347,8 @@ const (
 
 // Defines values for UpdateAssistantSettingsRequestDataSharing.
 const (
-	MetadataAndSamples UpdateAssistantSettingsRequestDataSharing = "metadata_and_samples"
-	MetadataOnly       UpdateAssistantSettingsRequestDataSharing = "metadata_only"
+	UpdateAssistantSettingsRequestDataSharingMetadataAndSamples UpdateAssistantSettingsRequestDataSharing = "metadata_and_samples"
+	UpdateAssistantSettingsRequestDataSharingMetadataOnly       UpdateAssistantSettingsRequestDataSharing = "metadata_only"
 )
 
 // Defines values for UpdateAssistantSettingsRequestProvider.
@@ -1463,6 +1575,22 @@ const (
 	ExportAuditCSVParamsOutcomeError   ExportAuditCSVParamsOutcome = "error"
 )
 
+// Defines values for ListAllCatalogsParamsSort.
+const (
+	ListAllCatalogsParamsSortAttention        ListAllCatalogsParamsSort = "attention"
+	ListAllCatalogsParamsSortConnection       ListAllCatalogsParamsSort = "connection"
+	ListAllCatalogsParamsSortMetadataSyncedAt ListAllCatalogsParamsSort = "metadata_synced_at"
+	ListAllCatalogsParamsSortName             ListAllCatalogsParamsSort = "name"
+	ListAllCatalogsParamsSortOrigin           ListAllCatalogsParamsSort = "origin"
+	ListAllCatalogsParamsSortProvider         ListAllCatalogsParamsSort = "provider"
+)
+
+// Defines values for ListAllCatalogsParamsOrder.
+const (
+	Asc  ListAllCatalogsParamsOrder = "asc"
+	Desc ListAllCatalogsParamsOrder = "desc"
+)
+
 // Defines values for ListMaintenanceRunsParamsTrigger.
 const (
 	ListMaintenanceRunsParamsTriggerAutomatic ListMaintenanceRunsParamsTrigger = "automatic"
@@ -1477,6 +1605,13 @@ const (
 	ListMaintenanceRunsParamsStatusFinished ListMaintenanceRunsParamsStatus = "finished"
 	ListMaintenanceRunsParamsStatusGaveUp   ListMaintenanceRunsParamsStatus = "gave_up"
 	ListMaintenanceRunsParamsStatusRunning  ListMaintenanceRunsParamsStatus = "running"
+)
+
+// Defines values for ListMonitoringQueriesParamsSort.
+const (
+	CpuMs     ListMonitoringQueriesParamsSort = "cpu_ms"
+	CreatedAt ListMonitoringQueriesParamsSort = "created_at"
+	ElapsedMs ListMonitoringQueriesParamsSort = "elapsed_ms"
 )
 
 // Defines values for ListMigrationItemsParamsStatus.
@@ -1702,7 +1837,13 @@ type ApiKey struct {
 	ExpiresAt *time.Time         `json:"expires_at"`
 	Id        openapi_types.UUID `json:"id"`
 	KeyPrefix string             `json:"key_prefix"`
-	Name      string             `json:"name"`
+
+	// LastUsedAt When a request last authenticated with this credential, to the nearest few minutes: the time is written at most once every 5 minutes, so it is approximate and a use inside that window may not show. Failed attempts are not recorded. The write is best effort, so a successful use whose write failed may be missing. Null with `usage_tracked` true means no use was recorded since the credential was created (never used, as far as is known); null with it false means nobody can say.
+	LastUsedAt *time.Time `json:"last_used_at"`
+	Name       string     `json:"name"`
+
+	// UsageTracked False for a credential created before uses were recorded, that has not been used since: its use before then is unknown, so a null `last_used_at` does not mean "never used".
+	UsageTracked bool `json:"usage_tracked"`
 }
 
 // ApiKeyCreated defines model for ApiKeyCreated.
@@ -1711,11 +1852,49 @@ type ApiKeyCreated struct {
 	ExpiresAt *time.Time         `json:"expires_at"`
 	Id        openapi_types.UUID `json:"id"`
 	KeyPrefix string             `json:"key_prefix"`
-	Name      string             `json:"name"`
+
+	// LastUsedAt When a request last authenticated with this credential, to the nearest few minutes: the time is written at most once every 5 minutes, so it is approximate and a use inside that window may not show. Failed attempts are not recorded. The write is best effort, so a successful use whose write failed may be missing. Null with `usage_tracked` true means no use was recorded since the credential was created (never used, as far as is known); null with it false means nobody can say.
+	LastUsedAt *time.Time `json:"last_used_at"`
+	Name       string     `json:"name"`
 
 	// Secret Displayed only once upon creation
 	Secret string `json:"secret"`
+
+	// UsageTracked False for a credential created before uses were recorded, that has not been used since: its use before then is unknown, so a null `last_used_at` does not mean "never used".
+	UsageTracked bool `json:"usage_tracked"`
 }
+
+// AssistantContextItem defines model for AssistantContextItem.
+type AssistantContextItem struct {
+	Id    openapi_types.UUID       `json:"id"`
+	Kind  AssistantContextItemKind `json:"kind"`
+	Label string                   `json:"label"`
+
+	// Text What the model receives, as untrusted data
+	Text      string `json:"text"`
+	Truncated bool   `json:"truncated"`
+}
+
+// AssistantContextItemKind defines model for AssistantContextItem.Kind.
+type AssistantContextItemKind string
+
+// AssistantContextPreview defines model for AssistantContextPreview.
+type AssistantContextPreview struct {
+	DataSharing AssistantContextPreviewDataSharing `json:"data_sharing"`
+	Items       []AssistantContextItem             `json:"items"`
+}
+
+// AssistantContextPreviewDataSharing defines model for AssistantContextPreview.DataSharing.
+type AssistantContextPreviewDataSharing string
+
+// AssistantContextRef defines model for AssistantContextRef.
+type AssistantContextRef struct {
+	Id   openapi_types.UUID      `json:"id"`
+	Kind AssistantContextRefKind `json:"kind"`
+}
+
+// AssistantContextRefKind defines model for AssistantContextRef.Kind.
+type AssistantContextRefKind string
 
 // AssistantConversation defines model for AssistantConversation.
 type AssistantConversation struct {
@@ -2460,6 +2639,9 @@ type ConnectionProvider struct {
 	// Description User-facing explanation of the connection type (ADR 0021 D.1)
 	Description *string `json:"description,omitempty"`
 
+	// DocsPath Where the docs site keeps this type's page, relative to the docs root (for example connections/postgresql). Absent for a type with no page.
+	DocsPath *string `json:"docs_path,omitempty"`
+
 	// EngineKind Query-engine kind when the connection can be an engine
 	EngineKind *string                   `json:"engine_kind,omitempty"`
 	Family     ConnectionProviderFamily  `json:"family"`
@@ -2765,6 +2947,9 @@ type CreateMigrationRequestSourceType string
 
 // CreateRetrieverRequest defines model for CreateRetrieverRequest.
 type CreateRetrieverRequest struct {
+	// ConfirmReplace Confirms that the first refresh replaces the destination table when the catalog's stored metadata already lists it. Without it the request is refused with destination_table_exists. The check reads the last metadata sync, so a table created since is replaced all the same.
+	ConfirmReplace *bool `json:"confirm_replace,omitempty"`
+
 	// CronSchedule Standard five-field cron: minute hour day-of-month month day-of-week (UTC), optionally prefixed with CRON_TZ=<IANA>. The minimum interval is 5 minutes.
 	CronSchedule string `json:"cron_schedule"`
 
@@ -2791,8 +2976,9 @@ type CreateRetrieverRequestRefreshType string
 
 // CreateSavedQueryRequest defines model for CreateSavedQueryRequest.
 type CreateSavedQueryRequest struct {
-	FolderId *openapi_types.UUID `json:"folder_id"`
-	Name     string              `json:"name"`
+	FolderId   *openapi_types.UUID `json:"folder_id"`
+	Name       string              `json:"name"`
+	Parameters *[]QueryParameter   `json:"parameters,omitempty"`
 
 	// Slug Omitted: derived from name
 	Slug *string `json:"slug"`
@@ -2900,7 +3086,10 @@ type CronPreviewResult struct {
 	Error         *string     `json:"error"`
 	MinIntervalOk bool        `json:"min_interval_ok"`
 	Next          []time.Time `json:"next"`
-	Valid         bool        `json:"valid"`
+
+	// TimeZone IANA zone the five fields are read in: the CRON_TZ prefix, UTC without one. The runs in next are instants, so a client shows them in this zone and in its own.
+	TimeZone string `json:"time_zone"`
+	Valid    bool   `json:"valid"`
 }
 
 // DataPolicy defines model for DataPolicy.
@@ -2950,6 +3139,47 @@ type DataPolicy struct {
 // DataPolicyAllowedAction defines model for DataPolicyAllowedAction.
 type DataPolicyAllowedAction string
 
+// DataPolicyCatalogChanges defines model for DataPolicyCatalogChanges.
+type DataPolicyCatalogChanges struct {
+	CatalogId openapi_types.UUID `json:"catalog_id"`
+
+	// CatalogName Null when the catalog no longer exists
+	CatalogName *string `json:"catalog_name"`
+
+	// NamesFrom The catalog's names on the enforcing engines before; empty unless they differ
+	NamesFrom []string           `json:"names_from"`
+	NamesTo   []string           `json:"names_to"`
+	Policies  []DataPolicyChange `json:"policies"`
+}
+
+// DataPolicyChange defines model for DataPolicyChange.
+type DataPolicyChange struct {
+	// After Absent when removed
+	After *DataPolicyPublished `json:"after"`
+
+	// Before Absent when added
+	Before *DataPolicyPublished `json:"before"`
+	Change DataPolicyChangeKind `json:"change"`
+
+	// Fields What a changed policy differs in
+	Fields []DataPolicyChangeField `json:"fields"`
+}
+
+// DataPolicyChangeField defines model for DataPolicyChangeField.
+type DataPolicyChangeField string
+
+// DataPolicyChangeKind defines model for DataPolicyChangeKind.
+type DataPolicyChangeKind string
+
+// DataPolicyChanges defines model for DataPolicyChanges.
+type DataPolicyChanges struct {
+	// Catalogs Only the catalogs that change
+	Catalogs []DataPolicyCatalogChanges `json:"catalogs"`
+
+	// Review Names this change; send it back to publish or roll back exactly it
+	Review string `json:"review"`
+}
+
 // DataPolicyDefinerView defines model for DataPolicyDefinerView.
 type DataPolicyDefinerView struct {
 	// Owner The identity it runs as: whose policies apply
@@ -2993,6 +3223,84 @@ type DataPolicyKind string
 // DataPolicyMode defines model for DataPolicyMode.
 type DataPolicyMode string
 
+// DataPolicyPreview defines model for DataPolicyPreview.
+type DataPolicyPreview struct {
+	Draft    DataPolicyPreviewEffect   `json:"draft"`
+	Identity DataPolicyPreviewIdentity `json:"identity"`
+
+	// Published Null while nothing is published for this catalog
+	Published           *DataPolicyPreviewEffect `json:"published"`
+	PublishedRevisionId *openapi_types.UUID      `json:"published_revision_id"`
+
+	// ReferencedGroups Groups the draft or published policies name
+	ReferencedGroups []string `json:"referenced_groups"`
+}
+
+// DataPolicyPreviewEffect defines model for DataPolicyPreviewEffect.
+type DataPolicyPreviewEffect struct {
+	// Excluded Enabled policies a publish leaves out because they are not valid; empty for the published side
+	Excluded []string `json:"excluded"`
+
+	// Tables Only tables where something applies or that are filtered
+	Tables []DataPolicyPreviewTable `json:"tables"`
+}
+
+// DataPolicyPreviewIdentity defines model for DataPolicyPreviewIdentity.
+type DataPolicyPreviewIdentity struct {
+	AssumedGroups []string                   `json:"assumed_groups"`
+	Missing       []DataPolicyPreviewMissing `json:"missing"`
+
+	// Teams The teams of a user subject, read from Baleia; the team itself for a team subject
+	Teams []openapi_types.UUID `json:"teams"`
+}
+
+// DataPolicyPreviewMask defines model for DataPolicyPreviewMask.
+type DataPolicyPreviewMask struct {
+	Column string `json:"column"`
+
+	// Conflict Several masks match at the highest priority: the engine cannot choose and a publish is refused. expression is empty; policy and shadowed name the tied masks
+	Conflict bool `json:"conflict"`
+
+	// Expression The compiled mask expression the engine applies
+	Expression string `json:"expression"`
+
+	// Policy The policy that wins
+	Policy string `json:"policy"`
+
+	// Shadowed Other matching masks a higher priority hides
+	Shadowed []string `json:"shadowed"`
+}
+
+// DataPolicyPreviewMissing groups: the subject's identity-provider groups are not read; only assumed_groups count. teams: the subject belongs to teams the caller cannot read, which the preview leaves out as the team routes would hide them
+type DataPolicyPreviewMissing string
+
+// DataPolicyPreviewRequest defines model for DataPolicyPreviewRequest.
+type DataPolicyPreviewRequest struct {
+	// AssumedGroups Identity-provider groups to treat the subject as a member of; the preview does not read their real membership
+	AssumedGroups *[]string `json:"assumed_groups,omitempty"`
+
+	// Subject One reference a policy applies to: exactly one of user, team, group (identity-provider group name), service_account or everyone. everyone may carry except, a list of named references.
+	Subject DataPolicySubject `json:"subject"`
+}
+
+// DataPolicyPreviewRows unfiltered: no row policy; filtered: the subject sees the rows `filter` keeps; none: row policies exist and none grants the subject a row
+type DataPolicyPreviewRows string
+
+// DataPolicyPreviewTable defines model for DataPolicyPreviewTable.
+type DataPolicyPreviewTable struct {
+	// Filter The expression the engine receives, as the Rego builds it; absent when unfiltered
+	Filter *string                 `json:"filter"`
+	Masks  []DataPolicyPreviewMask `json:"masks"`
+
+	// RowPolicies Names of the row policies that apply
+	RowPolicies []string `json:"row_policies"`
+
+	// Rows unfiltered: no row policy; filtered: the subject sees the rows `filter` keeps; none: row policies exist and none grants the subject a row
+	Rows   DataPolicyPreviewRows `json:"rows"`
+	Schema string                `json:"schema"`
+	Table  string                `json:"table"`
+}
+
 // DataPolicyProblem defines model for DataPolicyProblem.
 type DataPolicyProblem struct {
 	Code DataPolicyProblemCode `json:"code"`
@@ -3004,6 +3312,24 @@ type DataPolicyProblem struct {
 
 // DataPolicyProblemCode defines model for DataPolicyProblem.Code.
 type DataPolicyProblemCode string
+
+// DataPolicyPublished A policy as a revision holds it: the compiled expression that is enforced
+type DataPolicyPublished struct {
+	// Column A mask's column
+	Column     *string        `json:"column"`
+	Expression string         `json:"expression"`
+	Kind       DataPolicyKind `json:"kind"`
+
+	// Mode A row filter's mode
+	Mode *DataPolicyMode `json:"mode"`
+	Name string          `json:"name"`
+
+	// Priority A mask's priority
+	Priority *int32              `json:"priority"`
+	Schema   string              `json:"schema"`
+	Subjects []DataPolicySubject `json:"subjects"`
+	Table    string              `json:"table"`
+}
 
 // DataPolicyRefusal defines model for DataPolicyRefusal.
 type DataPolicyRefusal struct {
@@ -3033,6 +3359,22 @@ type DataPolicyRevision struct {
 
 	// SourceId The revision a re-issue or rollback copies
 	SourceId *openapi_types.UUID `json:"source_id"`
+}
+
+// DataPolicyRevisionCatalog defines model for DataPolicyRevisionCatalog.
+type DataPolicyRevisionCatalog struct {
+	CatalogId openapi_types.UUID `json:"catalog_id"`
+
+	// CatalogName Null when the catalog no longer exists
+	CatalogName *string               `json:"catalog_name"`
+	Names       []string              `json:"names"`
+	Policies    []DataPolicyPublished `json:"policies"`
+}
+
+// DataPolicyRevisionDetail defines model for DataPolicyRevisionDetail.
+type DataPolicyRevisionDetail struct {
+	Catalogs []DataPolicyRevisionCatalog `json:"catalogs"`
+	Revision DataPolicyRevision          `json:"revision"`
 }
 
 // DataPolicyRevisionReason defines model for DataPolicyRevisionReason.
@@ -3419,6 +3761,9 @@ type ExecutionQueueClass string
 
 // ExecutionRequest defines model for ExecutionRequest.
 type ExecutionRequest struct {
+	// Parameters Values for the ":name" parameters of sql (#1216). Every name in the SQL needs one; a missing or invalid value is a 422 with a field error per parameter (field "parameters.<name>"). SQL without parameters is run as sent. A re-run copies the statements of the earlier execution, which already hold their values.
+	Parameters *[]QueryParameterValue `json:"parameters,omitempty"`
+
 	// Priority Ask for a lower workload class (#399). It can only lower the class a rule chose, never raise it; the default is one click, interactive.
 	Priority *ExecutionRequestPriority `json:"priority,omitempty"`
 
@@ -3451,6 +3796,9 @@ type ExecutionStatement struct {
 	RowsReturned *int                     `json:"rows_returned"`
 	Sql          string                   `json:"sql"`
 	Status       ExecutionStatementStatus `json:"status"`
+
+	// UpdateCount Affected rows for DML/DDL when the engine reports it; null when it does not, which is not zero
+	UpdateCount *int `json:"update_count"`
 }
 
 // ExecutionStatementStatus defines model for ExecutionStatement.Status.
@@ -3533,9 +3881,40 @@ type ExploreQuery struct {
 // ExploreQueryFiltersOp defines model for ExploreQuery.Filters.Op.
 type ExploreQueryFiltersOp string
 
+// Favorite defines model for Favorite.
+type Favorite struct {
+	// CatalogId The catalog of a table
+	CatalogId *openapi_types.UUID `json:"catalog_id,omitempty"`
+	CreatedAt time.Time           `json:"created_at"`
+
+	// Kind What can be a favorite. More kinds of content are added here.
+	Kind FavoriteKind `json:"kind"`
+
+	// Name The item's own name
+	Name string `json:"name"`
+
+	// Namespace The namespace of a table, one entry per level
+	Namespace  *[]string          `json:"namespace,omitempty"`
+	ResourceId openapi_types.UUID `json:"resource_id"`
+
+	// SpaceId The space of a saved query
+	SpaceId *openapi_types.UUID `json:"space_id,omitempty"`
+}
+
+// FavoriteKind What can be a favorite. More kinds of content are added here.
+type FavoriteKind string
+
+// FavoriteList defines model for FavoriteList.
+type FavoriteList struct {
+	Data []Favorite `json:"data"`
+}
+
 // Features defines model for Features.
 type Features struct {
-	Agents    bool `json:"agents"`
+	Agents bool `json:"agents"`
+
+	// Assistant Deprecated and always false. Whether the assistant is on is GET /assistant/status; permission to configure it is the manage_assistant global action (#1237).
+	// Deprecated:
 	Assistant bool `json:"assistant"`
 
 	// BiGateway The BI gateway listener and public URL are configured, so the BI data-source files can be generated (ADR 0017)
@@ -3552,6 +3931,38 @@ type FieldError struct {
 	Field  string             `json:"field"`
 	Params *map[string]string `json:"params,omitempty"`
 }
+
+// GenerateViewRequest defines model for GenerateViewRequest.
+type GenerateViewRequest struct {
+	// Catalog The engine's catalog name; ignored where one connection sees one catalog
+	Catalog *string `json:"catalog,omitempty"`
+
+	// Name The view's name, unquoted
+	Name string `json:"name"`
+
+	// Replace Replace an existing view of that name (CREATE OR REPLACE)
+	Replace *bool `json:"replace,omitempty"`
+
+	// Schema The schema path, outermost first
+	Schema *[]string `json:"schema,omitempty"`
+
+	// Sql The query the view is defined by
+	Sql string `json:"sql"`
+}
+
+// GenerateViewResult defines model for GenerateViewResult.
+type GenerateViewResult struct {
+	// Object The quoted, qualified name the statement creates
+	Object *string `json:"object"`
+
+	// Reason Why the engine cannot, when supported is false
+	Reason    *GenerateViewResultReason `json:"reason"`
+	Sql       *string                   `json:"sql"`
+	Supported bool                      `json:"supported"`
+}
+
+// GenerateViewResultReason Why the engine cannot, when supported is false
+type GenerateViewResultReason string
 
 // GlobalAction defines model for GlobalAction.
 type GlobalAction string
@@ -3888,6 +4299,23 @@ type LoginResponse struct {
 // LogoutRequest defines model for LogoutRequest.
 type LogoutRequest struct {
 	RefreshToken *string `json:"refresh_token,omitempty"`
+}
+
+// LookupItem defines model for LookupItem.
+type LookupItem struct {
+	// Detail Tells similar names apart; empty for a kind that has none
+	Detail *string            `json:"detail,omitempty"`
+	Id     openapi_types.UUID `json:"id"`
+	Name   string             `json:"name"`
+}
+
+// LookupKind defines model for LookupKind.
+type LookupKind string
+
+// LookupPage defines model for LookupPage.
+type LookupPage struct {
+	Data       []LookupItem `json:"data"`
+	NextCursor *string      `json:"next_cursor"`
 }
 
 // MaintenanceLastRun The latest finished run of one maintenance operation.
@@ -4535,6 +4963,61 @@ type PasswordResetRequestBody struct {
 	Email openapi_types.Email `json:"email"`
 }
 
+// PlanOperator defines model for PlanOperator.
+type PlanOperator struct {
+	BlockedMs       *int    `json:"blocked_ms"`
+	CpuMs           *int    `json:"cpu_ms"`
+	InputBytes      *int    `json:"input_bytes"`
+	InputRows       *int    `json:"input_rows"`
+	OutputBytes     *int    `json:"output_bytes"`
+	OutputRows      *int    `json:"output_rows"`
+	PeakMemoryBytes *int    `json:"peak_memory_bytes"`
+	PlanNodeId      *string `json:"plan_node_id"`
+	SpilledBytes    *int    `json:"spilled_bytes"`
+
+	// Type The operator's type, such as TableScanOperator
+	Type   string `json:"type"`
+	WallMs *int   `json:"wall_ms"`
+}
+
+// PlanStage defines model for PlanStage.
+type PlanStage struct {
+	Id string `json:"id"`
+
+	// Measured A null value was not reported by the engine
+	Measured PlanStageMeasures `json:"measured"`
+
+	// Operators The most expensive operators first
+	Operators []PlanOperator `json:"operators"`
+
+	// OperatorsTruncated The stage has more operators than were returned
+	OperatorsTruncated bool `json:"operators_truncated"`
+
+	// ParentId The stage this one feeds; null for the output stage
+	ParentId *string `json:"parent_id"`
+	State    string  `json:"state"`
+	Tasks    int     `json:"tasks"`
+}
+
+// PlanStageMeasures A null value was not reported by the engine
+type PlanStageMeasures struct {
+	BlockedMs       *int `json:"blocked_ms"`
+	CpuMs           *int `json:"cpu_ms"`
+	InputBytes      *int `json:"input_bytes"`
+	InputRows       *int `json:"input_rows"`
+	OutputBytes     *int `json:"output_bytes"`
+	OutputRows      *int `json:"output_rows"`
+	PeakMemoryBytes *int `json:"peak_memory_bytes"`
+	ScheduledMs     *int `json:"scheduled_ms"`
+	SpilledBytes    *int `json:"spilled_bytes"`
+
+	// TaskCpuMsMax CPU time of the task that used the most
+	TaskCpuMsMax *int `json:"task_cpu_ms_max"`
+
+	// TaskCpuMsMin CPU time of the task that used the least; with the maximum it shows skew
+	TaskCpuMsMin *int `json:"task_cpu_ms_min"`
+}
+
 // PopularTable defines model for PopularTable.
 type PopularTable struct {
 	CatalogId openapi_types.UUID `json:"catalog_id"`
@@ -4554,6 +5037,12 @@ type PopularTable struct {
 	Uses int `json:"uses"`
 }
 
+// PreviewAssistantContextRequest defines model for PreviewAssistantContextRequest.
+type PreviewAssistantContextRequest struct {
+	Items       []AssistantContextRef `json:"items"`
+	WorkspaceId openapi_types.UUID    `json:"workspace_id"`
+}
+
 // QueryFolder defines model for QueryFolder.
 type QueryFolder struct {
 	CreatedAt   time.Time           `json:"created_at"`
@@ -4565,6 +5054,27 @@ type QueryFolder struct {
 	WorkspaceId openapi_types.UUID  `json:"workspace_id"`
 }
 
+// QueryParameter A named parameter of a saved query (#1216): ":name" in its SQL. The definition keeps the type and an optional default; values are never stored with the query. A sensitive parameter cannot have a default.
+type QueryParameter struct {
+	// Default Text of the value used when none is typed; absent or null for no default. Dates are YYYY-MM-DD, timestamps ISO 8601, booleans true or false.
+	Default *string `json:"default"`
+	Name    string  `json:"name"`
+
+	// Sensitive The value is not remembered by the browser and the definition holds no default
+	Sensitive *bool              `json:"sensitive,omitempty"`
+	Type      QueryParameterType `json:"type"`
+}
+
+// QueryParameterType defines model for QueryParameterType.
+type QueryParameterType string
+
+// QueryParameterValue The value of one parameter for a run (#1216). The server renders it as a typed literal for the target's dialect, so it can never change the structure of the statement. A null value is NULL.
+type QueryParameterValue struct {
+	Name  string             `json:"name"`
+	Type  QueryParameterType `json:"type"`
+	Value *string            `json:"value"`
+}
+
 // QueryStatement defines model for QueryStatement.
 type QueryStatement struct {
 	DurationMs *int `json:"duration_ms"`
@@ -4573,7 +5083,13 @@ type QueryStatement struct {
 	EngineQueryId *string `json:"engine_query_id"`
 
 	// ErrorCode Typed reason of a failed or cancelled statement: an engine code (syntax, not_found, permission_denied, timeout, cancelled, resource_exhausted, engine_unavailable, read_only_unsupported, conflict, storage_error, internal), `editor_rejected`, or `interrupted` when the worker stopped mid-statement (its outcome on the engine is unknown).
-	ErrorCode    *string `json:"error_code"`
+	ErrorCode *string `json:"error_code"`
+
+	// ErrorColumn The 1-based column on `error_line`, in characters; null when the engine reported no position
+	ErrorColumn *int `json:"error_column"`
+
+	// ErrorLine The 1-based line the engine reported for a failure, counted in this statement's `sql`; null when it reported none
+	ErrorLine    *int    `json:"error_line"`
 	ErrorMessage *string `json:"error_message"`
 
 	// ErrorNative The engine's own error identifier (SQLSTATE, Trino errorName, gRPC status)
@@ -4602,7 +5118,7 @@ type QueryStatement struct {
 	Status    QueryStatementStatus `json:"status"`
 	Truncated *bool                `json:"truncated"`
 
-	// UpdateCount Affected rows for DML/DDL when the engine reports it
+	// UpdateCount Affected rows for DML/DDL when the engine reports it; null when it does not, which is not zero
 	UpdateCount *int `json:"update_count"`
 }
 
@@ -4657,6 +5173,11 @@ type RefreshResponse struct {
 	// RefreshToken Only returned to API clients that send `X-Baleia-Client: api`. Browsers receive the rotated refresh token in the HttpOnly `baleia_refresh` cookie.
 	RefreshToken *string `json:"refresh_token,omitempty"`
 	Token        string  `json:"token"`
+}
+
+// RenameAssistantConversationRequest defines model for RenameAssistantConversationRequest.
+type RenameAssistantConversationRequest struct {
+	Title string `json:"title"`
 }
 
 // RequestableCatalog defines model for RequestableCatalog.
@@ -4757,19 +5278,26 @@ type RetrieverRefreshHistoryRefreshType string
 // RetrieverRefreshHistoryStatus defines model for RetrieverRefreshHistory.Status.
 type RetrieverRefreshHistoryStatus string
 
+// ReviewedDataPolicyChanges defines model for ReviewedDataPolicyChanges.
+type ReviewedDataPolicyChanges struct {
+	// Review The `review` of the changes that were read
+	Review string `json:"review"`
+}
+
 // SavedQuery defines model for SavedQuery.
 type SavedQuery struct {
-	CreatedAt time.Time           `json:"created_at"`
-	CreatedBy openapi_types.UUID  `json:"created_by"`
-	FolderId  *openapi_types.UUID `json:"folder_id"`
-	Id        openapi_types.UUID  `json:"id"`
-	Name      string              `json:"name"`
-	Slug      string              `json:"slug"`
-	SpaceId   openapi_types.UUID  `json:"space_id"`
-	Sql       string              `json:"sql"`
-	Target    *SavedQueryTarget   `json:"target,omitempty"`
-	UpdatedAt *time.Time          `json:"updated_at,omitempty"`
-	UpdatedBy *openapi_types.UUID `json:"updated_by"`
+	CreatedAt  time.Time           `json:"created_at"`
+	CreatedBy  openapi_types.UUID  `json:"created_by"`
+	FolderId   *openapi_types.UUID `json:"folder_id"`
+	Id         openapi_types.UUID  `json:"id"`
+	Name       string              `json:"name"`
+	Parameters *[]QueryParameter   `json:"parameters,omitempty"`
+	Slug       string              `json:"slug"`
+	SpaceId    openapi_types.UUID  `json:"space_id"`
+	Sql        string              `json:"sql"`
+	Target     *SavedQueryTarget   `json:"target,omitempty"`
+	UpdatedAt  *time.Time          `json:"updated_at,omitempty"`
+	UpdatedBy  *openapi_types.UUID `json:"updated_by"`
 
 	// Version Latest content version (#34); send it as expected_version on PATCH
 	Version     int                `json:"version"`
@@ -4797,6 +5325,9 @@ type SearchGlossaryEntry struct {
 
 	// Term Folded: lower case, without accents
 	Term string `json:"term"`
+
+	// UpdatedAt When the entry last changed; an edit sends the value it read as `expected_updated_at`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // SearchGlossaryEntryCreate defines model for SearchGlossaryEntryCreate.
@@ -4806,6 +5337,14 @@ type SearchGlossaryEntryCreate struct {
 
 	// Term At most 64 characters as typed, and at least one letter or digit: the search ignores punctuation, so a word of punctuation could never match
 	Term string `json:"term"`
+}
+
+// SearchGlossaryEntryUpdate The whole entry as it should be: the same words and limits as a new one
+type SearchGlossaryEntryUpdate struct {
+	// ExpectedUpdatedAt The `updated_at` of the entry the editor read; another value answers 409 `version_conflict` and nothing is written
+	ExpectedUpdatedAt time.Time `json:"expected_updated_at"`
+	Synonyms          []string  `json:"synonyms"`
+	Term              string    `json:"term"`
 }
 
 // SearchGlossaryInsight defines model for SearchGlossaryInsight.
@@ -4943,9 +5482,18 @@ type SemanticMetricRenderRequest struct {
 	BindingId  *openapi_types.UUID    `json:"binding_id"`
 	CatalogId  openapi_types.UUID     `json:"catalog_id"`
 	Definition map[string]interface{} `json:"definition"`
-	Grain      *string                `json:"grain"`
-	Namespace  []string               `json:"namespace"`
-	Table      string                 `json:"table"`
+
+	// From Render only: keeps the rows of the time column at or after this moment; needs a grain
+	From  *time.Time `json:"from"`
+	Grain *string    `json:"grain"`
+
+	// Limit Render only: caps the rows of the query, in the dialect's own syntax, for a preview
+	Limit     *int     `json:"limit"`
+	Namespace []string `json:"namespace"`
+	Table     string   `json:"table"`
+
+	// To Render only: keeps the rows of the time column before this moment; needs a grain
+	To *time.Time `json:"to"`
 }
 
 // SemanticMetricRenderResult defines model for SemanticMetricRenderResult.
@@ -5046,7 +5594,9 @@ type SemanticTag struct {
 
 // SendAssistantMessageRequest defines model for SendAssistantMessageRequest.
 type SendAssistantMessageRequest struct {
-	Text string `json:"text"`
+	// Context Items the person chose to share; the server resolves them again for the caller
+	Context *[]AssistantContextRef `json:"context,omitempty"`
+	Text    string                 `json:"text"`
 }
 
 // SendAssistantMessageResponse defines model for SendAssistantMessageResponse.
@@ -5162,6 +5712,32 @@ type SqlCredentials struct {
 	Password *string `json:"password,omitempty"`
 	Username *string `json:"username,omitempty"`
 }
+
+// StatementPlan What the engine measured, stage by stage, for one executed statement (#1212).
+type StatementPlan struct {
+	Availability StatementPlanAvailability `json:"availability"`
+
+	// Basis Every number here was measured on this run. Estimated values are never mixed in.
+	Basis StatementPlanBasis `json:"basis"`
+
+	// Reason Why there are no stages. `engine_unsupported`: the engine reports none. `not_retained`: the engine no longer keeps this run (a Trino coordinator forgets a finished query after query.min-expire-age or query.max-history). `no_engine_query`: the statement never reached the engine. `no_stages`: the engine keeps the run but reports no stages for it (a statement that is not executed in stages, such as a metadata statement). `engine_error`: the engine could not be read.
+	Reason *StatementPlanReason `json:"reason"`
+
+	// Stages The output stage first, then what feeds each stage
+	Stages []PlanStage `json:"stages"`
+
+	// StagesTruncated The query has more stages than were returned
+	StagesTruncated bool `json:"stages_truncated"`
+}
+
+// StatementPlanAvailability defines model for StatementPlan.Availability.
+type StatementPlanAvailability string
+
+// StatementPlanBasis Every number here was measured on this run. Estimated values are never mixed in.
+type StatementPlanBasis string
+
+// StatementPlanReason Why there are no stages. `engine_unsupported`: the engine reports none. `not_retained`: the engine no longer keeps this run (a Trino coordinator forgets a finished query after query.min-expire-age or query.max-history). `no_engine_query`: the statement never reached the engine. `no_stages`: the engine keeps the run but reports no stages for it (a statement that is not executed in stages, such as a metadata statement). `engine_error`: the engine could not be read.
+type StatementPlanReason string
 
 // StatementSpan One statement, as offsets into the submitted SQL in UTF-16 code units (JavaScript string indices), end exclusive
 type StatementSpan struct {
@@ -5330,6 +5906,55 @@ type TableMaintenance struct {
 // TableMaintenanceAllowedAction defines model for TableMaintenanceAllowedAction.
 type TableMaintenanceAllowedAction string
 
+// TableSnapshot defines model for TableSnapshot.
+type TableSnapshot struct {
+	CommittedAt time.Time `json:"committed_at"`
+
+	// Current The snapshot the main branch points at
+	Current bool `json:"current"`
+
+	// Operation append, overwrite, replace or delete
+	Operation        *string `json:"operation"`
+	ParentSnapshotId *string `json:"parent_snapshot_id"`
+
+	// Refs Branches and tags that point at this snapshot
+	Refs []TableSnapshotRef `json:"refs"`
+
+	// SnapshotId Decimal string: keeps all 64 bits
+	SnapshotId string `json:"snapshot_id"`
+
+	// Summary Allow-listed summary entries: file counts and sizes, never record counts
+	Summary map[string]string `json:"summary"`
+}
+
+// TableSnapshotPage defines model for TableSnapshotPage.
+type TableSnapshotPage struct {
+	// BindingId The binding the snapshots were read through
+	BindingId *openapi_types.UUID `json:"binding_id,omitempty"`
+	Data      []TableSnapshot     `json:"data"`
+
+	// NextCursor Pass as cursor for the next page; null on the last one
+	NextCursor *string `json:"next_cursor"`
+}
+
+// TableSnapshotQuery defines model for TableSnapshotQuery.
+type TableSnapshotQuery struct {
+	BindingId  openapi_types.UUID `json:"binding_id"`
+	SnapshotId string             `json:"snapshot_id"`
+
+	// Sql A read of the table as of the snapshot, in the binding's dialect
+	Sql string `json:"sql"`
+}
+
+// TableSnapshotRef defines model for TableSnapshotRef.
+type TableSnapshotRef struct {
+	Name string               `json:"name"`
+	Type TableSnapshotRefType `json:"type"`
+}
+
+// TableSnapshotRefType defines model for TableSnapshotRef.Type.
+type TableSnapshotRefType string
+
 // TargetRequest Where to run. binding_id names a target; catalog_id picks the catalog's only enabled binding, or the one on engine_id when it has several. Omitted, the workspace default applies, else the workspace's only target; otherwise 422 target_required.
 type TargetRequest struct {
 	BindingId *openapi_types.UUID `json:"binding_id,omitempty"`
@@ -5430,6 +6055,9 @@ type TestIdentityProviderRequest struct {
 	// Oidc OIDC provider configuration written once. `client_secret` is never returned.
 	Oidc *OIDCConfig `json:"oidc,omitempty"`
 
+	// ProviderId A stored provider the draft edits (#1261). Leave `client_secret` (OIDC) or `bind_password` (LDAP) empty to test with the stored one; it is never returned. When the draft moves the destination (the issuer or directory URL, or the private CA), the stored secret is not sent: the request is refused with a `required` field error until the secret is entered again.
+	ProviderId *openapi_types.UUID `json:"provider_id,omitempty"`
+
 	// TestUsername Directory username to look up. The probe never binds as this user.
 	TestUsername *string              `json:"test_username,omitempty"`
 	Type         IdentityProviderType `json:"type"`
@@ -5501,7 +6129,9 @@ type UpdateBindingRequest struct {
 
 // UpdateCatalogConnectionRequest Partial update. `config` keys are merged into the stored values (an empty string clears an optional field). `credentials` keys replace the stored secrets they name; secrets that are absent are kept. The result is validated like a create.
 type UpdateCatalogConnectionRequest struct {
-	Config      *map[string]string      `json:"config,omitempty"`
+	Config *map[string]string `json:"config,omitempty"`
+
+	// Credentials Secret values by field name; an empty value keeps the stored one
 	Credentials *map[string]interface{} `json:"credentials,omitempty"`
 
 	// CredentialsReadOnly The administrator asserts these credentials cannot modify data (#11/#13/#59)
@@ -5672,6 +6302,9 @@ type UpdateProfileRequest struct {
 
 // UpdateRetrieverRequest defines model for UpdateRetrieverRequest.
 type UpdateRetrieverRequest struct {
+	// ConfirmReplace Needed when the destination binding, namespace or table changes to one the catalog's stored metadata already lists (destination_table_exists otherwise).
+	ConfirmReplace *bool `json:"confirm_replace,omitempty"`
+
 	// CronSchedule Standard five-field cron, optionally prefixed with CRON_TZ=<IANA>. The minimum interval is 5 minutes.
 	CronSchedule  *string                            `json:"cron_schedule,omitempty"`
 	DefinitionSql *string                            `json:"definition_sql,omitempty"`
@@ -5696,8 +6329,11 @@ type UpdateSavedQueryRequest struct {
 	FolderId        *openapi_types.UUID `json:"folder_id"`
 
 	// MoveToRoot Explicitly move the query to the space root; folder_id wins when present
-	MoveToRoot *bool               `json:"move_to_root,omitempty"`
-	Name       *string             `json:"name,omitempty"`
+	MoveToRoot *bool   `json:"move_to_root,omitempty"`
+	Name       *string `json:"name,omitempty"`
+
+	// Parameters Replaces the definitions; omitted keeps them
+	Parameters *[]QueryParameter   `json:"parameters,omitempty"`
 	Slug       *string             `json:"slug"`
 	SpaceId    *openapi_types.UUID `json:"space_id"`
 	Sql        *string             `json:"sql,omitempty"`
@@ -5770,8 +6406,12 @@ type UpdateWorkspaceRequest struct {
 		BindingId *openapi_types.UUID `json:"binding_id"`
 		Schema    *string             `json:"schema"`
 	} `json:"default_target,omitempty"`
+
+	// Description Omitted, unchanged. An empty string clears the description.
 	Description *string `json:"description,omitempty"`
-	Name        *string `json:"name,omitempty"`
+
+	// Name Omitted, unchanged.
+	Name *string `json:"name,omitempty"`
 }
 
 // UserPublic defines model for UserPublic.
@@ -6227,9 +6867,19 @@ type ListAllCatalogsParams struct {
 	ProviderKind *string             `form:"provider_kind,omitempty" json:"provider_kind,omitempty"`
 	Attention    *bool               `form:"attention,omitempty" json:"attention,omitempty"`
 	Action       *string             `form:"action,omitempty" json:"action,omitempty"`
-	Limit        *int                `form:"limit,omitempty" json:"limit,omitempty"`
-	Offset       *int                `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Sort Order of the whole filtered list, applied before limit and offset. Ties break by name, then id.
+	Sort   *ListAllCatalogsParamsSort  `form:"sort,omitempty" json:"sort,omitempty"`
+	Order  *ListAllCatalogsParamsOrder `form:"order,omitempty" json:"order,omitempty"`
+	Limit  *int                        `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *int                        `form:"offset,omitempty" json:"offset,omitempty"`
 }
+
+// ListAllCatalogsParamsSort defines parameters for ListAllCatalogs.
+type ListAllCatalogsParamsSort string
+
+// ListAllCatalogsParamsOrder defines parameters for ListAllCatalogs.
+type ListAllCatalogsParamsOrder string
 
 // SetCatalogDiscoverableJSONBody defines parameters for SetCatalogDiscoverable.
 type SetCatalogDiscoverableJSONBody struct {
@@ -6260,7 +6910,10 @@ type ListCatalogMetadataSyncRunsParams struct {
 
 // ListTableHealthParams defines parameters for ListTableHealth.
 type ListTableHealthParams struct {
-	Ns       *string `form:"ns,omitempty" json:"ns,omitempty"`
+	Ns *string `form:"ns,omitempty" json:"ns,omitempty"`
+
+	// Table Only this table (its exact name); combine with `ns` to read one table's health
+	Table    *string `form:"table,omitempty" json:"table,omitempty"`
 	Needs    *string `form:"needs,omitempty" json:"needs,omitempty"`
 	MaxScore *int    `form:"max_score,omitempty" json:"max_score,omitempty"`
 	Limit    *int    `form:"limit,omitempty" json:"limit,omitempty"`
@@ -6276,6 +6929,12 @@ type PutTableMaintenanceParams struct {
 // ListDataPolicyRevisionsParams defines parameters for ListDataPolicyRevisions.
 type ListDataPolicyRevisionsParams struct {
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// CompareDataPolicyRevisionsParams defines parameters for CompareDataPolicyRevisions.
+type CompareDataPolicyRevisionsParams struct {
+	// Against The revision to compare with; the published one when omitted
+	Against *openapi_types.UUID `form:"against,omitempty" json:"against,omitempty"`
 }
 
 // GetDialectParams defines parameters for GetDialect.
@@ -6295,7 +6954,13 @@ type ListMonitoringQueriesParams struct {
 	Q      *string `form:"q,omitempty" json:"q,omitempty"`
 	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
 	Offset *int    `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Sort Field the whole result is ordered by, largest first, across every page. Queries without a value for the field come last, newest first. Pages reflect current values: a running query's value can change between two requests, so a row may repeat or be skipped at a page boundary until the list is read again.
+	Sort *ListMonitoringQueriesParamsSort `form:"sort,omitempty" json:"sort,omitempty"`
 }
+
+// ListMonitoringQueriesParamsSort defines parameters for ListMonitoringQueries.
+type ListMonitoringQueriesParamsSort string
 
 // ReconcileEngineParams defines parameters for ReconcileEngine.
 type ReconcileEngineParams struct {
@@ -6305,6 +6970,17 @@ type ReconcileEngineParams struct {
 // ListReconcileRunsParams defines parameters for ListReconcileRuns.
 type ListReconcileRunsParams struct {
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// LookupResourcesParams defines parameters for LookupResources.
+type LookupResourcesParams struct {
+	Kind LookupKind `form:"kind" json:"kind"`
+	Q    *string    `form:"q,omitempty" json:"q,omitempty"`
+
+	// Ids Return exactly these (at most 50); no search, no paging
+	Ids    *[]openapi_types.UUID `form:"ids,omitempty" json:"ids,omitempty"`
+	Cursor *string               `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit  *int                  `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // ListMigrationItemsParams defines parameters for ListMigrationItems.
@@ -6368,6 +7044,9 @@ type ListExecutionsParams struct {
 	CatalogId *openapi_types.UUID `form:"catalog_id,omitempty" json:"catalog_id,omitempty"`
 	EngineId  *openapi_types.UUID `form:"engine_id,omitempty" json:"engine_id,omitempty"`
 
+	// TableId Only executions with a statement that read or wrote this table, from the table references parsed out of each statement (not a text match on the SQL). The table must be one of the workspace's granted catalogs (404 otherwise). A reference names the catalog, the last namespace level and the table, so same-named tables under namespaces that differ only above the last level are not told apart.
+	TableId *openapi_types.UUID `form:"table_id,omitempty" json:"table_id,omitempty"`
+
 	// Cursor next_cursor of the previous page
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
@@ -6392,6 +7071,9 @@ type GetStatementResultsParams struct {
 
 	// Limit Maximum rows to return when paging; 0 returns the whole result.
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// View A JSON object that sorts, filters and searches the stored result before it is paged or exported: `sort` (`[{"column", "desc"}]`), `filters` (`[{"column", "op", "value"}]`, every one must hold) and `search` (`{"query", "columns"}`, text anywhere in the named columns, ignoring case). Operators: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `contains`, `starts_with`, `ends_with`, `is_null`, `not_null`. Values are compared as the column's type (numbers exactly, dates and timestamps in UTC, text byte by byte); comparing with NULL is never true, and NULL sorts last in either direction. It covers the whole stored result, not the pages loaded so far; `offset` and `limit` then page the view, `X-Total-Rows` is the number of rows it keeps, and an export writes the view.
+	View *string `form:"view,omitempty" json:"view,omitempty"`
 }
 
 // ListFoldersParams defines parameters for ListFolders.
@@ -6473,6 +7155,21 @@ type SearchMetadataParamsMatch string
 // GetMetadataTableParams defines parameters for GetMetadataTable.
 type GetMetadataTableParams struct {
 	// BindingId The binding the user browses through: types are shown (display_type) and the name qualified in its engine's dialect. Default: the catalog's first enabled binding
+	BindingId *openapi_types.UUID `form:"binding_id,omitempty" json:"binding_id,omitempty"`
+}
+
+// ListTableSnapshotsParams defines parameters for ListTableSnapshots.
+type ListTableSnapshotsParams struct {
+	// BindingId The binding to read through. Default: the catalog's first enabled binding
+	BindingId *openapi_types.UUID `form:"binding_id,omitempty" json:"binding_id,omitempty"`
+
+	// Cursor next_cursor of the previous page
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// GetTableSnapshotQueryParams defines parameters for GetTableSnapshotQuery.
+type GetTableSnapshotQueryParams struct {
 	BindingId *openapi_types.UUID `form:"binding_id,omitempty" json:"binding_id,omitempty"`
 }
 
@@ -6566,11 +7263,14 @@ type UpsertSemanticDocParams struct {
 
 // SearchSemanticDocsParams defines parameters for SearchSemanticDocs.
 type SearchSemanticDocsParams struct {
-	Q         string              `form:"q" json:"q"`
+	// Q Text to match; omit it to browse
+	Q         *string             `form:"q,omitempty" json:"q,omitempty"`
 	Tag       *string             `form:"tag,omitempty" json:"tag,omitempty"`
 	Certified *bool               `form:"certified,omitempty" json:"certified,omitempty"`
 	OwnerId   *openapi_types.UUID `form:"owner_id,omitempty" json:"owner_id,omitempty"`
+	CatalogId *openapi_types.UUID `form:"catalog_id,omitempty" json:"catalog_id,omitempty"`
 	Limit     *int                `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset    *int                `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
 // ListSemanticMetricsParams defines parameters for ListSemanticMetrics.
@@ -6590,6 +7290,9 @@ type GetSemanticMetricSqlParams struct {
 	Grain     *GetSemanticMetricSqlParamsGrain `form:"grain,omitempty" json:"grain,omitempty"`
 	From      *time.Time                       `form:"from,omitempty" json:"from,omitempty"`
 	To        *time.Time                       `form:"to,omitempty" json:"to,omitempty"`
+
+	// Limit Caps the rows of the query, in the dialect's own syntax, for a preview
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // GetSemanticMetricSqlParamsGrain defines parameters for GetSemanticMetricSql.
@@ -6683,8 +7386,14 @@ type CreateAgentTokenJSONRequestBody = CreateAgentTokenRequest
 // CreateApiKeyJSONRequestBody defines body for CreateApiKey for application/json ContentType.
 type CreateApiKeyJSONRequestBody = CreateApiKeyRequest
 
+// PreviewAssistantContextJSONRequestBody defines body for PreviewAssistantContext for application/json ContentType.
+type PreviewAssistantContextJSONRequestBody = PreviewAssistantContextRequest
+
 // CreateAssistantConversationJSONRequestBody defines body for CreateAssistantConversation for application/json ContentType.
 type CreateAssistantConversationJSONRequestBody = CreateAssistantConversationRequest
+
+// RenameAssistantConversationJSONRequestBody defines body for RenameAssistantConversation for application/json ContentType.
+type RenameAssistantConversationJSONRequestBody = RenameAssistantConversationRequest
 
 // SendAssistantMessageJSONRequestBody defines body for SendAssistantMessage for application/json ContentType.
 type SendAssistantMessageJSONRequestBody = SendAssistantMessageRequest
@@ -6719,6 +7428,9 @@ type TestConnectionDraftJSONRequestBody = TestConnectionRequest
 // UpdateCatalogConnectionJSONRequestBody defines body for UpdateCatalogConnection for application/json ContentType.
 type UpdateCatalogConnectionJSONRequestBody = UpdateCatalogConnectionRequest
 
+// TestCatalogConnectionChangesJSONRequestBody defines body for TestCatalogConnectionChanges for application/json ContentType.
+type TestCatalogConnectionChangesJSONRequestBody = UpdateCatalogConnectionRequest
+
 // CreateCatalogGrantJSONRequestBody defines body for CreateCatalogGrant for application/json ContentType.
 type CreateCatalogGrantJSONRequestBody = CatalogGrantRequest
 
@@ -6743,6 +7455,12 @@ type CreateCatalogBindingJSONRequestBody = CreateBindingRequest
 // CreateDataPolicyJSONRequestBody defines body for CreateDataPolicy for application/json ContentType.
 type CreateDataPolicyJSONRequestBody = CreateDataPolicyRequest
 
+// PreviewCatalogDataPoliciesJSONRequestBody defines body for PreviewCatalogDataPolicies for application/json ContentType.
+type PreviewCatalogDataPoliciesJSONRequestBody = DataPolicyPreviewRequest
+
+// PublishCatalogDataPoliciesJSONRequestBody defines body for PublishCatalogDataPolicies for application/json ContentType.
+type PublishCatalogDataPoliciesJSONRequestBody = ReviewedDataPolicyChanges
+
 // CreateCatalogJSONRequestBody defines body for CreateCatalog for application/json ContentType.
 type CreateCatalogJSONRequestBody = CreateCatalogRequest
 
@@ -6752,8 +7470,14 @@ type UpdateCatalogJSONRequestBody = UpdateCatalogRequest
 // PreviewCronJSONRequestBody defines body for PreviewCron for application/json ContentType.
 type PreviewCronJSONRequestBody = CronPreviewRequest
 
+// RollbackDataPolicyRevisionJSONRequestBody defines body for RollbackDataPolicyRevision for application/json ContentType.
+type RollbackDataPolicyRevisionJSONRequestBody = ReviewedDataPolicyChanges
+
 // UpdateDataPolicyJSONRequestBody defines body for UpdateDataPolicy for application/json ContentType.
 type UpdateDataPolicyJSONRequestBody = UpdateDataPolicyRequest
+
+// GenerateViewSQLJSONRequestBody defines body for GenerateViewSQL for application/json ContentType.
+type GenerateViewSQLJSONRequestBody = GenerateViewRequest
 
 // ExplainSQLJSONRequestBody defines body for ExplainSQL for application/json ContentType.
 type ExplainSQLJSONRequestBody = ExplainRequest
@@ -6868,6 +7592,9 @@ type TriggerRetrieverRefreshJSONRequestBody TriggerRetrieverRefreshJSONBody
 
 // CreateSearchGlossaryEntryJSONRequestBody defines body for CreateSearchGlossaryEntry for application/json ContentType.
 type CreateSearchGlossaryEntryJSONRequestBody = SearchGlossaryEntryCreate
+
+// UpdateSearchGlossaryEntryJSONRequestBody defines body for UpdateSearchGlossaryEntry for application/json ContentType.
+type UpdateSearchGlossaryEntryJSONRequestBody = SearchGlossaryEntryUpdate
 
 // UpsertSemanticDocJSONRequestBody defines body for UpsertSemanticDoc for application/json ContentType.
 type UpsertSemanticDocJSONRequestBody = SemanticDocUpsert

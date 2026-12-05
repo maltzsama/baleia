@@ -2,10 +2,13 @@
 	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
+	import { watchWorkspace } from '#lib/stores/workspaceScope.svelte.js';
+	import { createLatest } from '#lib/util/latest.js';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
 	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 	import { savedQueries } from '#lib/stores/savedQueries.svelte.js';
+	import { can } from '#lib/authz/can.js';
 	import { definitionOf, listModels, type SemanticModel } from '#lib/semantic/explore.js';
 	import MigrateV1Dialog from '#lib/semantic/MigrateV1Dialog.svelte';
 	import Badge from '#lib/ui/Badge.svelte';
@@ -17,15 +20,35 @@
 	import Skeleton from '#lib/ui/Skeleton.svelte';
 	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
+	import { page } from '$app/state';
+	import { readUrlState, useUrlState, type UrlSpec } from '#lib/util/urlState.svelte.js';
+
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const spaces = $derived(savedQueries.spaces);
+	// Models live in a space the caller can edit (#1230).
+	const mayCreate = $derived(spaces.some((space) => can(space, 'edit_content')));
 
 	let models = $state<SemanticModel[]>([]);
 	let loading = $state(true);
 	let error = $state('');
-	let q = $state('');
-	let spaceId = $state('');
+	// The search and the space are in the URL (#1265); typing replaces the entry.
+	const VIEW = {
+		q: { param: 'q' },
+		space: { param: 'space', max: 64 }
+	} satisfies UrlSpec;
+	const initial = readUrlState(page.url, VIEW);
+	let q = $state(initial.q);
+	let spaceId = $state(initial.space);
 	let migrateOpen = $state(false);
+	const urlState = useUrlState(VIEW, (next) => {
+		const spaceChanged = next.space !== spaceId;
+		q = next.q;
+		spaceId = next.space;
+		if (spaceChanged) void load();
+	});
+	$effect(() => {
+		urlState.commit({ q: q.trim(), space: spaceId }, { debounce: 250 });
+	});
 
 	const visible = $derived(
 		models.filter((model) => {
@@ -41,22 +64,42 @@
 	// Reload the spaces once per workspace; changing the space filter only
 	// re-lists the models (#735).
 	let contentLoadedFor = '';
+	const latest = createLatest();
 
 	async function load() {
-		if (!workspaceId) return;
+		const id = workspaceId;
+		if (!id) return;
+		const current = latest.begin();
 		loading = true;
 		error = '';
 		try {
-			if (contentLoadedFor !== workspaceId) {
-				await savedQueries.reload(workspaceId);
-				contentLoadedFor = workspaceId;
+			if (contentLoadedFor !== id) {
+				await savedQueries.reload(id);
+				if (!current()) return;
+				contentLoadedFor = id;
 			}
-			models = await listModels(workspaceId, spaceId || undefined);
+			// A space the link names but this workspace does not have is no filter;
+			// a failed spaces list proves nothing, so it keeps the one asked for.
+			if (
+				spaceId &&
+				!savedQueries.error &&
+				!savedQueries.spaces.some((space) => space.id === spaceId)
+			)
+				spaceId = '';
+			const next = await listModels(id, spaceId || undefined);
+			if (current()) models = next;
 		} catch (e) {
-			error = apiErrorMessage(e);
+			if (current()) error = apiErrorMessage(e);
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
+	}
+
+	function clearFilters() {
+		q = '';
+		const spaceChanged = spaceId !== '';
+		spaceId = '';
+		if (spaceChanged) void load();
 	}
 
 	function source(model: SemanticModel): string {
@@ -65,9 +108,19 @@
 		return [...(def.source?.namespace ?? []), def.source?.table ?? ''].filter(Boolean).join('.');
 	}
 
-	onMount(async () => {
-		await workspaceStore.load();
-		await load();
+	onMount(() => workspaceStore.load());
+
+	// Nothing of the previous workspace stays: its models, its space filter and
+	// the migration dialog (#1226).
+	watchWorkspace((id, previous) => {
+		latest.cancel();
+		models = [];
+		error = '';
+		contentLoadedFor = '';
+		migrateOpen = false;
+		if (previous !== null && previous !== id) spaceId = '';
+		if (id) void load();
+		else loading = true;
 	});
 </script>
 
@@ -79,11 +132,15 @@
 		</div>
 		<div class="flex gap-2">
 			<Button onclick={() => goto(resolve('models/glossary'))}>{m.search_glossary_title()}</Button>
-			<Button onclick={() => (migrateOpen = true)}>{m.models_migrate_button()}</Button>
+			{#if mayCreate}
+				<Button onclick={() => (migrateOpen = true)}>{m.models_migrate_button()}</Button>
+			{/if}
 			<Button onclick={() => goto(resolve('explore'))}>{m.models_open_explore()}</Button>
-			<Button variant="primary" onclick={() => goto(resolve('models/new'))}>
-				{m.models_new()}
-			</Button>
+			{#if mayCreate}
+				<Button variant="primary" onclick={() => goto(resolve('models/new'))}>
+					{m.models_new()}
+				</Button>
+			{/if}
 		</div>
 	</div>
 
@@ -108,6 +165,15 @@
 		</div>
 	{:else if error}
 		<ErrorState title={m.models_load_failed()} message={error} onretry={load} />
+	{:else if visible.length === 0 && (q.trim() || spaceId)}
+		<EmptyState
+			title={m.models_no_matching_models()}
+			description={m.common_nothing_matches_filters()}
+		>
+			<Button size="sm" variant="secondary" onclick={clearFilters}>
+				{m.common_clear_filters()}
+			</Button>
+		</EmptyState>
 	{:else if visible.length === 0}
 		<EmptyState title={m.models_empty()} description={m.models_empty_hint()} />
 	{:else}

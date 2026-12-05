@@ -23,14 +23,31 @@
 
 	let acknowledged = $state(false);
 
-	function close() {
-		open = false;
+	// Every way of closing ends here (Done, Esc, the close button, the parent),
+	// so the secret never stays in the parent's state (#1241).
+	function finish() {
 		acknowledged = false;
 		onacknowledge?.();
 	}
+
+	// Esc and the close button ask first while the secret was not copied.
+	const discard = {
+		get title() {
+			return m.onetimesecret_close_title();
+		},
+		get message() {
+			return m.onetimesecret_close_message();
+		},
+		get keep() {
+			return m.onetimesecret_close_keep();
+		},
+		get confirm() {
+			return m.onetimesecret_close_confirm();
+		}
+	};
 </script>
 
-<Modal bind:open {title}>
+<Modal bind:open {title} dirty={!acknowledged} {discard} onclose={finish}>
 	<div class="flex flex-col gap-3 text-[13px]">
 		<p class="text-text-muted">{m.common_this_value_is_shown_once_and_is_never_stor()}</p>
 		<div
@@ -43,6 +60,8 @@
 		<Checkbox bind:checked={acknowledged} label={m.common_i_have_copied_this_value()} />
 	</div>
 	{#snippet footer()}
-		<Button variant="primary" onclick={close} disabled={!acknowledged}>{m.common_done()}</Button>
+		<Button variant="primary" onclick={() => (open = false)} disabled={!acknowledged}>
+			{m.common_done()}
+		</Button>
 	{/snippet}
 </Modal>

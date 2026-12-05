@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { teamRoleLabel } from '#lib/i18n/enumLabel.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { plural } from '#lib/i18n/plural.js';
 	import { eachLimited } from '#lib/util/limit.js';
@@ -46,7 +47,12 @@
 	>({});
 	let loading = $state(true);
 	let error = $state('');
+	// The add-member list pages through /users instead of loading one big page (#1248).
+	const USERS_PAGE = 100;
 	let users = $state<User[]>([]);
+	let usersPage = $state(0);
+	let usersTotal = $state(0);
+	let usersState = $state<'idle' | 'loading' | 'error'>('idle');
 
 	let createOpen = $state(false);
 	let createName = $state('');
@@ -114,10 +120,35 @@
 	}
 
 	async function loadUsers() {
-		if (!isAdmin || users.length > 0) return;
-		const { data } = await client.GET('/users', { params: { query: { per_page: 200 } } });
-		users = data?.data ?? [];
+		if (!isAdmin || usersState === 'loading') return;
+		usersState = 'loading';
+		const next = usersPage + 1;
+		try {
+			const { data, error: err } = await client.GET('/users', {
+				params: { query: { page: next, per_page: USERS_PAGE } }
+			});
+			if (err || !data)
+				throw new Error(apiErrorMessage(err, m.settings_teams_could_not_load_users()));
+			const page = data.data ?? [];
+			users = [...users, ...page];
+			usersPage = next;
+			usersTotal = data.pagination?.total ?? users.length;
+			usersState = 'idle';
+		} catch {
+			usersState = 'error';
+		}
 	}
+
+	// Existing members are left out of the list instead of being offered again.
+	// They are only known once the team's members have loaded: an unknown
+	// membership is not an empty team (#1248).
+	const membersReady = $derived(memberState[addTeam?.id ?? '']?.status === 'ready');
+	const addCandidates = $derived.by(() => {
+		if (!membersReady) return [];
+		const taken = new Set((members[addTeam?.id ?? ''] ?? []).map((member) => member.user.id));
+		return users.filter((user) => !taken.has(user.id));
+	});
+	const usersLeft = $derived(usersTotal > users.length);
 
 	onMount(load);
 
@@ -148,7 +179,7 @@
 		addRole = 'member';
 		addError = '';
 		addOpen = true;
-		await loadUsers();
+		if (users.length === 0) await loadUsers();
 	}
 
 	async function addMember() {
@@ -319,7 +350,7 @@
 										</div>
 										<div class="flex items-center gap-2">
 											<Badge tone={member.role === 'owner' ? 'info' : 'neutral'}>
-												{member.role}
+												{teamRoleLabel(member.role)}
 											</Badge>
 											{#if isAdmin}
 												<Button size="sm" onclick={() => askRole(team, member)}>
@@ -385,14 +416,49 @@
 			label={m.common_user()}
 			bind:value={addUserId}
 			placeholder={m.settings_teams_choose_a_user()}
-			options={users.map((u) => ({ value: u.id, label: `${u.name} (${u.email})` }))}
+			disabled={!membersReady}
+			options={addCandidates.map((u) => ({ value: u.id, label: `${u.name} (${u.email})` }))}
 		/>
+		{#if addTeam && memberState[addTeam.id]?.status === 'error'}
+			<div class="flex flex-wrap items-center gap-2 text-[11px]" role="alert">
+				<span class="text-danger">{m.settings_teams_members_failed()}</span>
+				<Button size="sm" onclick={() => addTeam && loadMembers(addTeam)}>
+					{m.common_retry()}
+				</Button>
+			</div>
+		{:else if !membersReady}
+			<p class="text-[11px] text-text-muted" role="status">{m.settings_teams_members_loading()}</p>
+		{/if}
+		<div class="flex flex-wrap items-center gap-2 text-[11px] text-text-muted" role="status">
+			{#if usersState === 'loading'}
+				<span>{m.settings_teams_loading_users()}</span>
+			{:else if usersState === 'error'}
+				<span class="text-danger" role="alert">{m.settings_teams_could_not_load_users()}</span>
+				<Button size="sm" onclick={loadUsers}>{m.common_retry()}</Button>
+			{:else}
+				{#if membersReady && addCandidates.length === 0 && !usersLeft}
+					<span>{m.settings_teams_no_users_to_add()}</span>
+				{:else}
+					<span>
+						{m.settings_teams_users_loaded({ loaded: users.length })} ·
+						{plural(
+							usersTotal,
+							m.settings_teams_users_total_one,
+							m.settings_teams_users_total_other
+						)}
+					</span>
+				{/if}
+				{#if usersLeft}
+					<Button size="sm" onclick={loadUsers}>{m.settings_teams_load_more_users()}</Button>
+				{/if}
+			{/if}
+		</div>
 		<Select label={m.common_role()} bind:value={addRole} options={teamRoleOptions} />
 	</div>
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
 			<Button onclick={() => (addOpen = false)}>{m.common_cancel()}</Button>
-			<Button variant="primary" loading={addBusy} onclick={addMember}>
+			<Button variant="primary" loading={addBusy} disabled={!membersReady} onclick={addMember}>
 				{m.settings_teams_add_member()}
 			</Button>
 		</div>

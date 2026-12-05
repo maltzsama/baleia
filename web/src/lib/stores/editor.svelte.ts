@@ -5,6 +5,8 @@ import { untrack } from 'svelte';
 import { m } from '#lib/paraglide/messages.js';
 import type { components } from '#lib/api/schema.js';
 import { loadDrafts, saveDrafts, type PersistedTab } from '#lib/workbench/drafts.js';
+import type { DmlKind, GenerateTarget } from '#lib/workbench/sqlTemplates.js';
+import { statesFromDefinitions, type ParameterState } from '#lib/workbench/queryParams.js';
 
 export type SavedQuery = components['schemas']['SavedQuery'];
 export type ExecutionTarget = components['schemas']['ExecutionTarget'];
@@ -15,6 +17,10 @@ export type SavedRef = {
 	space_id: string;
 	folder_id: string | null;
 };
+
+export type RunStatus = '' | 'queued' | 'running' | 'finished' | 'failed' | 'cancelled';
+/** A restored run that cannot be shown: gone, no longer allowed, or not loaded. */
+export type RunLost = '' | 'missing' | 'forbidden' | 'unavailable';
 
 export type EditorTab = {
 	id: string;
@@ -30,8 +36,16 @@ export type EditorTab = {
 	/** The target the engine resolved for the last run, as reported by the API. */
 	runTarget: ExecutionTarget | null;
 	/** The run behind `executionId` was an EXPLAIN (#745): a 1×1 result is the
-	 *  plan text and renders as a document. Tab-scoped, never persisted. */
+	 *  plan text and renders as a document. Persisted with the draft (#1205). */
 	explain: boolean;
+	/** A hash of the tab's SQL when that run started, so the UI can say the SQL
+	 *  changed since (#1205). Empty when there is no run. Persisted. */
+	runSqlHash: string;
+	/** Where the last run stands, for the tab strip (#1206). Not persisted: a
+	 *  restored tab asks the API again. */
+	runStatus: RunStatus;
+	/** Why the restored run cannot be shown (#1205); empty when it can. */
+	runLost: RunLost;
 	results: unknown[][];
 	columns: string[];
 	rowCount: number;
@@ -39,6 +53,11 @@ export type EditorTab = {
 	errorMsg: string;
 	statusText: string;
 	page: number;
+	/** The `:name` parameters of the SQL and the values typed for them (#1216).
+	 *  Not persisted: a typed value may be a secret. */
+	params: Record<string, ParameterState>;
+	/** Field errors of the last run, by parameter name. */
+	paramErrors: Record<string, string>;
 	/** A viewer opens saved content read-only (#112). */
 	readOnly: boolean;
 	/** The SQL or target differs from the saved snapshot. */
@@ -48,11 +67,21 @@ export type EditorTab = {
 	savedSchema: string;
 };
 
-function emptyTab(id: string, overrides: Partial<EditorTab> = {}): EditorTab {
+/** "Untitled 1", "Untitled 2": the lowest number no open tab is using. */
+function untitledName(taken: string[]): string {
+	for (let n = 1; ; n++) {
+		const name = m.stores_editorsvelte_untitled({ n });
+		if (!taken.includes(name)) return name;
+	}
+}
+
+export const MAX_TAB_NAME = 80;
+
+function emptyTab(id: string, overrides: Partial<EditorTab> = {}, taken: string[] = []): EditorTab {
 	const sql = overrides.sql ?? '';
 	return {
 		id,
-		name: 'Untitled',
+		name: untitledName(taken),
 		sql,
 		savedId: null,
 		savedRef: null,
@@ -61,6 +90,9 @@ function emptyTab(id: string, overrides: Partial<EditorTab> = {}): EditorTab {
 		executionId: '',
 		runTarget: null,
 		explain: false,
+		runSqlHash: '',
+		runStatus: '',
+		runLost: '',
 		results: [],
 		columns: [],
 		rowCount: 0,
@@ -68,6 +100,8 @@ function emptyTab(id: string, overrides: Partial<EditorTab> = {}): EditorTab {
 		errorMsg: '',
 		statusText: m.stores_editorsvelte_ready(),
 		page: 1,
+		params: {},
+		paramErrors: {},
 		readOnly: false,
 		dirty: false,
 		savedSql: sql,
@@ -97,7 +131,11 @@ function fromPersisted(tab: PersistedTab): EditorTab {
 		readOnly: tab.readOnly,
 		savedSql: tab.savedSql,
 		savedBindingId: tab.savedBindingId,
-		savedSchema: tab.savedSchema
+		savedSchema: tab.savedSchema,
+		// The last run is only an id here: the editor loads it again (#1205).
+		executionId: typeof tab.executionId === 'string' ? tab.executionId : '',
+		explain: tab.explain === true,
+		runSqlHash: typeof tab.runSqlHash === 'string' ? tab.runSqlHash : ''
 	});
 	// A draft restored with edits on top of its saved version is still unsaved.
 	restored.dirty = differsFromSaved(restored);
@@ -109,6 +147,16 @@ export type EditorInsert = {
 	text: string;
 	/** Where the cursor lands, as an offset into `text`; the end when unset. */
 	caret?: number;
+	seq: number;
+};
+
+/** "Generate SQL" from a table's context menu (#1190): the kind, the table and
+ *  the tab it was requested on, resolved against that tab's dialect by the
+ *  editor. */
+export type EditorGenerate = {
+	kind: DmlKind;
+	target: GenerateTarget;
+	tabId: string;
 	seq: number;
 };
 
@@ -128,6 +176,10 @@ function createEditorStore() {
 	// editor applies it at the cursor and bumps `seq` (FD rule).
 	let insertSeq = 0;
 	let pendingInsert = $state<EditorInsert | null>(null);
+	// A "Generate SQL" request from the metadata list (#1190). The editor owns
+	// the dialect and the metadata, so the request carries only what it chose.
+	let generateSeq = 0;
+	let pendingGenerate = $state<EditorGenerate | null>(null);
 	// The target of the active tab, for the SQL reference in the Inspector (#979).
 	let referenceScope = $state<ReferenceScope | null>(null);
 	// "Re-run" from history (#36) opens a tab and asks the editor to run it.
@@ -145,7 +197,13 @@ function createEditorStore() {
 	}
 
 	function addTab(overrides: Partial<EditorTab> = {}): EditorTab {
-		tabs.push(emptyTab(String(++counter), overrides));
+		tabs.push(
+			emptyTab(
+				String(++counter),
+				overrides,
+				tabs.map((tab) => tab.name)
+			)
+		);
 		// Return the reactive proxy, not the raw object pushed above.
 		const tab = tabs[tabs.length - 1];
 		activeId = tab.id;
@@ -182,6 +240,7 @@ function createEditorStore() {
 			bindingId: query.target?.binding_id ?? '',
 			schema: query.target?.schema ?? '',
 			readOnly,
+			params: statesFromDefinitions(query.parameters),
 			savedSql: query.sql,
 			savedBindingId: query.target?.binding_id ?? '',
 			savedSchema: query.target?.schema ?? ''
@@ -230,6 +289,21 @@ function createEditorStore() {
 		pendingInsert = { tabId: activeId, text, caret, seq: ++insertSeq };
 	}
 
+	/**
+	 * Asks the editor to generate a DML template for a table from the metadata
+	 * list (#1190). The editor resolves the columns, quotes for the active tab's
+	 * dialect and inserts at the cursor.
+	 */
+	function generateSql(kind: DmlKind, target: GenerateTarget) {
+		pendingGenerate = { kind, target, tabId: activeId, seq: ++generateSeq };
+	}
+
+	/** Clears a generate request once the editor has applied it, so a remount
+	 *  never replays it (#1190). A newer request is left untouched. */
+	function consumeGenerate(seq: number) {
+		if (pendingGenerate?.seq === seq) pendingGenerate = null;
+	}
+
 	/** The editor reports the target of its active tab; null when it has none. */
 	function setReferenceScope(scope: ReferenceScope | null) {
 		// Untracked: the editor's effect that calls this must not depend on what it
@@ -262,9 +336,49 @@ function createEditorStore() {
 		}
 	}
 
-	function setExecution(id: string, executionId: string) {
+	/** Points a tab at its run. `sqlHash` is the hash of the SQL the run started from. */
+	function setExecution(id: string, executionId: string, sqlHash = '') {
 		const tab = tabs.find((item) => item.id === id);
-		if (tab) tab.executionId = executionId;
+		if (!tab) return;
+		tab.executionId = executionId;
+		tab.runSqlHash = sqlHash;
+		tab.runLost = '';
+	}
+
+	/** Forgets the tab's run: its results, its state and the draft's pointer to it. */
+	function clearExecution(id: string) {
+		const tab = tabs.find((item) => item.id === id);
+		if (!tab) return;
+		tab.executionId = '';
+		tab.explain = false;
+		tab.runSqlHash = '';
+		tab.runStatus = '';
+		tab.runLost = '';
+	}
+
+	/**
+	 * Renames a tab (#1206). Only the tab: a saved query keeps its own name until
+	 * it is saved again. Returns false for an empty name.
+	 */
+	function renameTab(id: string, name: string): boolean {
+		const tab = tabs.find((item) => item.id === id);
+		const next = name.trim().slice(0, MAX_TAB_NAME);
+		if (!tab || !next) return false;
+		tab.name = next;
+		return true;
+	}
+
+	/**
+	 * Moves a tab to a position in the strip (#1206). Only the order changes: a
+	 * tab keeps its SQL, run and edits, and stays the active one if it was.
+	 */
+	function moveTab(id: string, toIndex: number) {
+		const from = tabs.findIndex((tab) => tab.id === id);
+		if (from < 0) return;
+		const to = Math.max(0, Math.min(tabs.length - 1, toIndex));
+		if (from === to) return;
+		const [tab] = tabs.splice(from, 1);
+		tabs.splice(to, 0, tab);
 	}
 
 	/**
@@ -289,14 +403,31 @@ function createEditorStore() {
 		return tab;
 	}
 
-	/** Replaces the tabs with the user's drafts for a workspace. */
-	async function hydrate(userId: string, workspaceId: string) {
+	// The user × workspace the tabs in memory came from (or were started for).
+	let hydratedKey = '';
+
+	/**
+	 * Replaces the tabs with the user's drafts for a workspace, once. Coming back to
+	 * the workbench keeps the tabs in memory: they are newer than the saved drafts
+	 * and may include one another page just opened (#1271). It reports whether it
+	 * ran. A tab opened before the drafts arrived stays, after them.
+	 */
+	async function hydrate(userId: string, workspaceId: string): Promise<boolean> {
+		const key = `${userId}.${workspaceId}`;
+		if (hydratedKey === key) return false;
+		hydratedKey = key;
 		const drafts = await loadDrafts(userId, workspaceId);
-		if (drafts.length === 0) return;
+		if (drafts.length === 0) return true;
+		// A tab opened before the drafts arrived (the assistant's SQL on a fresh load)
+		// stays, after the drafts, and is the one in front.
+		const opened = tabs.filter((tab) => tab.sql.trim() !== '' || tab.savedId || tab.executionId);
+		const kept = opened.map((tab) => ({ ...tab }));
 		tabs.splice(0, tabs.length, ...drafts.map(fromPersisted));
-		activeId = tabs[0].id;
 		counter = Math.max(counter, ...tabs.map((tab) => Number(tab.id) || 0));
+		for (const tab of kept) tabs.push({ ...tab, id: String(++counter) });
+		activeId = tabs[kept.length > 0 ? tabs.length - 1 : 0].id;
 		generation++;
+		return true;
 	}
 
 	/** Persists the current tabs for a user and workspace. Never throws. */
@@ -305,11 +436,14 @@ function createEditorStore() {
 	}
 
 	function resetTabs() {
+		hydratedKey = '';
 		tabs.splice(0, tabs.length, emptyTab('1'));
 		activeId = '1';
 		counter = 1;
-		// An insert or run asked for before the reset must not land in the new tabs.
+		// An insert, generate or run asked for before the reset must not land in
+		// the new tabs.
 		pendingInsert = null;
+		pendingGenerate = null;
 		pendingRun = null;
 		generation++;
 	}
@@ -326,6 +460,9 @@ function createEditorStore() {
 		},
 		get pendingInsert() {
 			return pendingInsert;
+		},
+		get pendingGenerate() {
+			return pendingGenerate;
 		},
 		get pendingRun() {
 			return pendingRun;
@@ -346,9 +483,14 @@ function createEditorStore() {
 		markSaved,
 		updateSql,
 		insert,
+		generateSql,
+		consumeGenerate,
 		setReferenceScope,
 		setTarget,
 		setExecution,
+		clearExecution,
+		renameTab,
+		moveTab,
 		openExecution,
 		hydrate,
 		persist,

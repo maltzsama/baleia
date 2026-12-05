@@ -67,7 +67,7 @@ func mapError(err error) error {
 	if refusedByCatalog(qe.Causes) {
 		code = queryengine.CodePermission
 	}
-	return queryengine.NewError(code, Kind, qe.ErrorName, qe.Message)
+	return queryengine.NewError(code, Kind, qe.ErrorName, qe.Message).WithPosition(qe.Line, qe.Column)
 }
 
 // catalogRefusals are the exceptions an Iceberg REST catalog manager's 403

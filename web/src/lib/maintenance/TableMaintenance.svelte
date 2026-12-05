@@ -2,6 +2,8 @@
 	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { onDestroy } from 'svelte';
+	import { trackChanges } from '#lib/util/changes.svelte.js';
+	import { poll, type PollController } from '#lib/util/poll.js';
 	import Badge from '#lib/ui/Badge.svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import Checkbox from '#lib/ui/Checkbox.svelte';
@@ -50,7 +52,8 @@
 		namespace,
 		table,
 		readOnly = false,
-		onruns
+		onruns,
+		ondirty
 	}: {
 		catalogId: string;
 		namespace: string;
@@ -59,6 +62,8 @@
 		readOnly?: boolean;
 		/** The most recent runs, for the page's summary. */
 		onruns?: (runs: MaintenanceRun[]) => void;
+		/** Whether the form differs from what was loaded or last saved (#1236). */
+		ondirty?: (dirty: boolean) => void;
 	} = $props();
 
 	const target = $derived({ catalogId, namespace, table });
@@ -75,6 +80,8 @@
 	let planOpen = $state(false);
 	let dryPlan = $state<MaintenancePlan | null>(null);
 	let busy = $state('');
+	const changes = trackChanges(() => form);
+	$effect(() => ondirty?.(changes.dirty));
 	let runOperation = $state<MaintenanceOperation | 'next_due'>('next_due');
 
 	// A response for a table that is no longer the shown one is dropped.
@@ -90,6 +97,7 @@
 			if (loadedFor !== key) return;
 			data = next;
 			form = toForm(next.policy ?? fromTableProperties(emptyPolicy(), next.properties));
+			changes.markClean();
 			errors = {};
 			saveError = '';
 			onruns?.(next.runs);
@@ -227,33 +235,55 @@
 
 	// While a run is in progress, refresh only its data so the status and time
 	// update when it finishes; the form (possibly with unsaved edits) stays.
-	let runPoll: ReturnType<typeof setInterval> | null = null;
+	// poll() pauses while the tab is hidden, never overlaps two requests, retries
+	// after an error and gives up after a while (FD10, #1254).
+	const tableKey = $derived(`${catalogId}/${namespace}/${table}`);
+	let runPoll: { key: string; controller: PollController<TableMaintenance | null> } | null = null;
+	// Bumped when a poll ends by itself, so a later run starts a new one.
+	let pollEnded = $state(0);
 
 	function stopRunPoll() {
-		if (!runPoll) return;
-		clearInterval(runPoll);
+		runPoll?.controller.stop();
 		runPoll = null;
 	}
 
 	$effect(() => {
-		const active = data?.runs.some((run) => run.status === 'running') ?? false;
-		if (!active || runPoll) {
-			if (!active) stopRunPoll();
-			return;
-		}
-		runPoll = setInterval(() => {
-			void (async () => {
-				try {
-					const next = await getTableMaintenance(target);
-					if (data) {
-						data = { ...data, runs: next.runs, last_runs: next.last_runs, plan: next.plan };
-					}
-					if (!next.runs.some((run) => run.status === 'running')) stopRunPoll();
-				} catch {
-					stopRunPoll();
+		void pollEnded;
+		const key = tableKey;
+		const active = !loading && (data?.runs.some((run) => run.status === 'running') ?? false);
+		if (runPoll && (runPoll.key !== key || !active)) stopRunPoll();
+		if (!active || runPoll) return;
+		const shown = { catalogId, namespace, table };
+		// The page just loaded this table: the first look is the data on screen.
+		let first = true;
+		const controller = poll<TableMaintenance | null>(
+			async () => {
+				if (first) {
+					first = false;
+					return null;
 				}
-			})();
-		}, 5000);
+				return getTableMaintenance(shown);
+			},
+			{
+				until: (next) => next !== null && !next.runs.some((run) => run.status === 'running'),
+				intervals: [5000],
+				maxDurationMs: 30 * 60 * 1000,
+				onValue: (next) => {
+					// A table that is no longer the shown one is not updated.
+					if (!next || loadedFor !== key || !data) return;
+					data = { ...data, runs: next.runs, last_runs: next.last_runs, plan: next.plan };
+				}
+			}
+		);
+		runPoll = { key, controller };
+		void controller.done.then((result) => {
+			if (runPoll?.controller !== controller) return;
+			runPoll = null;
+			// Giving up after the time limit stays given up: a new poll would
+			// restart the limit and follow the run without end. Loading the table
+			// again (or another table) is what starts following it anew.
+			if (result !== 'timeout') pollEnded++;
+		});
 	});
 
 	onDestroy(stopRunPoll);

@@ -16,20 +16,39 @@ export type TimeSeries = {
 export const MAX_CHART_POINTS = 200;
 
 /**
- * The sorted union of every series' timestamps, evenly downsampled to
- * MAX_CHART_POINTS while keeping the first and the last sample.
+ * The sorted union of every series' timestamps (and the `extra` instants),
+ * evenly downsampled to MAX_CHART_POINTS while keeping the first and the last
+ * sample. With `extra` instants the cap is soft: the edges of every gap stay.
  */
-export function seriesTimeline(series: TimeSeries[]): number[] {
+export function seriesTimeline(series: TimeSeries[], extra: string[] = []): number[] {
 	const times = [
-		...new Set(
-			series.flatMap((line) =>
+		...new Set([
+			...series.flatMap((line) =>
 				line.points.map((point) => Date.parse(point.t)).filter(Number.isFinite)
-			)
-		)
+			),
+			// Instants the chart spans although this series has no sample there, so
+			// charts of one window share a time axis and a missing sample is a gap.
+			...extra.map((t) => Date.parse(t)).filter(Number.isFinite)
+		])
 	].sort((a, b) => a - b);
 	if (times.length <= MAX_CHART_POINTS) return times;
 	const step = (times.length - 1) / (MAX_CHART_POINTS - 1);
-	return Array.from({ length: MAX_CHART_POINTS }, (_, i) => times[Math.round(i * step)]);
+	const keep = new Set(Array.from({ length: MAX_CHART_POINTS }, (_, i) => Math.round(i * step)));
+	if (extra.length > 0) {
+		// A series that lacks some of the shared instants must keep both sides of
+		// every gap: dropping an instant without a sample would join the samples
+		// around it, and dropping a lone sample would hide it.
+		const has = series.map((line) => new Set(line.points.map((point) => Date.parse(point.t))));
+		times.forEach((time, i) => {
+			for (const present of has) {
+				const here = present.has(time);
+				const before = i > 0 ? present.has(times[i - 1]) : here;
+				const after = i < times.length - 1 ? present.has(times[i + 1]) : here;
+				if (here !== before || here !== after) keep.add(i);
+			}
+		});
+	}
+	return [...keep].sort((a, b) => a - b).map((i) => times[i]);
 }
 
 /** Each series' value at each timestamp; null where the series has no sample. */

@@ -226,6 +226,10 @@ func (s *session) Execute(ctx context.Context, sql string, cb queryengine.Callba
 			cb.OnStart(queryengine.QueryHandle{EngineID: s.engine.id, QueryID: id})
 		}
 	}
+	// What a write affected, apart from the rows it returned (#1209); nil when
+	// Trino reports no count.
+	var updated *int64
+	opts.OnUpdateCount = func(n int64) { updated = &n }
 	defer func() {
 		if batcher != nil {
 			batcher.Release()
@@ -275,7 +279,7 @@ func (s *session) Execute(ctx context.Context, sql string, cb queryengine.Callba
 		if err := sink.Begin(arrow.NewSchema(nil, nil)); err != nil {
 			return err
 		}
-		return sink.End(queryengine.Stats{ElapsedMs: time.Since(start).Milliseconds()})
+		return sink.End(queryengine.Stats{UpdateCount: updated, ElapsedMs: time.Since(start).Milliseconds()})
 	}
 	if err := batcher.Flush(emit); err != nil {
 		if sinkErr != nil {
@@ -283,7 +287,7 @@ func (s *session) Execute(ctx context.Context, sql string, cb queryengine.Callba
 		}
 		return err
 	}
-	return sink.End(queryengine.Stats{RowCount: batcher.RowCount(), ElapsedMs: time.Since(start).Milliseconds()})
+	return sink.End(queryengine.Stats{RowCount: batcher.RowCount(), UpdateCount: updated, ElapsedMs: time.Since(start).Milliseconds()})
 }
 
 // catalogTokenCredential is the extra credential the Iceberg REST client in

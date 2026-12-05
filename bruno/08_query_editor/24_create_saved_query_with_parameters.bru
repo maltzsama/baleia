@@ -1,0 +1,32 @@
+meta {
+  name: Create Saved Query With Parameters
+  type: http
+  seq: 24
+}
+
+post {
+  url: {{base_url}}/workspaces/{{workspace_id}}/queries
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "name": "Orders since a date",
+    "sql": "SELECT * FROM orders WHERE created_at >= :start_date AND region = :region",
+    "parameters": [
+      { "name": "start_date", "type": "date", "default": "2026-01-01" },
+      { "name": "region", "type": "text", "sensitive": false }
+    ]
+  }
+}
+
+assert {
+  res.status: eq 201
+  res.body.parameters[0].name: eq start_date
+  res.body.parameters[0].default: eq 2026-01-01
+}

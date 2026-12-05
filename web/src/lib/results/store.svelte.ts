@@ -5,6 +5,7 @@ import { apiErrorMessage } from '#lib/api/errors.js';
 import type { RecordBatch } from 'apache-arrow';
 import { apiFetch } from '#lib/api/client.js';
 import { UNLOADED, columnMeta, type ColumnMeta } from './format';
+import { emptyView, isViewActive, serializeView, type ResultView } from './view';
 
 /** Rows fetched per page. The backend re-emits only the covering batches. */
 export const RESULT_PAGE_SIZE = 50_000;
@@ -39,6 +40,21 @@ async function responseError(response: Response): Promise<string> {
 	}
 }
 
+/** A failed read of the results, with the HTTP status it came back with. */
+class ResultsHttpError extends Error {
+	constructor(
+		message: string,
+		readonly status: number
+	) {
+		super(message);
+	}
+}
+
+/** Results that were removed from storage: reading them again cannot succeed. */
+function isGone(error: unknown): boolean {
+	return error instanceof ResultsHttpError && (error.status === 404 || error.status === 410);
+}
+
 function isAbort(error: unknown): boolean {
 	return error instanceof DOMException && error.name === 'AbortError';
 }
@@ -57,8 +73,20 @@ export class ResultsStore {
 	done = $state(false);
 	loading = $state(false);
 	error = $state('');
+	/** The results are no longer stored (HTTP 404 or 410): a retry cannot bring them back. */
+	gone = $state(false);
 	/** A page fetched while scrolling failed; the grid offers a retry. */
 	pageError = $state('');
+	// The failed page is gone for good (HTTP 404/410), so trying again cannot help.
+	pageGone = $state(false);
+	/** How the grid looks at the result: sorted, filtered, searched, laid out (#1203). */
+	view = $state<ResultView>(emptyView());
+	/** The rows of the stored result, whatever the view keeps of them. */
+	totalRows = $state(0);
+	/** The view is being read from the server. */
+	viewLoading = $state(false);
+	/** The server refused or failed to apply the view. */
+	viewError = $state('');
 
 	// Internal, deliberately non-reactive caches: the `version` signal drives
 	// re-renders, and a SvelteMap here would make page loads re-enter the effect
@@ -70,6 +98,15 @@ export class ResultsStore {
 	private baseUrl = '';
 	private activePage = 0;
 	private controller: AbortController | undefined;
+	// The view the pages in memory were read with, as the API takes it; a read
+	// that finishes after the view changed is dropped.
+	private viewKey = '';
+	private generation = 0;
+
+	/** Changes whenever other rows replace the ones on screen (a new view or result). */
+	get epoch(): number {
+		return this.generation;
+	}
 
 	reset(): void {
 		this.cancel();
@@ -81,7 +118,15 @@ export class ResultsStore {
 		this.done = false;
 		this.loading = false;
 		this.error = '';
+		this.gone = false;
 		this.pageError = '';
+		this.pageGone = false;
+		this.view = emptyView();
+		this.totalRows = 0;
+		this.viewLoading = false;
+		this.viewError = '';
+		this.viewKey = '';
+		this.generation++;
 		this.pages.clear();
 		this.inflight.clear();
 		this.baseUrl = '';
@@ -100,15 +145,76 @@ export class ResultsStore {
 		this.reset();
 		this.baseUrl = baseUrl;
 		this.rowCount = totalRows;
+		this.totalRows = totalRows;
 		this.controller = new AbortController();
 		this.loading = true;
 		try {
 			await this.ensurePage(0, true);
 			this.done = true;
 		} catch (error) {
-			if (!isAbort(error)) this.error = apiErrorMessage(error);
+			if (!isAbort(error)) {
+				this.gone = isGone(error);
+				this.error = apiErrorMessage(error);
+			}
 		} finally {
 			this.loading = false;
+		}
+	}
+
+	/**
+	 * Changes how the grid looks at the result. A sort, a filter or a search is
+	 * asked of the server, which reads the whole stored result for it; hiding and
+	 * pinning columns only changes the layout, unless a search is active, which
+	 * covers the columns shown.
+	 */
+	setView(next: ResultView): void {
+		this.view = next;
+		const key = serializeView(next, this.columns);
+		if (key === this.viewKey) return;
+		this.viewKey = key;
+		void this.reloadView();
+	}
+
+	/** Back to the stored result as it is, keeping the layout of the columns. */
+	clearView(): void {
+		this.setView({ ...this.view, sort: [], filters: [], search: '' });
+	}
+
+	/** The view as the API takes it: what an export of the current rows asks for. */
+	get viewParam(): string {
+		return this.viewKey;
+	}
+
+	/** Whether the rows on screen differ from the stored result. */
+	get viewActive(): boolean {
+		return isViewActive(this.view);
+	}
+
+	private async reloadView(): Promise<void> {
+		if (!this.baseUrl) return;
+		this.controller?.abort();
+		this.controller = new AbortController();
+		const generation = ++this.generation;
+		this.pages.clear();
+		this.inflight.clear();
+		this.version++;
+		this.viewError = '';
+		this.pageError = '';
+		this.pageGone = false;
+		this.viewLoading = true;
+		if (this.viewKey === '') this.rowCount = this.totalRows;
+		try {
+			await this.ensurePage(0);
+		} catch (error) {
+			if (!isAbort(error) && generation === this.generation) {
+				this.viewError = apiErrorMessage(error);
+				this.gone = isGone(error);
+				this.pageError = '';
+				this.pageGone = false;
+				this.rowCount = 0;
+			}
+		} finally {
+			if (generation === this.generation) this.viewLoading = false;
 		}
 	}
 
@@ -121,19 +227,24 @@ export class ResultsStore {
 		}
 		const running = this.inflight.get(page);
 		if (running) return running;
+		const generation = this.generation;
 		const pending = this.fetchPage(page, isFirst)
 			.then(() => {
+				if (generation !== this.generation) return;
 				this.pageError = '';
+				this.pageGone = false;
 			})
 			.catch((err) => {
-				if (!isAbort(err)) {
+				if (!isAbort(err) && generation === this.generation) {
 					this.pageError = apiErrorMessage(err);
+					this.pageGone = isGone(err);
 				}
 				// Re-throw so the initial load can surface it; callers that only
 				// want the retry banner pass `.catch(() => {})`.
 				throw err;
 			})
 			.finally(() => {
+				if (generation !== this.generation) return;
 				this.inflight.delete(page);
 				this.evict();
 			});
@@ -154,13 +265,21 @@ export class ResultsStore {
 	private async fetchPage(page: number, isFirst: boolean): Promise<void> {
 		const offset = page * RESULT_PAGE_SIZE;
 		const sep = this.baseUrl.includes('?') ? '&' : '?';
-		const url = `${this.baseUrl}${sep}offset=${offset}&limit=${RESULT_PAGE_SIZE}`;
+		const view = this.viewKey ? `&view=${encodeURIComponent(this.viewKey)}` : '';
+		const url = `${this.baseUrl}${sep}offset=${offset}&limit=${RESULT_PAGE_SIZE}${view}`;
+		const generation = this.generation;
+		const unfiltered = this.viewKey === '';
 		const response = await apiFetch(url, { signal: this.controller?.signal });
-		if (!response.ok) throw new Error(await responseError(response));
+		if (generation !== this.generation) return;
+		if (!response.ok) throw new ResultsHttpError(await responseError(response), response.status);
 		if (!response.body) throw new Error('The result stream is empty');
 
 		const total = response.headers.get('X-Total-Rows');
-		if (total !== null) this.rowCount = Number(total);
+		if (total !== null) {
+			this.rowCount = Number(total);
+			// Only the unfiltered answer says how many rows are stored.
+			if (unfiltered) this.totalRows = Number(total);
+		}
 
 		const body = isFirst
 			? countBytes(response.body, (bytes) => {
@@ -176,6 +295,7 @@ export class ResultsStore {
 		const batches: RecordBatch[] = [];
 		const offsets = [0];
 		for await (const batch of reader) {
+			if (generation !== this.generation) return;
 			if (batch.numRows === 0) continue;
 			if (this.columns.length === 0) {
 				this.columns = batch.schema.fields.map(columnMeta);
@@ -183,6 +303,7 @@ export class ResultsStore {
 			offsets.push(offsets[offsets.length - 1] + batch.numRows);
 			batches.push(batch);
 		}
+		if (generation !== this.generation) return;
 		this.pages.set(page, { batches, offsets });
 		// Without a total header, the best we know is what we have seen so far.
 		if (total === null) {

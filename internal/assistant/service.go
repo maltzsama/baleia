@@ -8,7 +8,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/maltzsama/baleia/internal/crypto"
 	"github.com/maltzsama/baleia/internal/db"
@@ -251,6 +253,29 @@ func (s *Service) InterruptStale(ctx context.Context) ([]db.UUID, error) {
 // SetTitle names a conversation once, from its first user message.
 func (s *Service) SetTitle(ctx context.Context, id db.UUID, title string) error {
 	return s.store.SetConversationTitle(ctx, adb.SetConversationTitleParams{ID: id, Title: title})
+}
+
+// MaxTitleLength is the longest conversation title a person may set.
+const MaxTitleLength = 120
+
+// ErrTitleInvalid means the title is empty or too long.
+var ErrTitleInvalid = errors.New("assistant: invalid title")
+
+// RenameConversation sets the title of the caller's conversation. It does not
+// touch a running turn.
+func (s *Service) RenameConversation(ctx context.Context, userID, id db.UUID, title string) (adb.AssistantConversation, error) {
+	title = strings.TrimSpace(title)
+	if title == "" || utf8.RuneCountInString(title) > MaxTitleLength {
+		return adb.AssistantConversation{}, ErrTitleInvalid
+	}
+	n, err := s.store.RenameConversation(ctx, adb.RenameConversationParams{ID: id, UserID: userID, Title: title})
+	if err != nil {
+		return adb.AssistantConversation{}, err
+	}
+	if n == 0 {
+		return adb.AssistantConversation{}, ErrNotFound
+	}
+	return s.GetConversation(ctx, userID, id)
 }
 
 // OverBudget reports whether the user's last 24 h of tokens reached the

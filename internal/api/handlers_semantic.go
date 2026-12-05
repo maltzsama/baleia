@@ -227,8 +227,12 @@ func (h *SemanticHandlers) SearchSemanticDocs(ctx context.Context, request Searc
 		return SearchSemanticDocs404JSONResponse{NotFoundJSONResponse: metadataNotFound("workspace not found")}, nil
 	}
 	p := request.Params
-	n := utf8.RuneCountInString(p.Q)
-	if n < minSearchQuery || n > maxSearchQuery {
+	// No text browses the docs; text of one character or a novel is refused.
+	text := ""
+	if p.Q != nil {
+		text = strings.TrimSpace(*p.Q)
+	}
+	if n := utf8.RuneCountInString(text); text != "" && (n < minSearchQuery || n > maxSearchQuery) {
 		return SearchSemanticDocs422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "q must be 2 to 200 characters")}, nil
 	}
 	limit := defaultSearch
@@ -238,8 +242,19 @@ func (h *SemanticHandlers) SearchSemanticDocs(ctx context.Context, request Searc
 		}
 		limit = *p.Limit
 	}
+	offset := 0
+	if p.Offset != nil {
+		if *p.Offset < 0 || *p.Offset > maxSearchOffset {
+			return SearchSemanticDocs422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "offset must be between 0 and 10000")}, nil
+		}
+		offset = *p.Offset
+	}
 	params := db.SearchSemanticDocsParams{
-		Q: p.Q, WorkspaceID: ws, Tag: p.Tag, Certified: p.Certified, Lim: int32(limit),
+		Q: text, WorkspaceID: ws, Tag: p.Tag, Certified: p.Certified,
+		Lim: int32(limit), Offset: int32(offset), //nolint:gosec // both are range-checked above
+	}
+	if p.CatalogId != nil {
+		params.CatalogID = db.UUID{Bytes: *p.CatalogId, Valid: true}
 	}
 	if p.OwnerId != nil {
 		params.OwnerID = db.UUID{Bytes: *p.OwnerId, Valid: true}
@@ -666,6 +681,12 @@ func (h *SemanticHandlers) GetSemanticMetricSql(ctx context.Context, request Get
 		bindingID = db.UUID{Bytes: *request.Params.BindingId, Valid: true}
 	}
 	opts := semantic.RenderOptions{From: request.Params.From, To: request.Params.To}
+	if request.Params.Limit != nil {
+		if *request.Params.Limit < 1 || *request.Params.Limit > maxMetricPreviewRows {
+			return GetSemanticMetricSql422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "limit is out of range")}, nil
+		}
+		opts.Limit = *request.Params.Limit
+	}
 	if request.Params.Grain != nil {
 		opts.Grain = dialect.TimeGrain(*request.Params.Grain)
 		if len(def.TimeGrains) > 0 && !slices.Contains(def.TimeGrains, opts.Grain) {
@@ -693,6 +714,9 @@ func (h *SemanticHandlers) GetSemanticMetricSql(ctx context.Context, request Get
 	}
 	return GetSemanticMetricSql200JSONResponse(SemanticMetricSQL{Sql: sql, Portable: def.CustomSQL == nil}), nil
 }
+
+// maxMetricPreviewRows bounds the rows a metric preview may ask for (#1270).
+const maxMetricPreviewRows = 1000
 
 // ── metric validation ───────────────────────────────────────────────────────────
 
@@ -947,9 +971,18 @@ func (h *SemanticHandlers) RenderSemanticMetric(ctx context.Context, request Ren
 		}
 		return nil, err
 	}
-	opts := semantic.RenderOptions{Alias: "metric"}
+	opts := semantic.RenderOptions{Alias: "metric", From: request.Body.From, To: request.Body.To}
 	if request.Body.Grain != nil && *request.Body.Grain != "" {
 		opts.Grain = dialect.TimeGrain(*request.Body.Grain)
+	}
+	if request.Body.Limit != nil {
+		if *request.Body.Limit < 1 || *request.Body.Limit > maxMetricPreviewRows {
+			return RenderSemanticMetric422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "limit is out of range")}, nil
+		}
+		opts.Limit = *request.Body.Limit
+	}
+	if request.Body.From != nil && request.Body.To != nil && !request.Body.From.Before(*request.Body.To) {
+		return RenderSemanticMetric422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "from must be before to")}, nil
 	}
 	sql, err := semantic.Render(def, semantic.TableRef{Catalog: target.EngineCatalog, Schema: request.Body.Namespace, Table: request.Body.Table}, engine.Dialect(), opts)
 	if err != nil {

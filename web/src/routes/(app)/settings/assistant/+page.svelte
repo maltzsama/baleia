@@ -43,6 +43,8 @@
 	let saveError = $state('');
 	let testing = $state(false);
 	let testResult = $state<TestResult | null>(null);
+	// A request that did not answer is not a result: it is said next to the button.
+	let testError = $state('');
 
 	async function load() {
 		loading = true;
@@ -97,6 +99,8 @@
 			settings = data;
 			apiKey = '';
 			toasts.success(m.settings_assistant_assistant_settings_saved());
+		} catch (e) {
+			saveError = apiErrorMessage(e, m.settings_assistant_could_not_save_the_settings());
 		} finally {
 			saving = false;
 		}
@@ -105,9 +109,16 @@
 	async function test() {
 		testing = true;
 		testResult = null;
+		testError = '';
 		try {
-			const { data } = await client.POST('/admin/assistant/test');
-			testResult = data ?? null;
+			const { data, error: err } = await client.POST('/admin/assistant/test');
+			if (err || !data) {
+				testError = apiErrorMessage(err, m.settings_assistant_connection_failed());
+				return;
+			}
+			testResult = data;
+		} catch (e) {
+			testError = apiErrorMessage(e, m.settings_assistant_connection_failed());
 		} finally {
 			testing = false;
 		}
@@ -214,6 +225,7 @@
 				{#if saveError}
 					<p
 						class="rounded-md border border-danger/40 bg-danger/5 px-3 py-2 text-[12px] text-danger"
+						role="alert"
 					>
 						{saveError}
 					</p>
@@ -229,6 +241,9 @@
 								? m.settings_assistant_connected_in_ms({ value: testResult.latency_ms ?? 0 })
 								: (testResult.error ?? m.settings_assistant_connection_failed())}
 						</span>
+					{/if}
+					{#if testError}
+						<span class="text-[12px] text-danger" role="alert">{testError}</span>
 					{/if}
 				</div>
 			</div>

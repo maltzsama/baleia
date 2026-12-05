@@ -2,9 +2,11 @@ package api
 
 import (
 	"context"
+	"time"
 
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/dialect"
+	"github.com/maltzsama/baleia/internal/resultview"
 	"github.com/maltzsama/baleia/internal/retrievers"
 	"github.com/maltzsama/baleia/internal/store/repo"
 	"github.com/maltzsama/baleia/internal/workbench/executions"
@@ -27,6 +29,12 @@ type QueryHandlers struct {
 	executions *executions.Service
 	// retrievers materializes definitions on a schedule (#118).
 	retrievers *retrievers.Service
+	// resultViews keeps the sorted, filtered and searched views of stored results, so
+	// the pages of one view and its export read the result once (#1203). Nil
+	// keeps nothing.
+	resultViews *resultview.Cache
+	// favorites keeps what each person marked in a workspace (#1213).
+	favorites favoriteStore
 }
 
 // newQueryHandlers builds the group; a nil ticket store builds one.
@@ -62,13 +70,19 @@ func newQueryHandlers(c *core, tickets *wsticket.Store) *QueryHandlers {
 			return c.inTx(ctx, func(q db.Querier) error { return fn(q) })
 		}
 	}
+	var favorites favoriteStore = noFavorites{}
+	if c.store != nil {
+		favorites = repo.New(c.store)
+	}
 	f := folders.New(folderStore, folderTx)
 	return &QueryHandlers{
-		core:       c,
-		wsTickets:  tickets,
-		folders:    f,
-		saved:      savedqueries.NewService(savedStore, f, c.contentService()),
-		retrievers: retrievers.New(retrieverStore, c.temporalClient, c.engines, trino),
+		core:        c,
+		wsTickets:   tickets,
+		resultViews: resultview.NewCache(16, 4, 5*time.Minute),
+		folders:     f,
+		favorites:   favorites,
+		saved:       savedqueries.NewService(savedStore, f, c.contentService()),
+		retrievers:  retrievers.New(retrieverStore, c.temporalClient, c.engines, trino),
 		executions: executions.New(executionStore, c.temporalClient, c.engines, dialects, executions.Config{
 			StatementTimeout: c.settings.Execution.StatementTimeout,
 			ExecutionTimeout: c.settings.Execution.ExecutionTimeout,

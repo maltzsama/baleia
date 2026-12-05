@@ -9,6 +9,7 @@
 	import DiffView from '#lib/ui/patterns/DiffView.svelte';
 	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 	import type { Conflict } from './conflict';
+	import { definitionsFor } from './queryParams';
 
 	let {
 		open = $bindable(false),
@@ -40,6 +41,7 @@
 				slug: tab.savedRef.slug,
 				space_id: tab.savedRef.space_id,
 				sql: tab.sql,
+				parameters: definitionsFor(tab.sql, tab.params),
 				target: tab.bindingId
 					? { binding_id: tab.bindingId, ...(tab.schema ? { schema: tab.schema } : {}) }
 					: undefined,

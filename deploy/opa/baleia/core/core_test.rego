@@ -133,3 +133,50 @@ test_expired_lease_nulls_masked_columns if {
 test_missing_lease_is_not_active if {
 	not core.active with data.baleia.bundle as object.remove(bundle, ["not_after"])
 }
+
+# The Go preview (internal/datapolicy/preview.go) reads the same cases and must
+# give the same answers, so what a manager previews is what the engine enforces.
+conformance_filter(case) := expression if {
+	expression := core.row_filter("ident", {"catalog": "c", "schema": "s", "name": "t"}) with data.baleia.bundle as conformance_bundle(case)
+		with data.baleia_deployment as deployment
+}
+
+conformance_mask(case, column) := expression if {
+	expression := core.column_mask("ident", {"catalog": "c", "schema": "s", "name": "t"}, column) with data.baleia.bundle as conformance_bundle(case)
+		with data.baleia_deployment as deployment
+}
+
+conformance_bundle(case) := {
+	"format_version": 1,
+	"revision": "r1",
+	"not_after": "2200-01-01T00:00:00Z",
+	"subjects": {"ident": case.identity},
+	"tables": {"c": {"s": {"t": case.table}}},
+}
+
+test_conformance_row_filters if {
+	cases := {name: case | some name, case in data.testdata.conformance.cases; case.filter != null}
+	count(cases) > 0
+	every _, case in cases {
+		conformance_filter(case) == case.filter
+	}
+}
+
+test_conformance_no_row_policy_means_no_filter if {
+	cases := {name: case | some name, case in data.testdata.conformance.cases; case.filter == null}
+	count(cases) > 0
+	every _, case in cases {
+		not conformance_filter(case)
+	}
+}
+
+test_conformance_masks if {
+	every _, case in data.testdata.conformance.cases {
+		every column, expression in case.masks {
+			conformance_mask(case, column) == expression
+		}
+		every column in object.get(case, "unmasked", []) {
+			not conformance_mask(case, column)
+		}
+	}
+}
