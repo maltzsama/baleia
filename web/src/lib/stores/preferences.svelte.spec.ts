@@ -192,21 +192,21 @@ describe('landing choice (#1213)', () => {
 	beforeEach(() => localStorage.clear());
 	afterEach(() => preferences.reset());
 
-	it('opens the home page unless the browser chose the SQL editor', () => {
-		expect(readLanding()).toBe('home');
-		preferences.setLanding('sql');
+	it('opens the SQL editor unless the browser chose the home page', () => {
 		expect(readLanding()).toBe('sql');
-		expect(localStorage.getItem('baleia.landing')).toBe('sql');
+		preferences.setLanding('home');
+		expect(readLanding()).toBe('home');
+		expect(localStorage.getItem('baleia.landing')).toBe('home');
 		expect(preferences.changed).toBe(true);
 	});
 
-	it('takes any other stored value as the home page, and reset forgets the choice', () => {
-		expect(parseLanding('dashboard')).toBe('home');
-		expect(parseLanding(null)).toBe('home');
-		preferences.setLanding('sql');
+	it('takes any other stored value as the SQL editor, and reset forgets the choice', () => {
+		expect(parseLanding('dashboard')).toBe('sql');
+		expect(parseLanding(null)).toBe('sql');
+		preferences.setLanding('home');
 		preferences.reset();
-		expect(preferences.landing).toBe('home');
-		expect(readLanding()).toBe('home');
+		expect(preferences.landing).toBe('sql');
+		expect(readLanding()).toBe('sql');
 	});
 
 	it('survives a blocked store: the choice applies until the page closes', () => {
@@ -215,7 +215,7 @@ describe('landing choice (#1213)', () => {
 			throw new Error('blocked');
 		};
 		try {
-			expect(readLanding()).toBe('home');
+			expect(readLanding()).toBe('sql');
 		} finally {
 			Storage.prototype.getItem = original;
 		}
@@ -231,18 +231,18 @@ describe('landing choice (#1213)', () => {
 			throw new Error('blocked');
 		};
 		try {
-			preferences.setLanding('sql');
-			expect(readLanding()).toBe('sql');
+			preferences.setLanding('home');
+			expect(readLanding()).toBe('home');
 		} finally {
 			Storage.prototype.setItem = set;
 			Storage.prototype.getItem = get;
 		}
 	});
 
-	it('goes back to the home page when another tab reset the preferences', () => {
-		preferences.setLanding('sql');
+	it('goes back to the SQL editor when another tab reset the preferences', () => {
+		preferences.setLanding('home');
 		localStorage.removeItem('baleia.landing');
-		expect(readLanding()).toBe('home');
+		expect(readLanding()).toBe('sql');
 	});
 
 	it('keeps the choice of this page when storage refuses to save it but still reads', () => {
@@ -251,14 +251,14 @@ describe('landing choice (#1213)', () => {
 			throw new Error('full');
 		};
 		try {
-			preferences.setLanding('sql');
+			preferences.setLanding('home');
 		} finally {
 			Storage.prototype.setItem = set;
 		}
-		expect(readLanding()).toBe('sql');
-		// A choice that was stored and then reset elsewhere is the default again.
-		preferences.setLanding('sql');
-		localStorage.removeItem('baleia.landing');
 		expect(readLanding()).toBe('home');
+		// A choice that was stored and then reset elsewhere is the default again.
+		preferences.setLanding('home');
+		localStorage.removeItem('baleia.landing');
+		expect(readLanding()).toBe('sql');
 	});
 });
