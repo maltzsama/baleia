@@ -2,8 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { http, server } from '../../../../test/server';
 import { makeMe } from '../../../../test/factories';
-import { authStore } from '$lib/stores/auth.svelte';
-import type { AuditEvent } from '$lib/audit/client';
+import { authStore } from '#lib/stores/auth.svelte.js';
+import type { AuditEvent } from '#lib/audit/client.js';
 import AuditPage from './+page.svelte';
 
 const ACTOR = '00000000-0000-0000-0000-000000000003';

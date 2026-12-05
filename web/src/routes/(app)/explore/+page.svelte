@@ -2,26 +2,26 @@
 	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
 	import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
 	import XIcon from '@lucide/svelte/icons/x';
-	import { browser } from '$app/environment';
-	import PanelResizer from '$lib/ui/PanelResizer.svelte';
-	import { loadWidth } from '$lib/ui/panelWidth';
+	import { browser } from '$app/env';
+	import PanelResizer from '#lib/ui/PanelResizer.svelte';
+	import { loadWidth } from '#lib/ui/panelWidth.js';
 
 	// The field panel can be widened for long field names (#468).
 	const FIELDS = { min: 240, max: 560, initial: 288 };
 	let fieldsWidth = $state(browser ? loadWidth('explore-fields', FIELDS) : FIELDS.initial);
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onDestroy, onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import { poll, type PollController } from '$lib/util/poll';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { savedQueries } from '$lib/stores/savedQueries.svelte';
-	import { editor, type EditorTab } from '$lib/stores/editor.svelte';
-	import ResultsPanel from '$lib/components/ResultsPanel.svelte';
-	import SaveQueryDialog from '$lib/workbench/SaveQueryDialog.svelte';
-	import ExploreFieldTree from '$lib/semantic/ExploreFieldTree.svelte';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import { poll, type PollController } from '#lib/util/poll.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { savedQueries } from '#lib/stores/savedQueries.svelte.js';
+	import { editor, type EditorTab } from '#lib/stores/editor.svelte.js';
+	import ResultsPanel from '#lib/components/ResultsPanel.svelte';
+	import SaveQueryDialog from '#lib/workbench/SaveQueryDialog.svelte';
+	import ExploreFieldTree from '#lib/semantic/ExploreFieldTree.svelte';
 	import {
 		MAX_EXPLORE_LIMIT,
 		SemanticRequestError,
@@ -44,19 +44,19 @@
 		type FieldNode,
 		type FilterOp,
 		type SemanticModel
-	} from '$lib/semantic/explore';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import Tabs from '$lib/ui/Tabs.svelte';
-	import CodeBlock from '$lib/ui/patterns/CodeBlock.svelte';
-	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
-	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
+	} from '#lib/semantic/explore.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import Tabs from '#lib/ui/Tabs.svelte';
+	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
+	import CopyButton from '#lib/ui/patterns/CopyButton.svelte';
+	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 
@@ -127,12 +127,10 @@
 
 	function commit(next: ExploreQuery) {
 		query = canonicalQuery(next);
-		const url = query.model
-			? `${resolve('/explore')}?q=${encodeShare(query)}`
-			: resolve('/explore');
+		const url = query.model ? `${resolve('explore')}?q=${encodeShare(query)}` : resolve('explore');
 		// The query string is the explore query itself, not a route.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+		void goto(url, { replace: true, reset: false });
 		scheduleCompile();
 	}
 
@@ -349,7 +347,7 @@
 			sql: withExploreComment(compiled.sql, query),
 			bindingId
 		});
-		void goto(resolve('/sql'));
+		void goto(resolve('sql'));
 	}
 
 	let bindingsSeq = 0;
@@ -437,7 +435,7 @@
 					/>
 				{/if}
 			{/if}
-			<a class="text-[12px] text-primary hover:underline" href={resolve('/models')}>
+			<a class="text-[12px] text-primary hover:underline" href={resolve('models')}>
 				{m.explore_manage_models()}
 			</a>
 		{/if}
@@ -479,7 +477,7 @@
 			<Skeleton class="h-24 w-full" />
 		{:else if models.length === 0}
 			<EmptyState title={m.explore_no_models()} description={m.explore_no_models_hint()}>
-				<Button variant="primary" onclick={() => goto(resolve('/models/new'))}>
+				<Button variant="primary" onclick={() => goto(resolve('models/new'))}>
 					{m.models_new()}
 				</Button>
 			</EmptyState>
@@ -508,16 +506,18 @@
 											aria-label={m.explore_move_earlier({ field: name })}
 											disabled={index === 0}
 											onclick={() => moveChip(list.key, index, -1)}
-											><ArrowLeftIcon class="h-3 w-3" /></button
 										>
+											<ArrowLeftIcon class="h-3 w-3" />
+										</button>
 										<button
 											type="button"
 											class="px-1 disabled:opacity-30"
 											aria-label={m.explore_move_later({ field: name })}
 											disabled={index === (query[list.key] ?? []).length - 1}
 											onclick={() => moveChip(list.key, index, 1)}
-											><ArrowRightIcon class="h-3 w-3" /></button
 										>
+											<ArrowRightIcon class="h-3 w-3" />
+										</button>
 										<button
 											type="button"
 											class="px-1"
@@ -525,8 +525,10 @@
 											onclick={() => {
 												const f = fields.get(name);
 												if (f) toggleField(f);
-											}}><XIcon class="h-3 w-3" /></button
+											}}
 										>
+											<XIcon class="h-3 w-3" />
+										</button>
 									</li>
 								{:else}
 									<li class="text-[11px] text-text-muted">{m.explore_none_selected()}</li>

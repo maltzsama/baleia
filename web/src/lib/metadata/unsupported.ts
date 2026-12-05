@@ -1,7 +1,7 @@
 // Why a table the source lists cannot be read (#977). The API sends a stable
 // code and the source's own table kind; the text is built here so it follows
 // the language of the session.
-import { m } from '$lib/paraglide/messages';
+import { m } from '#lib/paraglide/messages.js';
 import type { MetadataTableUnsupported } from './client';
 
 /** The tooltip text for an unsupported table. */

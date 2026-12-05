@@ -1,15 +1,15 @@
 <script lang="ts">
 	import XIcon from '@lucide/svelte/icons/x';
-	import { m } from '$lib/paraglide/messages';
-	import type { components } from '$lib/api/schema';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import Button from '$lib/ui/Button.svelte';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
-	import IconButton from '$lib/ui/IconButton.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Textarea from '$lib/ui/Textarea.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import type { components } from '#lib/api/schema.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import Button from '#lib/ui/Button.svelte';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
+	import IconButton from '#lib/ui/IconButton.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Textarea from '#lib/ui/Textarea.svelte';
 
 	type Detail = components['schemas']['IdentityProviderDetail'];
 	type Create = components['schemas']['CreateIdentityProviderRequest'];
@@ -444,9 +444,9 @@
 				<p class="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
 					{m.identity_identityproviderform_role_mapping()}
 				</p>
-				<Button size="sm" variant="ghost" onclick={addRole}
-					>{m.identity_identityproviderform_add_rule()}</Button
-				>
+				<Button size="sm" variant="ghost" onclick={addRole}>
+					{m.identity_identityproviderform_add_rule()}
+				</Button>
 			</div>
 			{#each roleMappings as rule, index (index)}
 				<div class="mb-2 grid grid-cols-[1fr_140px_32px] items-end gap-2">
@@ -457,8 +457,10 @@
 					<Select label={m.common_role()} bind:value={rule.role} options={roleOptions} />
 					<IconButton
 						label={m.identity_identityproviderform_remove_rule()}
-						onclick={() => removeRole(index)}><XIcon class="h-3.5 w-3.5" /></IconButton
+						onclick={() => removeRole(index)}
 					>
+						<XIcon class="h-3.5 w-3.5" />
+					</IconButton>
 				</div>
 			{/each}
 			{#if roleMappings.length === 0}
@@ -473,9 +475,9 @@
 				<p class="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
 					{m.identity_identityproviderform_team_mapping()}
 				</p>
-				<Button size="sm" variant="ghost" onclick={addTeam}
-					>{m.identity_identityproviderform_add_rule()}</Button
-				>
+				<Button size="sm" variant="ghost" onclick={addTeam}>
+					{m.identity_identityproviderform_add_rule()}
+				</Button>
 			</div>
 			{#each teamMappings as rule, index (index)}
 				<div class="mb-2 grid grid-cols-[1fr_1fr_120px_32px] items-end gap-2">
@@ -491,8 +493,10 @@
 					/>
 					<IconButton
 						label={m.identity_identityproviderform_remove_rule()}
-						onclick={() => removeTeam(index)}><XIcon class="h-3.5 w-3.5" /></IconButton
+						onclick={() => removeTeam(index)}
 					>
+						<XIcon class="h-3.5 w-3.5" />
+					</IconButton>
 				</div>
 			{/each}
 		</div>
@@ -502,9 +506,9 @@
 				<p class="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
 					{m.identity_identityproviderform_workspace_mapping()}
 				</p>
-				<Button size="sm" variant="ghost" onclick={addWorkspace}
-					>{m.identity_identityproviderform_add_rule()}</Button
-				>
+				<Button size="sm" variant="ghost" onclick={addWorkspace}>
+					{m.identity_identityproviderform_add_rule()}
+				</Button>
 			</div>
 			<p class="mb-2 text-[11px] text-text-muted">
 				{m.identity_identityproviderform_workspace_mapping_hint()}
@@ -526,8 +530,10 @@
 					/>
 					<IconButton
 						label={m.identity_identityproviderform_remove_rule()}
-						onclick={() => removeWorkspace(index)}><XIcon class="h-3.5 w-3.5" /></IconButton
+						onclick={() => removeWorkspace(index)}
 					>
+						<XIcon class="h-3.5 w-3.5" />
+					</IconButton>
 				</div>
 			{/each}
 		</div>
@@ -541,9 +547,9 @@
 					label={m.identity_identityproviderform_test_groups_comma_separated()}
 					bind:value={previewGroups}
 				/>
-				<Button size="sm" loading={previewing} onclick={runPreview}
-					>{m.identity_identityproviderform_preview()}</Button
-				>
+				<Button size="sm" loading={previewing} onclick={runPreview}>
+					{m.identity_identityproviderform_preview()}
+				</Button>
 			</div>
 			{#if previewError}
 				<p class="mt-2 text-[11px] text-danger">{previewError}</p>

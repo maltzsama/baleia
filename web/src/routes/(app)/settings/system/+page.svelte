@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
-	import type { components } from '$lib/api/schema';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import Button from '$lib/ui/Button.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	import type { components } from '#lib/api/schema.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import Button from '#lib/ui/Button.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	type Status = components['schemas']['SystemStatus'];
 
@@ -265,8 +265,9 @@
 												{#if item.status === 'ok'}
 													<span class="sr-only">{item.status}</span>
 												{:else}
-													<span class="font-semibold {texts[tone(item.status)]}">{item.status}</span
-													>
+													<span class="font-semibold {texts[tone(item.status)]}">
+														{item.status}
+													</span>
 												{/if}
 											</span>
 										</li>

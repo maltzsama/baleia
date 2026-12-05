@@ -1,25 +1,24 @@
 import { render, screen } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
-import Forbidden from '$lib/components/Forbidden.svelte';
-import SettingsNav from '$lib/components/SettingsNav.svelte';
+import Forbidden from '#lib/components/Forbidden.svelte';
+import SettingsNav from '#lib/components/SettingsNav.svelte';
 import {
 	canAccessSection,
 	filterSections,
 	sectionForPath,
 	settingsSections,
 	type SettingsSection
-} from '$lib/settings/sections';
-import { authStore } from '$lib/stores/auth.svelte';
+} from '#lib/settings/sections.js';
+import { authStore } from '#lib/stores/auth.svelte.js';
 import { makeMe } from '../../../test/factories';
 import { http, server } from '../../../test/server';
 
 const nav = vi.hoisted(() => ({ path: '/settings' }));
-vi.mock('$app/stores', () => ({
+vi.mock('$app/state', () => ({
 	page: {
-		subscribe(run: (value: { url: URL }) => void) {
-			run({ url: new URL(`http://localhost${nav.path}`) });
-			return () => {};
+		get url() {
+			return new URL(`http://localhost${nav.path}`);
 		}
 	}
 }));

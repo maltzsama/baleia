@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { m } from '$lib/paraglide/messages';
-	import RetrieverForm from '$lib/retrievers/RetrieverForm.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import RetrieverForm from '#lib/retrievers/RetrieverForm.svelte';
 </script>
 
 <div class="flex-1 overflow-y-auto p-7">
@@ -13,7 +13,7 @@
 	<div class="mt-4 max-w-3xl">
 		<RetrieverForm
 			ondone={(saved) => {
-				void goto(resolve(`/retrievers/${saved.id}`));
+				void goto(resolve(`retrievers/${saved.id}`));
 			}}
 		/>
 	</div>

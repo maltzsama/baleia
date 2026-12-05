@@ -1,25 +1,25 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
-	import Button from '$lib/ui/Button.svelte';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import { canGlobal } from '$lib/authz/can';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import Button from '#lib/ui/Button.svelte';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import { canGlobal } from '#lib/authz/can.js';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
-	import Badge from '$lib/ui/Badge.svelte';
-	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import EngineBadge from '$lib/ui/patterns/EngineBadge.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import { listCatalogs, type CatalogSummary } from '$lib/catalogs/admin';
-	import { listEngines, type Engine } from '$lib/engines/admin';
+	import Badge from '#lib/ui/Badge.svelte';
+	import StatusBadge from '#lib/ui/patterns/StatusBadge.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import EngineBadge from '#lib/ui/patterns/EngineBadge.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import { listCatalogs, type CatalogSummary } from '#lib/catalogs/admin.js';
+	import { listEngines, type Engine } from '#lib/engines/admin.js';
 
 	let catalogs = $state<CatalogSummary[]>([]);
 	let engines = $state<Engine[]>([]);
@@ -65,7 +65,7 @@
 	const filtering = $derived(!!(q.trim() || origin || engineId || attention));
 
 	function filtersUrl(): string {
-		const params = new SvelteURLSearchParams(page.url.searchParams);
+		const params = new SvelteURLSearchParams(page.url.search);
 		if (q.trim()) params.set('q', q.trim());
 		else params.delete('q');
 		if (origin) params.set('origin', origin);
@@ -82,7 +82,7 @@
 	// pathname is dynamic, so resolve() cannot type it.
 	function applyFilters() {
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		void goto(filtersUrl(), { replaceState: true, keepFocus: true, noScroll: true });
+		void goto(filtersUrl(), { replace: true, reset: false });
 		void load();
 	}
 
@@ -95,7 +95,7 @@
 	}
 
 	function open(catalog: CatalogSummary) {
-		if (catalog.id) void goto(resolve(`/catalogs/${catalog.id}`));
+		if (catalog.id) void goto(resolve(`catalogs/${catalog.id}`));
 	}
 
 	onMount(load);
@@ -170,7 +170,7 @@
 			description={m.catalogs_catalogs_come_from_connections()}
 		>
 			{#if canGlobal(authStore.user, 'create_connection')}
-				<Button variant="primary" onclick={() => goto(resolve('/connections'))}>
+				<Button variant="primary" onclick={() => goto(resolve('connections'))}>
 					{m.catalogs_go_to_connections()}
 				</Button>
 			{/if}
@@ -200,11 +200,11 @@
 							tabindex="0"
 						>
 							<td class="px-3 py-2 font-medium">{catalog.name ?? catalog.id}</td>
-							<td class="px-3 py-2"
-								><Badge tone={catalog.origin === 'native' ? 'neutral' : 'info'}
-									>{catalog.origin}</Badge
-								></td
-							>
+							<td class="px-3 py-2">
+								<Badge tone={catalog.origin === 'native' ? 'neutral' : 'info'}>
+									{catalog.origin}
+								</Badge>
+							</td>
 							<td class="px-3 py-2">{catalog.provider_kind ?? '—'}</td>
 							<td class="px-3 py-2">{catalog.connection?.name ?? '—'}</td>
 							<td class="px-3 py-2">

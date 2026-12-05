@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import { client } from '$lib/api/client';
+import { client } from '#lib/api/client.js';
 import type { PageLoad } from './$types';
 
 // Not prerendered: the load below needs the live server.

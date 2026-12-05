@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
-import SessionExpired from '$lib/components/SessionExpired.svelte';
+import SessionExpired from '#lib/components/SessionExpired.svelte';
 
 describe('session expired modal', () => {
 	it('explains the expiry and keeps the drafts promise', () => {

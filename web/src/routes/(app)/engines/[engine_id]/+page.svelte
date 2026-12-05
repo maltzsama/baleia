@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
+	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { m } from '$lib/paraglide/messages';
-	import { plural } from '$lib/i18n/plural';
+	import { m } from '#lib/paraglide/messages.js';
+	import { plural } from '#lib/i18n/plural.js';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import ActivityPanel from '$lib/audit/ActivityPanel.svelte';
+	import ActivityPanel from '#lib/audit/ActivityPanel.svelte';
 	import {
 		deleteEngine,
 		discoverEngineCatalogs,
@@ -26,19 +26,19 @@
 		type ReconcileAction,
 		type ReconcileRun,
 		type TestResult
-	} from '$lib/engines/admin';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Drawer from '$lib/ui/Drawer.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import EngineBadge from '$lib/ui/patterns/EngineBadge.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
-	import { describeGuarantees } from '$lib/engines/guarantees';
+	} from '#lib/engines/admin.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Drawer from '#lib/ui/Drawer.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import EngineBadge from '#lib/ui/patterns/EngineBadge.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import StatusBadge from '#lib/ui/patterns/StatusBadge.svelte';
+	import { describeGuarantees } from '#lib/engines/guarantees.js';
 
 	type Tab = 'overview' | 'catalogs' | 'observed' | 'reconcile' | 'activity';
 
@@ -87,7 +87,7 @@
 	function openData(catalogId: string) {
 		// The path is resolved then extended with the catalog query (#757).
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		void goto(`${resolve('/data')}?catalog=${encodeURIComponent(catalogId)}`);
+		void goto(`${resolve('data')}?catalog=${encodeURIComponent(catalogId)}`);
 	}
 
 	async function load() {
@@ -147,7 +147,7 @@
 		if (!engineId || !engine) return;
 		if (pending === 'delete') {
 			await deleteEngine(engineId);
-			void goto(resolve('/engines'));
+			void goto(resolve('engines'));
 			return;
 		}
 		await updateEngine(engineId, { enabled: pending === 'enable' });
@@ -299,9 +299,9 @@
 				</p>
 			</div>
 			<div class="flex flex-wrap gap-2">
-				<Button loading={testing} disabled={testing} onclick={runTest}
-					>{m.engines_detail_test()}</Button
-				>
+				<Button loading={testing} disabled={testing} onclick={runTest}>
+					{m.engines_detail_test()}
+				</Button>
 				<Button onclick={() => ask(engine?.enabled ? 'disable' : 'enable')}>
 					{engine.enabled ? m.engines_detail_disable() : m.engines_detail_enable()}
 				</Button>
@@ -368,9 +368,9 @@
 												: 'border-border'}"
 							>
 								<span class="block text-[11px] font-semibold">{guarantee.title}</span>
-								<span class="block text-[11px] text-slate-600 dark:text-slate-300"
-									>{guarantee.body}</span
-								>
+								<span class="block text-[11px] text-slate-600 dark:text-slate-300">
+									{guarantee.body}
+								</span>
 							</li>
 						{/each}
 					</ul>
@@ -384,9 +384,9 @@
 						: m.engines_catalogs_hosted_by_this_engine_managed_by()}
 				</p>
 				{#if engine.class === 'direct'}
-					<Button loading={discovering} disabled={discovering} onclick={discover}
-						>{m.engines_detail_discover_catalogs()}</Button
-					>
+					<Button loading={discovering} disabled={discovering} onclick={discover}>
+						{m.engines_detail_discover_catalogs()}
+					</Button>
 				{/if}
 			</div>
 			{#if discoverResult}
@@ -442,9 +442,9 @@
 											status={binding.lifecycle_state ?? (binding.enabled ? 'active' : 'disabled')}
 										/>
 									</td>
-									<td class="px-3 py-1.5"
-										>{binding.enabled ? m.engines_detail_yes() : m.engines_detail_no()}</td
-									>
+									<td class="px-3 py-1.5">
+										{binding.enabled ? m.engines_detail_yes() : m.engines_detail_no()}
+									</td>
 									<td class="px-3 py-1.5 text-right">
 										<button
 											type="button"
@@ -491,11 +491,11 @@
 								>
 									<td class="px-3 py-1.5 font-mono">{observation.catalog_name}</td>
 									<td class="px-3 py-1.5">{observation.connector ?? '—'}</td>
-									<td class="px-3 py-1.5"
-										><Badge tone={observation.mode === 'managed' ? 'info' : 'neutral'}
-											>{observation.mode}</Badge
-										></td
-									>
+									<td class="px-3 py-1.5">
+										<Badge tone={observation.mode === 'managed' ? 'info' : 'neutral'}>
+											{observation.mode}
+										</Badge>
+									</td>
 									<td class="px-3 py-1.5">
 										{#if observation.present}
 											<Badge tone="success">{m.engines_detail_present()}</Badge>
@@ -513,9 +513,9 @@
 			{/if}
 		{:else if tab === 'reconcile'}
 			<div class="mb-3 flex flex-wrap gap-2">
-				<Button loading={driftLoading} disabled={driftLoading} onclick={checkDrift}
-					>{m.engines_detail_check_drift()}</Button
-				>
+				<Button loading={driftLoading} disabled={driftLoading} onclick={checkDrift}>
+					{m.engines_detail_check_drift()}
+				</Button>
 				<span
 					title={mutating.length === 0
 						? m.engines_run_a_drift_check_with_changes_first()
@@ -560,9 +560,9 @@
 									<td class="py-1 font-mono">{action.catalog}</td>
 									<td class="py-1"><Badge tone={actionTone(action)}>{action.kind}</Badge></td>
 									<td class="py-1">{action.reason}</td>
-									<td class="py-1"
-										>{action.result}{action.error_code ? ` (${action.error_code})` : ''}</td
-									>
+									<td class="py-1">
+										{action.result}{action.error_code ? ` (${action.error_code})` : ''}
+									</td>
 								</tr>
 							{/each}
 						</tbody>
@@ -612,8 +612,9 @@
 									tabindex="0"
 								>
 									<td class="px-3 py-1.5"><RelativeTime at={run.started_at} /></td>
-									<td class="px-3 py-1.5">{run.dry_run ? m.engines_dry_run() : m.common_apply()}</td
-									>
+									<td class="px-3 py-1.5">
+										{run.dry_run ? m.engines_dry_run() : m.common_apply()}
+									</td>
 									<td class="px-3 py-1.5">{counts(run) || '—'}</td>
 									<td class="px-3 py-1.5">{run.error ?? '—'}</td>
 								</tr>
@@ -639,9 +640,9 @@
 		<div class="flex flex-col gap-2 text-[12px]">
 			<p class="font-semibold">
 				{testResult.success ? m.connections_all_checks_passed() : m.connections_checks_failed()}
-				<span class="ml-1 font-normal text-slate-600 dark:text-slate-300"
-					>{m.common_milliseconds({ value: testResult.latency_ms })}</span
-				>
+				<span class="ml-1 font-normal text-slate-600 dark:text-slate-300">
+					{m.common_milliseconds({ value: testResult.latency_ms })}
+				</span>
 			</p>
 			{#if testResult.error_message}
 				<p class="text-danger">{testResult.error_message}</p>
@@ -657,9 +658,9 @@
 									: m.engines_detail_failed()}
 						</Badge>
 						<span class="font-mono">{check.name}</span>
-						<span class="text-slate-600 dark:text-slate-300"
-							>{check.detail ?? check.error_code ?? ''}</span
-						>
+						<span class="text-slate-600 dark:text-slate-300">
+							{check.detail ?? check.error_code ?? ''}
+						</span>
 					</li>
 				{/each}
 			</ul>
@@ -726,8 +727,9 @@
 						<td class="py-1 font-mono">{action.catalog}</td>
 						<td class="py-1">{action.kind}</td>
 						<td class="py-1">{action.reason}</td>
-						<td class="py-1">{action.result}{action.error_code ? ` (${action.error_code})` : ''}</td
-						>
+						<td class="py-1">
+							{action.result}{action.error_code ? ` (${action.error_code})` : ''}
+						</td>
 					</tr>
 				{/each}
 			</tbody>

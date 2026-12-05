@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import { http, server } from '../../test/server';
 import { makeMaintenancePlan, makeMaintenanceRun } from '../../test/factories';
-import { toasts } from '$lib/ui/toast.svelte';
+import { toasts } from '#lib/ui/toast.svelte.js';
 import CatalogMaintenancePlan from './CatalogMaintenancePlan.svelte';
 
 const CATALOG = '00000000-0000-0000-0000-0000000000c1';

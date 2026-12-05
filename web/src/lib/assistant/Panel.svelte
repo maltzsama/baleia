@@ -1,14 +1,14 @@
 <script lang="ts">
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import MarkdownView from '$lib/ui/patterns/MarkdownView.svelte';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import MarkdownView from '#lib/ui/patterns/MarkdownView.svelte';
 	import { assistantStore } from './store.svelte';
 
 	let input = $state('');
@@ -94,8 +94,10 @@
 			size="sm"
 			variant="ghost"
 			ariaLabel={m.assistant_panel_new_conversation()}
-			onclick={() => assistantStore.create()}>+</Button
+			onclick={() => assistantStore.create()}
 		>
+			+
+		</Button>
 		<Button
 			size="sm"
 			variant="ghost"
@@ -212,9 +214,9 @@
 			{/if}
 			<div class="mt-1.5 flex justify-end gap-1.5">
 				{#if assistantStore.state === 'running'}
-					<Button size="sm" onclick={() => assistantStore.cancel()}
-						>{m.assistant_panel_stop()}</Button
-					>
+					<Button size="sm" onclick={() => assistantStore.cancel()}>
+						{m.assistant_panel_stop()}
+					</Button>
 				{/if}
 				<Button
 					size="sm"

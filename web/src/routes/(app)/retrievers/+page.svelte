@@ -1,27 +1,27 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import EngineBadge from '$lib/ui/patterns/EngineBadge.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import EngineBadge from '#lib/ui/patterns/EngineBadge.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import StatusBadge from '#lib/ui/patterns/StatusBadge.svelte';
 	import {
 		deleteRetriever,
 		listRetrievers,
 		refreshRetriever,
 		updateRetriever,
 		type Retriever
-	} from '$lib/retrievers/client';
+	} from '#lib/retrievers/client.js';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const enabled = $derived(authStore.user?.features?.retrievers ?? false);
@@ -100,7 +100,7 @@
 			</p>
 		</div>
 		{#if enabled}
-			<Button variant="primary" onclick={() => goto(resolve('/retrievers/new'))}>
+			<Button variant="primary" onclick={() => goto(resolve('retrievers/new'))}>
 				{m.common_new_retriever()}
 			</Button>
 		{/if}
@@ -124,7 +124,7 @@
 			title={m.retrievers_no_retrievers()}
 			description={m.retrievers_a_retriever_needs_a_destination_an()}
 		>
-			<Button variant="primary" onclick={() => goto(resolve('/retrievers/new'))}>
+			<Button variant="primary" onclick={() => goto(resolve('retrievers/new'))}>
 				{m.retrievers_new_retriever()}
 			</Button>
 		</EmptyState>
@@ -149,7 +149,7 @@
 							<td class="px-3 py-2">
 								<a
 									class="font-semibold text-primary hover:underline"
-									href={resolve(`/retrievers/${retriever.id}`)}
+									href={resolve(`retrievers/${retriever.id}`)}
 								>
 									{retriever.name}
 								</a>
@@ -181,8 +181,9 @@
 							<td class="px-3 py-2">
 								<StatusBadge kind="retriever" status={retriever.status} />
 								{#if retriever.error_code}
-									<span class="block font-mono text-[10px] text-danger">{retriever.error_code}</span
-									>
+									<span class="block font-mono text-[10px] text-danger">
+										{retriever.error_code}
+									</span>
 								{/if}
 							</td>
 							<td class="px-3 py-2">
@@ -220,7 +221,7 @@
 									>
 										{retriever.status === 'paused' ? m.retrievers_resume() : m.retrievers_pause()}
 									</Button>
-									<Button size="sm" onclick={() => goto(resolve(`/retrievers/${retriever.id}`))}>
+									<Button size="sm" onclick={() => goto(resolve(`retrievers/${retriever.id}`))}>
 										{m.retrievers_edit()}
 									</Button>
 									<Button

@@ -1,8 +1,8 @@
 // WebSocket execution stream (#26, #111): single-use tickets keep the JWT out
 // of the URL, and a reconnect re-subscribes with backoff. The server sends a
 // full snapshot first, so a missed event is harmless.
-import { API_ROOT, client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
+import { API_ROOT, client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
 
 export type ExecutionEvent = components['schemas']['ExecutionEvent'];
 

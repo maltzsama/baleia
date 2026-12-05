@@ -3,7 +3,7 @@ import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { tick } from 'svelte';
 import { page } from '$app/state';
-import * as connections from '$lib/connections/api';
+import * as connections from '#lib/connections/api.js';
 import { http, server } from '../../../../test/server';
 import {
 	makeBindingSupport,
@@ -57,7 +57,7 @@ function mockApi() {
 
 describe('connection detail', () => {
 	beforeEach(() => {
-		page.url.pathname = `/connections/${CONNECTION}`;
+		(page.url as URL).pathname = `/connections/${CONNECTION}`;
 		localStorage.clear();
 		mockApi();
 	});
@@ -108,7 +108,7 @@ describe('connection detail', () => {
 		try {
 			renderPage(ConnectionDetailPage, { me: makeMe() });
 			await waitFor(() => expect(get).toHaveBeenCalledWith(CONNECTION));
-			page.url.pathname = `/connections/${OTHER}`;
+			(page.url as URL).pathname = `/connections/${OTHER}`;
 			await screen.findByRole('heading', { name: 'current' });
 			release();
 			await get.mock.results[0].value;
@@ -151,7 +151,7 @@ describe('connection detail', () => {
 // #1170: the connection detail creates every output with distinct names.
 describe('connection detail multi-output catalogs', () => {
 	it('sends a distinct catalog per connector for a long name', async () => {
-		page.url.pathname = `/connections/${CONNECTION}`;
+		(page.url as URL).pathname = `/connections/${CONNECTION}`;
 		localStorage.clear();
 		mockApi();
 		const bodies: Record<string, unknown>[] = [];

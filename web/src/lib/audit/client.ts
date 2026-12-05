@@ -1,9 +1,9 @@
 // Typed audit reads (#49). The scope (own events vs owned workspaces vs all)
 // is a server rule; the client only sends filters.
-import { m } from '$lib/paraglide/messages';
+import { m } from '#lib/paraglide/messages.js';
 import { SvelteURLSearchParams } from 'svelte/reactivity';
-import { apiErrorMessage, apiFetch, client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
+import { apiErrorMessage, apiFetch, client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
 
 export type AuditEvent = components['schemas']['AuditEvent'];
 export type AuditResolve = components['schemas']['AuditResolveResult'];

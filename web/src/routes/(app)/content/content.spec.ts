@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { http, server } from '../../../test/server';
 import { makeSpace, makeWorkspace } from '../../../test/factories';
 import ContentPage from './+page.svelte';

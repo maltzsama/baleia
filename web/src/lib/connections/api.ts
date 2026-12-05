@@ -1,10 +1,10 @@
 // Typed calls for connection onboarding and management (#22).
 //
 // Every provider/engine kind comes from the API; this module never names one.
-import { apiErrorMessage, client } from '$lib/api/client';
-import { fieldErrorMessage, type FieldError } from '$lib/api/errors';
-import type { components } from '$lib/api/schema';
-import { catalogAccessStore } from '$lib/stores/catalogAccess.svelte';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import { fieldErrorMessage, type FieldError } from '#lib/api/errors.js';
+import type { components } from '#lib/api/schema.js';
+import { catalogAccessStore } from '#lib/stores/catalogAccess.svelte.js';
 import type { AccessMode } from './accessModes';
 
 export type ConnectionProvider = components['schemas']['ConnectionProvider'];

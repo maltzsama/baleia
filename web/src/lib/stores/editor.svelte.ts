@@ -2,9 +2,9 @@
 // instead of exchanging `window` CustomEvents. Drafts persist per user ×
 // workspace through IndexedDB (#112).
 import { untrack } from 'svelte';
-import { m } from '$lib/paraglide/messages';
-import type { components } from '$lib/api/schema';
-import { loadDrafts, saveDrafts, type PersistedTab } from '$lib/workbench/drafts';
+import { m } from '#lib/paraglide/messages.js';
+import type { components } from '#lib/api/schema.js';
+import { loadDrafts, saveDrafts, type PersistedTab } from '#lib/workbench/drafts.js';
 
 export type SavedQuery = components['schemas']['SavedQuery'];
 export type ExecutionTarget = components['schemas']['ExecutionTarget'];

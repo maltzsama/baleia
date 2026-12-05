@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { CompletionContext, type Completion } from '@codemirror/autocomplete';
 import { EditorState } from '@codemirror/state';
 import { MySQL, StandardSQL, sql } from '@maltzsama/lang-sql';
-import { clearMetadataCache } from '$lib/metadata/client';
+import { clearMetadataCache } from '#lib/metadata/client.js';
 import { http, server } from '../../test/server';
 import { makeSearchResult, makeTableDetail } from '../../test/factories';
 import { identifier, sqlCompletionSources, type CompletionScope } from './sqlCompletion';

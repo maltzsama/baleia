@@ -25,10 +25,9 @@ function createSelectionStore() {
 	function set(patch: SelectionPatch) {
 		// The pathname is dynamic, so resolve() cannot type it (#29).
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		return goto(applySelection(page.url, patch), {
-			replaceState: true,
-			keepFocus: true,
-			noScroll: true
+		return goto(applySelection(new URL(page.url.href), patch), {
+			replace: true,
+			reset: false
 		});
 	}
 

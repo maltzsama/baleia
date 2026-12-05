@@ -1,6 +1,6 @@
 // Localized labels of the stable codes the data policy API returns (FD7): the
 // screens never show a raw code as the headline.
-import { m } from '$lib/paraglide/messages';
+import { m } from '#lib/paraglide/messages.js';
 import type { DataPolicyProblem, DataPolicyRevision } from './api';
 
 const invalidReasons: Record<string, () => string> = {

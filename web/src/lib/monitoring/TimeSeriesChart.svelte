@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import { getLocale } from '$lib/paraglide/runtime';
+	import { m } from '#lib/paraglide/messages.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { alignSeries, seriesTimeline, type TimeSeries } from './series';
 
 	// A multi-series chart (#820): one line per series on the same axis, a
@@ -211,9 +211,9 @@
 				onblur={() => (active = null)}
 			>
 				{#if yLabel}
-					<text x={PAD.left} y={PAD.top - 8} stroke="none" class="fill-text-muted text-[10px]"
-						>{yLabel}</text
-					>
+					<text x={PAD.left} y={PAD.top - 8} stroke="none" class="fill-text-muted text-[10px]">
+						{yLabel}
+					</text>
 				{/if}
 				{#each yTicks as tick (tick)}
 					<line
@@ -230,8 +230,10 @@
 						text-anchor="end"
 						dominant-baseline="middle"
 						stroke="none"
-						class="fill-text-muted text-[10px]">{tick}</text
+						class="fill-text-muted text-[10px]"
 					>
+						{tick}
+					</text>
 				{/each}
 				{#each xTicks as tick, i (i)}
 					<text
@@ -239,8 +241,10 @@
 						y={HEIGHT - 6}
 						text-anchor={i === 0 ? 'start' : i === xTicks.length - 1 ? 'end' : 'middle'}
 						stroke="none"
-						class="fill-text-muted text-[10px]">{timeFormat.format(tick.time)}</text
+						class="fill-text-muted text-[10px]"
 					>
+						{timeFormat.format(tick.time)}
+					</text>
 				{/each}
 				{#each paths as path, i (lines[i].key)}
 					<path
@@ -317,9 +321,9 @@
 				class="block"
 			>
 				{#if yLabel}
-					<text x={PAD.left} y={PAD.top - 8} stroke="none" class="fill-text-muted text-[10px]"
-						>{yLabel}</text
-					>
+					<text x={PAD.left} y={PAD.top - 8} stroke="none" class="fill-text-muted text-[10px]">
+						{yLabel}
+					</text>
 				{/if}
 				{#each yTicks as tick (tick)}
 					<line
@@ -336,8 +340,10 @@
 						text-anchor="end"
 						dominant-baseline="middle"
 						stroke="none"
-						class="fill-text-muted text-[10px]">{tick}</text
+						class="fill-text-muted text-[10px]"
 					>
+						{tick}
+					</text>
 				{/each}
 				<text
 					x={PAD.left + plotW / 2}
@@ -345,8 +351,10 @@
 					text-anchor="middle"
 					dominant-baseline="middle"
 					stroke="none"
-					class="fill-text-muted text-[11px]">{m.monitoring_chart_no_data()}</text
+					class="fill-text-muted text-[11px]"
 				>
+					{m.monitoring_chart_no_data()}
+				</text>
 			</svg>
 		</div>
 		<p id={summaryId} class="sr-only">{m.monitoring_chart_no_data()}</p>

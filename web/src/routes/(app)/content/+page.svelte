@@ -1,22 +1,22 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
+	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { m } from '$lib/paraglide/messages';
-	import { plural } from '$lib/i18n/plural';
+	import { m } from '#lib/paraglide/messages.js';
+	import { plural } from '#lib/i18n/plural.js';
 	import { onMount } from 'svelte';
-	import { savedQueries } from '$lib/stores/savedQueries.svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { contentHref, searchContent, type ContentSearchItem } from '$lib/content/client';
-	import { kindEntry } from '$lib/content/kinds';
-	import SpaceDialog from '$lib/components/SpaceDialog.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	import { savedQueries } from '#lib/stores/savedQueries.svelte.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { contentHref, searchContent, type ContentSearchItem } from '#lib/content/client.js';
+	import { kindEntry } from '#lib/content/kinds.js';
+	import SpaceDialog from '#lib/components/SpaceDialog.svelte';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const spaces = $derived(savedQueries.spaces);
@@ -70,7 +70,7 @@
 	}
 
 	function openSpace(id: string) {
-		void goto(resolve(`/content/spaces/${id}`));
+		void goto(resolve(`content/spaces/${id}`));
 	}
 
 	function openItem(item: ContentSearchItem) {

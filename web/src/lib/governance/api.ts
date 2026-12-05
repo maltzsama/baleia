@@ -1,9 +1,9 @@
 // Data policy administration (ADR 0028, #1146): a catalog's row filters and
 // column masks, publishing them, the revisions and each engine's OPA state.
-import { client } from '$lib/api/client';
-import { listCatalogs, type CatalogSummary } from '$lib/catalogs/admin';
-import { loadEngines } from '$lib/engines/client';
-import type { components } from '$lib/api/schema';
+import { client } from '#lib/api/client.js';
+import { listCatalogs, type CatalogSummary } from '#lib/catalogs/admin.js';
+import { loadEngines } from '#lib/engines/client.js';
+import type { components } from '#lib/api/schema.js';
 
 export type DataPolicy = components['schemas']['DataPolicy'];
 export type DataPolicySubject = components['schemas']['DataPolicySubject'];

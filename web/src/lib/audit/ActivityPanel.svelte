@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 	import { listAuditEvents, type AuditEvent } from './client';
 
 	let {
@@ -24,7 +24,7 @@
 	let failed = $state(false);
 
 	const viewAll = $derived(
-		`${resolve('/settings/audit')}?resource_type=${encodeURIComponent(resourceType)}&resource_id=${encodeURIComponent(resourceId)}`
+		`${resolve('settings/audit')}?resource_type=${encodeURIComponent(resourceType)}&resource_id=${encodeURIComponent(resourceId)}`
 	);
 
 	onMount(async () => {
@@ -49,9 +49,9 @@
 		<div class="flex items-center justify-between">
 			<h2 class="text-[13px] font-semibold">{title}</h2>
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the query string is built from the resource -->
-			<a class="text-[11px] font-semibold text-primary hover:underline" href={viewAll}
-				>{m.audit_activitypanel_view_all()}</a
-			>
+			<a class="text-[11px] font-semibold text-primary hover:underline" href={viewAll}>
+				{m.audit_activitypanel_view_all()}
+			</a>
 		</div>
 		<ul class="mt-2 flex flex-col gap-1.5 text-[11px]">
 			{#each events as event (event.id)}

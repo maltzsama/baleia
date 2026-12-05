@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, server } from '../../test/server';
 import { makeWorkspace } from '../../test/factories';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import RetrieverForm from './RetrieverForm.svelte';
 
 const WS = '00000000-0000-0000-0000-000000000001';

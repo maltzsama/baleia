@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import { canGlobal } from '$lib/authz/can';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import { canGlobal } from '#lib/authz/can.js';
 	import {
 		downloadAuditCsv,
 		listAuditActions,
@@ -12,18 +12,18 @@
 		resolveAudit,
 		type AuditEvent,
 		type AuditFilters
-	} from '$lib/audit/client';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Drawer from '$lib/ui/Drawer.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	} from '#lib/audit/client.js';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Drawer from '#lib/ui/Drawer.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import CopyButton from '#lib/ui/patterns/CopyButton.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	type Names = {
 		users: Record<string, { name: string; email?: string }>;

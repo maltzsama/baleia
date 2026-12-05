@@ -4,11 +4,11 @@
 	import DatabasePlusIcon from '@lucide/svelte/icons/database-plus';
 	import FileIcon from '@lucide/svelte/icons/file';
 	import SearchIcon from '@lucide/svelte/icons/search';
-	import { m } from '$lib/paraglide/messages';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 	import DataSourceTree from './DataSourceTree.svelte';
 	import SavedQueriesList from './SavedQueriesList.svelte';
-	import type { TableRef } from '$lib/metadata/client';
+	import type { TableRef } from '#lib/metadata/client.js';
 
 	let {
 		collapsed = $bindable(false),
@@ -52,8 +52,9 @@
 			</button>
 			<span
 				class="[writing-mode:vertical-rl] text-[10px] font-semibold tracking-wide uppercase text-text-muted rotate-180 mt-1"
-				>{m.components_leftsidebar_datasources()}</span
 			>
+				{m.components_leftsidebar_datasources()}
+			</span>
 		</div>
 	{:else}
 		<div class="flex flex-col flex-1 overflow-hidden">

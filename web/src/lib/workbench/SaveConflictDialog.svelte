@@ -1,13 +1,13 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import type { components } from '$lib/api/schema';
-	import type { EditorTab } from '$lib/stores/editor.svelte';
-	import { savedQueries } from '$lib/stores/savedQueries.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import DiffView from '$lib/ui/patterns/DiffView.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import type { components } from '#lib/api/schema.js';
+	import type { EditorTab } from '#lib/stores/editor.svelte.js';
+	import { savedQueries } from '#lib/stores/savedQueries.svelte.js';
+	import Button from '#lib/ui/Button.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import DiffView from '#lib/ui/patterns/DiffView.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 	import type { Conflict } from './conflict';
 
 	let {
@@ -106,9 +106,9 @@
 			>
 				{m.workbench_saveconflictdialog_save_mine_as_a_copy()}
 			</Button>
-			<Button variant="danger" loading={busy} disabled={busy} onclick={overwrite}
-				>{m.common_overwrite()}</Button
-			>
+			<Button variant="danger" loading={busy} disabled={busy} onclick={overwrite}>
+				{m.common_overwrite()}
+			</Button>
 		</div>
 	{/snippet}
 </Modal>

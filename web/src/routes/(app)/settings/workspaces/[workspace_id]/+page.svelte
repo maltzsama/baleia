@@ -1,27 +1,27 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import ActivityPanel from '$lib/audit/ActivityPanel.svelte';
-	import WorkspaceBIAccess from '$lib/workspaces/WorkspaceBIAccess.svelte';
-	import WorkspaceCatalogs from '$lib/workspaces/WorkspaceCatalogs.svelte';
-	import WorkspaceMembers from '$lib/workspaces/WorkspaceMembers.svelte';
-	import { workspaceStore, type Workspace } from '$lib/stores/workspace.svelte';
-	import { catalogAccessStore } from '$lib/stores/catalogAccess.svelte';
-	import type { components } from '$lib/api/schema';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import ActivityPanel from '#lib/audit/ActivityPanel.svelte';
+	import WorkspaceBIAccess from '#lib/workspaces/WorkspaceBIAccess.svelte';
+	import WorkspaceCatalogs from '#lib/workspaces/WorkspaceCatalogs.svelte';
+	import WorkspaceMembers from '#lib/workspaces/WorkspaceMembers.svelte';
+	import { workspaceStore, type Workspace } from '#lib/stores/workspace.svelte.js';
+	import { catalogAccessStore } from '#lib/stores/catalogAccess.svelte.js';
+	import type { components } from '#lib/api/schema.js';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	type Tab = 'general' | 'target' | 'catalogs' | 'members' | 'bi' | 'activity';
 	type Target = components['schemas']['WorkspaceTarget'];
@@ -222,7 +222,7 @@
 		});
 		if (err) throw new Error('Could not delete the workspace');
 		await workspaceStore.load();
-		void goto(resolve('/sql'));
+		void goto(resolve('sql'));
 	}
 
 	onMount(() => {
@@ -335,9 +335,9 @@
 						{m.settings_workspaces_detail_deleting_removes_the_workspace_s_spaces()}
 					</p>
 					<div class="mt-2">
-						<Button variant="danger" onclick={() => (deleteOpen = true)}
-							>{m.settings_workspaces_detail_delete_workspace()}</Button
-						>
+						<Button variant="danger" onclick={() => (deleteOpen = true)}>
+							{m.settings_workspaces_detail_delete_workspace()}
+						</Button>
 					</div>
 				</div>
 			{/if}
@@ -346,8 +346,9 @@
 				<p class="text-[11px] text-slate-600 dark:text-slate-300">
 					{m.settings_workspaces_detail_current_default()}
 					{#if currentTarget}
-						<span class="font-mono">{currentTarget.catalog_name} · {currentTarget.engine_name}</span
-						>
+						<span class="font-mono">
+							{currentTarget.catalog_name} · {currentTarget.engine_name}
+						</span>
 					{:else}
 						{m.settings_workspaces_detail_none()}
 					{/if}
@@ -398,9 +399,9 @@
 					{m.settings_workspaces_detail_catalogs_granted_to_this_workspace_revoking()}
 				</p>
 				{#if canManageGrants}
-					<Button variant="primary" onclick={() => (catalogsOpen = true)}
-						>{m.workspace_catalogs_title()}</Button
-					>
+					<Button variant="primary" onclick={() => (catalogsOpen = true)}>
+						{m.workspace_catalogs_title()}
+					</Button>
 				{/if}
 			</div>
 			{#if pending.length > 0}
@@ -417,15 +418,17 @@
 											class="mr-3 hover:underline disabled:opacity-50"
 											disabled={acting}
 											onclick={() => actOnPending(item, true)}
-											>{m.settings_workspaces_detail_approve()}</button
 										>
+											{m.settings_workspaces_detail_approve()}
+										</button>
 										<button
 											type="button"
 											class="text-danger hover:underline disabled:opacity-50"
 											disabled={acting}
 											onclick={() => actOnPending(item, false)}
-											>{m.settings_workspaces_detail_decline()}</button
 										>
+											{m.settings_workspaces_detail_decline()}
+										</button>
 									</td>
 								</tr>
 							{/each}

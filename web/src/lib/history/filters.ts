@@ -1,7 +1,7 @@
 // URL ↔ history filter math (#36). The filters live in the query string so a
 // reload or a shared link restores the view; this module is pure so it can be
 // tested without a SvelteKit runtime.
-import type { operations } from '$lib/api/schema';
+import type { operations } from '#lib/api/schema.js';
 
 export type HistoryFilters = {
 	status: string;

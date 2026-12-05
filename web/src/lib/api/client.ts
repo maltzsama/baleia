@@ -7,7 +7,7 @@ import createClient, { type Middleware } from 'openapi-fetch';
 import type { paths } from './schema';
 import { API_BASE, API_ROOT } from './base';
 import type { ApiErrorBody } from './errors';
-import { clear, getAccessToken, refresh, setAccessToken } from '$lib/auth/session';
+import { clear, getAccessToken, refresh, setAccessToken } from '#lib/auth/session.js';
 
 export { API_BASE, API_ROOT };
 export { getAccessToken, setAccessToken };
@@ -104,5 +104,5 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
 export type ApiError = ApiErrorBody;
 
 // Single definition in ./errors; re-exported so existing call sites keep using
-// `$lib/api/client` (#1082).
+// `#lib/api/client` (#1082).
 export { apiErrorMessage } from './errors';

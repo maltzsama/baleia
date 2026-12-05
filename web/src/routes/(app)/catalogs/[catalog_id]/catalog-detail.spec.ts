@@ -3,9 +3,9 @@ import { HttpResponse } from 'msw';
 import { tick } from 'svelte';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { page } from '$app/state';
-import * as catalogs from '$lib/catalogs/admin';
-import * as connections from '$lib/connections/api';
-import { toasts } from '$lib/ui/toast.svelte';
+import * as catalogs from '#lib/catalogs/admin.js';
+import * as connections from '#lib/connections/api.js';
+import { toasts } from '#lib/ui/toast.svelte.js';
 import {
 	makeBindingSupport,
 	makeCatalog,
@@ -51,8 +51,8 @@ function summary(
 }
 
 beforeEach(() => {
-	page.url.pathname = `/catalogs/${OLD}`;
-	page.url.search = '';
+	(page.url as URL).pathname = `/catalogs/${OLD}`;
+	(page.url as URL).search = '';
 	server.use(
 		http.get('/catalogs/{catalog_id}', ({ params, response }) =>
 			response(200).json(summary(params.catalog_id))
@@ -90,7 +90,7 @@ it('keeps the current catalog when an earlier catalog loads last', async () => {
 	try {
 		renderPage(CatalogDetailPage);
 		await waitFor(() => expect(get).toHaveBeenCalledWith(OLD));
-		page.url.pathname = `/catalogs/${CURRENT}`;
+		(page.url as URL).pathname = `/catalogs/${CURRENT}`;
 		await screen.findByRole('heading', { name: 'current catalog' });
 		release();
 		await get.mock.results[0].value;
@@ -106,7 +106,7 @@ it('keeps the current catalog when an earlier catalog loads last', async () => {
 });
 
 it.each([true, false])('ignores late catalog dependencies (success: %s)', async (success) => {
-	page.url.search = '?tab=bindings';
+	(page.url as URL).search = '?tab=bindings';
 	let release = () => {};
 	const oldResponse = new Promise<void>((resolve) => (release = resolve));
 	server.use(
@@ -131,7 +131,7 @@ it.each([true, false])('ignores late catalog dependencies (success: %s)', async 
 	try {
 		renderPage(CatalogDetailPage);
 		await waitFor(() => expect(listBindings).toHaveBeenCalledWith(OLD));
-		page.url.pathname = `/catalogs/${CURRENT}`;
+		(page.url as URL).pathname = `/catalogs/${CURRENT}`;
 		await screen.findByText('current binding');
 		release();
 		const oldLoad = listBindings.mock.results[0].value;
@@ -148,7 +148,7 @@ it.each([true, false])('ignores late catalog dependencies (success: %s)', async 
 });
 
 it('drops the previous bindings and confirmation when the next catalog fails to load its bindings', async () => {
-	page.url.search = '?tab=bindings';
+	(page.url as URL).search = '?tab=bindings';
 	let release = () => {};
 	const currentBindings = new Promise<void>((resolve) => (release = resolve));
 	server.use(
@@ -170,7 +170,7 @@ it('drops the previous bindings and confirmation when the next catalog fails to 
 		await screen.findByText('old binding');
 		await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 		await screen.findByRole('dialog', { name: 'Delete catalog' });
-		page.url.pathname = `/catalogs/${CURRENT}`;
+		(page.url as URL).pathname = `/catalogs/${CURRENT}`;
 		await tick();
 		expect(screen.queryByRole('dialog', { name: 'Delete catalog' })).toBeNull();
 		expect(screen.queryByText('old binding')).toBeNull();
@@ -201,7 +201,7 @@ it.each([
 it.each([true, false])(
 	'validates the Maintenance deep link (available: %s)',
 	async (table_health) => {
-		page.url.search = '?tab=maintenance';
+		(page.url as URL).search = '?tab=maintenance';
 		server.use(
 			http.get('/catalogs/{catalog_id}', ({ response }) =>
 				response(200).json(summary(OLD, { table_health }))
@@ -229,7 +229,7 @@ it('shows a retryable metadata sync error on Overview', async () => {
 });
 
 it('keeps unrelated pending requests after a failed refresh and retries without approving again', async () => {
-	page.url.search = '?tab=access';
+	(page.url as URL).search = '?tab=access';
 	const first = {
 		catalog_id: OLD,
 		workspace_id: OLD,
@@ -295,7 +295,7 @@ it('keeps the catalog available while pending access fails and retries in Access
 });
 
 it('shows existing grants without a Revoke action when the catalog permits viewing only', async () => {
-	page.url.search = '?tab=access';
+	(page.url as URL).search = '?tab=access';
 	server.use(
 		http.get('/catalogs/{catalog_id}', ({ response }) =>
 			response(200).json(summary(OLD, { allowed_actions: ['view'] }))
@@ -312,7 +312,7 @@ it('shows existing grants without a Revoke action when the catalog permits viewi
 });
 
 it('retries a failed Add binding lookup and uses the selected engine rules', async () => {
-	page.url.search = '?tab=bindings';
+	(page.url as URL).search = '?tab=bindings';
 	const first = makeEngine({ id: OLD, name: 'First engine' });
 	const second = makeEngine({ id: CURRENT, name: 'Second engine' });
 	let failed = false;
@@ -354,7 +354,7 @@ it('retries a failed Add binding lookup and uses the selected engine rules', asy
 });
 
 it('loads the edited binding engine rules when Edit opens first', async () => {
-	page.url.search = '?tab=bindings';
+	(page.url as URL).search = '?tab=bindings';
 	let release = () => {};
 	const support = new Promise<void>((resolve) => (release = resolve));
 	server.use(
@@ -386,7 +386,7 @@ it('loads the edited binding engine rules when Edit opens first', async () => {
 });
 
 it('ignores an older poll after a newer binding update', async () => {
-	page.url.search = '?tab=bindings';
+	(page.url as URL).search = '?tab=bindings';
 	let release = () => {};
 	const oldPoll = new Promise<void>((resolve) => (release = resolve));
 	let polls = 0;
@@ -498,7 +498,7 @@ it('blocks confirmation and offers a retry when the impact fails', async () => {
 // #1166: the checkbox follows the saved value, not the click. A failed save
 // puts it back and says why; a later click saves.
 it('restores the discoverable checkbox when the save fails and accepts a retry', async () => {
-	page.url.search = '?tab=access';
+	(page.url as URL).search = '?tab=access';
 	let fail = true;
 	const bodies: boolean[] = [];
 	server.use(
@@ -533,7 +533,7 @@ it('restores the discoverable checkbox when the save fails and accepts a retry',
 
 // #1166: a second click while the first save is in flight changes nothing.
 it('sends no second discoverable update while one is saving', async () => {
-	page.url.search = '?tab=access';
+	(page.url as URL).search = '?tab=access';
 	let release = () => {};
 	const gate = new Promise<void>((resolve) => (release = resolve));
 	let calls = 0;
@@ -557,7 +557,7 @@ it('sends no second discoverable update while one is saving', async () => {
 
 // #1168: a binding action failure belongs to its row and goes away on retry.
 it('shows a binding action error on its row and clears it on the next attempt', async () => {
-	page.url.search = '?tab=bindings';
+	(page.url as URL).search = '?tab=bindings';
 	let fail = true;
 	server.use(
 		http.get('/catalogs/{id}/bindings', ({ response }) =>
@@ -589,7 +589,7 @@ it('shows a binding action error on its row and clears it on the next attempt', 
 // #1168: a pending access action that rejects before answering still reports
 // and frees the buttons.
 it('reports a rejected pending access action and re-enables it', async () => {
-	page.url.search = '?tab=access';
+	(page.url as URL).search = '?tab=access';
 	const item = {
 		catalog_id: OLD,
 		workspace_id: OLD,

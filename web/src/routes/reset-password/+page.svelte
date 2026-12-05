@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { client } from '$lib/api/client';
-	import { PasswordInput } from '$lib/ui';
+	import { client } from '#lib/api/client.js';
+	import { PasswordInput } from '#lib/ui/index.js';
 
 	const MIN_LENGTH = 8;
 
@@ -90,7 +90,7 @@
 						{/if}
 					</div>
 					<a
-						href={resolve('/login')}
+						href={resolve('login')}
 						class="w-full h-10 rounded-[7px] text-[13px] font-semibold flex items-center justify-center bg-primary-solid text-white no-underline hover:bg-primary-solid-hover"
 					>
 						{m.reset_password_request_a_new_link()}
@@ -138,12 +138,12 @@
 						</div>
 						<div class="text-[10px] mt-1">
 							{#if strengthScore === 1}<span class="text-red-500">{m.reset_password_weak()}</span>
-							{:else if strengthScore === 2}<span class="text-amber-500"
-									>{m.reset_password_fair()}</span
-								>
-							{:else if strengthScore >= 3}<span class="text-green-600"
-									>{m.reset_password_strong()}</span
-								>
+							{:else if strengthScore === 2}<span class="text-amber-500">
+									{m.reset_password_fair()}
+								</span>
+							{:else if strengthScore >= 3}<span class="text-green-600">
+									{m.reset_password_strong()}
+								</span>
 							{/if}
 						</div>
 					</div>

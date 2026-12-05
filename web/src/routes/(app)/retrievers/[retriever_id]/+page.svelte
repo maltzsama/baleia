@@ -1,24 +1,24 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import RetrieverForm from '$lib/retrievers/RetrieverForm.svelte';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import RetrieverForm from '#lib/retrievers/RetrieverForm.svelte';
 	import {
 		getRetriever,
 		listHistory,
 		refreshRetriever,
 		type Retriever,
 		type RetrieverHistory
-	} from '$lib/retrievers/client';
-	import { poll } from '$lib/util/poll';
-	import { formatDuration } from '$lib/util/time';
-	import Button from '$lib/ui/Button.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
+	} from '#lib/retrievers/client.js';
+	import { poll } from '#lib/util/poll.js';
+	import { formatDuration } from '#lib/util/time.js';
+	import Button from '#lib/ui/Button.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import StatusBadge from '#lib/ui/patterns/StatusBadge.svelte';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const retrieverId = $derived(page.params.retriever_id ?? '');
@@ -104,9 +104,9 @@
 			</div>
 			<div class="flex items-center gap-2">
 				<StatusBadge kind="retriever" status={retriever.status} />
-				<Button loading={refreshing} disabled={refreshing} onclick={refresh}
-					>{m.retrievers_detail_refresh_now()}</Button
-				>
+				<Button loading={refreshing} disabled={refreshing} onclick={refresh}>
+					{m.retrievers_detail_refresh_now()}
+				</Button>
 			</div>
 		</div>
 

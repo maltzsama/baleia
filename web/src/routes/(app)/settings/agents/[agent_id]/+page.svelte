@@ -1,21 +1,21 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import type { components } from '$lib/api/schema';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
+	import type { components } from '#lib/api/schema.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import CopyButton from '#lib/ui/patterns/CopyButton.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
 
 	type Agent = components['schemas']['Agent'];
 	type AgentToken = components['schemas']['AgentToken'];
@@ -310,7 +310,7 @@
 			return;
 		}
 		toasts.success(m.settings_agents_detail_agent_deleted());
-		await goto(resolve('/settings/agents'));
+		await goto(resolve('settings/agents'));
 	}
 
 	function displayLimit(field: string): number | undefined {
@@ -364,9 +364,9 @@
 						</Button>
 					{/if}
 					{#if agent.allowed_actions?.includes('delete')}
-						<Button size="sm" variant="danger" onclick={() => (deleteOpen = true)}
-							>{m.settings_agents_detail_delete()}</Button
-						>
+						<Button size="sm" variant="danger" onclick={() => (deleteOpen = true)}>
+							{m.settings_agents_detail_delete()}
+						</Button>
 					{/if}
 				</div>
 			</div>
@@ -422,9 +422,9 @@
 															{m.settings_agents_detail_agents_cannot_query_it_until_an()}
 														</span>
 													{:else}
-														<Badge tone="neutral"
-															>{m.settings_agents_detail_excluded_by_policy()}</Badge
-														>
+														<Badge tone="neutral">
+															{m.settings_agents_detail_excluded_by_policy()}
+														</Badge>
 													{/if}
 												</li>
 											{/each}
@@ -625,9 +625,9 @@
 						>
 							{m.settings_agents_detail_save_policy()}
 						</Button>
-						{#if policySaved}<span class="text-[12px] text-text-muted"
-								>{m.settings_agents_detail_saved()}</span
-							>{/if}
+						{#if policySaved}<span class="text-[12px] text-text-muted">
+								{m.settings_agents_detail_saved()}
+							</span>{/if}
 					</div>
 				</section>
 			{:else if tab === 'activity'}
@@ -681,9 +681,9 @@
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
 			<Button onclick={() => (tokenOpen = false)}>{m.common_cancel()}</Button>
-			<Button variant="primary" loading={tokenBusy} onclick={createToken}
-				>{m.settings_agents_create_token()}</Button
-			>
+			<Button variant="primary" loading={tokenBusy} onclick={createToken}>
+				{m.settings_agents_create_token()}
+			</Button>
 		</div>
 	{/snippet}
 </Modal>

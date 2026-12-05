@@ -1,17 +1,17 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
+	import { apiErrorMessage } from '#lib/api/errors.js';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import FolderIcon from '@lucide/svelte/icons/folder';
 	import InfoIcon from '@lucide/svelte/icons/info';
 	import Table2Icon from '@lucide/svelte/icons/table-2';
 	import { resolve } from '$app/paths';
-	import Button from '$lib/ui/Button.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import WorkspaceCatalogs from '$lib/workspaces/WorkspaceCatalogs.svelte';
-	import { m } from '$lib/paraglide/messages';
+	import Button from '#lib/ui/Button.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import WorkspaceCatalogs from '#lib/workspaces/WorkspaceCatalogs.svelte';
+	import { m } from '#lib/paraglide/messages.js';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { catalogAccessStore } from '$lib/stores/catalogAccess.svelte';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { catalogAccessStore } from '#lib/stores/catalogAccess.svelte.js';
 	import { untrack } from 'svelte';
 	import {
 		invalidateCatalogs,
@@ -25,16 +25,16 @@
 		type MetadataTablePage,
 		type MetadataTableSummary,
 		type TableRef
-	} from '$lib/metadata/client';
-	import { parseSearchFilters } from '$lib/metadata/searchFilters';
-	import { TABLE_DRAG_TYPE } from '$lib/workbench/tableDrag';
-	import { unsupportedReason } from '$lib/metadata/unsupported';
-	import { searchTablesAndColumns } from '$lib/search/client';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import EngineBadge from '$lib/ui/patterns/EngineBadge.svelte';
-	import KindIcon from '$lib/ui/patterns/KindIcon.svelte';
+	} from '#lib/metadata/client.js';
+	import { parseSearchFilters } from '#lib/metadata/searchFilters.js';
+	import { TABLE_DRAG_TYPE } from '#lib/workbench/tableDrag.js';
+	import { unsupportedReason } from '#lib/metadata/unsupported.js';
+	import { searchTablesAndColumns } from '#lib/search/client.js';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import EngineBadge from '#lib/ui/patterns/EngineBadge.svelte';
+	import KindIcon from '#lib/ui/patterns/KindIcon.svelte';
 
 	let {
 		onSelectTable,
@@ -537,9 +537,10 @@
 		{#snippet footer()}
 			<a
 				class="text-sm text-primary underline"
-				href={resolve(`/settings/workspaces/${workspaceId}?tab=catalogs`)}
-				>{m.workspace_catalogs_manage()}</a
+				href={resolve(`settings/workspaces/${workspaceId}?tab=catalogs`)}
 			>
+				{m.workspace_catalogs_manage()}
+			</a>
 		{/snippet}
 	</Modal>
 {/if}
@@ -612,9 +613,9 @@
 				: m.workspace_catalogs_ask_admin()}
 		>
 			{#if canManageCatalogs}
-				<Button size="sm" variant="primary" onclick={() => (catalogsOpen = true)}
-					>{m.workspace_catalogs_add()}</Button
-				>
+				<Button size="sm" variant="primary" onclick={() => (catalogsOpen = true)}>
+					{m.workspace_catalogs_add()}
+				</Button>
 			{/if}
 		</EmptyState>
 	{:else}
@@ -628,15 +629,19 @@
 					? 'border-primary bg-bg-panel text-primary'
 					: 'border-border bg-transparent text-text-muted hover:text-text-main'}"
 				aria-pressed={view === 'catalog'}
-				onclick={() => (view = 'catalog')}>{m.components_datasourcetree_by_catalog()}</button
+				onclick={() => (view = 'catalog')}
 			>
+				{m.components_datasourcetree_by_catalog()}
+			</button>
 			<button
 				class="flex-1 rounded border px-2 py-1 text-[11px] font-medium {view === 'engine'
 					? 'border-primary bg-bg-panel text-primary'
 					: 'border-border bg-transparent text-text-muted hover:text-text-main'}"
 				aria-pressed={view === 'engine'}
-				onclick={() => (view = 'engine')}>{m.components_datasourcetree_by_engine()}</button
+				onclick={() => (view = 'engine')}
 			>
+				{m.components_datasourcetree_by_engine()}
+			</button>
 		</div>
 
 		{#if view === 'catalog'}
@@ -693,14 +698,16 @@
 		/>
 		<KindIcon kind={catalog.provider_kind} family="catalog" size={18} />
 		<span class="flex min-w-0 flex-1 flex-col">
-			<span class="overflow-hidden text-ellipsis whitespace-nowrap font-medium"
-				>{catalog.name}&nbsp;</span
-			>
+			<span class="overflow-hidden text-ellipsis whitespace-nowrap font-medium">
+				{catalog.name}&nbsp;
+			</span>
 			{#if queryName}
 				<span
 					class="break-all font-mono text-[11px] text-text-muted"
-					title="{m.components_datasourcetree_query_name()}: {queryName}">{queryName}</span
+					title="{m.components_datasourcetree_query_name()}: {queryName}"
 				>
+					{queryName}
+				</span>
 			{/if}
 		</span>
 		<span class="flex shrink-0 items-center gap-1">
@@ -756,8 +763,9 @@
 					<FolderIcon class="h-3.5 w-3.5 shrink-0 stroke-slate-400" />
 					<span
 						class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-text-muted"
-						>{child.path[child.path.length - 1]}</span
 					>
+						{child.path[child.path.length - 1]}
+					</span>
 				</button>
 				{#if childOpen}
 					{@render namespaceNode(refKey, catalog, child.path, engineId)}
@@ -773,9 +781,9 @@
 						data-unsupported-table
 					>
 						<Table2Icon class="h-3.5 w-3.5 shrink-0 stroke-text-muted" />
-						<span class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap"
-							>{table.name}</span
-						>
+						<span class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
+							{table.name}
+						</span>
 						<button
 							type="button"
 							class="shrink-0 cursor-help rounded-full p-0.5 text-text-muted"
@@ -811,13 +819,13 @@
 								? 'stroke-primary'
 								: 'stroke-text-muted'}"
 						/>
-						<span class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap"
-							>{table.name}</span
-						>
+						<span class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
+							{table.name}
+						</span>
 						{#if table.kind !== 'table'}
-							<span class="rounded border border-border px-1 text-[9px] uppercase text-text-muted"
-								>{table.kind}</span
-							>
+							<span class="rounded border border-border px-1 text-[9px] uppercase text-text-muted">
+								{table.kind}
+							</span>
 						{/if}
 					</button>
 				{/if}

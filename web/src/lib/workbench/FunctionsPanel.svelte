@@ -1,14 +1,14 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import { apiErrorMessage } from '$lib/api/errors';
+	import { m } from '#lib/paraglide/messages.js';
+	import { apiErrorMessage } from '#lib/api/errors.js';
 	import {
 		invalidateBindingFunctions,
 		loadBindingFunctions,
 		type DialectFunction
-	} from '$lib/engines/client';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
+	} from '#lib/engines/client.js';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
 
 	let {
 		workspaceId,

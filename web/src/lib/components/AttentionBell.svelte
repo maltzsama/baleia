@@ -1,14 +1,14 @@
 <script lang="ts">
 	import XIcon from '@lucide/svelte/icons/x';
 	import BellIcon from '@lucide/svelte/icons/bell';
-	import { m } from '$lib/paraglide/messages';
-	import { plural } from '$lib/i18n/plural';
+	import { m } from '#lib/paraglide/messages.js';
+	import { plural } from '#lib/i18n/plural.js';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import type { components } from '$lib/api/schema';
-	import { client } from '$lib/api/client';
-	import { describeError } from '$lib/errors/catalog';
-	import { poll, type PollController } from '$lib/util/poll';
+	import type { components } from '#lib/api/schema.js';
+	import { client } from '#lib/api/client.js';
+	import { describeError } from '#lib/errors/catalog.js';
+	import { poll, type PollController } from '#lib/util/poll.js';
 
 	type Item = components['schemas']['AttentionItem'];
 
@@ -166,7 +166,7 @@
 						<li class="text-[12px]">
 							{#if item.href}
 								<a
-									href={resolve(item.href as '/settings/audit')}
+									href={resolve(item.href as 'settings/audit')}
 									class="block rounded px-1 py-0.5 no-underline hover:bg-bg-toolbar"
 								>
 									<span class="font-medium">{message(item.kind)}</span>
@@ -192,7 +192,7 @@
 						<li class="text-[12px]">
 							{#if item.href}
 								<a
-									href={resolve(item.href as '/settings/audit')}
+									href={resolve(item.href as 'settings/audit')}
 									class="block rounded px-1 py-0.5 no-underline hover:bg-bg-toolbar"
 								>
 									<span class="font-medium">{message(item.kind)}</span>

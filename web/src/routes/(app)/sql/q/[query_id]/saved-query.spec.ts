@@ -1,14 +1,14 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { editor } from '$lib/stores/editor.svelte';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { editor } from '#lib/stores/editor.svelte.js';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { http, server } from '../../../../../test/server';
 import { makeSavedQuery, makeSpace, makeWorkspace } from '../../../../../test/factories';
 
 vi.mock('$app/state', () => ({
 	page: { url: new URL('http://localhost/sql/q/q1'), params: { query_id: 'q1' } }
 }));
-vi.mock('$lib/components/Workbench.svelte', async () => ({
+vi.mock('#lib/components/Workbench.svelte', async () => ({
 	default: (await import('../../../../../test/Stub.svelte')).default
 }));
 

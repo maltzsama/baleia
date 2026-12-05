@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import { cellText, formatCell, fullJson, type ColumnMeta } from '$lib/results/format';
-	import { RESULT_PAGE_SIZE, type ResultsStore } from '$lib/results/store.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import Modal from '#lib/ui/Modal.svelte';
+	import { cellText, formatCell, fullJson, type ColumnMeta } from '#lib/results/format.js';
+	import { RESULT_PAGE_SIZE, type ResultsStore } from '#lib/results/store.svelte.js';
 	import type { Snippet } from 'svelte';
 
 	// `actions` sits at the end of the toolbar (export), so the results area
@@ -245,28 +245,36 @@
 			type="button"
 			class="rounded border border-border px-1.5 py-0.5 font-medium text-text-muted hover:border-border-hover hover:text-text-main disabled:opacity-40"
 			disabled={!selected}
-			onclick={copyCell}>{m.components_resultgrid_copy_cell()}</button
+			onclick={copyCell}
 		>
+			{m.components_resultgrid_copy_cell()}
+		</button>
 		<button
 			type="button"
 			class="rounded border border-border px-1.5 py-0.5 font-medium text-text-muted hover:border-border-hover hover:text-text-main disabled:opacity-40"
 			disabled={!selected}
-			onclick={copyRow}>{m.components_resultgrid_copy_row()}</button
+			onclick={copyRow}
 		>
+			{m.components_resultgrid_copy_row()}
+		</button>
 		<button
 			type="button"
 			class="rounded border border-border px-1.5 py-0.5 font-medium text-text-muted hover:border-border-hover hover:text-text-main disabled:opacity-40"
 			disabled={!selected}
-			onclick={copyColumn}>{m.components_resultgrid_copy_column()}</button
+			onclick={copyColumn}
 		>
+			{m.components_resultgrid_copy_column()}
+		</button>
 		{#if selected && store.columns[selected.col]?.nested}
 			<button
 				type="button"
 				class="rounded px-1.5 py-0.5 text-primary hover:bg-bg-toolbar"
 				onclick={() => {
 					if (selected) void expandAt(selected.row, selected.col);
-				}}>{m.common_expand()}</button
+				}}
 			>
+				{m.common_expand()}
+			</button>
 		{/if}
 		{@render actions?.()}
 	</div>
@@ -276,12 +284,13 @@
 			class="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-3 py-1 text-[11px] text-amber-700 dark:border-[#4d3600] dark:bg-[#241a06] dark:text-amber-300"
 			role="status"
 		>
-			<span class="flex-1"
-				>{m.components_resultgrid_could_not_load_some_rows()} {store.pageError}</span
-			>
-			<button type="button" class="font-semibold underline" onclick={() => retryTick++}
-				>{m.common_retry()}</button
-			>
+			<span class="flex-1">
+				{m.components_resultgrid_could_not_load_some_rows()}
+				{store.pageError}
+			</span>
+			<button type="button" class="font-semibold underline" onclick={() => retryTick++}>
+				{m.common_retry()}
+			</button>
 		</div>
 	{/if}
 
@@ -315,11 +324,12 @@
 					>
 						<span
 							class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-[11px] font-semibold"
-							>{layout.column.name}</span
 						>
-						<span class="shrink-0 font-mono text-[9px] font-normal text-text-muted"
-							>{layout.column.nativeType || layout.column.type}</span
-						>
+							{layout.column.name}
+						</span>
+						<span class="shrink-0 font-mono text-[9px] font-normal text-text-muted">
+							{layout.column.nativeType || layout.column.type}
+						</span>
 						<div
 							role="separator"
 							aria-orientation="vertical"
@@ -364,8 +374,10 @@
 								class="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap {display.align ===
 								'right'
 									? 'flex-1 text-right'
-									: 'flex-1 text-left'}">{display.text}</span
+									: 'flex-1 text-left'}"
 							>
+								{display.text}
+							</span>
 						</div>
 					{/each}
 				</div>

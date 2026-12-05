@@ -1,16 +1,16 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onDestroy } from 'svelte';
-	import { apiErrorMessage, apiFetch, client } from '$lib/api/client';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import type { components } from '$lib/api/schema';
-	import { ResultsStore } from '$lib/results/store.svelte';
-	import { cellText, UNLOADED } from '$lib/results/format';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import CodeBlock from '$lib/ui/patterns/CodeBlock.svelte';
+	import { apiErrorMessage, apiFetch, client } from '#lib/api/client.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import type { components } from '#lib/api/schema.js';
+	import { ResultsStore } from '#lib/results/store.svelte.js';
+	import { cellText, UNLOADED } from '#lib/results/format.js';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
 	import ResultGrid from './ResultGrid.svelte';
 
 	type QueryStatement = components['schemas']['QueryStatement'];
@@ -266,12 +266,12 @@
 			     CodeBlock already copies and scrolls (#745). -->
 			<div class="flex min-h-0 flex-1 flex-col p-3">
 				<div class="mb-2 flex shrink-0 items-baseline gap-2">
-					<span class="truncate text-[11px] font-semibold text-text-main"
-						>{store.columns[0].name}</span
-					>
-					<span class="font-mono text-[10px] text-text-muted"
-						>{store.columns[0].nativeType || store.columns[0].type}</span
-					>
+					<span class="truncate text-[11px] font-semibold text-text-main">
+						{store.columns[0].name}
+					</span>
+					<span class="font-mono text-[10px] text-text-muted">
+						{store.columns[0].nativeType || store.columns[0].type}
+					</span>
 				</div>
 				<CodeBlock
 					code={planText}

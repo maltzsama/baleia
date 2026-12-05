@@ -1,7 +1,7 @@
 // Workbench drafts (#112): tabs persist per user × workspace in IndexedDB.
 // SQL over 1 MiB is not persisted; storage failures fall back to memory.
 import { del, get, keys, set } from 'idb-keyval';
-import type { EditorTab } from '$lib/stores/editor.svelte';
+import type { EditorTab } from '#lib/stores/editor.svelte.js';
 
 export const MAX_DRAFT_TABS = 30;
 export const MAX_DRAFT_SQL = 1 << 20;

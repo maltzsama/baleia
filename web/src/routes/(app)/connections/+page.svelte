@@ -1,26 +1,26 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
-	import { plural } from '$lib/i18n/plural';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import { canGlobal } from '$lib/authz/can';
-	import { eachLimited } from '$lib/util/limit';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { plural } from '#lib/i18n/plural.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import { canGlobal } from '#lib/authz/can.js';
+	import { eachLimited } from '#lib/util/limit.js';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Drawer from '$lib/ui/Drawer.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import KindIcon from '$lib/ui/patterns/KindIcon.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Drawer from '#lib/ui/Drawer.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import KindIcon from '#lib/ui/patterns/KindIcon.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import StatusBadge from '#lib/ui/patterns/StatusBadge.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
 	import {
 		bindingSupport,
 		createCatalog,
@@ -39,17 +39,17 @@
 		type CatalogConnectionImpact,
 		type ConnectionProvider,
 		type Engine
-	} from '$lib/connections/api';
-	import EditConnectionDialog from '$lib/connections/EditConnectionDialog.svelte';
-	import ActivityPanel from '$lib/audit/ActivityPanel.svelte';
-	import ProviderForm from '$lib/connections/ProviderForm.svelte';
+	} from '#lib/connections/api.js';
+	import EditConnectionDialog from '#lib/connections/EditConnectionDialog.svelte';
+	import ActivityPanel from '#lib/audit/ActivityPanel.svelte';
+	import ProviderForm from '#lib/connections/ProviderForm.svelte';
 	import {
 		catalogDefaults,
 		catalogIdentity,
 		catalogOutputs,
 		catalogOutputsValid,
 		catalogValuesMissing
-	} from '$lib/connections/providers';
+	} from '#lib/connections/providers.js';
 
 	// Cards whose catalogs load at once; the rest wait their turn.
 	const CATALOG_LOOKUPS = 4;
@@ -328,7 +328,7 @@
 				{m.connections_providers_engines_catalogs_and_the_engines()}
 			</p>
 		</div>
-		<Button variant="primary" onclick={() => goto(resolve('/connections/new'))}>
+		<Button variant="primary" onclick={() => goto(resolve('connections/new'))}>
 			{m.connections_new_connection()}
 		</Button>
 	</div>
@@ -337,9 +337,9 @@
 		<div class="w-64">
 			<Input bind:value={search} placeholder={m.connections_search_connections()} />
 		</div>
-		<span class="ml-auto font-mono text-xs text-slate-600 dark:text-slate-300"
-			>{plural(filtered.length, m.connections_count_one, m.connections_count_other)}</span
-		>
+		<span class="ml-auto font-mono text-xs text-slate-600 dark:text-slate-300">
+			{plural(filtered.length, m.connections_count_one, m.connections_count_other)}
+		</span>
 	</div>
 
 	{#if loading}
@@ -360,7 +360,7 @@
 			description={m.connections_connect_a_catalog_manager_a_metastore_or_a_database()}
 		>
 			{#if canGlobal(authStore.user, 'create_connection')}
-				<Button variant="primary" onclick={() => goto(resolve('/connections/new'))}>
+				<Button variant="primary" onclick={() => goto(resolve('connections/new'))}>
 					{m.connections_new_connection()}
 				</Button>
 			{/if}
@@ -388,9 +388,10 @@
 							<button
 								type="button"
 								class="truncate text-left text-[13px] font-semibold hover:underline"
-								onclick={() => goto(resolve(`/connections/${connection.id}`))}
-								>{connection.name}</button
+								onclick={() => goto(resolve(`connections/${connection.id}`))}
 							>
+								{connection.name}
+							</button>
 							<div class="truncate font-mono text-[10px] text-slate-600 dark:text-slate-300">
 								{provider?.label ?? connection.type}{summary(connection)
 									? ` · ${summary(connection)}`
@@ -473,8 +474,10 @@
 							onclick={() => {
 								editing = connection;
 								editOpen = true;
-							}}>{m.connections_edit()}</Button
+							}}
 						>
+							{m.connections_edit()}
+						</Button>
 						<Button
 							size="sm"
 							loading={testingId === connection.id}
@@ -483,9 +486,9 @@
 							{m.connections_test()}
 						</Button>
 						{#if compatibleEngines(connection.type).length > 0}
-							<Button size="sm" onclick={() => openAdd(connection)}
-								>{m.connections_add_catalog()}</Button
-							>
+							<Button size="sm" onclick={() => openAdd(connection)}>
+								{m.connections_add_catalog()}
+							</Button>
 						{/if}
 						<Button
 							size="sm"

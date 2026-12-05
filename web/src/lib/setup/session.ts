@@ -1,6 +1,6 @@
 import { redirect } from '@sveltejs/kit';
-import { clearSession } from '$lib/api/client';
-import { bootstrap } from '$lib/auth/session';
+import { clearSession } from '#lib/api/client.js';
+import { bootstrap } from '#lib/auth/session.js';
 
 /**
  * Steps 2 and 3 of the first-run setup need the admin's session. Restore it

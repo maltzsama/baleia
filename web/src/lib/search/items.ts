@@ -1,6 +1,6 @@
 // How a workspace search result reads and where it goes (#943).
-import { m } from '$lib/paraglide/messages';
-import { kindEntry } from '$lib/content/kinds';
+import { m } from '#lib/paraglide/messages.js';
+import { kindEntry } from '#lib/content/kinds.js';
 import type { WorkspaceSearchItem, WorkspaceSearchKind } from './client';
 
 /** The kind's name in the current locale. */

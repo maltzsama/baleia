@@ -1,7 +1,7 @@
 // Workload administration calls (#547): the ordered rules and the per-engine
 // admission queues. All of it lives behind `manage_workload` on /auth/me.
-import { apiErrorMessage, client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
 
 export type WorkloadRule = components['schemas']['WorkloadRule'];
 export type WorkloadRuleMatch = components['schemas']['WorkloadRuleMatch'];

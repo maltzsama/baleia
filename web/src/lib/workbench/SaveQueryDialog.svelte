@@ -1,14 +1,14 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import type { components } from '$lib/api/schema';
-	import { savedQueries, type QueryFolder, type Space } from '$lib/stores/savedQueries.svelte';
-	import type { EditorTab } from '$lib/stores/editor.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Select from '$lib/ui/Select.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import type { components } from '#lib/api/schema.js';
+	import { savedQueries, type QueryFolder, type Space } from '#lib/stores/savedQueries.svelte.js';
+	import type { EditorTab } from '#lib/stores/editor.svelte.js';
+	import Button from '#lib/ui/Button.svelte';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Select from '#lib/ui/Select.svelte';
 	import type { Conflict } from './conflict';
 	import { SLUG_PATTERN, slugify } from './slug';
 

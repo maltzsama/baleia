@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { normalizeTags, tagValid, upsertDoc, type MetadataColumn } from '$lib/semantic/docs';
-	import Button from '$lib/ui/Button.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Textarea from '$lib/ui/Textarea.svelte';
-	import Input from '$lib/ui/Input.svelte';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { normalizeTags, tagValid, upsertDoc, type MetadataColumn } from '#lib/semantic/docs.js';
+	import Button from '#lib/ui/Button.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Textarea from '#lib/ui/Textarea.svelte';
+	import Input from '#lib/ui/Input.svelte';
 
 	let {
 		open = $bindable(false),
@@ -146,9 +146,9 @@
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
 			<Button onclick={() => (open = false)} disabled={saving}>{m.common_cancel()}</Button>
-			<Button variant="primary" loading={saving} disabled={saving} onclick={saveAll}
-				>{m.semantic_documentcolumns_save_all()}</Button
-			>
+			<Button variant="primary" loading={saving} disabled={saving} onclick={saveAll}>
+				{m.semantic_documentcolumns_save_all()}
+			</Button>
 		</div>
 	{/snippet}
 </Modal>

@@ -1,8 +1,8 @@
 <script lang="ts">
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { canGlobal } from '$lib/authz/can';
-	import EngineStates from '$lib/governance/EngineStates.svelte';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { canGlobal } from '#lib/authz/can.js';
+	import EngineStates from '#lib/governance/EngineStates.svelte';
 	import {
 		DataPolicyError,
 		getStatus,
@@ -11,18 +11,18 @@
 		type DataPolicyProblem,
 		type DataPolicyRevision,
 		type DataPolicyStatus
-	} from '$lib/governance/api';
-	import { problemLabel, revisionReasonLabel } from '$lib/governance/labels';
-	import { m } from '$lib/paraglide/messages';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
+	} from '#lib/governance/api.js';
+	import { problemLabel, revisionReasonLabel } from '#lib/governance/labels.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
 
 	let status = $state.raw<DataPolicyStatus | null>(null);
 	let revisions = $state.raw<DataPolicyRevision[]>([]);

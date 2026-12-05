@@ -1,7 +1,7 @@
 // Error catalog (#105 / FD7): every API, engine, lifecycle and auth code maps
 // to a plain-language title, explanation and remediation. The UI never shows a
 // raw engine message as the headline.
-import { m } from '$lib/paraglide/messages';
+import { m } from '#lib/paraglide/messages.js';
 
 export type ErrorEntry = {
 	title: string;

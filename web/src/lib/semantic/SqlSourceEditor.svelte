@@ -4,8 +4,8 @@
 	import { EditorView } from '@codemirror/view';
 	import { Compartment, EditorState } from '@codemirror/state';
 	import { sql } from '@maltzsama/lang-sql';
-	import { codemirrorDialect } from '$lib/engines/client';
-	import { accessibleHighlight } from '$lib/ui/patterns/codeHighlight';
+	import { codemirrorDialect } from '#lib/engines/client.js';
+	import { accessibleHighlight } from '#lib/ui/patterns/codeHighlight.js';
 
 	// The SQL source of a model (#121), highlighted in the dialect of the
 	// model's engine. It edits text only; the API validates the model.

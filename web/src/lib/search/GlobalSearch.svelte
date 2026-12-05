@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { goto } from '$app/navigation';
-	import { apiErrorMessage } from '$lib/api/errors';
-	import Modal from '$lib/ui/Modal.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import Modal from '#lib/ui/Modal.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
 	import { searchWorkspace, type WorkspaceSearchItem } from './client';
 	import { searchItemHref, searchKindLabel } from './items';
 

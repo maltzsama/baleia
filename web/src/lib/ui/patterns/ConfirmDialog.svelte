@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { m } from '$lib/paraglide/messages';
-	import { apiErrorMessage } from '$lib/api/client';
+	import { m } from '#lib/paraglide/messages.js';
+	import { apiErrorMessage } from '#lib/api/client.js';
 	import Button from '../Button.svelte';
 	import ErrorState from '../ErrorState.svelte';
 	import Input from '../Input.svelte';

@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
-	import Button from '$lib/ui/Button.svelte';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import Button from '#lib/ui/Button.svelte';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
 	import { testStored, updateConnection, type CatalogConnection, type TestResult } from './api';
 	import ProviderForm from './ProviderForm.svelte';
 	import { missingFields, type ConnectionProvider } from './providers';
@@ -147,9 +147,9 @@
 	</div>
 	{#snippet footer()}
 		<div class="flex items-center justify-between gap-2">
-			<Button size="sm" loading={testing} disabled={testing} onclick={test}
-				>{m.connections_editconnectiondialog_test_saved_settings()}</Button
-			>
+			<Button size="sm" loading={testing} disabled={testing} onclick={test}>
+				{m.connections_editconnectiondialog_test_saved_settings()}
+			</Button>
 			<div class="flex gap-2">
 				<Button onclick={() => (open = false)} disabled={saving}>{m.common_cancel()}</Button>
 				<Button

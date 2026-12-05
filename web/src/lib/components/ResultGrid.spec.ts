@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { tableFromArrays, tableToIPC } from 'apache-arrow';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ResultsStore } from '$lib/results/store.svelte';
+import { ResultsStore } from '#lib/results/store.svelte.js';
 import ResultGrid from './ResultGrid.svelte';
 
 function ipc(values: Record<string, unknown[]>): ArrayBuffer {

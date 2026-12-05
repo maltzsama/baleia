@@ -1,19 +1,19 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { delay } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { editor } from '$lib/stores/editor.svelte';
-import { catalogAccessStore } from '$lib/stores/catalogAccess.svelte';
-import { loadDrafts } from '$lib/workbench/drafts';
-import { clearEnginesCache } from '$lib/engines/client';
-import { clearMetadataCache } from '$lib/metadata/client';
+import { editor } from '#lib/stores/editor.svelte.js';
+import { catalogAccessStore } from '#lib/stores/catalogAccess.svelte.js';
+import { loadDrafts } from '#lib/workbench/drafts.js';
+import { clearEnginesCache } from '#lib/engines/client.js';
+import { clearMetadataCache } from '#lib/metadata/client.js';
 import { http, server } from '../../test/server';
 import { makeSavedQuery, makeSpace, makeWorkspace } from '../../test/factories';
-import { formatKeys } from '$lib/util/keys';
+import { formatKeys } from '#lib/util/keys.js';
 import QueryEditor from './QueryEditor.svelte';
 import RightSidebar from './RightSidebar.svelte';
 
-vi.mock('$lib/workbench/drafts', async (importOriginal) => ({
-	...(await importOriginal<typeof import('$lib/workbench/drafts')>()),
+vi.mock('#lib/workbench/drafts.js', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/workbench/drafts.js')>()),
 	loadDrafts: vi.fn(async () => []),
 	saveDrafts: vi.fn(async () => {}),
 	clearDrafts: vi.fn(async () => {})

@@ -3,14 +3,14 @@
 	import EllipsisVerticalIcon from '@lucide/svelte/icons/ellipsis-vertical';
 	import FileIcon from '@lucide/svelte/icons/file';
 	import LockIcon from '@lucide/svelte/icons/lock';
-	import { m } from '$lib/paraglide/messages';
-	import { editor } from '$lib/stores/editor.svelte';
-	import { savedQueries, type SavedQuery, type Space } from '$lib/stores/savedQueries.svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { editor } from '#lib/stores/editor.svelte.js';
+	import { savedQueries, type SavedQuery, type Space } from '#lib/stores/savedQueries.svelte.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
 	import MoveToSpaceDialog from './MoveToSpaceDialog.svelte';
 	import SpaceAccessDialog from './SpaceAccessDialog.svelte';
 	import SpaceDialog from './SpaceDialog.svelte';
@@ -119,13 +119,13 @@
 
 <div class="flex min-h-0 flex-1 flex-col" bind:this={menuRoot}>
 	<div class="flex items-center gap-2 border-b border-border px-2 py-1.5">
-		<span class="flex-1 text-[10px] font-bold tracking-wide text-text-muted uppercase"
-			>{m.common_content()}</span
-		>
+		<span class="flex-1 text-[10px] font-bold tracking-wide text-text-muted uppercase">
+			{m.common_content()}
+		</span>
 		{#if canCreateSpace}
-			<Button variant="ghost" size="sm" onclick={startSpaceCreate}
-				>{m.components_savedquerieslist_space()}</Button
-			>
+			<Button variant="ghost" size="sm" onclick={startSpaceCreate}>
+				{m.components_savedquerieslist_space()}
+			</Button>
 		{/if}
 	</div>
 	{#if actionError}

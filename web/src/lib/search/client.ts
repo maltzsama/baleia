@@ -2,9 +2,9 @@
 // one ranked list over tables, columns, docs, saved queries, metrics, models
 // and folders; the API merges what each surface finds and says how many of
 // each kind matched.
-import { apiErrorMessage, client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
-import { m } from '$lib/paraglide/messages';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
+import { m } from '#lib/paraglide/messages.js';
 
 export type WorkspaceSearchItem = components['schemas']['WorkspaceSearchItem'];
 export type WorkspaceSearchKind = components['schemas']['WorkspaceSearchKind'];

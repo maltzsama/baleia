@@ -1,6 +1,6 @@
 // Version history, trash and space bundles (#114).
-import { apiErrorMessage, client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
 
 export type ContentVersion = components['schemas']['ContentVersion'];
 export type ContentVersionDetail = components['schemas']['ContentVersionDetail'];

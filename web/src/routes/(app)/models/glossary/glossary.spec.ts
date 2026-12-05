@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { http, server } from '../../../../test/server';
 import { makeGlossaryEntry, makeMe, makeWorkspace } from '../../../../test/factories';
 import { renderPage } from '../../../../test/render';

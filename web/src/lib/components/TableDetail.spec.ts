@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
-import { clearMetadataCache } from '$lib/metadata/client';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+import { clearMetadataCache } from '#lib/metadata/client.js';
 import { http, server } from '../../test/server';
 import {
 	makeBiKey,
@@ -11,7 +11,7 @@ import {
 	makeWorkspaceBIStatus
 } from '../../test/factories';
 import TableDetail from './TableDetail.svelte';
-import type { TableRef } from '$lib/metadata/client';
+import type { TableRef } from '#lib/metadata/client.js';
 
 const TABLE_ID = '00000000-0000-0000-0000-0000000000d1';
 

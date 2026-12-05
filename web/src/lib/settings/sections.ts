@@ -1,8 +1,8 @@
 // Settings navigation metadata (#262). Each settings slice appends its own
 // entry; access comes from /auth/me's global_actions, never from the role.
-import { m } from '$lib/paraglide/messages';
-import { canGlobal, type GlobalAction } from '$lib/authz/can';
-import type { AuthUser, Features } from '$lib/stores/auth.svelte';
+import { m } from '#lib/paraglide/messages.js';
+import { canGlobal, type GlobalAction } from '#lib/authz/can.js';
+import type { AuthUser, Features } from '#lib/stores/auth.svelte.js';
 
 /** Settings is administration only; personal pages live under /profile. */
 export type SettingsGroup = 'platform' | 'access' | 'activity';

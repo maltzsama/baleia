@@ -1,20 +1,20 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onDestroy } from 'svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import { can } from '$lib/authz/can';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import StatusBadge from '#lib/ui/patterns/StatusBadge.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { can } from '#lib/authz/can.js';
 	import {
 		MaintenanceRequestError,
 		OPERATIONS,
@@ -347,8 +347,10 @@
 											class="font-semibold text-primary hover:underline"
 											href={last.workflow_url}
 											target="_blank"
-											rel="noopener noreferrer">{m.maintenance_open_temporal()}</a
+											rel="noopener noreferrer"
 										>
+											{m.maintenance_open_temporal()}
+										</a>
 									{/if}
 									<!-- eslint-enable svelte/no-navigation-without-resolve -->
 								</p>
@@ -471,18 +473,18 @@
 		{/if}
 		{#if canEdit}
 			<div class="mt-3 flex flex-wrap items-center gap-2">
-				<Button variant="primary" size="sm" loading={saving} onclick={save}
-					>{m.maintenance_save()}</Button
-				>
+				<Button variant="primary" size="sm" loading={saving} onclick={save}>
+					{m.maintenance_save()}
+				</Button>
 				<Button size="sm" onclick={load}>{m.maintenance_reset()}</Button>
 				{#if data.policy}
-					<Button size="sm" variant="danger" onclick={() => (removeOpen = true)}
-						>{m.maintenance_remove()}</Button
-					>
+					<Button size="sm" variant="danger" onclick={() => (removeOpen = true)}>
+						{m.maintenance_remove()}
+					</Button>
 				{/if}
-				<Button size="sm" loading={busy === 'analyze'} onclick={analyze}
-					>{m.maintenance_analyze_now()}</Button
-				>
+				<Button size="sm" loading={busy === 'analyze'} onclick={analyze}>
+					{m.maintenance_analyze_now()}
+				</Button>
 			</div>
 		{/if}
 
@@ -503,9 +505,9 @@
 				{/if}
 				{#if canEdit}
 					<div class="mt-2 flex flex-wrap items-end gap-2">
-						<Button size="sm" loading={busy === 'dry-run'} onclick={dryRun}
-							>{m.maintenance_dry_run()}</Button
-						>
+						<Button size="sm" loading={busy === 'dry-run'} onclick={dryRun}>
+							{m.maintenance_dry_run()}
+						</Button>
 						<div class="w-48">
 							<Select
 								label={m.maintenance_run_operation()}
@@ -513,9 +515,9 @@
 								options={runOptions}
 							/>
 						</div>
-						<Button size="sm" disabled={readOnly} onclick={() => (runOpen = true)}
-							>{m.maintenance_run_now()}</Button
-						>
+						<Button size="sm" disabled={readOnly} onclick={() => (runOpen = true)}>
+							{m.maintenance_run_now()}
+						</Button>
 					</div>
 				{/if}
 			</div>
@@ -541,14 +543,16 @@
 									class="font-semibold text-primary hover:underline"
 									href={run.workflow_url}
 									target="_blank"
-									rel="noopener noreferrer">{m.maintenance_open_temporal()}</a
+									rel="noopener noreferrer"
 								>
+									{m.maintenance_open_temporal()}
+								</a>
 							{/if}
 							<!-- eslint-enable svelte/no-navigation-without-resolve -->
 							{#if run.attempts > 1}
-								<span class="text-text-muted"
-									>{m.maintenance_attempts({ count: run.attempts })}</span
-								>
+								<span class="text-text-muted">
+									{m.maintenance_attempts({ count: run.attempts })}
+								</span>
 							{/if}
 							{#if run.error_code}
 								<span class="font-mono text-danger">{run.error_code}</span>

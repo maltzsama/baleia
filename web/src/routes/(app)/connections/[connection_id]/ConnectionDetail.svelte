@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import ActivityPanel from '$lib/audit/ActivityPanel.svelte';
+	import ActivityPanel from '#lib/audit/ActivityPanel.svelte';
 	import {
 		createCatalog,
 		deleteConnection,
@@ -21,24 +21,24 @@
 		type CatalogConnectionImpact,
 		type Engine,
 		type TestResult
-	} from '$lib/connections/api';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ProviderForm from '$lib/connections/ProviderForm.svelte';
+	} from '#lib/connections/api.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ProviderForm from '#lib/connections/ProviderForm.svelte';
 	import {
 		catalogDefaults,
 		catalogOutputs,
 		catalogOutputsValid,
 		catalogValuesMissing,
 		type ConnectionProvider
-	} from '$lib/connections/providers';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import EngineBadge from '$lib/ui/patterns/EngineBadge.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	} from '#lib/connections/providers.js';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import EngineBadge from '#lib/ui/patterns/EngineBadge.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	let { connectionId }: { connectionId: string } = $props();
 	let active = true;
@@ -170,7 +170,7 @@
 
 	async function confirmDelete() {
 		await deleteConnection(connectionId);
-		if (active) void goto(resolve('/connections'));
+		if (active) void goto(resolve('connections'));
 	}
 
 	function consequences(impact: CatalogConnectionImpact): string[] {
@@ -219,8 +219,9 @@
 				<div class="flex items-center gap-2">
 					<h1 class="text-xl font-semibold tracking-[-0.3px]">{conn.name}</h1>
 					<Badge tone="neutral">{conn.type}</Badge>
-					{#if readOnly}<Badge tone="warning">{m.connections_detail_read_only_credentials()}</Badge
-						>{/if}
+					{#if readOnly}<Badge tone="warning">
+							{m.connections_detail_read_only_credentials()}
+						</Badge>{/if}
 				</div>
 				<p class="mt-1 text-[12px] text-slate-600 dark:text-slate-300">
 					{m.connections_detail_created()}
@@ -228,12 +229,12 @@
 				</p>
 			</div>
 			<div class="flex flex-wrap gap-2">
-				<Button loading={testing} disabled={testing} onclick={runTest}
-					>{m.connections_detail_test()}</Button
-				>
-				<Button variant="danger" onclick={() => (deleteOpen = true)}
-					>{m.connections_detail_delete()}</Button
-				>
+				<Button loading={testing} disabled={testing} onclick={runTest}>
+					{m.connections_detail_test()}
+				</Button>
+				<Button variant="danger" onclick={() => (deleteOpen = true)}>
+					{m.connections_detail_delete()}
+				</Button>
 			</div>
 		</div>
 
@@ -287,7 +288,7 @@
 								<button
 									type="button"
 									class="text-primary hover:underline"
-									onclick={() => goto(resolve(`/catalogs/${catalog.id}`))}
+									onclick={() => goto(resolve(`catalogs/${catalog.id}`))}
 								>
 									{catalog.name}
 								</button>
@@ -316,9 +317,9 @@
 		<div class="flex flex-col gap-2 text-[12px]">
 			<p class="font-semibold">
 				{testResult.success ? m.connections_all_checks_passed() : m.connections_checks_failed()}
-				<span class="ml-1 font-normal text-slate-600 dark:text-slate-300"
-					>{m.common_milliseconds({ value: testResult.latency_ms })}</span
-				>
+				<span class="ml-1 font-normal text-slate-600 dark:text-slate-300">
+					{m.common_milliseconds({ value: testResult.latency_ms })}
+				</span>
 			</p>
 			{#if testResult.error_message}<p class="text-danger">{testResult.error_message}</p>{/if}
 			<ul class="flex flex-col gap-1">
@@ -332,9 +333,9 @@
 									: m.connections_detail_failed()}
 						</Badge>
 						<span class="font-mono">{check.name}</span>
-						<span class="text-slate-600 dark:text-slate-300"
-							>{check.detail ?? check.error_code ?? ''}</span
-						>
+						<span class="text-slate-600 dark:text-slate-300">
+							{check.detail ?? check.error_code ?? ''}
+						</span>
 					</li>
 				{/each}
 			</ul>
@@ -357,9 +358,9 @@
 	</div>
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
-			<Button onclick={() => (catalogOpen = false)} disabled={catalogSaving}
-				>{m.common_cancel()}</Button
-			>
+			<Button onclick={() => (catalogOpen = false)} disabled={catalogSaving}>
+				{m.common_cancel()}
+			</Button>
 			<Button
 				variant="primary"
 				loading={catalogSaving}

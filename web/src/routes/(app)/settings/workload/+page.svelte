@@ -1,25 +1,25 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
+	import { apiErrorMessage } from '#lib/api/errors.js';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import ChevronUpIcon from '@lucide/svelte/icons/chevron-up';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onDestroy, onMount } from 'svelte';
-	import { listEngines, type Engine } from '$lib/engines/admin';
-	import { poll, type PollController } from '$lib/util/poll';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import IconButton from '$lib/ui/IconButton.svelte';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import { hasTrinoResourceGroups } from '$lib/ui/patterns/kindIcon';
-	import Duration from '$lib/ui/patterns/Duration.svelte';
+	import { listEngines, type Engine } from '#lib/engines/admin.js';
+	import { poll, type PollController } from '#lib/util/poll.js';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import IconButton from '#lib/ui/IconButton.svelte';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import { hasTrinoResourceGroups } from '#lib/ui/patterns/kindIcon.js';
+	import Duration from '#lib/ui/patterns/Duration.svelte';
 	import {
 		createWorkloadRule,
 		deleteWorkloadRule,
@@ -33,7 +33,7 @@
 		type WorkloadRule,
 		type WorkloadRuleMatch,
 		type WorkloadRuleTestResult
-	} from '$lib/workload/admin';
+	} from '#lib/workload/admin.js';
 
 	type CapacityRow = {
 		class: string;
@@ -753,9 +753,9 @@
 									<th class="px-3 py-2 font-semibold">{m.workload_rule_class()}</th>
 									<th class="px-3 py-2 font-semibold">{m.workload_rule_max_class()}</th>
 									<th class="px-3 py-2 font-semibold">{m.workload_rule_weight()}</th>
-									<th class="px-3 py-2 font-semibold"
-										><span class="sr-only">{m.workload_rules()}</span></th
-									>
+									<th class="px-3 py-2 font-semibold">
+										<span class="sr-only">{m.workload_rules()}</span>
+									</th>
 								</tr>
 							</thead>
 							<tbody>

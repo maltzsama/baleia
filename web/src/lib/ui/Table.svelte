@@ -1,7 +1,7 @@
 <script lang="ts">
 	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { Snippet } from 'svelte';
 
 	type Column = {
@@ -80,9 +80,9 @@
 		<tbody>
 			{#if loading}
 				<tr>
-					<td colspan={columns.length} class="px-3.5 py-8 text-center text-xs text-text-muted"
-						>{m.common_loading_2()}</td
-					>
+					<td colspan={columns.length} class="px-3.5 py-8 text-center text-xs text-text-muted">
+						{m.common_loading_2()}
+					</td>
 				</tr>
 			{:else if rows.length === 0}
 				<tr>

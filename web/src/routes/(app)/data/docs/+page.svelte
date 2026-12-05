@@ -1,24 +1,24 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
+	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { listPrincipals } from '$lib/content/client';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { listPrincipals } from '#lib/content/client.js';
 	import {
 		listTags,
 		searchDocs,
 		type SemanticDocSearchResult,
 		type SemanticTag
-	} from '$lib/semantic/docs';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
+	} from '#lib/semantic/docs.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 
@@ -64,7 +64,7 @@
 		const query = pairs.map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join('&');
 		// The query string is dynamic, so resolve() cannot type the whole URL.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		void goto(`${resolve('/data')}?${query}`);
+		void goto(`${resolve('data')}?${query}`);
 	}
 
 	function excerptParts(description: string): { text: string; match: boolean }[] {
@@ -138,9 +138,9 @@
 			{m.data_docs_certified_only()}
 		</label>
 		<div class="flex items-end">
-			<Button variant="primary" {loading} disabled={loading} onclick={search}
-				>{m.common_search()}</Button
-			>
+			<Button variant="primary" {loading} disabled={loading} onclick={search}>
+				{m.common_search()}
+			</Button>
 		</div>
 	</div>
 
@@ -172,9 +172,9 @@
 								· {result.column}{/if}
 						</button>
 						{#if result.certified}<Badge tone="success">{m.data_docs_certified()}</Badge>{/if}
-						<span class="font-mono text-[10px] text-slate-600 dark:text-slate-300"
-							>{result.catalog_id}</span
-						>
+						<span class="font-mono text-[10px] text-slate-600 dark:text-slate-300">
+							{result.catalog_id}
+						</span>
 					</div>
 					<p class="mt-1 line-clamp-3 text-[11px] text-slate-600 dark:text-slate-300">
 						{#each excerptParts(result.description) as part, index (index)}

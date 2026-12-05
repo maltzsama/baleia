@@ -4,8 +4,8 @@
 // roles and config fields all come from GET /connection-providers. The only
 // kind-shaped value is `provider.kind`, which is used to look up the binder's
 // `binding-support` for an engine — never compared to a literal.
-import type { components } from '$lib/api/schema';
-import { m } from '$lib/paraglide/messages';
+import type { components } from '#lib/api/schema.js';
+import { m } from '#lib/paraglide/messages.js';
 import { DIRECT, FEDERATED, type AccessMode } from './accessModes';
 
 export type ConnectionProvider = components['schemas']['ConnectionProvider'];

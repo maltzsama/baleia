@@ -1,8 +1,8 @@
 // The people, teams and service accounts a policy can name (#1146). Each list
 // is best-effort: listing users is for global admins, so a connection owner
 // sees ids where names are not readable, and still edits by id.
-import { client } from '$lib/api/client';
-import { m } from '$lib/paraglide/messages';
+import { client } from '#lib/api/client.js';
+import { m } from '#lib/paraglide/messages.js';
 import type { DataPolicySubject } from './api';
 
 export type DirectoryEntry = { id: string; name: string; detail?: string };

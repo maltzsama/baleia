@@ -1,27 +1,27 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import { apiErrorMessage, apiFetch, client } from '$lib/api/client';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { editor } from '$lib/stores/editor.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import { poll } from '$lib/util/poll';
-	import { canOpenInBI } from '$lib/ui/patterns/kindIcon';
-	import { loadTable, type MetadataTableDetail, type TableRef } from '$lib/metadata/client';
-	import { unsupportedReason } from '$lib/metadata/unsupported';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Loader from '$lib/ui/Skeleton.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import MarkdownView from '$lib/ui/patterns/MarkdownView.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
-	import DocEditor from '$lib/semantic/DocEditor.svelte';
-	import DocumentColumns from '$lib/semantic/DocumentColumns.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { apiErrorMessage, apiFetch, client } from '#lib/api/client.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { editor } from '#lib/stores/editor.svelte.js';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { poll } from '#lib/util/poll.js';
+	import { canOpenInBI } from '#lib/ui/patterns/kindIcon.js';
+	import { loadTable, type MetadataTableDetail, type TableRef } from '#lib/metadata/client.js';
+	import { unsupportedReason } from '#lib/metadata/unsupported.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Loader from '#lib/ui/Skeleton.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import MarkdownView from '#lib/ui/patterns/MarkdownView.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import CopyButton from '#lib/ui/patterns/CopyButton.svelte';
+	import DocEditor from '#lib/semantic/DocEditor.svelte';
+	import DocumentColumns from '#lib/semantic/DocumentColumns.svelte';
 	import LineageGraph from './LineageGraph.svelte';
-	import type { SemanticDoc } from '$lib/semantic/docs';
-	import BIConnectionDialog from '$lib/bi/BIConnectionDialog.svelte';
+	import type { SemanticDoc } from '#lib/semantic/docs.js';
+	import BIConnectionDialog from '#lib/bi/BIConnectionDialog.svelte';
 
 	let { table, focusColumn = '' }: { table: TableRef | null; focusColumn?: string } = $props();
 
@@ -318,21 +318,25 @@
 					variant="secondary"
 					size="sm"
 					disabled={!detailCurrent || !detail.preview_sql}
-					onclick={runPreview}>{m.components_tabledetail_preview_2()}</Button
+					onclick={runPreview}
 				>
+					{m.components_tabledetail_preview_2()}
+				</Button>
 				<Button
 					variant="secondary"
 					size="sm"
 					disabled={!detailCurrent || !detail.qualified_name}
-					onclick={insertName}>{m.components_tabledetail_insert_name()}</Button
+					onclick={insertName}
 				>
+					{m.components_tabledetail_insert_name()}
+				</Button>
 				{#if biAvailable && detailCurrent && !detail.unsupported}
-					<Button variant="secondary" size="sm" onclick={() => openBI('tableau')}
-						>{m.components_tabledetail_open_in_tableau()}</Button
-					>
-					<Button variant="secondary" size="sm" onclick={() => openBI('powerbi')}
-						>{m.components_tabledetail_open_in_powerbi()}</Button
-					>
+					<Button variant="secondary" size="sm" onclick={() => openBI('tableau')}>
+						{m.components_tabledetail_open_in_tableau()}
+					</Button>
+					<Button variant="secondary" size="sm" onclick={() => openBI('powerbi')}>
+						{m.components_tabledetail_open_in_powerbi()}
+					</Button>
 				{/if}
 				{#if detail.qualified_name}
 					<span class="inline-flex items-center gap-1 text-[11px] text-text-muted">
@@ -364,9 +368,9 @@
 						<p class="text-[10px] font-bold uppercase tracking-wide text-text-muted">
 							{m.components_tabledetail_about()}
 						</p>
-						{#if detail.doc?.certified}<Badge tone="success"
-								>{m.components_tabledetail_certified()}</Badge
-							>{/if}
+						{#if detail.doc?.certified}<Badge tone="success">
+								{m.components_tabledetail_certified()}
+							</Badge>{/if}
 					</div>
 					<Button
 						size="sm"
@@ -406,9 +410,9 @@
 						bind:value={colSearch}
 						class="ml-auto w-40 rounded border border-border bg-bg-panel px-2 py-1 text-[11px] outline-none focus:border-primary"
 					/>
-					<Button size="sm" onclick={() => (columnsOpen = true)}
-						>{m.components_tabledetail_document_columns()}</Button
-					>
+					<Button size="sm" onclick={() => (columnsOpen = true)}>
+						{m.components_tabledetail_document_columns()}
+					</Button>
 				</div>
 
 				{#if filteredColumns.length === 0}
@@ -431,8 +435,9 @@
 								<div class="flex items-center gap-1.5">
 									<span
 										class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap font-mono text-xs font-semibold"
-										>{column.name}</span
 									>
+										{column.name}
+									</span>
 									{#if column.nullable === false}
 										<Badge tone="neutral">{m.components_tabledetail_not_null()}</Badge>
 									{/if}
@@ -458,9 +463,9 @@
 										</p>
 									{/if}
 									<div class="mt-1 flex items-center gap-2">
-										{#if column.doc?.certified}<Badge tone="success"
-												>{m.components_tabledetail_certified()}</Badge
-											>{/if}
+										{#if column.doc?.certified}<Badge tone="success">
+												{m.components_tabledetail_certified()}
+											</Badge>{/if}
 										<Button
 											size="sm"
 											onclick={() => {
@@ -552,8 +557,9 @@
 					{#each previewColumns as column (column)}
 						<th
 							class="sticky top-0 border-b border-border bg-bg-toolbar px-3 py-2 text-[11px] font-semibold uppercase text-text-muted"
-							>{column}</th
 						>
+							{column}
+						</th>
 					{/each}
 				</tr>
 			</thead>

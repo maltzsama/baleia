@@ -1,5 +1,5 @@
 <script lang="ts">
-	import ErrorSurface from '$lib/ui/patterns/ErrorSurface.svelte';
+	import ErrorSurface from '#lib/ui/patterns/ErrorSurface.svelte';
 </script>
 
 <!-- In-shell boundary (#1062): a missing or failed authenticated route keeps the

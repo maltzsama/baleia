@@ -3,8 +3,8 @@
 	// shown next to the secret so nobody has to guess the address (#1020). The
 	// key goes in the X-Api-Key header of the API under this origin; it reaches
 	// no /auth/* route and cannot manage keys, so the example reads workspaces.
-	import { m } from '$lib/paraglide/messages';
-	import { API_ROOT } from '$lib/api/base';
+	import { m } from '#lib/paraglide/messages.js';
+	import { API_ROOT } from '#lib/api/base.js';
 	import CopyButton from './CopyButton.svelte';
 
 	// The header the server reads an API key from.

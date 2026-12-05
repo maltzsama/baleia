@@ -1,15 +1,15 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import { page } from '$app/state';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { savedQueries } from '$lib/stores/savedQueries.svelte';
-	import { editor } from '$lib/stores/editor.svelte';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { savedQueries } from '#lib/stores/savedQueries.svelte.js';
+	import { editor } from '#lib/stores/editor.svelte.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { listCatalogBindings } from '$lib/connections/api';
-	import { listModels, migratedModelOf } from '$lib/semantic/explore';
-	import HistoryDrawer from '$lib/content/HistoryDrawer.svelte';
+	import { listCatalogBindings } from '#lib/connections/api.js';
+	import { listModels, migratedModelOf } from '#lib/semantic/explore.js';
+	import HistoryDrawer from '#lib/content/HistoryDrawer.svelte';
 	import {
 		deleteMetric,
 		getMetric,
@@ -17,17 +17,17 @@
 		updateMetric,
 		type MetricDefinition,
 		type SemanticMetric
-	} from '$lib/metrics/client';
-	import { describeDefinition } from '$lib/metrics/definition';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
-	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	} from '#lib/metrics/client.js';
+	import { describeDefinition } from '#lib/metrics/definition.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import CopyButton from '#lib/ui/patterns/CopyButton.svelte';
+	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const metricId = $derived(page.params.metric_id ?? '');
@@ -60,8 +60,8 @@
 			// A migrated v1 metric lives on in its model (#91): keep old links working.
 			const migrated = migratedModelOf(await listModels(workspaceId).catch(() => []), metric);
 			if (migrated) {
-				await goto(resolve(`/models/${migrated.id}`), {
-					replaceState: true
+				await goto(resolve(`models/${migrated.id}`), {
+					replace: true
 				});
 				return;
 			}
@@ -107,7 +107,7 @@
 	function openInEditor() {
 		if (!sql || !metric) return;
 		editor.addTab({ name: metric.label, sql, bindingId });
-		void goto(resolve('/sql'));
+		void goto(resolve('sql'));
 	}
 
 	async function setCertified(certified: boolean) {
@@ -118,7 +118,7 @@
 	async function remove() {
 		if (!metric) return;
 		await deleteMetric(workspaceId, metric.id);
-		void goto(resolve('/metrics'));
+		void goto(resolve('metrics'));
 	}
 
 	// Reload when the URL id (or workspace) changes (#739): SPA navigation
@@ -170,12 +170,12 @@
 					</Button>
 				{/if}
 				{#if canEdit}
-					<Button onclick={() => goto(resolve(`/metrics/${metric?.id}/edit`))}
-						>{m.metrics_detail_edit()}</Button
-					>
-					<Button variant="danger" onclick={() => (deleteOpen = true)}
-						>{m.metrics_detail_delete()}</Button
-					>
+					<Button onclick={() => goto(resolve(`metrics/${metric?.id}/edit`))}>
+						{m.metrics_detail_edit()}
+					</Button>
+					<Button variant="danger" onclick={() => (deleteOpen = true)}>
+						{m.metrics_detail_delete()}
+					</Button>
 				{/if}
 				<Button onclick={() => (historyOpen = true)}>{m.metrics_detail_history()}</Button>
 			</div>

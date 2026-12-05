@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
-import { catalogAccessStore } from '$lib/stores/catalogAccess.svelte';
-import { clearMetadataCache } from '$lib/metadata/client';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+import { catalogAccessStore } from '#lib/stores/catalogAccess.svelte.js';
+import { clearMetadataCache } from '#lib/metadata/client.js';
 import { http, server } from '../../test/server';
 import {
 	makeMetadataBinding,
@@ -12,7 +12,7 @@ import {
 	makeSearchResult,
 	makeWorkspace
 } from '../../test/factories';
-import { TABLE_DRAG_TYPE } from '$lib/workbench/tableDrag';
+import { TABLE_DRAG_TYPE } from '#lib/workbench/tableDrag.js';
 import DataSourceTree from './DataSourceTree.svelte';
 import LeftSidebar from './LeftSidebar.svelte';
 

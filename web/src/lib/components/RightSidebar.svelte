@@ -1,18 +1,18 @@
 <script lang="ts">
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import CircleExclamationPointIcon from '@lucide/svelte/icons/circle-exclamation-point';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
 	import TableDetail from './TableDetail.svelte';
-	import FunctionsPanel from '$lib/workbench/FunctionsPanel.svelte';
-	import type { DialectFunction } from '$lib/engines/client';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
+	import FunctionsPanel from '#lib/workbench/FunctionsPanel.svelte';
+	import type { DialectFunction } from '#lib/engines/client.js';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import LineageGraph from './LineageGraph.svelte';
-	import AssistantPanel from '$lib/assistant/Panel.svelte';
-	import { assistantStore } from '$lib/assistant/store.svelte';
-	import { editor } from '$lib/stores/editor.svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import type { TableRef } from '$lib/metadata/client';
+	import AssistantPanel from '#lib/assistant/Panel.svelte';
+	import { assistantStore } from '#lib/assistant/store.svelte.js';
+	import { editor } from '#lib/stores/editor.svelte.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import type { TableRef } from '#lib/metadata/client.js';
 
 	let {
 		collapsed = $bindable(true),
@@ -101,8 +101,9 @@
 			</button>
 			<span
 				class="[writing-mode:vertical-rl] text-[10px] font-semibold tracking-wide uppercase text-text-muted rotate-180 mt-1"
-				>{m.components_rightsidebar_inspector()}</span
 			>
+				{m.components_rightsidebar_inspector()}
+			</span>
 		</div>
 	{:else}
 		<div class="flex flex-col flex-1 overflow-hidden">

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { formatAbsoluteTime, formatRelativeTime } from '$lib/util/time';
+	import { formatAbsoluteTime, formatRelativeTime } from '#lib/util/time.js';
 
 	let { at, live = false }: { at: string | Date; live?: boolean } = $props();
 

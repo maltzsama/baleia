@@ -4,8 +4,8 @@
 // Catalogs, namespaces and tables are cached for the session so expanding a
 // node twice (or opening it in the explorer and the workbench) issues one
 // request; search is debounced by the caller and never cached.
-import { apiErrorMessage, client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
 
 export type MetadataCatalog = components['schemas']['MetadataCatalog'];
 export type MetadataCatalogBinding = components['schemas']['MetadataCatalogBinding'];

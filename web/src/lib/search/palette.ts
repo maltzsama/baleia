@@ -2,8 +2,8 @@
 // columns, docs, saved queries, metrics, models and folders, from the
 // workspace search. It registers through the same registry as the other
 // providers (#112); the editor says what each hit does inside it.
-import { m } from '$lib/paraglide/messages';
-import type { PaletteItem, PaletteProvider } from '$lib/palette/registry';
+import { m } from '#lib/paraglide/messages.js';
+import type { PaletteItem, PaletteProvider } from '#lib/palette/registry.js';
 import { searchWorkspace, type WorkspaceSearchItem } from './client';
 import { qualifiedName, searchItemHref, searchKindLabel } from './items';
 

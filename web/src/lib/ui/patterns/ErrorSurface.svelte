@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { m } from '$lib/paraglide/messages';
-	import { describeError } from '$lib/errors/catalog';
+	import { m } from '#lib/paraglide/messages.js';
+	import { describeError } from '#lib/errors/catalog.js';
 	import Button from '../Button.svelte';
 	import NotFound from './NotFound.svelte';
 
@@ -32,7 +32,7 @@
 				{m.ui_errorstate_try_again()}
 			</Button>
 			<a
-				href={resolve('/sql')}
+				href={resolve('sql')}
 				class="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-border bg-transparent px-4 text-[13px] font-semibold text-text-muted transition-colors duration-150 hover:border-border-hover hover:text-text-main"
 			>
 				{m.not_found_go_to_workbench()}

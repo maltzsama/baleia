@@ -10,14 +10,14 @@
 	import TerminalIcon from '@lucide/svelte/icons/terminal';
 	import UserIcon from '@lucide/svelte/icons/user';
 	import ZoomInIcon from '@lucide/svelte/icons/zoom-in';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { locate, railAreas, type AreaKey } from '$lib/nav/sections';
-	import { visibleSections } from '$lib/settings/sections';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import { canGlobal } from '$lib/authz/can';
-	import Logo from '$lib/components/Logo.svelte';
+	import { locate, railAreas, type AreaKey } from '#lib/nav/sections.js';
+	import { visibleSections } from '#lib/settings/sections.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import { canGlobal } from '#lib/authz/can.js';
+	import Logo from '#lib/components/Logo.svelte';
 
 	let menuOpen = $state(false);
 
@@ -82,7 +82,7 @@
 {#snippet entry(key: AreaKey, href: string, label: string)}
 	{@const Glyph = icons[key]}
 	<a
-		href={resolve(href as '/')}
+		href={resolve(href as '')}
 		title={label}
 		aria-current={current === key ? 'page' : undefined}
 		class="flex h-10 w-10 items-center justify-center rounded-[10px] no-underline transition-colors duration-150
@@ -131,7 +131,7 @@
 					{#each [{ href: '/profile', label: m.nav_profile(), icon: icons.profile }, { href: '/profile/api-keys', label: m.nav_page_api_keys(), icon: KeyIcon }] as item (item.href)}
 						{@const ItemIcon = item.icon}
 						<a
-							href={resolve(item.href as '/profile')}
+							href={resolve(item.href as 'profile')}
 							onclick={() => (menuOpen = false)}
 							class="flex items-center gap-2.5 px-3.5 py-2.5 text-[13px] text-[#e7ddf5] no-underline transition-colors duration-150 hover:bg-white/10"
 						>

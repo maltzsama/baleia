@@ -1,21 +1,21 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { savedQueries } from '$lib/stores/savedQueries.svelte';
-	import { definitionOf, listModels, type SemanticModel } from '$lib/semantic/explore';
-	import MigrateV1Dialog from '$lib/semantic/MigrateV1Dialog.svelte';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { savedQueries } from '#lib/stores/savedQueries.svelte.js';
+	import { definitionOf, listModels, type SemanticModel } from '#lib/semantic/explore.js';
+	import MigrateV1Dialog from '#lib/semantic/MigrateV1Dialog.svelte';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const spaces = $derived(savedQueries.spaces);
@@ -78,12 +78,12 @@
 			<p class="mt-1 text-[13px] text-text-muted">{m.models_subtitle()}</p>
 		</div>
 		<div class="flex gap-2">
-			<Button onclick={() => goto(resolve('/models/glossary'))}>{m.search_glossary_title()}</Button>
+			<Button onclick={() => goto(resolve('models/glossary'))}>{m.search_glossary_title()}</Button>
 			<Button onclick={() => (migrateOpen = true)}>{m.models_migrate_button()}</Button>
-			<Button onclick={() => goto(resolve('/explore'))}>{m.models_open_explore()}</Button>
-			<Button variant="primary" onclick={() => goto(resolve('/models/new'))}
-				>{m.models_new()}</Button
-			>
+			<Button onclick={() => goto(resolve('explore'))}>{m.models_open_explore()}</Button>
+			<Button variant="primary" onclick={() => goto(resolve('models/new'))}>
+				{m.models_new()}
+			</Button>
 		</div>
 	</div>
 
@@ -127,9 +127,9 @@
 						{@const def = definitionOf(model)}
 						<tr class="border-b border-border/60 last:border-b-0 hover:bg-bg-toolbar">
 							<td class="px-3 py-2">
-								<a class="font-medium hover:underline" href={resolve(`/models/${model.id}`)}
-									>{model.label}</a
-								>
+								<a class="font-medium hover:underline" href={resolve(`models/${model.id}`)}>
+									{model.label}
+								</a>
 								{#if model.certified}<Badge tone="success">{m.models_certified()}</Badge>{/if}
 								<div class="font-mono text-[10px] text-text-muted">{model.slug}</div>
 							</td>

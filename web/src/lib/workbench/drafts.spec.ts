@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { EditorTab } from '$lib/stores/editor.svelte';
+import type { EditorTab } from '#lib/stores/editor.svelte.js';
 
 vi.mock('idb-keyval', () => ({
 	get: vi.fn(),

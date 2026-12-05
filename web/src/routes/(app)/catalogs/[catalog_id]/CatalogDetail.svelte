@@ -1,17 +1,17 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { applySelection } from '$lib/stores/selectionUrl';
-	import { can } from '$lib/authz/can';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import { toasts } from '$lib/ui/toast.svelte';
-	import type { components } from '$lib/api/schema';
-	import ActivityPanel from '$lib/audit/ActivityPanel.svelte';
-	import CatalogMaintenancePlan from '$lib/maintenance/CatalogMaintenancePlan.svelte';
+	import { applySelection } from '#lib/stores/selectionUrl.js';
+	import { can } from '#lib/authz/can.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import type { components } from '#lib/api/schema.js';
+	import ActivityPanel from '#lib/audit/ActivityPanel.svelte';
+	import CatalogMaintenancePlan from '#lib/maintenance/CatalogMaintenancePlan.svelte';
 	import {
 		bindingProjection,
 		bindingRemediation,
@@ -37,26 +37,26 @@
 		type CatalogImpact,
 		type CatalogSummary,
 		type MetadataSyncRun
-	} from '$lib/catalogs/admin';
-	import { listCatalogBindings, listGrantableWorkspaces } from '$lib/connections/api';
-	import { listEngines, type Engine } from '$lib/engines/admin';
-	import { poll, type PollController } from '$lib/util/poll';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Drawer from '$lib/ui/Drawer.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import CopyButton from '$lib/ui/patterns/CopyButton.svelte';
-	import EngineBadge from '$lib/ui/patterns/EngineBadge.svelte';
-	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
-	import KeyValueEditor from '$lib/ui/patterns/KeyValueEditor.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
-	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
+	} from '#lib/catalogs/admin.js';
+	import { listCatalogBindings, listGrantableWorkspaces } from '#lib/connections/api.js';
+	import { listEngines, type Engine } from '#lib/engines/admin.js';
+	import { poll, type PollController } from '#lib/util/poll.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Drawer from '#lib/ui/Drawer.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import CopyButton from '#lib/ui/patterns/CopyButton.svelte';
+	import EngineBadge from '#lib/ui/patterns/EngineBadge.svelte';
+	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
+	import KeyValueEditor from '#lib/ui/patterns/KeyValueEditor.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
+	import StatusBadge from '#lib/ui/patterns/StatusBadge.svelte';
 
 	type Tab = 'overview' | 'bindings' | 'metadata' | 'maintenance' | 'access' | 'activity';
 	const tabLabels: Record<Tab, () => string> = {
@@ -211,10 +211,9 @@
 		// URL from scratch (#731). The pathname is dynamic, so resolve() cannot
 		// type it (#29).
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		void goto(applySelection(page.url, { tab: next }), {
-			replaceState: true,
-			keepFocus: true,
-			noScroll: true
+		void goto(applySelection(new URL(page.url.href), { tab: next }), {
+			replace: true,
+			reset: false
 		});
 	}
 
@@ -501,13 +500,13 @@
 	async function confirmDelete() {
 		if (!can(catalog, 'delete')) return;
 		await deleteCatalog(catalogId);
-		if (active) void goto(resolve('/catalogs'));
+		if (active) void goto(resolve('catalogs'));
 	}
 
 	function openInExplorer() {
 		// The path is resolved then extended with the catalog query (#730).
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		void goto(`${resolve('/data')}?catalog=${encodeURIComponent(catalogId)}`);
+		void goto(`${resolve('data')}?catalog=${encodeURIComponent(catalogId)}`);
 	}
 
 	async function submitGrant() {
@@ -676,9 +675,9 @@
 					<Button onclick={openEditCatalog}>{m.catalogs_detail_edit()}</Button>
 				{/if}
 				{#if can(catalog, 'delete')}
-					<Button variant="danger" onclick={() => (deleteOpen = true)}
-						>{m.catalogs_detail_delete()}</Button
-					>
+					<Button variant="danger" onclick={() => (deleteOpen = true)}>
+						{m.catalogs_detail_delete()}
+					</Button>
 				{/if}
 			</div>
 		</div>
@@ -749,9 +748,9 @@
 						<p class="mt-2 font-mono text-[11px] text-danger">{catalog.metadata_sync_error_code}</p>
 					{/if}
 					<div class="mt-3">
-						<Button loading={syncing} disabled={syncing} onclick={syncNow}
-							>{m.catalogs_detail_sync_now()}</Button
-						>
+						<Button loading={syncing} disabled={syncing} onclick={syncNow}>
+							{m.catalogs_detail_sync_now()}
+						</Button>
 						{#if syncError}
 							<p class="mt-2 text-[11px] text-danger" role="alert">{syncError}</p>
 						{/if}
@@ -816,26 +815,26 @@
 											</Badge>
 										{/if}
 										{#if binding.connector}
-											<span class="text-[10px] text-slate-600 dark:text-slate-300"
-												>{m.catalogs_detail_connector_named({ connector: binding.connector })}</span
-											>
+											<span class="text-[10px] text-slate-600 dark:text-slate-300">
+												{m.catalogs_detail_connector_named({ connector: binding.connector })}
+											</span>
 										{/if}
 									</div>
 								</div>
 								{#if binding.mode === 'managed'}
 									<div class="flex flex-wrap gap-1.5">
-										<Button size="sm" onclick={() => retry(binding)}
-											>{m.catalogs_detail_re_apply()}</Button
-										>
-										<Button size="sm" onclick={() => openEdit(binding)}
-											>{m.catalogs_detail_edit()}</Button
-										>
+										<Button size="sm" onclick={() => retry(binding)}>
+											{m.catalogs_detail_re_apply()}
+										</Button>
+										<Button size="sm" onclick={() => openEdit(binding)}>
+											{m.catalogs_detail_edit()}
+										</Button>
 										<Button size="sm" onclick={() => toggleBinding(binding)}>
 											{binding.enabled ? m.catalogs_detail_disable() : m.catalogs_detail_enable()}
 										</Button>
-										<Button size="sm" variant="danger" onclick={() => removeBinding(binding)}
-											>{m.catalogs_detail_delete()}</Button
-										>
+										<Button size="sm" variant="danger" onclick={() => removeBinding(binding)}>
+											{m.catalogs_detail_delete()}
+										</Button>
 									</div>
 								{/if}
 							</div>
@@ -874,9 +873,9 @@
 				<p class="text-[12px] text-slate-600 dark:text-slate-300">
 					{m.catalogs_detail_every_pass_reads_namespaces_tables_and()}
 				</p>
-				<Button loading={syncing} disabled={syncing} onclick={syncNow}
-					>{m.catalogs_detail_sync_now()}</Button
-				>
+				<Button loading={syncing} disabled={syncing} onclick={syncNow}>
+					{m.catalogs_detail_sync_now()}
+				</Button>
 			</div>
 			{#if syncError}
 				<p class="mb-2 text-[11px] text-danger" role="alert">{syncError}</p>
@@ -934,9 +933,9 @@
 					{m.catalogs_detail_workspaces_granted_this_catalog_owners_and()}
 				</p>
 				{#if canManageGrants}
-					<Button variant="primary" disabled={grantBusy} onclick={() => (grantOpen = true)}
-						>{m.catalogs_detail_grant_access()}</Button
-					>
+					<Button variant="primary" disabled={grantBusy} onclick={() => (grantOpen = true)}>
+						{m.catalogs_detail_grant_access()}
+					</Button>
 				{/if}
 			</div>
 			{#if canManageGrants}
@@ -974,15 +973,17 @@
 											class="mr-3 hover:underline disabled:opacity-50"
 											disabled={grantBusy}
 											onclick={() => actOnPending(item, true)}
-											>{m.settings_workspaces_detail_approve()}</button
 										>
+											{m.settings_workspaces_detail_approve()}
+										</button>
 										<button
 											type="button"
 											class="text-danger hover:underline disabled:opacity-50"
 											disabled={grantBusy}
 											onclick={() => actOnPending(item, false)}
-											>{m.settings_workspaces_detail_decline()}</button
 										>
+											{m.settings_workspaces_detail_decline()}
+										</button>
 									</td>
 								</tr>
 							{/each}
@@ -1059,9 +1060,9 @@
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
 			<Button onclick={() => (editOpen = false)} disabled={saving}>{m.common_cancel()}</Button>
-			<Button variant="primary" loading={saving} disabled={saving} onclick={submitEditCatalog}
-				>{m.common_save()}</Button
-			>
+			<Button variant="primary" loading={saving} disabled={saving} onclick={submitEditCatalog}>
+				{m.common_save()}
+			</Button>
 		</div>
 	{/snippet}
 </Modal>
@@ -1106,8 +1107,10 @@
 				variant="primary"
 				loading={adding}
 				disabled={adding || !addEngineId}
-				onclick={submitAdd}>{m.catalogs_bind()}</Button
+				onclick={submitAdd}
 			>
+				{m.catalogs_bind()}
+			</Button>
 		</div>
 	{/snippet}
 </Modal>
@@ -1147,14 +1150,18 @@
 					editBinding = null;
 					editBindingOpen = false;
 				}}
-				disabled={bindingSaving}>{m.common_cancel()}</Button
+				disabled={bindingSaving}
 			>
+				{m.common_cancel()}
+			</Button>
 			<Button
 				variant="primary"
 				loading={bindingSaving}
 				disabled={bindingSaving || editSupportLoading || !!editSupportError || !editSupport}
-				onclick={submitEdit}>{m.common_save()}</Button
+				onclick={submitEdit}
 			>
+				{m.common_save()}
+			</Button>
 		</div>
 	{/snippet}
 </Modal>
@@ -1171,9 +1178,9 @@
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
 			<Button onclick={() => (grantOpen = false)} disabled={granting}>{m.common_cancel()}</Button>
-			<Button variant="primary" loading={granting} disabled={grantBusy} onclick={submitGrant}
-				>{m.common_grant()}</Button
-			>
+			<Button variant="primary" loading={granting} disabled={grantBusy} onclick={submitGrant}>
+				{m.common_grant()}
+			</Button>
 		</div>
 	{/snippet}
 </Modal>
@@ -1189,11 +1196,11 @@
 		</p>
 		<table class="mt-3 w-full text-left text-[11px]">
 			<thead class="text-[10px] uppercase tracking-wide text-slate-600 dark:text-slate-300">
-				<tr
-					><th class="py-1">{m.catalogs_detail_property()}</th><th class="py-1"
-						>{m.catalogs_detail_value()}</th
-					></tr
-				>
+				<tr>
+					<th class="py-1">{m.catalogs_detail_property()}</th><th class="py-1">
+						{m.catalogs_detail_value()}
+					</th>
+				</tr>
 			</thead>
 			<tbody>
 				{#each Object.entries(projection.properties) as [key, value] (key)}

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import Button from '../Button.svelte';
 	import Input from '../Input.svelte';
 	import Select from '../Select.svelte';

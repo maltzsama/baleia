@@ -1,14 +1,14 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import type { components } from '$lib/api/schema';
-	import { formatBytes } from '$lib/util/size';
-	import { formatDuration } from '$lib/util/time';
-	import Badge from '$lib/ui/Badge.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import StatusBadge from '$lib/ui/patterns/StatusBadge.svelte';
-	import { hasQueryProfile } from '$lib/ui/patterns/kindIcon';
+	import { m } from '#lib/paraglide/messages.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import type { components } from '#lib/api/schema.js';
+	import { formatBytes } from '#lib/util/size.js';
+	import { formatDuration } from '#lib/util/time.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import StatusBadge from '#lib/ui/patterns/StatusBadge.svelte';
+	import { hasQueryProfile } from '#lib/ui/patterns/kindIcon.js';
 
 	type Details = components['schemas']['ExecutionDetails'];
 
@@ -122,9 +122,9 @@
 				<li class="flex items-center gap-2 border-t border-border pt-1.5 text-[11px] font-semibold">
 					<span class="w-28 shrink-0">{m.execution_details_total()}</span>
 					<span class="flex-1"></span>
-					<span class="w-16 shrink-0 text-right font-mono"
-						>{duration(details.timeline.total_ms ?? details.duration_ms)}</span
-					>
+					<span class="w-16 shrink-0 text-right font-mono">
+						{duration(details.timeline.total_ms ?? details.duration_ms)}
+					</span>
 				</li>
 			</ul>
 		</section>

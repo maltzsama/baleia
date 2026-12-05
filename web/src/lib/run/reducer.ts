@@ -1,7 +1,7 @@
 // Typed reducer for the execution event stream (#111). `snapshot` replaces the
 // state entirely; events with a `seq` already applied are ignored.
-import type { components } from '$lib/api/schema';
-import type { ExecutionEvent } from '$lib/results/stream';
+import type { components } from '#lib/api/schema.js';
+import type { ExecutionEvent } from '#lib/results/stream.js';
 
 type Execution = components['schemas']['Execution'];
 type ExecutionQueue = components['schemas']['ExecutionQueue'];

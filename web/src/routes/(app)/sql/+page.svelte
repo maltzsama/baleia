@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Workbench from '$lib/components/Workbench.svelte';
+	import Workbench from '#lib/components/Workbench.svelte';
 </script>
 
 <Workbench />

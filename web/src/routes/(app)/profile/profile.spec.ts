@@ -1,8 +1,8 @@
 import { fireEvent, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import GlobalNav from '$lib/components/GlobalNav.svelte';
-import { setAppLocale } from '$lib/i18n/locale.svelte';
+import GlobalNav from '#lib/components/GlobalNav.svelte';
+import { setAppLocale } from '#lib/i18n/locale.svelte.js';
 import { authStore } from '../../../lib/stores/auth.svelte';
 import { makeMe } from '../../../test/factories';
 import { renderPage } from '../../../test/render';

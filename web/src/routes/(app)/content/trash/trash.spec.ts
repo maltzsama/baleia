@@ -1,8 +1,8 @@
 import { render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { setAppLocale } from '$lib/i18n/locale.svelte';
-import { restorableKinds } from '$lib/content/kinds';
-import { workspaceStore } from '$lib/stores/workspace.svelte';
+import { setAppLocale } from '#lib/i18n/locale.svelte.js';
+import { restorableKinds } from '#lib/content/kinds.js';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { http, server } from '../../../../test/server';
 import { makeWorkspace } from '../../../../test/factories';
 import TrashPage from './+page.svelte';

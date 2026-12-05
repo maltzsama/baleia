@@ -13,7 +13,7 @@ import { githubDark, githubLight } from '@uiw/codemirror-theme-github';
 import { monokai } from '@uiw/codemirror-theme-monokai';
 import { nord } from '@uiw/codemirror-theme-nord';
 import { solarizedDark, solarizedLight } from '@uiw/codemirror-theme-solarized';
-import { m } from '$lib/paraglide/messages';
+import { m } from '#lib/paraglide/messages.js';
 
 export type ThemeId =
 	| 'follow-app'

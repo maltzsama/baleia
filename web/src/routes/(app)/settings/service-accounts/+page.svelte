@@ -3,23 +3,23 @@
 	// clients sign in as. A global admin manages all of them; a workspace admin
 	// those created in their workspace. The server decides; this page follows.
 	import { onMount } from 'svelte';
-	import { m } from '$lib/paraglide/messages';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import type { components } from '$lib/api/schema';
-	import { canGlobal } from '$lib/authz/can';
-	import { authStore } from '$lib/stores/auth.svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Modal from '$lib/ui/Modal.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import ConfirmDialog from '$lib/ui/patterns/ConfirmDialog.svelte';
-	import ApiKeyUsage from '$lib/ui/patterns/ApiKeyUsage.svelte';
-	import OneTimeSecret from '$lib/ui/patterns/OneTimeSecret.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import type { components } from '#lib/api/schema.js';
+	import { canGlobal } from '#lib/authz/can.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
+	import ApiKeyUsage from '#lib/ui/patterns/ApiKeyUsage.svelte';
+	import OneTimeSecret from '#lib/ui/patterns/OneTimeSecret.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	type ServiceAccount = components['schemas']['ServiceAccount'];
 	type Token = components['schemas']['ApiKey'];
@@ -313,8 +313,9 @@
 						<li class="flex items-center justify-between gap-2">
 							<span>
 								{token.name}
-								<span class="font-mono text-slate-600 dark:text-slate-300">{token.key_prefix}…</span
-								>
+								<span class="font-mono text-slate-600 dark:text-slate-300">
+									{token.key_prefix}…
+								</span>
 							</span>
 							<Button
 								size="sm"
@@ -322,8 +323,10 @@
 								onclick={() => {
 									revoking = token;
 									revokeOpen = true;
-								}}>{m.service_accounts_revoke()}</Button
+								}}
 							>
+								{m.service_accounts_revoke()}
+							</Button>
 						</li>
 					{/each}
 				</ul>

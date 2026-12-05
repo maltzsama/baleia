@@ -1,8 +1,8 @@
 // Content browser (#113): cross-kind search, principals for access lists,
 // folder moves and the metric list. Everything else reuses the savedQueries
 // store (#40).
-import { apiErrorMessage, client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
 import { kindEntry } from './kinds';
 
 export type ContentSearchItem = components['schemas']['ContentSearchItem'];

@@ -1,15 +1,15 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
+	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Textarea from '$lib/ui/Textarea.svelte';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import Button from '#lib/ui/Button.svelte';
+	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Textarea from '#lib/ui/Textarea.svelte';
 	import {
 		createRetriever,
 		updateRetriever,
@@ -150,7 +150,7 @@
 				? await updateRetriever(workspaceId, retriever.id, body)
 				: await createRetriever(workspaceId, body);
 			ondone?.(saved);
-			if (!ondone) void goto(resolve(`/retrievers/${saved.id}`));
+			if (!ondone) void goto(resolve(`retrievers/${saved.id}`));
 		} catch (e) {
 			error = e instanceof RetrieverRequestError ? e : null;
 		} finally {
@@ -217,13 +217,13 @@
 					{m.retrievers_retrieverform_validate_on_the_destination()}
 				</Button>
 				{#if shownValidation === 'valid'}
-					<span class="text-[11px] font-semibold text-success"
-						>{m.retrievers_retrieverform_valid_on_the_destination()}</span
-					>
+					<span class="text-[11px] font-semibold text-success">
+						{m.retrievers_retrieverform_valid_on_the_destination()}
+					</span>
 				{:else if shownValidation === 'invalid'}
-					<span class="text-[11px] font-semibold text-danger"
-						>{m.retrievers_retrieverform_validation_failed()}</span
-					>
+					<span class="text-[11px] font-semibold text-danger">
+						{m.retrievers_retrieverform_validation_failed()}
+					</span>
 				{/if}
 			</div>
 		</div>

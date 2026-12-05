@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { m } from '$lib/paraglide/messages';
-	import { describeError } from '$lib/errors/catalog';
+	import { m } from '#lib/paraglide/messages.js';
+	import { describeError } from '#lib/errors/catalog.js';
 	import CopyButton from './CopyButton.svelte';
 
 	// `open` starts with the details shown: a SQL error is only actionable

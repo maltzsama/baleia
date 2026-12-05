@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
-import { authStore } from '$lib/stores/auth.svelte';
+import { authStore } from '#lib/stores/auth.svelte.js';
 import { http, server } from '../../../../test/server';
 import { makeDataPolicyRevision, makeDataPolicyStatus, makeMe } from '../../../../test/factories';
 import { renderPage } from '../../../../test/render';

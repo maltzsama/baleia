@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
-	import ModelEditor from '$lib/semantic/ModelEditor.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import ModelEditor from '#lib/semantic/ModelEditor.svelte';
 </script>
 
 <div class="flex-1 overflow-y-auto p-7">

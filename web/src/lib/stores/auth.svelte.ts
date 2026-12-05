@@ -1,9 +1,9 @@
 // src/lib/stores/auth.svelte.ts
-import { clearSession, client } from '$lib/api/client';
-import { logout as endSession } from '$lib/auth/session';
-import { applyUserLocale } from '$lib/i18n/locale.svelte';
-import { clearDrafts } from '$lib/workbench/drafts';
-import type { GlobalAction } from '$lib/authz/can';
+import { clearSession, client } from '#lib/api/client.js';
+import { logout as endSession } from '#lib/auth/session.js';
+import { applyUserLocale } from '#lib/i18n/locale.svelte.js';
+import { clearDrafts } from '#lib/workbench/drafts.js';
+import type { GlobalAction } from '#lib/authz/can.js';
 
 export type Features = {
 	agents: boolean;

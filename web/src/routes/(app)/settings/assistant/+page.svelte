@@ -1,16 +1,16 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
-	import type { components } from '$lib/api/schema';
-	import { apiErrorMessage, client } from '$lib/api/client';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
+	import type { components } from '#lib/api/schema.js';
+	import { apiErrorMessage, client } from '#lib/api/client.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
 
 	type Settings = components['schemas']['AssistantSettings'];
 	type TestResult = components['schemas']['AssistantTestResult'];
@@ -144,8 +144,9 @@
 								{m.settings_assistant_the_api_process_needs_egress_to()}
 							</p>
 						</div>
-						{#if settings?.api_key_set}<Badge tone="success">{m.settings_assistant_key_set()}</Badge
-							>{/if}
+						{#if settings?.api_key_set}<Badge tone="success">
+								{m.settings_assistant_key_set()}
+							</Badge>{/if}
 					</div>
 					<div class="mt-3 grid gap-3 sm:grid-cols-2">
 						<Checkbox bind:checked={enabled} label={m.settings_assistant_enable_the_assistant()} />
@@ -218,9 +219,9 @@
 					</p>
 				{/if}
 				<div class="flex flex-wrap items-center gap-2">
-					<Button variant="primary" loading={saving} onclick={save}
-						>{m.settings_assistant_save_settings()}</Button
-					>
+					<Button variant="primary" loading={saving} onclick={save}>
+						{m.settings_assistant_save_settings()}
+					</Button>
 					<Button loading={testing} onclick={test}>{m.settings_assistant_test_connection()}</Button>
 					{#if testResult}
 						<span class="text-[12px] {testResult.ok ? 'text-success' : 'text-danger'}">

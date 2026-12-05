@@ -1,21 +1,21 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
+	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { m } from '$lib/paraglide/messages';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onMount } from 'svelte';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { savedQueries } from '$lib/stores/savedQueries.svelte';
-	import { listMetrics, type MetricDefinition, type SemanticMetric } from '$lib/metrics/client';
-	import { describeDefinition } from '$lib/metrics/definition';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Skeleton from '$lib/ui/Skeleton.svelte';
-	import RelativeTime from '$lib/ui/patterns/RelativeTime.svelte';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { savedQueries } from '#lib/stores/savedQueries.svelte.js';
+	import { listMetrics, type MetricDefinition, type SemanticMetric } from '#lib/metrics/client.js';
+	import { describeDefinition } from '#lib/metrics/definition.js';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const spaces = $derived(savedQueries.spaces);
@@ -50,7 +50,7 @@
 	}
 
 	function openMetric(metric: SemanticMetric) {
-		void goto(resolve(`/metrics/${metric.id}`));
+		void goto(resolve(`metrics/${metric.id}`));
 	}
 
 	onMount(async () => {
@@ -67,9 +67,9 @@
 				{m.metrics_named_aggregations_over_one_table_rendered()}
 			</p>
 		</div>
-		<Button variant="primary" onclick={() => goto(resolve('/metrics/new'))}
-			>{m.common_new_metric()}</Button
-		>
+		<Button variant="primary" onclick={() => goto(resolve('metrics/new'))}>
+			{m.common_new_metric()}
+		</Button>
 	</div>
 
 	<div

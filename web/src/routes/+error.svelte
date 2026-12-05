@@ -1,5 +1,5 @@
 <script lang="ts">
-	import ErrorSurface from '$lib/ui/patterns/ErrorSurface.svelte';
+	import ErrorSurface from '#lib/ui/patterns/ErrorSurface.svelte';
 </script>
 
 <!-- Root boundary (#1062): unknown routes and failures before the app shell is

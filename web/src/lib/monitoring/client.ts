@@ -1,7 +1,7 @@
 // Typed engine-aware monitoring calls (#117). The server decides which
 // engines, catalogs and queries the caller may see.
-import { apiErrorMessage, client } from '$lib/api/client';
-import type { components } from '$lib/api/schema';
+import { apiErrorMessage, client } from '#lib/api/client.js';
+import type { components } from '#lib/api/schema.js';
 
 export type MonitoringEngine = components['schemas']['MonitoringEngine'];
 export type ClusterSeries = components['schemas']['ClusterSeries'];

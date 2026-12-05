@@ -1,14 +1,14 @@
 <script lang="ts">
-	import { apiErrorMessage } from '$lib/api/errors';
-	import { m } from '$lib/paraglide/messages';
+	import { apiErrorMessage } from '#lib/api/errors.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import { onDestroy, onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { workspaceStore } from '$lib/stores/workspace.svelte';
-	import { savedQueries } from '$lib/stores/savedQueries.svelte';
-	import { listCatalogs, type Catalog } from '$lib/catalogs/admin';
-	import ErrorState from '$lib/ui/ErrorState.svelte';
-	import { getTable, searchTables, type SearchResult } from '$lib/metrics/client';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { savedQueries } from '#lib/stores/savedQueries.svelte.js';
+	import { listCatalogs, type Catalog } from '#lib/catalogs/admin.js';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import { getTable, searchTables, type SearchResult } from '#lib/metrics/client.js';
 	import {
 		AGGREGATIONS,
 		bindingOptions,
@@ -34,16 +34,16 @@
 		type Relationship,
 		type SemanticModel
 	} from './explore';
-	import Badge from '$lib/ui/Badge.svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import Checkbox from '$lib/ui/Checkbox.svelte';
-	import Input from '$lib/ui/Input.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import Textarea from '$lib/ui/Textarea.svelte';
+	import Badge from '#lib/ui/Badge.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Checkbox from '#lib/ui/Checkbox.svelte';
+	import Input from '#lib/ui/Input.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import Textarea from '#lib/ui/Textarea.svelte';
 	import SqlSourceEditor from './SqlSourceEditor.svelte';
-	import CodeBlock from '$lib/ui/patterns/CodeBlock.svelte';
-	import ErrorPanel from '$lib/ui/patterns/ErrorPanel.svelte';
-	import { toasts } from '$lib/ui/toast.svelte';
+	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
+	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
+	import { toasts } from '#lib/ui/toast.svelte.js';
 
 	let {
 		model = null,
@@ -401,7 +401,7 @@
 				: await createModel(workspaceId, { ...body(), slug, space_id: spaceId || null });
 			toasts.success(m.models_saved());
 			if (onsaved) onsaved(saved);
-			else void goto(resolve(`/models/${saved.id}`));
+			else void goto(resolve(`models/${saved.id}`));
 		} catch (e) {
 			saveError =
 				e instanceof SemanticRequestError ? e : new SemanticRequestError(apiErrorMessage(e));
@@ -771,9 +771,9 @@
 						</div>
 					{/if}
 					<fieldset class="mt-2">
-						<legend class="text-[11px] font-semibold text-text-muted"
-							>{m.models_metric_filters()}</legend
-						>
+						<legend class="text-[11px] font-semibold text-text-muted">
+							{m.models_metric_filters()}
+						</legend>
 						{#each metric.filters ?? [] as filter, filterIndex (filterIndex)}
 							<div class="mt-1 grid grid-cols-[1fr_7rem_1fr_auto] items-end gap-2">
 								<Select
@@ -936,8 +936,9 @@
 			<p class="font-mono text-[11px] text-danger" role="alert">{saveError.message}</p>
 		{/if}
 		<div class="flex justify-end gap-2">
-			<Button onclick={() => goto(resolve('/models'))} disabled={saving}>{m.common_cancel()}</Button
-			>
+			<Button onclick={() => goto(resolve('models'))} disabled={saving}>
+				{m.common_cancel()}
+			</Button>
 			<Button
 				variant="primary"
 				onclick={save}
