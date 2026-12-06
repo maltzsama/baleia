@@ -93,7 +93,7 @@
 		if (!selectedTable) void restoreLink();
 	});
 
-	function select(table: TableRef | null) {
+	function select(table: TableRef | null, tab?: string) {
 		selectedTable = table;
 		linkState = 'idle';
 		// A table picked by hand is opened without a column target.
@@ -107,7 +107,9 @@
 			catalog: table?.catalogId ?? '',
 			ns: table?.namespace ?? [],
 			table: table?.tableName ?? '',
-			column
+			column,
+			// A section asked for by the table menu (#1331); otherwise the one open stays.
+			...(tab ? { tab } : {})
 		});
 	}
 </script>

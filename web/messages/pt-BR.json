@@ -4147,5 +4147,17 @@
 	"settings_monitoring_last_saved": "Salvo pela última vez",
 	"settings_monitoring_never_saved": "Nunca salvo: os padrões estão em uso.",
 	"settings_monitoring_load_failed": "Não foi possível carregar as configurações de monitoramento.",
-	"settings_monitoring_save_failed": "Não foi possível salvar as configurações de monitoramento."
+	"settings_monitoring_save_failed": "Não foi possível salvar as configurações de monitoramento.",
+	"table_menu_label": "Ações da tabela",
+	"table_menu_select_rows": "Selecionar as primeiras 100 linhas",
+	"table_menu_open_details": "Abrir detalhes",
+	"table_menu_go_to": "Ir para",
+	"table_menu_history": "Histórico de queries",
+	"table_menu_copy": "Copiar",
+	"table_menu_copy_qualified": "Nome qualificado",
+	"table_menu_copy_name": "Nome da tabela",
+	"table_menu_read_only": "Este catálogo é somente leitura",
+	"table_menu_view_read_only": "Não é possível escrever em uma view",
+	"table_menu_rows_unavailable": "Não foi possível carregar a tabela para visualizar as linhas",
+	"table_menu_for": "Ações de {table}"
 }
