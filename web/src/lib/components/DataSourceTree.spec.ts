@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { favorites } from '#lib/stores/favorites.svelte.js';
 import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { catalogAccessStore } from '#lib/stores/catalogAccess.svelte.js';
 import { clearMetadataCache } from '#lib/metadata/client.js';
@@ -58,6 +59,7 @@ function mockTree() {
 
 describe('DataSourceTree', () => {
 	beforeEach(() => {
+		favorites.clear();
 		clearMetadataCache();
 		workspaceStore.select(makeWorkspace());
 	});
@@ -201,9 +203,11 @@ describe('DataSourceTree', () => {
 
 	async function openOrdersMenu(
 		props: Record<string, unknown>,
-		catalog: Parameters<typeof makeMetadataCatalog>[0] = {}
+		catalog: Parameters<typeof makeMetadataCatalog>[0] = {},
+		extra?: () => void
 	) {
 		mockTree();
+		extra?.();
 		// Registered after the tree's own handlers, so it is the one that answers.
 		server.use(
 			http.get('/workspaces/{id}/metadata/catalogs', ({ response }) =>
@@ -228,6 +232,7 @@ describe('DataSourceTree', () => {
 		const onGenerateSql = vi.fn();
 		const onSelectRows = vi.fn();
 		const { menu } = await openOrdersMenu({ onGenerateSql, onSelectRows });
+		await waitFor(() => expect(labels(menu).at(-1)).toBe('Add to favorites'));
 		expect(labels(menu)).toEqual([
 			'Select first 100 rows',
 			'Generate SQL',
@@ -330,6 +335,7 @@ describe('DataSourceTree', () => {
 	it('gives the explorer the menu without an editor: no SQL, a section instead (#1331)', async () => {
 		const onSelectTable = vi.fn();
 		const { menu } = await openOrdersMenu({ onSelectTable });
+		await waitFor(() => expect(labels(menu).at(-1)).toBe('Add to favorites'));
 		expect(labels(menu)).toEqual([
 			'Select first 100 rows',
 			'Open details',
@@ -342,6 +348,38 @@ describe('DataSourceTree', () => {
 			expect.objectContaining({ tableId: TABLE_ID, tableName: 'orders' }),
 			'preview'
 		);
+	});
+
+	it('retries a failed favorites read instead of offering a guessed toggle (#1331)', async () => {
+		let calls = 0;
+		const { menu } = await openOrdersMenu({ onGenerateSql: vi.fn() }, {}, () =>
+			server.use(
+				http.get('/workspaces/{id}/favorites', ({ response }) => {
+					calls += 1;
+					return calls === 1
+						? response(404).json({ code: 'not_found', message: 'boom' })
+						: response(200).json({ data: [] });
+				})
+			)
+		);
+		const retry = await within(menu).findByRole('menuitem', { name: /try again/i });
+		await fireEvent.click(retry);
+		await waitFor(() => expect(calls).toBe(2));
+		// Reopened, the list is known: now it can be a toggle.
+		const row = document.activeElement as HTMLElement;
+		await fireEvent.contextMenu(row, { clientX: 10, clientY: 20 });
+		const again = await screen.findByRole('menu', { name: 'Table actions' });
+		await within(again).findByRole('menuitem', { name: 'Add to favorites' });
+	});
+
+	it('returns the focus to the row after a leaf action (#1331)', async () => {
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+		const { row, menu } = await openOrdersMenu({ onGenerateSql: vi.fn() });
+		await fireEvent.click(within(menu).getByRole('menuitem', { name: 'Copy' }));
+		const sub = await screen.findByRole('menu', { name: 'Copy' });
+		await fireEvent.click(within(sub).getByRole('menuitem', { name: 'Table name' }));
+		await waitFor(() => expect(document.activeElement).toBe(row));
 	});
 
 	it('copies the qualified name (#1331)', async () => {

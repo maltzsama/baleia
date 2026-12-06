@@ -16,8 +16,8 @@ export type TableMenuInput = {
 	catalogReadOnly: boolean;
 	/** An Iceberg-family source catalog: snapshots and health apply to its tables. */
 	tableHealth: boolean;
-	/** Whether the table is a favorite; null when there is no workspace to keep it in. */
-	favorite: boolean | null;
+	/** Whether the table is a favorite, or why that is not known yet; null when there is no workspace to keep it in. */
+	favorite: 'on' | 'off' | 'loading' | 'error' | null;
 	/** An editor is there to receive SQL (the workbench). */
 	editor: boolean;
 	on: {
@@ -26,6 +26,7 @@ export type TableMenuInput = {
 		openTab: (tab: TableTab | null) => void;
 		copy: (text: string) => void;
 		toggleFavorite: () => void;
+		reloadFavorites: () => void;
 	};
 };
 
@@ -68,7 +69,8 @@ export function tableMenuItems(input: TableMenuInput): ContextMenuItem[] {
 		{ id: 'tab_queries', label: m.table_menu_history(), onselect: () => on.openTab('queries') },
 		{ id: 'tab_lineage', label: m.tabledetail_tab_lineage(), onselect: () => on.openTab('lineage') }
 	];
-	if (input.tableHealth) {
+	// Health and snapshots read tables; a view has neither.
+	if (input.tableHealth && input.kind === 'table') {
 		goTo.push(
 			{
 				id: 'tab_snapshots',
@@ -100,12 +102,34 @@ export function tableMenuItems(input: TableMenuInput): ContextMenuItem[] {
 	);
 
 	if (input.favorite !== null) {
-		items.push({
-			id: 'favorite',
-			label: input.favorite ? m.favorites_remove() : m.favorites_add(),
-			onselect: on.toggleFavorite,
-			separated: true
-		});
+		const separated = true;
+		switch (input.favorite) {
+			case 'loading':
+				items.push({
+					id: 'favorite',
+					label: m.favorites_add(),
+					disabled: true,
+					reason: m.favorites_loading(),
+					separated
+				});
+				break;
+			case 'error':
+				// The read failed: the entry retries it instead of guessing a state.
+				items.push({
+					id: 'favorite',
+					label: m.favorites_retry(),
+					onselect: on.reloadFavorites,
+					separated
+				});
+				break;
+			default:
+				items.push({
+					id: 'favorite',
+					label: input.favorite === 'on' ? m.favorites_remove() : m.favorites_add(),
+					onselect: on.toggleFavorite,
+					separated
+				});
+		}
 	}
 	return items;
 }

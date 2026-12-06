@@ -8,14 +8,15 @@ function input(overrides: Partial<TableMenuInput> = {}): TableMenuInput {
 		tableName: 'orders',
 		catalogReadOnly: false,
 		tableHealth: true,
-		favorite: false,
+		favorite: 'off',
 		editor: true,
 		on: {
 			selectRows: vi.fn(),
 			generate: vi.fn(),
 			openTab: vi.fn(),
 			copy: vi.fn(),
-			toggleFavorite: vi.fn()
+			toggleFavorite: vi.fn(),
+			reloadFavorites: vi.fn()
 		},
 		...overrides
 	};
@@ -38,10 +39,27 @@ describe('tableMenuItems (#1331)', () => {
 	});
 
 	it('labels the favorite entry by its state', () => {
-		const label = (favorite: boolean) =>
+		const label = (favorite: 'on' | 'off') =>
 			tableMenuItems(input({ favorite })).find((item) => item.id === 'favorite')?.label;
-		expect(label(false)).toBe('Add to favorites');
-		expect(label(true)).toBe('Remove from favorites');
+		expect(label('off')).toBe('Add to favorites');
+		expect(label('on')).toBe('Remove from favorites');
+	});
+
+	it('does not guess the favorite state while the list loads, and retries after a failure', () => {
+		const entry = (favorite: 'loading' | 'error') =>
+			tableMenuItems(input({ favorite })).find((item) => item.id === 'favorite');
+		expect(entry('loading')?.disabled).toBe(true);
+		expect(entry('loading')?.reason).toBe('Loading your favorites');
+		const failed = entry('error');
+		expect(failed?.disabled).toBeUndefined();
+		failed?.onselect?.();
+	});
+
+	it('hides snapshots and health on a view of an Iceberg-family catalog', () => {
+		const goTo = tableMenuItems(input({ kind: 'view', tableHealth: true })).find(
+			(item) => item.id === 'go_to'
+		);
+		expect(ids(goTo?.submenu ?? [])).toEqual(['tab_queries', 'tab_lineage']);
 	});
 
 	it('keeps SELECT and disables the writes of a view, with the reason', () => {

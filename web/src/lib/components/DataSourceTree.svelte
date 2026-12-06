@@ -190,6 +190,22 @@
 		if (error) toasts.error(error);
 	}
 
+	/** What the favorite entry can say: only a loaded list tells whether the
+	 *  table is in it, so a read in flight or a failed one is not shown as "no". */
+	function favoriteState(row: MenuRow): 'on' | 'off' | 'loading' | 'error' | null {
+		if (!workspaceId) return null;
+		const status = favorites.status(workspaceId);
+		if (status === 'error') return 'error';
+		if (status !== 'ready') return 'loading';
+		return favorites.has(workspaceId, 'table', row.table.id) ? 'on' : 'off';
+	}
+
+	async function reloadFavorites() {
+		if (!workspaceId) return;
+		await favorites.load(workspaceId);
+		if (favorites.status(workspaceId) === 'error') toasts.error(favorites.error(workspaceId));
+	}
+
 	const menuItems = $derived.by(() => {
 		const row = menuRow;
 		if (!row) return [];
@@ -200,14 +216,15 @@
 			tableName: row.table.name,
 			catalogReadOnly: row.catalog.read_only,
 			tableHealth: row.catalog.table_health,
-			favorite: workspaceId ? favorites.has(workspaceId, 'table', row.table.id) : null,
+			favorite: favoriteState(row),
 			editor: hasEditor,
 			on: {
 				selectRows: () => (onSelectRows ? onSelectRows(target) : openDetail(row, 'preview')),
 				generate: (kind) => onGenerateSql?.(kind, target),
 				openTab: (tab) => openDetail(row, tab),
 				copy: (text) => void copyText(text),
-				toggleFavorite: () => void toggleFavorite(row)
+				toggleFavorite: () => void toggleFavorite(row),
+				reloadFavorites: () => void reloadFavorites()
 			}
 		});
 	});
