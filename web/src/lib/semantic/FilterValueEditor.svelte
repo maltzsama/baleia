@@ -267,8 +267,8 @@
 				{/each}
 			</ul>
 		{/if}
-		<div class="flex items-end gap-1.5">
-			<div class="min-w-0 flex-1">
+		<div class="flex flex-wrap items-end gap-1.5">
+			<div class="min-w-[8rem] flex-1">
 				<Input
 					label={m.explore_filter_value()}
 					type={kind === 'date' ? 'date' : 'text'}
