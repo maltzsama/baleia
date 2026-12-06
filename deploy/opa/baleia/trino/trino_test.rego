@@ -128,3 +128,18 @@ test_filter_columns_returns_column_indexes if {
 	trino.batch == set() with input as example.input
 		with data.baleia_deployment as deployment
 }
+
+# The monitoring page reads every query and the node list as the service
+# account (#1336): Trino's web UI asks ReadSystemInformation and, per query,
+# ViewQueryOwnedBy, FilterViewQuery and (to cancel) KillQueryOwnedBy.
+test_service_account_may_view_every_query_and_read_system_information if {
+	every operation in ["ReadSystemInformation", "ViewQueryOwnedBy", "FilterViewQuery", "KillQueryOwnedBy"] {
+		trino.allow with input as {"context": {"identity": {"user": "baleia_admin"}}, "action": {"operation": operation}}
+			with data.baleia_deployment as deployment
+	}
+}
+
+test_a_user_without_an_active_bundle_may_not_view_queries if {
+	not trino.allow with input as {"context": {"identity": {"user": "alice"}}, "action": {"operation": "ViewQueryOwnedBy"}}
+		with data.baleia_deployment as deployment
+}
