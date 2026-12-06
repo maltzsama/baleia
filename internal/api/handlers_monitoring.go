@@ -90,10 +90,9 @@ func (h *OpsHandlers) GetEngineCluster(ctx context.Context, request GetEngineClu
 		point := clusterPoint(*cluster.Latest)
 		series.Latest = &point
 	}
-	rates := monitoring.SeriesRates(cluster.Series)
 	for i, row := range cluster.Series {
 		point := clusterPoint(row)
-		applyRates(&point, rates[i])
+		applyRates(&point, cluster.SeriesRates[i])
 		series.Series = append(series.Series, point)
 	}
 	if series.Latest != nil {
@@ -131,6 +130,15 @@ func (h *OpsHandlers) GetEngineWorkers(ctx context.Context, request GetEngineWor
 	return GetEngineWorkers200JSONResponse(out), nil
 }
 
+// loadFraction is a CPU load as the node reported it, or nil when the JVM had
+// none to report: it answers a negative number for "unavailable".
+func loadFraction(v float64) *float64 {
+	if v < 0 {
+		return nil
+	}
+	return &v
+}
+
 func clusterWorker(w trino.WorkerStats) ClusterWorker {
 	out := ClusterWorker{
 		NodeId: w.NodeID, NodeIp: &w.NodeIP, Version: &w.Version, Coordinator: &w.Coordinator,
@@ -142,7 +150,7 @@ func clusterWorker(w trino.WorkerStats) ClusterWorker {
 	uptime := float64(w.UptimeSeconds)
 	processors := w.Processors
 	out.UptimeSeconds, out.Processors = &uptime, &processors
-	out.ProcessCpuLoad, out.SystemCpuLoad = &w.ProcessCPU, &w.SystemCPU
+	out.ProcessCpuLoad, out.SystemCpuLoad = loadFraction(w.ProcessCPU), loadFraction(w.SystemCPU)
 	out.HeapUsedBytes, out.HeapAvailableBytes, out.NonHeapUsedBytes = &w.HeapUsed, &w.HeapAvailable, &w.NonHeapUsed
 	out.PoolMaxBytes, out.PoolReservedBytes, out.PoolFreeBytes = &w.PoolMax, &w.PoolReserved, &w.PoolFree
 	return out

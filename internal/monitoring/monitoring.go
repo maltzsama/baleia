@@ -100,9 +100,14 @@ type Cluster struct {
 	// Latest is nil when the engine has no snapshot yet.
 	Latest *db.ClusterSnapshot
 	// LatestRates are the rates of the latest sample against the one before it,
-	// the current load; empty with fewer than two samples.
+	// the current load; empty with fewer than two samples in the window, or when
+	// a poll landed between the two reads and the window does not end at Latest.
 	LatestRates Rates
 	Series      []db.ClusterSnapshot
+	// SeriesRates are the rates of each Series point against the sample read
+	// just before it, worked out on every sample of the window before the
+	// series is thinned, so a counter reset between two kept points is seen.
+	SeriesRates []Rates
 }
 
 // Cluster returns an engine's cluster snapshots over window: 5m, 1h (the
@@ -121,12 +126,11 @@ func (s *Service) Cluster(ctx context.Context, engineID db.UUID, window string) 
 	if err != nil {
 		return Cluster{}, err
 	}
-	// The current rate is between the last two samples taken, before the series
-	// is thinned: a thinned point stands for a longer stretch.
-	if n := len(rows); n >= 2 {
-		out.LatestRates = RatesBetween(rows[n-2], rows[n-1])
+	rates := SeriesRates(rows)
+	if n := len(rows); n >= 2 && out.Latest != nil && out.Latest.ID == rows[n-1].ID {
+		out.LatestRates = rates[n-1]
 	}
-	out.Series = Downsample(rows, MaxClusterPoints)
+	out.Series, out.SeriesRates = Downsample(rows, MaxClusterPoints), Downsample(rates, MaxClusterPoints)
 	return out, nil
 }
 
@@ -162,11 +166,11 @@ func (s *Service) Workers(ctx context.Context, engineID db.UUID) (Workers, error
 // last sample of each equal-sized run and always the newest one. The totals in
 // a sample are cumulative, so a rate between two kept points is the mean rate
 // over everything between them.
-func Downsample(rows []db.ClusterSnapshot, limit int) []db.ClusterSnapshot {
+func Downsample[T any](rows []T, limit int) []T {
 	if limit <= 0 || len(rows) <= limit {
 		return rows
 	}
-	out := make([]db.ClusterSnapshot, 0, limit)
+	out := make([]T, 0, limit)
 	for i := 1; i <= limit; i++ {
 		out = append(out, rows[i*len(rows)/limit-1])
 	}

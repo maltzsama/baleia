@@ -4803,7 +4803,7 @@ components:
         reserved_memory_bytes: { type: integer, format: int64, nullable: true, description: "Memory reserved by running queries; null when the coordinator's UI API did not report it" }
         running_drivers: { type: integer, nullable: true, description: "Drivers running across the cluster; null when not reported" }
         total_processors: { type: integer, nullable: true, description: "Processors available across the cluster; null when not reported" }
-        rows_per_second: { type: number, format: double, nullable: true, description: "Input rows read per second since the previous sample; null on the first sample, without totals, or after the coordinator forgot queries" }
+        rows_per_second: { type: number, format: double, nullable: true, description: "Input rows read per second since the previous sample; null on the first sample, without totals, or when the total went down (the coordinator forgot queries or restarted)" }
         bytes_per_second: { type: number, format: double, nullable: true, description: "Input bytes read per second since the previous sample; null as rows_per_second" }
         cpu_seconds_per_second: { type: number, format: double, nullable: true, description: "CPU seconds spent per second since the previous sample (cores busy); null as rows_per_second" }
 

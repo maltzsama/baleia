@@ -216,3 +216,31 @@ func TestDownsample(t *testing.T) {
 		}
 	})
 }
+
+func TestCluster_RatesSeeAResetThinningWouldHide(t *testing.T) {
+	t.Parallel()
+	t0 := time.Now().Add(-time.Hour)
+	total := func(v int64) *int64 { return &v }
+	// 600 samples; the total climbs, resets to 0 on an odd index the thinning
+	// drops, and climbs past its old value.
+	rows := make([]db.ClusterSnapshot, 600)
+	for i := range rows {
+		v := int64(i * 10)
+		if i >= 301 {
+			v = int64((i - 300) * 10)
+		}
+		rows[i] = db.ClusterSnapshot{
+			ID:             newID(),
+			CapturedAt:     db.Timestamptz{Time: t0.Add(time.Duration(i) * time.Second), Valid: true},
+			InputRowsTotal: total(v),
+		}
+	}
+	rates := SeriesRates(rows)
+	if rates[301].RowsPerSecond != nil {
+		t.Fatalf("a reset has a rate: %v", *rates[301].RowsPerSecond)
+	}
+	kept := Downsample(rates, MaxClusterPoints)
+	if len(kept) != MaxClusterPoints {
+		t.Fatalf("kept = %d", len(kept))
+	}
+}

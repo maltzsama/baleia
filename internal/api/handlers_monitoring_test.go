@@ -31,6 +31,15 @@ func (q snapshotFake) GetTrinoQuerySnapshotByEngine(context.Context, db.GetTrino
 	return db.TrinoQuerySnapshot{}, q.err
 }
 
+// No cluster sample has been taken.
+func (q snapshotFake) GetLatestClusterSnapshotByEngine(context.Context, db.UUID) (db.ClusterSnapshot, error) {
+	return db.ClusterSnapshot{}, db.ErrNoRows
+}
+
+func (q snapshotFake) ListClusterSnapshotsByEngine(context.Context, db.ListClusterSnapshotsByEngineParams) ([]db.ClusterSnapshot, error) {
+	return nil, nil
+}
+
 // TestMonitoringQuery_LookupErrors: an unknown query is a 404, and a failed
 // lookup is a server error, not "query not found".
 func TestQueryClassFallback(t *testing.T) {
@@ -233,19 +242,34 @@ func TestListMonitoringQueries_RejectsUnknownSort(t *testing.T) {
 	}
 }
 
-// TestEngineCluster_NoAccessSeesNothing: without access to the engine, the
-// cluster series and the nodes are a 404, never a sample (#1336).
+// TestEngineCluster_NoAccessSeesNothing: a caller without access to the engine
+// gets a 404 from the cluster series and the nodes, while its owner and an
+// admin reach them (#1336). The engine exists and is enabled, so the 404 is the
+// access check and not a missing engine.
 func TestEngineCluster_NoAccessSeesNothing(t *testing.T) {
 	t.Parallel()
-	h, _, _ := newAuthzHandlers(t)
-	h.engines = nil // no engine the caller may read
-	user := ctxAs(ownerID, "member")
+	h, q, _ := newAuthzHandlers(t)
+	h.queries = snapshotFake{authzFake: q, err: db.ErrNoRows}
+	h.access = wsaccess.New(h.queries)
+	h.topology = topology.New(h.queries)
+	h.monitor = monitoring.New(h.queries)
 	engine := [16]byte{0xE1}
-	if resp, err := h.GetEngineCluster(user, GetEngineClusterRequestObject{Id: engine}); err != nil || !isType[GetEngineCluster404JSONResponse](resp) {
-		t.Errorf("cluster = %T, %v; want 404", resp, err)
-	}
-	if resp, err := h.GetEngineWorkers(user, GetEngineWorkersRequestObject{Id: engine}); err != nil || !isType[GetEngineWorkers404JSONResponse](resp) {
-		t.Errorf("workers = %T, %v; want 404", resp, err)
+	for name, tc := range map[string]struct {
+		ctx  context.Context
+		deny bool
+	}{
+		"owner":    {ctxAs(ownerID, "member"), false},
+		"admin":    {ctxAs(adminID, "admin"), false},
+		"stranger": {ctxAs(strangerID, "member"), true},
+	} {
+		cluster, err := h.GetEngineCluster(tc.ctx, GetEngineClusterRequestObject{Id: engine})
+		if denied := isType[GetEngineCluster404JSONResponse](cluster); err != nil || denied != tc.deny {
+			t.Errorf("%s cluster = %T, %v; denied should be %v", name, cluster, err, tc.deny)
+		}
+		workers, err := h.GetEngineWorkers(tc.ctx, GetEngineWorkersRequestObject{Id: engine})
+		if denied := isType[GetEngineWorkers404JSONResponse](workers); err != nil || denied != tc.deny {
+			t.Errorf("%s workers = %T, %v; denied should be %v", name, workers, err, tc.deny)
+		}
 	}
 }
 
@@ -254,6 +278,11 @@ func TestClusterWorker_UnreadNodeCarriesNoFigures(t *testing.T) {
 	got := clusterWorker(trino.WorkerStats{NodeID: "w1", State: "active"})
 	if got.Reported || got.HeapUsedBytes != nil || got.ProcessCpuLoad != nil || got.Processors != nil {
 		t.Errorf("unread node = %+v", got)
+	}
+	// The JVM answers a negative load when it has none to report.
+	unavailable := clusterWorker(trino.WorkerStats{NodeID: "w3", Reported: true, ProcessCPU: -1, SystemCPU: 0.5})
+	if unavailable.ProcessCpuLoad != nil || unavailable.SystemCpuLoad == nil {
+		t.Errorf("cpu load = %v / %v, want none / 0.5", unavailable.ProcessCpuLoad, unavailable.SystemCpuLoad)
 	}
 	read := clusterWorker(trino.WorkerStats{NodeID: "w2", State: "active", Reported: true, Processors: 8, HeapUsed: 5})
 	if read.Processors == nil || *read.Processors != 8 || read.HeapUsedBytes == nil || *read.HeapUsedBytes != 5 {
