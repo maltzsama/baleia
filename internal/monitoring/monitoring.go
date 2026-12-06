@@ -7,6 +7,7 @@ package monitoring
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"regexp"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/maltzsama/baleia/internal/db"
+	"github.com/maltzsama/baleia/internal/trino"
 )
 
 // Engines reads engine snapshots; *repo.Repo implements it.
@@ -97,7 +99,10 @@ func (s *Service) Engines(ctx context.Context) ([]db.Engine, error) {
 type Cluster struct {
 	// Latest is nil when the engine has no snapshot yet.
 	Latest *db.ClusterSnapshot
-	Series []db.ClusterSnapshot
+	// LatestRates are the rates of the latest sample against the one before it,
+	// the current load; empty with fewer than two samples.
+	LatestRates Rates
+	Series      []db.ClusterSnapshot
 }
 
 // Cluster returns an engine's cluster snapshots over window: 5m, 1h (the
@@ -116,7 +121,40 @@ func (s *Service) Cluster(ctx context.Context, engineID db.UUID, window string) 
 	if err != nil {
 		return Cluster{}, err
 	}
+	// The current rate is between the last two samples taken, before the series
+	// is thinned: a thinned point stands for a longer stretch.
+	if n := len(rows); n >= 2 {
+		out.LatestRates = RatesBetween(rows[n-2], rows[n-1])
+	}
 	out.Series = Downsample(rows, MaxClusterPoints)
+	return out, nil
+}
+
+// Workers is the node list of an engine's latest cluster sample.
+type Workers struct {
+	// CapturedAt is when the sample was taken; the zero time with no sample.
+	CapturedAt time.Time
+	// Reported is false when the coordinator's UI API did not report the nodes
+	// (it is disabled, or it authenticates another way), or when no sample
+	// exists yet.
+	Reported bool
+	Items    []trino.WorkerStats
+}
+
+// Workers returns the nodes of an engine's latest cluster sample.
+func (s *Service) Workers(ctx context.Context, engineID db.UUID) (Workers, error) {
+	latest, err := s.store.GetLatestClusterSnapshotByEngine(ctx, engineID)
+	if errors.Is(err, db.ErrNoRows) {
+		return Workers{}, nil
+	}
+	if err != nil {
+		return Workers{}, err
+	}
+	out := Workers{CapturedAt: latest.CapturedAt.Time}
+	var payload trino.ClusterStats
+	if json.Unmarshal(latest.RawPayload, &payload) == nil && len(payload.Workers) > 0 {
+		out.Reported, out.Items = true, payload.Workers
+	}
 	return out, nil
 }
 

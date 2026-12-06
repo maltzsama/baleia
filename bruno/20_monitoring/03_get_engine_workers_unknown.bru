@@ -1,0 +1,19 @@
+meta {
+  name: Get Engine Workers (unknown engine)
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{base_url}}/engines/00000000-0000-0000-0000-0000000000ee/monitoring/workers
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 404
+}

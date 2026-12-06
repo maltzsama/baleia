@@ -10,6 +10,7 @@ import (
 	"github.com/maltzsama/baleia/internal/monitoring"
 	"github.com/maltzsama/baleia/internal/queryengine"
 	"github.com/maltzsama/baleia/internal/queryengine/fake"
+	"github.com/maltzsama/baleia/internal/trino"
 	wsaccess "github.com/maltzsama/baleia/internal/workspaces/access"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
@@ -229,5 +230,33 @@ func TestListMonitoringQueries_RejectsUnknownSort(t *testing.T) {
 		if err != nil || !isType[ListMonitoringQueries422JSONResponse](resp) {
 			t.Errorf("sort %q = %T, %v; want 422", sort, resp, err)
 		}
+	}
+}
+
+// TestEngineCluster_NoAccessSeesNothing: without access to the engine, the
+// cluster series and the nodes are a 404, never a sample (#1336).
+func TestEngineCluster_NoAccessSeesNothing(t *testing.T) {
+	t.Parallel()
+	h, _, _ := newAuthzHandlers(t)
+	h.engines = nil // no engine the caller may read
+	user := ctxAs(ownerID, "member")
+	engine := [16]byte{0xE1}
+	if resp, err := h.GetEngineCluster(user, GetEngineClusterRequestObject{Id: engine}); err != nil || !isType[GetEngineCluster404JSONResponse](resp) {
+		t.Errorf("cluster = %T, %v; want 404", resp, err)
+	}
+	if resp, err := h.GetEngineWorkers(user, GetEngineWorkersRequestObject{Id: engine}); err != nil || !isType[GetEngineWorkers404JSONResponse](resp) {
+		t.Errorf("workers = %T, %v; want 404", resp, err)
+	}
+}
+
+func TestClusterWorker_UnreadNodeCarriesNoFigures(t *testing.T) {
+	t.Parallel()
+	got := clusterWorker(trino.WorkerStats{NodeID: "w1", State: "active"})
+	if got.Reported || got.HeapUsedBytes != nil || got.ProcessCpuLoad != nil || got.Processors != nil {
+		t.Errorf("unread node = %+v", got)
+	}
+	read := clusterWorker(trino.WorkerStats{NodeID: "w2", State: "active", Reported: true, Processors: 8, HeapUsed: 5})
+	if read.Processors == nil || *read.Processors != 8 || read.HeapUsedBytes == nil || *read.HeapUsedBytes != 5 {
+		t.Errorf("read node = %+v", read)
 	}
 }

@@ -2577,19 +2577,71 @@ type CatalogSummarySyncStatus string
 
 // ClusterPoint defines model for ClusterPoint.
 type ClusterPoint struct {
-	ActiveWorkers    int       `json:"active_workers"`
-	BlockedQueries   int       `json:"blocked_queries"`
-	CapturedAt       time.Time `json:"captured_at"`
-	FreeMemoryBytes  *int      `json:"free_memory_bytes"`
-	QueuedQueries    int       `json:"queued_queries"`
-	RunningQueries   int       `json:"running_queries"`
-	TotalMemoryBytes *int      `json:"total_memory_bytes"`
+	ActiveWorkers  int `json:"active_workers"`
+	BlockedQueries int `json:"blocked_queries"`
+
+	// BytesPerSecond Input bytes read per second since the previous sample; null as rows_per_second
+	BytesPerSecond *float64  `json:"bytes_per_second"`
+	CapturedAt     time.Time `json:"captured_at"`
+
+	// CpuSecondsPerSecond CPU seconds spent per second since the previous sample (cores busy); null as rows_per_second
+	CpuSecondsPerSecond *float64 `json:"cpu_seconds_per_second"`
+	FreeMemoryBytes     *int     `json:"free_memory_bytes"`
+	QueuedQueries       int      `json:"queued_queries"`
+
+	// ReservedMemoryBytes Memory reserved by running queries; null when the coordinator's UI API did not report it
+	ReservedMemoryBytes *int64 `json:"reserved_memory_bytes"`
+
+	// RowsPerSecond Input rows read per second since the previous sample; null on the first sample, without totals, or after the coordinator forgot queries
+	RowsPerSecond *float64 `json:"rows_per_second"`
+
+	// RunningDrivers Drivers running across the cluster; null when not reported
+	RunningDrivers   *int `json:"running_drivers"`
+	RunningQueries   int  `json:"running_queries"`
+	TotalMemoryBytes *int `json:"total_memory_bytes"`
+
+	// TotalProcessors Processors available across the cluster; null when not reported
+	TotalProcessors *int `json:"total_processors"`
 }
 
 // ClusterSeries defines model for ClusterSeries.
 type ClusterSeries struct {
 	Latest *ClusterPoint  `json:"latest"`
 	Series []ClusterPoint `json:"series"`
+}
+
+// ClusterWorker defines model for ClusterWorker.
+type ClusterWorker struct {
+	Coordinator        *bool   `json:"coordinator,omitempty"`
+	HeapAvailableBytes *int64  `json:"heap_available_bytes"`
+	HeapUsedBytes      *int64  `json:"heap_used_bytes"`
+	NodeId             string  `json:"node_id"`
+	NodeIp             *string `json:"node_ip,omitempty"`
+	NonHeapUsedBytes   *int64  `json:"non_heap_used_bytes"`
+	PoolFreeBytes      *int64  `json:"pool_free_bytes"`
+	PoolMaxBytes       *int64  `json:"pool_max_bytes"`
+	PoolReservedBytes  *int64  `json:"pool_reserved_bytes"`
+
+	// ProcessCpuLoad Fraction of the node's CPU used by the Trino process, 0 to 1
+	ProcessCpuLoad *float64 `json:"process_cpu_load"`
+	Processors     *int     `json:"processors"`
+
+	// Reported False when the node's own status could not be read; the figures below are then absent
+	Reported      bool     `json:"reported"`
+	State         string   `json:"state"`
+	SystemCpuLoad *float64 `json:"system_cpu_load"`
+	UptimeSeconds *float64 `json:"uptime_seconds"`
+	Version       *string  `json:"version,omitempty"`
+}
+
+// ClusterWorkers defines model for ClusterWorkers.
+type ClusterWorkers struct {
+	// CapturedAt When the sample holding these nodes was taken; null with no sample
+	CapturedAt *time.Time      `json:"captured_at"`
+	Items      []ClusterWorker `json:"items"`
+
+	// Reported False when the nodes are unknown: no sample yet, the coordinator's UI is disabled or it authenticates another way
+	Reported bool `json:"reported"`
 }
 
 // ConnectionCategory defines model for ConnectionCategory.

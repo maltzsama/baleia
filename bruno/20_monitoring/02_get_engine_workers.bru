@@ -1,0 +1,38 @@
+meta {
+  name: Get Engine Workers
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{base_url}}/engines/{{monitoring_engine_id}}/monitoring/workers
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+script:pre-request {
+  // The Trino engine the monitoring page lists.
+  const res = await bru.sendRequest({
+    method: "GET",
+    url: bru.getEnvVar("base_url") + "/monitoring/engines",
+    headers: { Authorization: "Bearer " + bru.getVar("token") },
+  });
+  const engines = res.data || [];
+  const trino = engines.find((e) => e.kind === "trino") || engines[0];
+  bru.setVar("monitoring_engine_id", trino ? trino.id : "00000000-0000-0000-0000-000000000000");
+}
+
+assert {
+  res.status: eq 200
+  res.body.reported: isBoolean
+  res.body.items: isArray
+}
+
+docs {
+  The nodes of the engine's latest cluster sample (#1336). reported is false
+  when the coordinator's UI API is disabled or no sample exists yet.
+}
