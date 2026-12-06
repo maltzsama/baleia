@@ -354,6 +354,15 @@ func AllMigrations() (*Registry, error) {
 			Name:    "add saved query parameters",
 			Up:      addSavedQueryParameters,
 		},
+		Migration{
+			// The Lens poll intervals (#1335). No row is written: an install
+			// that never opens the page keeps the packaged defaults.
+			Version: 32,
+			Name:    "add monitoring settings",
+			Up: func(db *gorm.DB) error {
+				return AutoMigrate(db, &model.MonitoringSetting{})
+			},
+		},
 	)
 }
 

@@ -1,0 +1,28 @@
+meta {
+  name: Restore Default Poll Intervals
+  type: http
+  seq: 4
+}
+
+put {
+  url: {{base_url}}/admin/monitoring-settings
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "cluster_poll_seconds": 30,
+    "query_poll_seconds": 30
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.cluster_poll_seconds: eq 30
+  res.body.query_poll_seconds: eq 30
+}

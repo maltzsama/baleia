@@ -79,6 +79,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/monitoring-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How often the Lens pollers run — admin only
+         * @description The cluster poller and the query poller each run on their own interval. An install that never saved a value reports the defaults.
+         */
+        get: operations["getMonitoringSettings"];
+        /**
+         * Set how often the Lens pollers run — admin only
+         * @description Applies to the Temporal schedules at once, with no restart. An interval outside the bounds is rejected with `out_of_range` on its field. When the schedules cannot be updated nothing is saved and the answer is 503.
+         */
+        put: operations["putMonitoringSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/directory-reconcile-runs": {
         parameters: {
             query?: never;
@@ -5395,7 +5419,7 @@ export interface components {
          */
         WorkspaceAllowedAction: "view" | "update" | "delete" | "manage_grants" | "set_defaults" | "run" | "create_space" | "edit_content" | "manage_members";
         /** @enum {string} */
-        GlobalAction: "create_connection" | "create_workspace" | "create_shared_workspace" | "manage_users" | "manage_identity" | "view_all_audit" | "view_system" | "manage_assistant" | "manage_workload" | "manage_data_policies" | "view_all_queries";
+        GlobalAction: "create_connection" | "create_workspace" | "create_shared_workspace" | "manage_users" | "manage_identity" | "view_all_audit" | "view_system" | "manage_assistant" | "manage_workload" | "manage_data_policies" | "view_all_queries" | "manage_monitoring";
         Features: {
             agents: boolean;
             /**
@@ -5551,6 +5575,27 @@ export interface components {
         };
         UpdateBIGatewayRequest: {
             enabled: boolean;
+        };
+        MonitoringSettings: {
+            /** @description Seconds between cluster snapshots */
+            cluster_poll_seconds: number;
+            /** @description Seconds between query snapshots */
+            query_poll_seconds: number;
+            /** @description Smallest interval accepted */
+            min_seconds: number;
+            /** @description Largest interval accepted */
+            max_seconds: number;
+            /** @description Interval of an install that never saved one */
+            default_seconds: number;
+            /**
+             * Format: date-time
+             * @description Absent until a value is saved
+             */
+            updated_at?: string;
+        };
+        UpdateMonitoringSettingsRequest: {
+            cluster_poll_seconds: number;
+            query_poll_seconds: number;
         };
         Workspace: {
             readonly allowed_actions: components["schemas"]["WorkspaceAllowedAction"][];
@@ -9016,6 +9061,56 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    getMonitoringSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The poll intervals and their bounds */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringSettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    putMonitoringSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMonitoringSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored poll intervals */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringSettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["UnprocessableEntity"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     listDirectoryReconcileRuns: {

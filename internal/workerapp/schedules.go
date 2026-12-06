@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/maltzsama/baleia/internal/config"
+	"github.com/maltzsama/baleia/internal/pollintervals"
 	"github.com/maltzsama/baleia/internal/temporal/schedules"
 	"github.com/maltzsama/baleia/internal/temporal/schedulespecs"
 	"go.temporal.io/sdk/client"
@@ -16,9 +17,9 @@ import (
 const dataPolicyReissueEvery = 5 * time.Minute
 
 // EnsureSchedules creates the recurring jobs as Temporal Schedules,
-// idempotently on every boot. Each workflow does a single pass and returns.
-func EnsureSchedules(ctx context.Context, c client.Client, cfg *config.Config) error {
-	if err := schedules.Ensure(ctx, c, TaskQueue, schedulespecs.Core(cfg.MetadataSyncEvery())); err != nil {
+// idempotently on every boot. polls are the saved Lens poll intervals (#1335). Each workflow does a single pass and returns.
+func EnsureSchedules(ctx context.Context, c client.Client, cfg *config.Config, polls pollintervals.Intervals) error {
+	if err := schedules.Ensure(ctx, c, TaskQueue, schedulespecs.Core(cfg.MetadataSyncEvery(), polls)); err != nil {
 		return fmt.Errorf("schedules: %w", err)
 	}
 	// Binding reconciliation on a schedule is opt-in (#37).

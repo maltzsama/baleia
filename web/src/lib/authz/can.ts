@@ -14,6 +14,7 @@ export type GlobalAction =
 	| 'view_system'
 	| 'manage_assistant'
 	| 'manage_workload'
+	| 'manage_monitoring'
 	| 'manage_data_policies'
 	| 'view_all_queries';
 

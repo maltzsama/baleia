@@ -38,6 +38,7 @@ func All() []any {
 		&MetadataTable{}, MetadataTable{},
 		&MetadataTable{},
 		&MonitoringEvent{},
+		&MonitoringSetting{},
 		&MigrationItem{},
 		&Migration{},
 		&OIDCLoginAttempt{},

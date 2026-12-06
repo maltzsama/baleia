@@ -152,10 +152,10 @@ func TestGetClusterStats(t *testing.T) {
 	}
 }
 
-// TestGetClusterStatsMemory: the best-effort memory query fills the fields
-// when system.memory answers, and a failure leaves them nil without failing
-// the snapshot.
-func TestGetClusterStatsMemory(t *testing.T) {
+// TestGetClusterStatsStatements: the poller runs one statement, the node
+// count. A memory statement fails on engines without system.memory and leaves
+// a FAILED query in the engine's history every cycle (#1335).
+func TestGetClusterStatsStatements(t *testing.T) {
 	t.Parallel()
 	posts := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -164,11 +164,7 @@ func TestGetClusterStatsMemory(t *testing.T) {
 			_, _ = w.Write([]byte(listPayload))
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/statement":
 			posts++
-			if posts == 1 {
-				_, _ = w.Write([]byte(`{"id":"nodes","columns":[{"name":"_col0","type":"bigint"}],"data":[[3]],"stats":{"state":"FINISHED"}}`))
-				return
-			}
-			_, _ = w.Write([]byte(`{"id":"memory","columns":[{"name":"total","type":"bigint"},{"name":"free","type":"bigint"}],"data":[[1024,512]],"stats":{"state":"FINISHED"}}`))
+			_, _ = w.Write([]byte(`{"id":"nodes","columns":[{"name":"_col0","type":"bigint"}],"data":[[3]],"stats":{"state":"FINISHED"}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -179,8 +175,11 @@ func TestGetClusterStatsMemory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetClusterStats: %v", err)
 	}
-	if cs.TotalMemoryBytes == nil || *cs.TotalMemoryBytes != 1024 || cs.FreeMemoryBytes == nil || *cs.FreeMemoryBytes != 512 {
-		t.Fatalf("memory = %v/%v", cs.TotalMemoryBytes, cs.FreeMemoryBytes)
+	if posts != 1 {
+		t.Errorf("statements = %d, want 1 (the node count)", posts)
+	}
+	if cs.TotalMemoryBytes != nil || cs.FreeMemoryBytes != nil {
+		t.Errorf("memory = %v/%v, want nil", cs.TotalMemoryBytes, cs.FreeMemoryBytes)
 	}
 }
 

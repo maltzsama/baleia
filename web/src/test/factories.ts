@@ -724,6 +724,21 @@ export function makeBIGatewayStatus(overrides: Partial<BIGatewayStatus> = {}): B
 	};
 }
 
+type MonitoringSettings = components['schemas']['MonitoringSettings'];
+
+export function makeMonitoringSettings(
+	overrides: Partial<MonitoringSettings> = {}
+): MonitoringSettings {
+	return {
+		cluster_poll_seconds: 30,
+		query_poll_seconds: 30,
+		min_seconds: 5,
+		max_seconds: 600,
+		default_seconds: 30,
+		...overrides
+	};
+}
+
 type BiKey = components['schemas']['BiKey'];
 type WorkspaceBIStatus = components['schemas']['WorkspaceBIStatus'];
 

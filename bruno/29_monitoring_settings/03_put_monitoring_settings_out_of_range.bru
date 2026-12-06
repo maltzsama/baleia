@@ -1,0 +1,28 @@
+meta {
+  name: Reject Out Of Range Poll Interval
+  type: http
+  seq: 3
+}
+
+put {
+  url: {{base_url}}/admin/monitoring-settings
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "cluster_poll_seconds": 1,
+    "query_poll_seconds": 45
+  }
+}
+
+assert {
+  res.status: eq 422
+  res.body.fields[0].field: eq cluster_poll_seconds
+  res.body.fields[0].code: eq out_of_range
+}

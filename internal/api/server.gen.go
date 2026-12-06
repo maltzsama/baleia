@@ -60,6 +60,12 @@ type ServerInterface interface {
 	// Test a stored identity provider — admin only
 	// (POST /admin/identity-providers/{id}/test)
 	TestIdentityProvider(w http.ResponseWriter, r *http.Request, id PathId, params TestIdentityProviderParams)
+	// How often the Lens pollers run — admin only
+	// (GET /admin/monitoring-settings)
+	GetMonitoringSettings(w http.ResponseWriter, r *http.Request)
+	// Set how often the Lens pollers run — admin only
+	// (PUT /admin/monitoring-settings)
+	PutMonitoringSettings(w http.ResponseWriter, r *http.Request)
 	// Core system status
 	// (GET /admin/system/status)
 	GetSystemStatus(w http.ResponseWriter, r *http.Request)
@@ -1008,6 +1014,18 @@ func (_ Unimplemented) UpdateIdentityProvider(w http.ResponseWriter, r *http.Req
 // Test a stored identity provider — admin only
 // (POST /admin/identity-providers/{id}/test)
 func (_ Unimplemented) TestIdentityProvider(w http.ResponseWriter, r *http.Request, id PathId, params TestIdentityProviderParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// How often the Lens pollers run — admin only
+// (GET /admin/monitoring-settings)
+func (_ Unimplemented) GetMonitoringSettings(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Set how often the Lens pollers run — admin only
+// (PUT /admin/monitoring-settings)
+func (_ Unimplemented) PutMonitoringSettings(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3128,6 +3146,50 @@ func (siw *ServerInterfaceWrapper) TestIdentityProvider(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.TestIdentityProvider(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetMonitoringSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetMonitoringSettings(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMonitoringSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutMonitoringSettings operation middleware
+func (siw *ServerInterfaceWrapper) PutMonitoringSettings(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutMonitoringSettings(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -14796,6 +14858,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/identity-providers/{id}/test", wrapper.TestIdentityProvider)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/monitoring-settings", wrapper.GetMonitoringSettings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/monitoring-settings", wrapper.PutMonitoringSettings)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/system/status", wrapper.GetSystemStatus)
 	})
 	r.Group(func(r chi.Router) {
@@ -16322,6 +16390,95 @@ type TestIdentityProvider404JSONResponse struct{ NotFoundJSONResponse }
 func (response TestIdentityProvider404JSONResponse) VisitTestIdentityProviderResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetMonitoringSettingsRequestObject struct {
+}
+
+type GetMonitoringSettingsResponseObject interface {
+	VisitGetMonitoringSettingsResponse(w http.ResponseWriter) error
+}
+
+type GetMonitoringSettings200JSONResponse MonitoringSettings
+
+func (response GetMonitoringSettings200JSONResponse) VisitGetMonitoringSettingsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetMonitoringSettings401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetMonitoringSettings401JSONResponse) VisitGetMonitoringSettingsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetMonitoringSettings403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetMonitoringSettings403JSONResponse) VisitGetMonitoringSettingsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PutMonitoringSettingsRequestObject struct {
+	Body *PutMonitoringSettingsJSONRequestBody
+}
+
+type PutMonitoringSettingsResponseObject interface {
+	VisitPutMonitoringSettingsResponse(w http.ResponseWriter) error
+}
+
+type PutMonitoringSettings200JSONResponse MonitoringSettings
+
+func (response PutMonitoringSettings200JSONResponse) VisitPutMonitoringSettingsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PutMonitoringSettings401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response PutMonitoringSettings401JSONResponse) VisitPutMonitoringSettingsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PutMonitoringSettings403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response PutMonitoringSettings403JSONResponse) VisitPutMonitoringSettingsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PutMonitoringSettings422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response PutMonitoringSettings422JSONResponse) VisitPutMonitoringSettingsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PutMonitoringSettings503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response PutMonitoringSettings503JSONResponse) VisitPutMonitoringSettingsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -29234,6 +29391,12 @@ type StrictServerInterface interface {
 	// Test a stored identity provider — admin only
 	// (POST /admin/identity-providers/{id}/test)
 	TestIdentityProvider(ctx context.Context, request TestIdentityProviderRequestObject) (TestIdentityProviderResponseObject, error)
+	// How often the Lens pollers run — admin only
+	// (GET /admin/monitoring-settings)
+	GetMonitoringSettings(ctx context.Context, request GetMonitoringSettingsRequestObject) (GetMonitoringSettingsResponseObject, error)
+	// Set how often the Lens pollers run — admin only
+	// (PUT /admin/monitoring-settings)
+	PutMonitoringSettings(ctx context.Context, request PutMonitoringSettingsRequestObject) (PutMonitoringSettingsResponseObject, error)
 	// Core system status
 	// (GET /admin/system/status)
 	GetSystemStatus(ctx context.Context, request GetSystemStatusRequestObject) (GetSystemStatusResponseObject, error)
@@ -30509,6 +30672,61 @@ func (sh *strictHandler) TestIdentityProvider(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(TestIdentityProviderResponseObject); ok {
 		if err := validResponse.VisitTestIdentityProviderResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetMonitoringSettings operation middleware
+func (sh *strictHandler) GetMonitoringSettings(w http.ResponseWriter, r *http.Request) {
+	var request GetMonitoringSettingsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetMonitoringSettings(ctx, request.(GetMonitoringSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMonitoringSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMonitoringSettingsResponseObject); ok {
+		if err := validResponse.VisitGetMonitoringSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutMonitoringSettings operation middleware
+func (sh *strictHandler) PutMonitoringSettings(w http.ResponseWriter, r *http.Request) {
+	var request PutMonitoringSettingsRequestObject
+
+	var body PutMonitoringSettingsJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PutMonitoringSettings(ctx, request.(PutMonitoringSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutMonitoringSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutMonitoringSettingsResponseObject); ok {
+		if err := validResponse.VisitPutMonitoringSettingsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

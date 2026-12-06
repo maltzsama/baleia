@@ -6,16 +6,29 @@ package schedulespecs
 import (
 	"time"
 
+	"github.com/maltzsama/baleia/internal/pollintervals"
 	"github.com/maltzsama/baleia/internal/temporal/schedules"
 	"github.com/maltzsama/baleia/internal/temporal/workflows"
 )
 
+// ClusterPoller is the spec of the Lens cluster poller, so a settings change
+// can update one poller without ensuring the whole list.
+func ClusterPoller(every time.Duration) schedules.Spec {
+	return schedules.Spec{ID: schedules.LensClusterPoller, Workflow: workflows.LensClusterPollWorkflow, Every: every}
+}
+
+// QueryPoller is the spec of the Lens query poller.
+func QueryPoller(every time.Duration) schedules.Spec {
+	return schedules.Spec{ID: schedules.LensQueryPoller, Workflow: workflows.LensQueryPollWorkflow, Every: every}
+}
+
 // Core returns the schedules every worker ensures at boot. metadataSyncEvery
-// comes from configuration.
-func Core(metadataSyncEvery time.Duration) []schedules.Spec {
+// comes from configuration and polls from the stored monitoring settings.
+func Core(metadataSyncEvery time.Duration, polls pollintervals.Intervals) []schedules.Spec {
+	polls = polls.Resolved()
 	return []schedules.Spec{
-		{ID: schedules.LensQueryPoller, Workflow: workflows.LensQueryPollWorkflow, Every: 30 * time.Second},
-		{ID: schedules.LensClusterPoller, Workflow: workflows.LensClusterPollWorkflow, Every: 30 * time.Second},
+		QueryPoller(polls.Query),
+		ClusterPoller(polls.Cluster),
 		{ID: schedules.LensTableHealth, Workflow: workflows.LensTableHealthWorkflow, Every: time.Hour},
 		{ID: schedules.RetrieverScheduler, Workflow: workflows.RetrieverDispatchWorkflow, Every: 60 * time.Second},
 		{ID: schedules.MetadataSync, Workflow: workflows.MetadataSyncDispatchWorkflow, Every: metadataSyncEvery},

@@ -1386,7 +1386,7 @@ components:
       type: string
       enum: [create_connection, create_workspace, create_shared_workspace, manage_users,
              manage_identity, view_all_audit, view_system, manage_assistant, manage_workload,
-             manage_data_policies, view_all_queries]
+             manage_data_policies, view_all_queries, manage_monitoring]
     Features:
       type: object
       required: [agents, assistant, bi_gateway, retrievers]
@@ -1608,6 +1608,24 @@ components:
       required: [enabled]
       properties:
         enabled: { type: boolean }
+
+    MonitoringSettings:
+      type: object
+      required: [cluster_poll_seconds, query_poll_seconds, min_seconds, max_seconds, default_seconds]
+      properties:
+        cluster_poll_seconds: { type: integer, description: "Seconds between cluster snapshots" }
+        query_poll_seconds: { type: integer, description: "Seconds between query snapshots" }
+        min_seconds: { type: integer, description: "Smallest interval accepted" }
+        max_seconds: { type: integer, description: "Largest interval accepted" }
+        default_seconds: { type: integer, description: "Interval of an install that never saved one" }
+        updated_at: { type: string, format: date-time, description: "Absent until a value is saved" }
+
+    UpdateMonitoringSettingsRequest:
+      type: object
+      required: [cluster_poll_seconds, query_poll_seconds]
+      properties:
+        cluster_poll_seconds: { type: integer }
+        query_poll_seconds: { type: integer }
 
     Workspace:
       type: object
@@ -5460,6 +5478,46 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/UnprocessableEntity" }
+
+  /admin/monitoring-settings:
+    get:
+      tags: [Admin]
+      operationId: getMonitoringSettings
+      summary: "How often the Lens pollers run — admin only"
+      description: >
+        The cluster poller and the query poller each run on their own interval.
+        An install that never saved a value reports the defaults.
+      responses:
+        "200":
+          description: "The poll intervals and their bounds"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MonitoringSettings" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      tags: [Admin]
+      operationId: putMonitoringSettings
+      summary: "Set how often the Lens pollers run — admin only"
+      description: >
+        Applies to the Temporal schedules at once, with no restart. An interval
+        outside the bounds is rejected with `out_of_range` on its field. When
+        the schedules cannot be updated nothing is saved and the answer is 503.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateMonitoringSettingsRequest" }
+      responses:
+        "200":
+          description: "The stored poll intervals"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MonitoringSettings" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
 
   /admin/directory-reconcile-runs:
     get:

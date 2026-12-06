@@ -91,7 +91,7 @@ The tab takes the threshold in bytes, KiB, MiB, GiB or TiB (1 GiB is 1073741824 
 
 ## Adaptive admission (Trino)
 
-When the Trino cluster is already saturated, Baleia can hold back everything but `interactive` work until it recovers. The monitoring poller compares each cluster snapshot with three thresholds: queued queries, blocked queries and free memory. While any one is crossed, only `interactive` runs are admitted. The gate lifts on the next snapshot below the thresholds. [Operations](../operations.md#adaptive-admission-trino) lists the settings.
+When the Trino cluster is already saturated, Baleia can hold back everything but `interactive` work until it recovers. The monitoring poller compares each cluster snapshot with three thresholds: queued queries, blocked queries and free memory. While any one is crossed, only `interactive` runs are admitted. The gate lifts on the next snapshot below the thresholds. How often a snapshot is taken is set in **Settings → Monitoring** (30 seconds by default): a longer interval makes the gate slower to close and to lift. [Operations](../operations.md#adaptive-admission-trino) lists the settings.
 
 ## Agents
 

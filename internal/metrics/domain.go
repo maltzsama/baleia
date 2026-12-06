@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -234,6 +235,47 @@ func (r *Registry) Schedules() *Schedules {
 	}, []string{"schedule"})}
 	r.reg.MustRegister(s.last)
 	return s
+}
+
+// WatchScheduleIntervals exports baleia_schedule_interval_seconds{schedule}
+// from intervals, which returns the cadence of each schedule an operator can
+// change (#1335). It is read at every scrape, so every worker reports the
+// stored value whether or not it ran the last pass and whether or not that
+// pass succeeded. A failed read keeps the last value that was read; nothing is
+// exported only before the first successful one.
+func (r *Registry) WatchScheduleIntervals(logger *slog.Logger, intervals func(ctx context.Context) (map[string]time.Duration, error)) {
+	r.reg.MustRegister(&intervalsCollector{logger: cmp.Or(logger, slog.New(slog.DiscardHandler)), intervals: intervals})
+}
+
+var scheduleInterval = prometheus.NewDesc(Namespace+"_schedule_interval_seconds", "Seconds between passes of a schedule whose interval is configurable (#1335).", []string{"schedule"}, nil)
+
+type intervalsCollector struct {
+	logger    *slog.Logger
+	intervals func(ctx context.Context) (map[string]time.Duration, error)
+
+	mu   sync.Mutex
+	last map[string]time.Duration
+}
+
+func (c *intervalsCollector) Describe(ch chan<- *prometheus.Desc) { ch <- scheduleInterval }
+
+func (c *intervalsCollector) Collect(ch chan<- prometheus.Metric) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	every, err := c.intervals(ctx)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err != nil {
+		// Keep exporting the last value read: a gauge that disappears makes
+		// the stale-schedule alert fall back to the default interval.
+		c.logger.WarnContext(ctx, "schedule_interval_seconds", "err", err)
+		every = c.last
+	} else {
+		c.last = every
+	}
+	for schedule, d := range every {
+		ch <- prometheus.MustNewConstMetric(scheduleInterval, prometheus.GaugeValue, d.Seconds(), schedule)
+	}
 }
 
 // Succeeded records a successful pass now.
