@@ -130,7 +130,7 @@ func (s *Service) Cluster(ctx context.Context, engineID db.UUID, window string) 
 	if n := len(rows); n >= 2 && out.Latest != nil && out.Latest.ID == rows[n-1].ID {
 		out.LatestRates = rates[n-1]
 	}
-	out.Series, out.SeriesRates = Downsample(rows, MaxClusterPoints), Downsample(rates, MaxClusterPoints)
+	out.Series, out.SeriesRates = Downsample(rows, MaxClusterPoints), ThinRates(rows, rates, MaxClusterPoints)
 	return out, nil
 }
 
@@ -142,7 +142,37 @@ type Workers struct {
 	// (it is disabled, or it authenticates another way), or when no sample
 	// exists yet.
 	Reported bool
-	Items    []trino.WorkerStats
+	Items    []Worker
+}
+
+// Worker is one node as the monitoring page shows it. The load fractions are
+// nil when the node's JVM had none to report.
+type Worker struct {
+	NodeID, NodeIP, Version, State string
+	Coordinator, Reported          bool
+	UptimeSeconds                  int64
+	Processors                     int
+	ProcessCPU, SystemCPU          *float64
+	HeapUsed, HeapAvailable        int64
+	NonHeapUsed                    int64
+	PoolMax, PoolReserved          int64
+	PoolFree                       int64
+}
+
+func workerOf(w trino.WorkerStats) Worker {
+	out := Worker{
+		NodeID: w.NodeID, NodeIP: w.NodeIP, Version: w.Version, State: w.State,
+		Coordinator: w.Coordinator, Reported: w.Reported, UptimeSeconds: w.UptimeSeconds,
+		Processors: w.Processors, HeapUsed: w.HeapUsed, HeapAvailable: w.HeapAvailable,
+		NonHeapUsed: w.NonHeapUsed, PoolMax: w.PoolMax, PoolReserved: w.PoolReserved, PoolFree: w.PoolFree,
+	}
+	if w.ProcessCPU >= 0 {
+		out.ProcessCPU = &w.ProcessCPU
+	}
+	if w.SystemCPU >= 0 {
+		out.SystemCPU = &w.SystemCPU
+	}
+	return out
 }
 
 // Workers returns the nodes of an engine's latest cluster sample.
@@ -157,7 +187,10 @@ func (s *Service) Workers(ctx context.Context, engineID db.UUID) (Workers, error
 	out := Workers{CapturedAt: latest.CapturedAt.Time}
 	var payload trino.ClusterStats
 	if json.Unmarshal(latest.RawPayload, &payload) == nil && len(payload.Workers) > 0 {
-		out.Reported, out.Items = true, payload.Workers
+		out.Reported = true
+		for _, w := range payload.Workers {
+			out.Items = append(out.Items, workerOf(w))
+		}
 	}
 	return out, nil
 }

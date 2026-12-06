@@ -47,3 +47,49 @@ func SeriesRates(rows []db.ClusterSnapshot) []Rates {
 	}
 	return out
 }
+
+// ThinRates thins the rates of rows alongside Downsample(rows, limit): each kept
+// point carries the time-weighted mean of the rates of the raw intervals it
+// stands for, so activity between two kept samples is not lost and a reset
+// interval (no rate) does not count. A figure is nil when none of its intervals
+// had one.
+func ThinRates(rows []db.ClusterSnapshot, rates []Rates, limit int) []Rates {
+	if limit <= 0 || len(rows) <= limit {
+		return rates
+	}
+	out := make([]Rates, 0, limit)
+	start := 0
+	for i := 1; i <= limit; i++ {
+		end := i*len(rows)/limit - 1
+		var rowsAcc, bytesAcc, cpuAcc weighted
+		for j := start; j <= end; j++ {
+			if j == 0 {
+				continue
+			}
+			dt := rows[j].CapturedAt.Time.Sub(rows[j-1].CapturedAt.Time).Seconds()
+			rowsAcc.add(rates[j].RowsPerSecond, dt)
+			bytesAcc.add(rates[j].BytesPerSecond, dt)
+			cpuAcc.add(rates[j].CPUSecondsPerSecond, dt)
+		}
+		out = append(out, Rates{RowsPerSecond: rowsAcc.mean(), BytesPerSecond: bytesAcc.mean(), CPUSecondsPerSecond: cpuAcc.mean()})
+		start = end + 1
+	}
+	return out
+}
+
+type weighted struct{ sum, seconds float64 }
+
+func (w *weighted) add(rate *float64, seconds float64) {
+	if rate != nil && seconds > 0 {
+		w.sum += *rate * seconds
+		w.seconds += seconds
+	}
+}
+
+func (w weighted) mean() *float64 {
+	if w.seconds == 0 {
+		return nil
+	}
+	v := w.sum / w.seconds
+	return &v
+}

@@ -16,7 +16,6 @@ import (
 	"github.com/maltzsama/baleia/internal/monitoring"
 	"github.com/maltzsama/baleia/internal/queryengine"
 	"github.com/maltzsama/baleia/internal/temporal/workflows"
-	"github.com/maltzsama/baleia/internal/trino"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 	"go.temporal.io/sdk/client"
 )
@@ -130,16 +129,7 @@ func (h *OpsHandlers) GetEngineWorkers(ctx context.Context, request GetEngineWor
 	return GetEngineWorkers200JSONResponse(out), nil
 }
 
-// loadFraction is a CPU load as the node reported it, or nil when the JVM had
-// none to report: it answers a negative number for "unavailable".
-func loadFraction(v float64) *float64 {
-	if v < 0 {
-		return nil
-	}
-	return &v
-}
-
-func clusterWorker(w trino.WorkerStats) ClusterWorker {
+func clusterWorker(w monitoring.Worker) ClusterWorker {
 	out := ClusterWorker{
 		NodeId: w.NodeID, NodeIp: &w.NodeIP, Version: &w.Version, Coordinator: &w.Coordinator,
 		State: w.State, Reported: w.Reported,
@@ -150,7 +140,7 @@ func clusterWorker(w trino.WorkerStats) ClusterWorker {
 	uptime := float64(w.UptimeSeconds)
 	processors := w.Processors
 	out.UptimeSeconds, out.Processors = &uptime, &processors
-	out.ProcessCpuLoad, out.SystemCpuLoad = loadFraction(w.ProcessCPU), loadFraction(w.SystemCPU)
+	out.ProcessCpuLoad, out.SystemCpuLoad = w.ProcessCPU, w.SystemCPU
 	out.HeapUsedBytes, out.HeapAvailableBytes, out.NonHeapUsedBytes = &w.HeapUsed, &w.HeapAvailable, &w.NonHeapUsed
 	out.PoolMaxBytes, out.PoolReservedBytes, out.PoolFreeBytes = &w.PoolMax, &w.PoolReserved, &w.PoolFree
 	return out

@@ -10,7 +10,6 @@ import (
 	"github.com/maltzsama/baleia/internal/monitoring"
 	"github.com/maltzsama/baleia/internal/queryengine"
 	"github.com/maltzsama/baleia/internal/queryengine/fake"
-	"github.com/maltzsama/baleia/internal/trino"
 	wsaccess "github.com/maltzsama/baleia/internal/workspaces/access"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
@@ -275,16 +274,11 @@ func TestEngineCluster_NoAccessSeesNothing(t *testing.T) {
 
 func TestClusterWorker_UnreadNodeCarriesNoFigures(t *testing.T) {
 	t.Parallel()
-	got := clusterWorker(trino.WorkerStats{NodeID: "w1", State: "active"})
+	got := clusterWorker(monitoring.Worker{NodeID: "w1", State: "active"})
 	if got.Reported || got.HeapUsedBytes != nil || got.ProcessCpuLoad != nil || got.Processors != nil {
 		t.Errorf("unread node = %+v", got)
 	}
-	// The JVM answers a negative load when it has none to report.
-	unavailable := clusterWorker(trino.WorkerStats{NodeID: "w3", Reported: true, ProcessCPU: -1, SystemCPU: 0.5})
-	if unavailable.ProcessCpuLoad != nil || unavailable.SystemCpuLoad == nil {
-		t.Errorf("cpu load = %v / %v, want none / 0.5", unavailable.ProcessCpuLoad, unavailable.SystemCpuLoad)
-	}
-	read := clusterWorker(trino.WorkerStats{NodeID: "w2", State: "active", Reported: true, Processors: 8, HeapUsed: 5})
+	read := clusterWorker(monitoring.Worker{NodeID: "w2", State: "active", Reported: true, Processors: 8, HeapUsed: 5})
 	if read.Processors == nil || *read.Processors != 8 || read.HeapUsedBytes == nil || *read.HeapUsedBytes != 5 {
 		t.Errorf("read node = %+v", read)
 	}
