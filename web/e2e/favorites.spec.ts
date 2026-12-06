@@ -26,7 +26,8 @@ async function seedQuery(
 
 async function signIn(
 	page: Page,
-	loginAs: (role: 'admin' | 'member' | 'viewer') => Promise<void>
+	loginAs: (role: 'admin' | 'member' | 'viewer') => Promise<void>,
+	role: 'admin' | 'member' | 'viewer' = 'member'
 ): Promise<Headers> {
 	let token = '';
 	await page.route('**/api/v1/auth/login', async (route) => {
@@ -34,7 +35,7 @@ async function signIn(
 		if (response.ok()) token = (await response.json()).token;
 		await route.fulfill({ response });
 	});
-	await loginAs('member');
+	await loginAs(role);
 	await page.unroute('**/api/v1/auth/login');
 	return { Authorization: `Bearer ${token}` };
 }
@@ -107,5 +108,95 @@ test('@issue-1344 the Content Starred filter lists starred queries', async ({ pa
 		for (const item of created) {
 			await page.request.delete(`/api/v1/workspaces/${item.ws}/queries/${item.id}`, { headers });
 		}
+	}
+});
+
+type SearchHit = {
+	kind: string;
+	table_id?: string;
+	catalog_id?: string;
+	namespace?: string[];
+	table?: string;
+};
+
+// #1344: a starred table lives on the data explorer's landing, opens the table
+// and can be removed with its star.
+test('@issue-1344 starred tables appear on the data landing and can be removed', async ({
+	page,
+	loginAs,
+	expectNoA11yViolations
+}) => {
+	const headers = await signIn(page, loginAs, 'admin');
+
+	// The seeded e2e_tpch catalog, in a workspace that has it granted.
+	const workspaces: { id: string }[] = await (
+		await page.request.get('/api/v1/workspaces', { headers })
+	).json();
+	let ws = '';
+	let catalog: { id: string } | undefined;
+	for (const workspace of workspaces) {
+		const catalogs: { id: string; name: string }[] = await (
+			await page.request.get(`/api/v1/workspaces/${workspace.id}/metadata/catalogs`, { headers })
+		).json();
+		const found = catalogs.find((item) => item.name === 'e2e_tpch');
+		if (found) {
+			ws = workspace.id;
+			catalog = found;
+			break;
+		}
+	}
+	expect(catalog, 'seeded e2e_tpch catalog').toBeTruthy();
+
+	// A fresh cluster has no tables until one metadata pass runs.
+	const sync = await page.request.post(`/api/v1/catalogs/${catalog!.id}/metadata/sync`, {
+		headers
+	});
+	expect([202, 409]).toContain(sync.status());
+	await expect
+		.poll(
+			async () => {
+				const runs: { status: string }[] = await (
+					await page.request.get(`/api/v1/catalogs/${catalog!.id}/metadata/sync-runs?limit=1`, {
+						headers
+					})
+				).json();
+				return runs[0]?.status;
+			},
+			{ timeout: 90_000 }
+		)
+		.toBe('finished');
+
+	const hits: SearchHit[] = await (
+		await page.request.get(`/api/v1/workspaces/${ws}/metadata/search?q=nation&kind=table&limit=5`, {
+			headers
+		})
+	).json();
+	const hit = hits.find(
+		(item) => item.kind === 'table' && item.table_id && item.table && item.catalog_id
+	);
+	expect(hit, 'a seeded table').toBeTruthy();
+	await page.request.put(`/api/v1/workspaces/${ws}/favorites/table/${hit!.table_id}`, { headers });
+
+	const path = ['e2e_tpch', ...(hit!.namespace ?? []), hit!.table].join('.');
+
+	try {
+		await page.goto('/data');
+		const starred = page.getByRole('region', { name: 'Starred tables' });
+		await expect(starred.getByText(path)).toBeVisible({ timeout: 15_000 });
+		await expectNoA11yViolations(page);
+
+		// The row opens the table.
+		await starred.getByRole('button', { name: path }).click();
+		await expect(page).toHaveURL(/\/data\?/);
+
+		// Back on the landing, its star removes it.
+		await page.goto('/data');
+		await expect(starred.getByText(path)).toBeVisible({ timeout: 15_000 });
+		await starred.getByRole('button', { name: `Favorite ${hit!.table!}` }).click();
+		await expect(starred.getByText(path)).toBeHidden();
+	} finally {
+		await page.request.delete(`/api/v1/workspaces/${ws}/favorites/table/${hit!.table_id}`, {
+			headers
+		});
 	}
 });

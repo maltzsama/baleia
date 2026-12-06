@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearMetadataCache } from '#lib/metadata/client.js';
 import { favorites } from '#lib/stores/favorites.svelte.js';
@@ -296,8 +297,30 @@ describe('data starred tables (#1344)', () => {
 		render(DataPage);
 
 		expect(await screen.findByText('Starred tables')).toBeTruthy();
-		const row = await screen.findByRole('button', { name: /lake\.sales\.orders/ });
+		const row = await screen.findByRole('button', { name: 'lake.sales.orders' });
 		await fireEvent.click(row);
 		await waitFor(() => expect(opened).toContain(LAKE_ORDERS));
+	});
+
+	it('shows a retry when the favorites read fails', async () => {
+		useBackend();
+		server.use(
+			http.get('/workspaces/{id}/favorites', () =>
+				HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 })
+			)
+		);
+		setTestUrl('/data');
+		render(DataPage);
+
+		expect(await screen.findByText('Could not load your favorites')).toBeTruthy();
+		expect(screen.getByRole('button', { name: /try again/i })).toBeTruthy();
+	});
+
+	it('invites the person to star a table when none is starred', async () => {
+		useBackend();
+		setTestUrl('/data');
+		render(DataPage);
+
+		expect(await screen.findByText(/Use the star on a table's header/)).toBeTruthy();
 	});
 });

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('$app/state', async () => ({ page: (await import('../../../test/nav.svelte')).testPage }));
@@ -131,6 +132,40 @@ describe('content starred filter (#1344)', () => {
 		expect(await screen.findByText('Revenue')).toBeTruthy();
 		// The spaces give way to the starred list.
 		expect(screen.queryByText('General')).toBeNull();
+	});
+
+	it('removes a starred query from the list with its star', async () => {
+		server.use(
+			http.delete('/workspaces/{id}/favorites/{kind}/{resource_id}', ({ response }) =>
+				response(204).empty()
+			)
+		);
+		render(ContentPage);
+		await screen.findByText('General');
+		await fireEvent.click(screen.getByRole('button', { name: 'Starred' }));
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Favorite Revenue' }));
+
+		expect(
+			await screen.findByText(
+				'You have not starred a saved query yet. Use the star on a saved query to keep it here.'
+			)
+		).toBeTruthy();
+		expect(screen.queryByText('Revenue')).toBeNull();
+	});
+
+	it('shows a retry when the favorites read fails', async () => {
+		server.use(
+			http.get('/workspaces/{id}/favorites', () =>
+				HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 })
+			)
+		);
+		render(ContentPage);
+		await screen.findByText('General');
+		await fireEvent.click(screen.getByRole('button', { name: 'Starred' }));
+
+		expect(await screen.findByText('Could not load content')).toBeTruthy();
+		expect(screen.getByRole('button', { name: /try again/i })).toBeTruthy();
 	});
 });
 

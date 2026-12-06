@@ -80,7 +80,7 @@ describe('nav sections', () => {
 	// #1244: every app route belongs to an area, so none opens with no area
 	// highlighted. A route that redirects is the only thing left out.
 	it('places every app route in an area', () => {
-		const redirects = new Set(['/datasources', '/lens']);
+		const redirects = new Set(['/datasources', '/lens', '/home', '/favorites']);
 		const files = import.meta.glob('/src/routes/**/+page.svelte');
 		const paths = Object.keys(files)
 			.filter((file) => file.startsWith('/src/routes/(app)/'))

@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { spaceRoleLabel } from '#lib/i18n/enumLabel.js';
-	import StarIcon from '@lucide/svelte/icons/star';
 	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -14,6 +13,7 @@
 	import { savedQueries } from '#lib/stores/savedQueries.svelte.js';
 	import { favorites } from '#lib/stores/favorites.svelte.js';
 	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import FavoriteButton from '#lib/favorites/FavoriteButton.svelte';
 	import { contentHref, searchContent, type ContentSearchItem } from '#lib/content/client.js';
 	import { kindEntry } from '#lib/content/kinds.js';
 	import SpaceDialog from '#lib/components/SpaceDialog.svelte';
@@ -24,6 +24,7 @@
 	import Input from '#lib/ui/Input.svelte';
 	import Select from '#lib/ui/Select.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
+	import CopyButton from '#lib/ui/patterns/CopyButton.svelte';
 	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 
 	import { page } from '$app/state';
@@ -85,6 +86,35 @@
 	const starredError = $derived(
 		error || (favorites.status(workspaceId) === 'error' ? favorites.error(workspaceId) : '')
 	);
+	// When each query was starred, for the "recently added" order.
+	const starredAt = $derived(
+		new Map(
+			favorites
+				.list(workspaceId)
+				.filter((item) => item.kind === 'saved_query')
+				.map((item) => [item.resource_id, Date.parse(item.created_at)])
+		)
+	);
+	let starredFilter = $state('');
+	let starredSort = $state<'recent' | 'name'>('recent');
+	const starredNeedle = $derived(starredFilter.trim().toLowerCase());
+	const shownStarred = $derived(
+		[...starredQueries]
+			.filter(
+				(q) =>
+					!starredNeedle ||
+					q.name.toLowerCase().includes(starredNeedle) ||
+					(savedQueries.space(q.space_id)?.name ?? '').toLowerCase().includes(starredNeedle)
+			)
+			.sort((a, b) =>
+				starredSort === 'name'
+					? a.name.localeCompare(b.name)
+					: (starredAt.get(b.id) ?? 0) - (starredAt.get(a.id) ?? 0)
+			)
+	);
+	function queryHref(id: string): string {
+		return new URL(`/sql/q/${id}`, page.url.origin).toString();
+	}
 	let searching = $state(false);
 	let searchError = $state('');
 	let results = $state<ContentSearchItem[]>([]);
@@ -204,17 +234,19 @@
 		{/if}
 	</div>
 
-	<div class="mb-4 flex flex-wrap items-end gap-2">
-		<div class="min-w-64 flex-1">
-			<Input
-				label={m.content_search_content()}
-				bind:value={query}
-				placeholder={m.common_orders()}
-				onkeydown={onEnter(search)}
-			/>
+	{#if view !== 'starred'}
+		<div class="mb-4 flex flex-wrap items-end gap-2">
+			<div class="min-w-64 flex-1">
+				<Input
+					label={m.content_search_content()}
+					bind:value={query}
+					placeholder={m.common_orders()}
+					onkeydown={onEnter(search)}
+				/>
+			</div>
+			<Button loading={searching} disabled={searching} onclick={search}>{m.common_search()}</Button>
 		</div>
-		<Button loading={searching} disabled={searching} onclick={search}>{m.common_search()}</Button>
-	</div>
+	{/if}
 	<div class="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label={m.content_filter()}>
 		<span class="text-[11px] font-medium text-text-muted">{m.content_filter()}</span>
 		<button
@@ -238,41 +270,47 @@
 			{m.content_filter_starred()}
 		</button>
 	</div>
-	<div role="status" class="contents">
-		{#if tooShort}
-			<p class="mb-3 text-[11px] text-slate-600 dark:text-slate-300">
-				{m.content_type_at_least_two_characters()}
-			</p>
-		{:else if searchedFor && !searching && results.length === 0 && !searchError}
-			<div class="mb-5 rounded-lg border border-border bg-bg-panel p-3 text-[12px]">
-				<p>{m.content_no_content_matches({ query: searchedFor })}</p>
-				<Button size="sm" class="mt-2" onclick={clearSearch}>{m.common_clear_search()}</Button>
+	{#if view !== 'starred'}
+		<div role="status" class="contents">
+			{#if tooShort}
+				<p class="mb-3 text-[11px] text-slate-600 dark:text-slate-300">
+					{m.content_type_at_least_two_characters()}
+				</p>
+			{:else if searchedFor && !searching && results.length === 0 && !searchError}
+				<div class="mb-5 rounded-lg border border-border bg-bg-panel p-3 text-[12px]">
+					<p>{m.content_no_content_matches({ query: searchedFor })}</p>
+					<Button size="sm" class="mt-2" onclick={clearSearch}>{m.common_clear_search()}</Button>
+				</div>
+			{/if}
+		</div>
+		{#if searchError}
+			<div class="mb-3">
+				<ErrorState title={m.content_search_failed()} message={searchError} onretry={search} />
 			</div>
 		{/if}
-	</div>
-	{#if searchError}
-		<div class="mb-3">
-			<ErrorState title={m.content_search_failed()} message={searchError} onretry={search} />
-		</div>
-	{/if}
-	{#if results.length > 0}
-		<div class="mb-5 rounded-lg border border-border bg-bg-panel p-3">
-			<h2 class="text-[12px] font-semibold">{m.common_results()}</h2>
-			<ul class="mt-2 flex flex-col gap-1 text-[11px]">
-				{#each results as item (item.kind + item.id)}
-					<li>
-						<button type="button" class="text-left hover:underline" onclick={() => openItem(item)}>
-							<Badge tone="neutral">{kindLabel(item.kind)}</Badge>
-							<span class="ml-1 font-medium">{item.title}</span>
-							<span class="ml-1 text-slate-600 dark:text-slate-300">
-								· {item.space.name}{#if item.folder_path.length > 0}
-									· {item.folder_path.map((folder) => folder.name).join(' / ')}{/if}
-							</span>
-						</button>
-					</li>
-				{/each}
-			</ul>
-		</div>
+		{#if results.length > 0}
+			<div class="mb-5 rounded-lg border border-border bg-bg-panel p-3">
+				<h2 class="text-[12px] font-semibold">{m.common_results()}</h2>
+				<ul class="mt-2 flex flex-col gap-1 text-[11px]">
+					{#each results as item (item.kind + item.id)}
+						<li>
+							<button
+								type="button"
+								class="text-left hover:underline"
+								onclick={() => openItem(item)}
+							>
+								<Badge tone="neutral">{kindLabel(item.kind)}</Badge>
+								<span class="ml-1 font-medium">{item.title}</span>
+								<span class="ml-1 text-slate-600 dark:text-slate-300">
+									· {item.space.name}{#if item.folder_path.length > 0}
+										· {item.folder_path.map((folder) => folder.name).join(' / ')}{/if}
+								</span>
+							</button>
+						</li>
+					{/each}
+				</ul>
+			</div>
+		{/if}
 	{/if}
 
 	{#if view === 'starred'}
@@ -293,24 +331,54 @@
 		{:else if starredQueries.length === 0}
 			<EmptyState title={m.content_starred_queries()} description={m.content_starred_empty()} />
 		{:else}
-			<ul class="flex flex-col gap-1">
-				{#each starredQueries as q (q.id)}
-					<li
-						class="flex items-center gap-2 rounded-md border border-border bg-bg-panel px-3 py-2 text-xs"
+			<div class="mb-2 flex flex-wrap items-end justify-between gap-2">
+				<h2 class="text-sm font-semibold">
+					{m.content_starred_queries()}
+					<span class="text-text-muted">({starredQueries.length})</span>
+				</h2>
+			</div>
+			{#if starredQueries.length > 1}
+				<div class="mb-3 flex flex-wrap items-center gap-2">
+					<input
+						type="search"
+						aria-label={m.content_starred_filter()}
+						placeholder={m.content_starred_filter()}
+						bind:value={starredFilter}
+						class="min-w-40 flex-1 rounded border border-border bg-bg-panel px-2 py-1 text-xs text-text-main"
+					/>
+					<select
+						aria-label={m.content_starred_sort()}
+						bind:value={starredSort}
+						class="rounded border border-border bg-bg-panel px-2 py-1 text-xs text-text-main"
 					>
-						<StarIcon class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
-						<a
-							class="min-w-0 flex-1 truncate font-medium hover:underline"
-							href={resolve(`/sql/q/${q.id}` as '/')}
+						<option value="recent">{m.content_starred_sort_recent()}</option>
+						<option value="name">{m.content_starred_sort_name()}</option>
+					</select>
+				</div>
+			{/if}
+			{#if shownStarred.length === 0}
+				<p class="px-1 py-2 text-[11px] text-text-muted">{m.content_starred_no_match()}</p>
+			{:else}
+				<ul class="flex flex-col gap-1">
+					{#each shownStarred as q (q.id)}
+						<li
+							class="flex items-center gap-1 rounded-md border border-border bg-bg-panel px-3 py-2 text-xs"
 						>
-							{q.name}
-						</a>
-						<span class="text-[10px] text-text-muted">
-							{savedQueries.space(q.space_id)?.name ?? ''}
-						</span>
-					</li>
-				{/each}
-			</ul>
+							<FavoriteButton {workspaceId} kind="saved_query" id={q.id} name={q.name} />
+							<a
+								class="min-w-0 flex-1 truncate font-medium hover:underline"
+								href={resolve(`/sql/q/${q.id}` as '/')}
+							>
+								{q.name}
+							</a>
+							<span class="text-[10px] text-text-muted">
+								{savedQueries.space(q.space_id)?.name ?? ''}
+							</span>
+							<CopyButton value={queryHref(q.id)} label={q.name} />
+						</li>
+					{/each}
+				</ul>
+			{/if}
 		{/if}
 	{:else}
 		{#if loading}
