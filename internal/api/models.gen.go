@@ -2592,7 +2592,7 @@ type ClusterPoint struct {
 	// ReservedMemoryBytes Memory reserved by running queries; null when the coordinator's UI API did not report it
 	ReservedMemoryBytes *int64 `json:"reserved_memory_bytes"`
 
-	// RowsPerSecond Input rows read per second since the previous sample; null on the first sample, without totals, or after the coordinator forgot queries
+	// RowsPerSecond Input rows read per second since the previous sample; null on the first sample, without totals, or when the total went down (the coordinator forgot queries or restarted)
 	RowsPerSecond *float64 `json:"rows_per_second"`
 
 	// RunningDrivers Drivers running across the cluster; null when not reported

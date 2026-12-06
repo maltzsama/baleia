@@ -8319,7 +8319,7 @@ export interface components {
             total_processors?: number | null;
             /**
              * Format: double
-             * @description Input rows read per second since the previous sample; null on the first sample, without totals, or after the coordinator forgot queries
+             * @description Input rows read per second since the previous sample; null on the first sample, without totals, or when the total went down (the coordinator forgot queries or restarted)
              */
             rows_per_second?: number | null;
             /**
