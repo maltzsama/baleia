@@ -209,7 +209,7 @@
 				onretry={restoreLink}
 			/>
 		{:else}
-			<div class="mx-auto flex w-full max-w-2xl flex-col gap-4 p-6">
+			<div class="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col gap-4 overflow-y-auto p-6">
 				<StarredTables
 					onselect={(catalogId, namespace, tableId, name) =>
 						void tree?.revealTable(catalogId, namespace, { id: tableId, name })}

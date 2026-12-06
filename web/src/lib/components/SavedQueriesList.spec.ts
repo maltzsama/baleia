@@ -79,6 +79,8 @@ describe('SavedQueriesList', () => {
 
 		const starred = await screen.findByRole('region', { name: 'Starred' });
 		expect(within(starred).getByText('Revenue')).toBeTruthy();
+		// A pinned query keeps its row actions, so it can still be managed.
+		expect(within(starred).getByLabelText('Actions for Revenue')).toBeTruthy();
 		// Not repeated under its space: exactly one row in the sidebar.
 		expect(screen.getAllByText('Revenue')).toHaveLength(1);
 

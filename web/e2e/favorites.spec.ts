@@ -70,11 +70,12 @@ test('@issue-1344 starred queries are pinned in the editor sidebar', async ({
 		await page.getByRole('tab', { name: 'Queries' }).click();
 		await expect(starred.getByText(name)).toBeVisible({ timeout: 15_000 });
 
-		// Opening it returns to the saved query.
+		// Opening it adds an editor tab; it does not change the URL.
 		await starred.getByText(name).click();
-		await expect(page).toHaveURL(/\/sql\/q\//);
-		await page.goBack();
-		await page.getByRole('tab', { name: 'Queries' }).click();
+		await expect(page.getByRole('tab', { name: new RegExp(name) })).toHaveAttribute(
+			'aria-selected',
+			'true'
+		);
 
 		// Its star removes it from the section.
 		await starred.getByRole('button', { name: `Favorite ${name}` }).click();

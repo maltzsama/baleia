@@ -5,6 +5,7 @@
 	import { loadCatalogs } from '#lib/metadata/client.js';
 	import { favorites } from '#lib/stores/favorites.svelte.js';
 	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import ErrorState from '#lib/ui/ErrorState.svelte';
 
 	let {
 		onselect
@@ -15,8 +16,8 @@
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	// Starred tables are a personal list: the star on a table's header keeps it
 	// here, and it drops out the moment it is unstarred.
+	const status = $derived(favorites.status(workspaceId));
 	const items = $derived(favorites.list(workspaceId).filter((item) => item.kind === 'table'));
-	const ready = $derived(favorites.status(workspaceId) === 'ready');
 
 	// The favorite carries the catalog id; the row shows its name so a table is
 	// never mistaken for a same-named one in another catalog.
@@ -52,7 +53,13 @@
 	}
 </script>
 
-{#if ready && items.length > 0}
+{#if status === 'error'}
+	<ErrorState
+		title={m.favorites_could_not_load()}
+		message={favorites.error(workspaceId)}
+		onretry={() => void favorites.load(workspaceId)}
+	/>
+{:else if status === 'ready' && items.length > 0}
 	<section aria-label={m.data_starred_tables()} class="flex flex-col gap-2">
 		<div>
 			<h2 class="text-sm font-semibold">{m.data_starred_tables()}</h2>

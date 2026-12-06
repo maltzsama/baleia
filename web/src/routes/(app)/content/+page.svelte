@@ -76,6 +76,15 @@
 		)
 	);
 	const starredQueries = $derived(savedQueries.list.filter((q) => starredIds.has(q.id)));
+	// Distinct from empty: both reads behind the Starred list can be loading or failed.
+	const starredLoading = $derived(
+		loading ||
+			favorites.status(workspaceId) === 'loading' ||
+			favorites.status(workspaceId) === 'idle'
+	);
+	const starredError = $derived(
+		error || (favorites.status(workspaceId) === 'error' ? favorites.error(workspaceId) : '')
+	);
 	let searching = $state(false);
 	let searchError = $state('');
 	let results = $state<ContentSearchItem[]>([]);
@@ -267,7 +276,21 @@
 	{/if}
 
 	{#if view === 'starred'}
-		{#if starredQueries.length === 0}
+		{#if starredError}
+			<ErrorState
+				title={m.content_could_not_load_content()}
+				message={starredError}
+				onretry={() => {
+					void savedQueries.reload(workspaceId);
+					void favorites.load(workspaceId);
+				}}
+			/>
+		{:else if starredLoading}
+			<div class="space-y-2" role="status" aria-label={m.content_starred_queries()}>
+				<Skeleton class="h-9 w-full" />
+				<Skeleton class="h-9 w-5/6" />
+			</div>
+		{:else if starredQueries.length === 0}
 			<EmptyState title={m.content_starred_queries()} description={m.content_starred_empty()} />
 		{:else}
 			<ul class="flex flex-col gap-1">
