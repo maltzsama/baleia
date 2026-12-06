@@ -182,18 +182,19 @@ test('@issue-1344 starred tables appear on the data landing and can be removed',
 	try {
 		await page.goto('/data');
 		const starred = page.getByRole('region', { name: 'Starred tables' });
-		await expect(starred.getByText(path)).toBeVisible({ timeout: 15_000 });
+		const row = starred.getByRole('button', { name: path, exact: true });
+		await expect(row).toBeVisible({ timeout: 15_000 });
 		await expectNoA11yViolations(page);
 
 		// The row opens the table.
-		await starred.getByRole('button', { name: path }).click();
+		await row.click();
 		await expect(page).toHaveURL(/\/data\?/);
 
 		// Back on the landing, its star removes it.
 		await page.goto('/data');
-		await expect(starred.getByText(path)).toBeVisible({ timeout: 15_000 });
-		await starred.getByRole('button', { name: `Favorite ${hit!.table!}` }).click();
-		await expect(starred.getByText(path)).toBeHidden();
+		await expect(row).toBeVisible({ timeout: 15_000 });
+		await starred.getByRole('button', { name: `Favorite ${hit!.table!}`, exact: true }).click();
+		await expect(row).toBeHidden();
 	} finally {
 		await page.request.delete(`/api/v1/workspaces/${ws}/favorites/table/${hit!.table_id}`, {
 			headers
