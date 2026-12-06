@@ -466,6 +466,10 @@ jobs:
           helm lint deploy/helm/baleia --strict \
             --set secrets.create=true --set secrets.values.JWT_SECRET=abcdef0123456789abcdef --set secrets.values.BALEIA_ENCRYPTION_KEY=fedcba9876543210fedcba9876543210 --set secrets.values.DATABASE_URL=postgresql://b
           helm lint deploy/helm/baleia --strict --set existingSecret=x
+      - name: Lint the chart's Artifact Hub metadata
+        run: |
+          docker run --rm -v "$PWD/deploy/helm:/charts:ro" artifacthub/ah:latest \
+            ah lint --kind helm --path /charts
       - name: Install kubeconform
         run: |
           curl -sSLo /tmp/kubeconform.tgz https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz

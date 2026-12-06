@@ -5,7 +5,7 @@ description: "Install Baleia on Kubernetes with the official Helm chart: API, wo
 
 # Install on Kubernetes
 
-Each release publishes a container image (`ghcr.io/maltzsama/baleia`) and a Helm chart (`oci://ghcr.io/maltzsama/charts/baleia`). The chart runs the API, the worker and a migration job, and can run Trino with the catalog-store plugin.
+Each release publishes a container image (`ghcr.io/maltzsama/baleia`) and a Helm chart (`oci://ghcr.io/maltzsama/charts/baleia`, also listed on [Artifact Hub](https://artifacthub.io/packages/search?ts_query_web=baleia)). The chart runs the API, the worker and a migration job, and can run Trino with the catalog-store plugin.
 
 ## What you provide
 
