@@ -1069,6 +1069,35 @@ describe('monitoring page', () => {
 			expect(screen.queryByRole('slider', { name: 'Rows read per second over time' })).toBeNull();
 		});
 
+		it('keeps the rate charts when only the latest sample came from the REST fallback', async () => {
+			const series = [
+				base(0, { rows_per_second: 5, cpu_seconds_per_second: 0.5 }),
+				base(10, { rows_per_second: 40, cpu_seconds_per_second: 1.5 }),
+				base(20) // the UI failed once: no UI fields at all
+			];
+			server.use(
+				http.get('/engines/{id}/monitoring/cluster', ({ response }) =>
+					response(200).json({ latest: series[2], series })
+				)
+			);
+			render(MonitoringPage);
+			expect(
+				await screen.findByRole('slider', { name: 'Rows read per second over time' })
+			).toBeTruthy();
+		});
+
+		it('says nothing about activity before there is a rate', async () => {
+			const series = [base(0, { running_drivers: 0 })];
+			server.use(
+				http.get('/engines/{id}/monitoring/cluster', ({ response }) =>
+					response(200).json({ latest: series[0], series })
+				)
+			);
+			render(MonitoringPage);
+			expect(await screen.findByText('Drivers')).toBeTruthy();
+			expect(screen.queryByText('No queries in this window.')).toBeNull();
+		});
+
 		it('lists the nodes, and says so when they are not reported', async () => {
 			render(MonitoringPage);
 			expect(await screen.findByText('The nodes are not reported')).toBeTruthy();
@@ -2104,6 +2133,9 @@ describe('monitoring filters by keyboard', () => {
 			),
 			http.get('/monitoring/engines', ({ response }) =>
 				response(200).json([{ id: ENGINE, name: 'trino', kind: 'trino', class: 'federated' }])
+			),
+			http.get('/engines/{id}/monitoring/workers', ({ response }) =>
+				response(200).json({ reported: false, items: [] })
 			),
 			http.get('/engines/{id}/monitoring/cluster', ({ response }) =>
 				response(200).json({ latest: null, series: [] } as never)

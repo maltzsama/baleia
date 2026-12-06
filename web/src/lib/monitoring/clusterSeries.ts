@@ -70,3 +70,9 @@ export function varies(series: TimeSeries): boolean {
 	const values = series.points.map((point) => point.v);
 	return values.length > 1 && values.some((v) => v !== values[0]);
 }
+
+/** Whether a window did no work: it has rate samples and every one is zero. */
+export function idle(...series: TimeSeries[]): boolean {
+	const values = series.flatMap((line) => line.points.map((point) => point.v));
+	return values.length > 0 && values.every((v) => v === 0);
+}

@@ -71,6 +71,7 @@
 	import {
 		clusterTimeline,
 		cpuRateSeries,
+		idle,
 		memorySeries,
 		rowsRateSeries,
 		varies,
@@ -1443,7 +1444,7 @@
 				</div>
 				{#if cluster.latest.running_drivers != null || cluster.latest.rows_per_second != null}
 					<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-						{#each [[m.monitoring_drivers(), cluster.latest.running_drivers == null ? '—' : `${cluster.latest.running_drivers}`], [m.monitoring_processors(), cluster.latest.total_processors == null ? '—' : `${cluster.latest.total_processors}`], [m.monitoring_reserved_memory(), cluster.latest.reserved_memory_bytes == null ? '—' : formatBytes(cluster.latest.reserved_memory_bytes)], [m.monitoring_rows_rate(), cluster.latest.rows_per_second == null ? '—' : `${Math.round(cluster.latest.rows_per_second).toLocaleString(getLocale())}`], [m.monitoring_cpu_rate(), cluster.latest.cpu_seconds_per_second == null ? '—' : cluster.latest.cpu_seconds_per_second.toFixed(2)]] as [label, value] (label)}
+						{#each [[m.monitoring_drivers(), cluster.latest.running_drivers == null ? '—' : `${cluster.latest.running_drivers}`], [m.monitoring_processors(), cluster.latest.total_processors == null ? '—' : `${cluster.latest.total_processors}`], [m.monitoring_reserved_memory(), cluster.latest.reserved_memory_bytes == null ? '—' : formatBytes(cluster.latest.reserved_memory_bytes)], [m.monitoring_rows_rate(), cluster.latest.rows_per_second == null ? '—' : `${Math.round(cluster.latest.rows_per_second).toLocaleString(getLocale())}`], [m.monitoring_cpu_rate(), cluster.latest.cpu_seconds_per_second == null ? '—' : cluster.latest.cpu_seconds_per_second.toLocaleString( getLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 } )]] as [label, value] (label)}
 							<div class="rounded-lg border border-border bg-bg-panel p-3">
 								<div class="text-[10px] uppercase tracking-wide text-slate-600 dark:text-slate-300">
 									{label}
@@ -1452,22 +1453,22 @@
 							</div>
 						{/each}
 					</div>
-					{#if rowsChart && cpuChart && (varies(rowsChart) || varies(cpuChart))}
-						<TimeSeriesChart
-							series={[rowsChart]}
-							{timeline}
-							title={m.monitoring_rows_chart_title()}
-							yLabel={m.monitoring_rows_rate()}
-						/>
-						<TimeSeriesChart
-							series={[cpuChart]}
-							{timeline}
-							title={m.monitoring_cpu_chart_title()}
-							yLabel={m.monitoring_cpu_rate()}
-						/>
-					{:else}
-						<p class="text-[11px] text-text-muted">{m.monitoring_no_queries_in_window()}</p>
-					{/if}
+				{/if}
+				{#if rowsChart && cpuChart && (varies(rowsChart) || varies(cpuChart))}
+					<TimeSeriesChart
+						series={[rowsChart]}
+						{timeline}
+						title={m.monitoring_rows_chart_title()}
+						yLabel={m.monitoring_rows_rate()}
+					/>
+					<TimeSeriesChart
+						series={[cpuChart]}
+						{timeline}
+						title={m.monitoring_cpu_chart_title()}
+						yLabel={m.monitoring_cpu_rate()}
+					/>
+				{:else if rowsChart && cpuChart && idle(rowsChart, cpuChart)}
+					<p class="text-[11px] text-text-muted">{m.monitoring_no_queries_in_window()}</p>
 				{/if}
 				<TimeSeriesChart
 					series={clusterSeries}
