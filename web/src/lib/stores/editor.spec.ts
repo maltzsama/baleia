@@ -48,6 +48,25 @@ describe('editor store', () => {
 		expect(editor.referenceScope).toBeNull();
 	});
 
+	it('consumes an insert once and counts every change of the active tab (#1331)', () => {
+		editor.insert('SELECT 1', undefined, { tabId: '1', orNewTab: true, bindingId: 'b1' });
+		const request = editor.pendingInsert;
+		expect(request).toMatchObject({ tabId: '1', orNewTab: true, bindingId: 'b1' });
+		editor.consumeInsert((request?.seq ?? 0) + 1); // another request's number: untouched
+		expect(editor.pendingInsert).toBe(request);
+		editor.consumeInsert(request?.seq ?? 0);
+		expect(editor.pendingInsert).toBeNull();
+
+		const before = editor.activations;
+		const second = editor.addTab();
+		expect(editor.activations).toBe(before + 1);
+		editor.activate('1');
+		editor.activate(second.id);
+		expect(editor.activations).toBe(before + 3);
+		editor.activate(second.id); // not a change
+		expect(editor.activations).toBe(before + 3);
+	});
+
 	it('carries a generate-SQL request, records its tab and consumes it once (#1190)', () => {
 		const target = {
 			tableId: 't1',

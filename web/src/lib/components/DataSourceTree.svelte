@@ -11,7 +11,7 @@
 	import Modal from '#lib/ui/Modal.svelte';
 	import WorkspaceCatalogs from '#lib/workspaces/WorkspaceCatalogs.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+	import { SvelteMap, SvelteSet, SvelteURLSearchParams } from 'svelte/reactivity';
 	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 	import { catalogAccessStore } from '#lib/stores/catalogAccess.svelte.js';
 	import { untrack } from 'svelte';
@@ -38,16 +38,25 @@
 	import EngineBadge from '#lib/ui/patterns/EngineBadge.svelte';
 	import KindIcon from '#lib/ui/patterns/KindIcon.svelte';
 	import ContextMenu from '#lib/ui/ContextMenu.svelte';
+	import { goto } from '$app/navigation';
+	import { favorites } from '#lib/stores/favorites.svelte.js';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { tableMenuItems } from '#lib/table/tableMenu.js';
+	import type { TableTab } from '#lib/table/tabs.js';
 	import type { DmlKind, GenerateTarget } from '#lib/workbench/sqlTemplates.js';
 
 	let {
 		onSelectTable,
 		onGenerateSql,
+		onSelectRows,
 		search = $bindable('')
 	}: {
-		onSelectTable?: (t: TableRef | null) => void;
-		/** Opens "Generate SQL" for a table (#1190); absent outside the workbench. */
+		/** A table was picked; `tab` is the section of its detail to open, when the menu asked for one. */
+		onSelectTable?: (t: TableRef | null, tab?: TableTab) => void;
+		/** Inserts a SQL template for a table (#1190); absent outside the workbench. */
 		onGenerateSql?: (kind: DmlKind, target: GenerateTarget) => void;
+		/** Puts the table's first 100 rows query in the editor (#1331); absent outside the workbench. */
+		onSelectRows?: (target: GenerateTarget) => void;
 		search?: string;
 	} = $props();
 
@@ -105,82 +114,153 @@
 
 	let selectedTableId = $state('');
 
-	// ── Generate SQL (#1190) ──────────────────────────────────────────────
+	// ── Table menu (#1190, #1331) ─────────────────────────────────────────
 	// The context menu, and the "⋯" button that opens it for keyboards and
-	// touch. Only the workbench passes `onGenerateSql`, so the explorer's tree
-	// keeps no menu.
-	const DML_KINDS: DmlKind[] = ['select', 'insert', 'update', 'delete'];
+	// touch. The workbench has an editor to receive SQL (`onGenerateSql`); the
+	// explorer has none, so its menu offers the sections of the table detail.
+	type MenuRow = {
+		catalog: MetadataCatalog;
+		engineId: string | undefined;
+		path: string[];
+		table: MetadataTableSummary;
+	};
 	let menuOpen = $state(false);
 	let menuX = $state(0);
 	let menuY = $state(0);
-	let menuTarget = $state<GenerateTarget | null>(null);
+	let menuRow = $state<MenuRow | null>(null);
 	// The control that opened the menu, so Escape can return focus to it (FD11).
 	let menuAnchor = $state<HTMLElement | null>(null);
 
-	const menuItems = $derived.by(() => {
-		const target = menuTarget;
-		if (!target) return [];
-		return DML_KINDS.map((kind) => ({
-			id: kind,
-			label: kind.toUpperCase(),
-			onselect: () => {
-				menuOpen = false;
-				onGenerateSql?.(kind, target);
-			}
-		}));
-	});
+	const hasEditor = $derived(!!onGenerateSql);
 
-	/** The selected table, named with the engine catalog the drag path uses
-	 *  (#1189), so generated SQL never points at another catalog's table. */
-	function targetFor(
+	function rowFor(
 		catalog: MetadataCatalog,
 		engineId: string | undefined,
 		path: string[],
 		table: MetadataTableSummary
-	): GenerateTarget {
+	): MenuRow {
+		return { catalog, engineId, path, table };
+	}
+
+	/** The selected table, named with the engine catalog the drag path uses
+	 *  (#1189), so generated SQL never points at another catalog's table. */
+	function targetOf(row: MenuRow): GenerateTarget {
 		return {
-			tableId: table.id,
-			tableName: table.name,
-			namespace: path,
-			catalogId: catalog.id,
-			catalog: queryCatalogName(catalog, engineId)
+			tableId: row.table.id,
+			tableName: row.table.name,
+			namespace: row.path,
+			catalogId: row.catalog.id,
+			catalog: queryCatalogName(row.catalog, row.engineId)
 		};
+	}
+
+	/** Opens a section of the table's detail: in place in the explorer, through
+	 *  the explorer's URL from the workbench. */
+	function openDetail(row: MenuRow, tab: TableTab | null) {
+		if (!onGenerateSql) {
+			selectTable(row.catalog, row.path, row.table, tab ?? undefined);
+			return;
+		}
+		const params = new SvelteURLSearchParams();
+		if (workspaceId) params.set('ws', workspaceId);
+		params.set('catalog', row.catalog.id);
+		for (const part of row.path) params.append('ns', part);
+		params.set('table', row.table.name);
+		if (tab) params.set('tab', tab);
+		// The query string is dynamic, so resolve() cannot type the whole target.
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		void goto(`${resolve('/(app)/data')}?${params.toString()}`);
+	}
+
+	async function copyText(text: string) {
+		try {
+			await navigator.clipboard.writeText(text);
+			toasts.success(m.components_resultgrid_copied_to_clipboard());
+		} catch {
+			toasts.error(m.components_resultgrid_could_not_copy_to_the_clipboard());
+		}
+	}
+
+	async function toggleFavorite(row: MenuRow) {
+		if (!workspaceId) return;
+		const marked = favorites.has(workspaceId, 'table', row.table.id);
+		const { error } = marked
+			? await favorites.remove(workspaceId, 'table', row.table.id)
+			: await favorites.add(workspaceId, 'table', row.table.id);
+		if (error) toasts.error(error);
+	}
+
+	/** What the favorite entry can say: only a loaded list tells whether the
+	 *  table is in it, so a read in flight or a failed one is not shown as "no". */
+	function favoriteState(row: MenuRow): 'on' | 'off' | 'loading' | 'error' | null {
+		if (!workspaceId) return null;
+		const status = favorites.status(workspaceId);
+		if (status === 'error') return 'error';
+		if (status !== 'ready') return 'loading';
+		return favorites.has(workspaceId, 'table', row.table.id) ? 'on' : 'off';
+	}
+
+	async function reloadFavorites() {
+		if (!workspaceId) return;
+		await favorites.load(workspaceId);
+		if (favorites.status(workspaceId) === 'error') toasts.error(favorites.error(workspaceId));
+	}
+
+	const menuItems = $derived.by(() => {
+		const row = menuRow;
+		if (!row) return [];
+		const target = targetOf(row);
+		return tableMenuItems({
+			kind: row.table.kind,
+			qualifiedName: tableReference(row.catalog, row.path, row.table.name, row.engineId),
+			tableName: row.table.name,
+			catalogReadOnly: row.catalog.read_only,
+			tableHealth: row.catalog.table_health,
+			favorite: favoriteState(row),
+			editor: hasEditor,
+			on: {
+				selectRows: () => (onSelectRows ? onSelectRows(target) : openDetail(row, 'preview')),
+				generate: (kind) => onGenerateSql?.(kind, target),
+				openTab: (tab) => openDetail(row, tab),
+				copy: (text) => void copyText(text),
+				toggleFavorite: () => void toggleFavorite(row),
+				reloadFavorites: () => void reloadFavorites()
+			}
+		});
+	});
+
+	function show(row: MenuRow, anchor: HTMLElement | null, x: number, y: number) {
+		if (workspaceId) favorites.ensure(workspaceId);
+		menuRow = row;
+		menuAnchor = anchor;
+		menuX = x;
+		menuY = y;
+		menuOpen = true;
 	}
 
 	/** Opens the menu at the pointer; a keyboard-fired contextmenu carries no
 	 *  coordinates, so it falls back to the row. */
-	function openTableMenu(event: MouseEvent, target: GenerateTarget) {
-		if (!onGenerateSql) return;
+	function openTableMenu(event: MouseEvent, row: MenuRow) {
 		event.preventDefault();
-		menuTarget = target;
-		menuAnchor = event.currentTarget as HTMLElement | null;
+		const anchor = event.currentTarget as HTMLElement | null;
 		if (event.clientX !== 0 || event.clientY !== 0) {
-			menuX = event.clientX;
-			menuY = event.clientY;
+			show(row, anchor, event.clientX, event.clientY);
 		} else {
-			const rect = menuAnchor?.getBoundingClientRect();
-			menuX = rect?.left ?? 0;
-			menuY = rect?.bottom ?? 0;
+			const rect = anchor?.getBoundingClientRect();
+			show(row, anchor, rect?.left ?? 0, rect?.bottom ?? 0);
 		}
-		menuOpen = true;
 	}
 
 	/** The "⋯" button and Shift+F10 open at the row, since they carry no pointer. */
-	function openMenuAt(row: HTMLElement, target: GenerateTarget) {
-		if (!onGenerateSql) return;
-		menuTarget = target;
-		menuAnchor = row;
-		const rect = row.getBoundingClientRect();
-		menuX = rect.left;
-		menuY = rect.bottom;
-		menuOpen = true;
+	function openMenuAt(anchor: HTMLElement, row: MenuRow) {
+		const rect = anchor.getBoundingClientRect();
+		show(row, anchor, rect.left, rect.bottom);
 	}
 
-	function onTableKeydown(event: KeyboardEvent, row: HTMLElement, target: GenerateTarget) {
-		if (!onGenerateSql) return;
+	function onTableKeydown(event: KeyboardEvent, anchor: HTMLElement, row: MenuRow) {
 		if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
 			event.preventDefault();
-			openMenuAt(row, target);
+			openMenuAt(anchor, row);
 		}
 	}
 
@@ -354,16 +434,24 @@
 		else void loadMoreTables(refKey, catalog, path);
 	}
 
-	function selectTable(catalog: MetadataCatalog, path: string[], table: MetadataTableSummary) {
+	function selectTable(
+		catalog: MetadataCatalog,
+		path: string[],
+		table: MetadataTableSummary,
+		tab?: TableTab
+	) {
 		selectedTableId = table.id;
-		onSelectTable?.({
+		const ref: TableRef = {
 			tableId: table.id,
 			catalogId: catalog.id,
 			catalogName: catalog.name,
 			namespace: path,
 			tableName: table.name,
 			bindings: catalog.bindings
-		});
+		};
+		// A plain pick passes the table alone; only the menu names a section.
+		if (tab) onSelectTable?.(ref, tab);
+		else onSelectTable?.(ref);
 	}
 
 	// ── Search ───────────────────────────────────────────────────────────
@@ -747,16 +835,14 @@
 	{/if}
 </div>
 
-{#if onGenerateSql}
-	<ContextMenu
-		bind:open={menuOpen}
-		x={menuX}
-		y={menuY}
-		items={menuItems}
-		returnTo={menuAnchor}
-		label={m.components_datasourcetree_generate_sql()}
-	/>
-{/if}
+<ContextMenu
+	bind:open={menuOpen}
+	x={menuX}
+	y={menuY}
+	items={menuItems}
+	returnTo={menuAnchor}
+	label={m.table_menu_label()}
+/>
 
 {#snippet searchRow(result: MetadataSearchResult, flatIndex: number)}
 	<button
@@ -906,12 +992,12 @@
 							draggable="true"
 							ondragstart={(event) => startTableDrag(event, catalog, path, table.name, engineId)}
 							oncontextmenu={(event) =>
-								openTableMenu(event, targetFor(catalog, engineId, path, table))}
+								openTableMenu(event, rowFor(catalog, engineId, path, table))}
 							onkeydown={(event) =>
 								onTableKeydown(
 									event,
 									event.currentTarget as HTMLElement,
-									targetFor(catalog, engineId, path, table)
+									rowFor(catalog, engineId, path, table)
 								)}
 							class="flex min-w-0 flex-1 cursor-grab items-center gap-1.5 rounded-[5px] px-1.5 py-[5px] text-left text-[13px] text-inherit hover:bg-slate-100 active:cursor-grabbing dark:hover:bg-[#1c2128] {selectedTableId ===
 							table.id
@@ -919,7 +1005,7 @@
 								: ''}"
 							onclick={() => selectTable(catalog, path, table)}
 							aria-current={selectedTableId === table.id}
-							aria-haspopup={onGenerateSql ? 'menu' : undefined}
+							aria-haspopup="menu"
 						>
 							<Table2Icon
 								class="h-3.5 w-3.5 shrink-0 {selectedTableId === table.id
@@ -937,21 +1023,19 @@
 								</span>
 							{/if}
 						</button>
-						{#if onGenerateSql}
-							<button
-								type="button"
-								class="shrink-0 rounded-[4px] p-0.5 text-text-muted opacity-0 transition-opacity hover:bg-border focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100"
-								title={m.components_datasourcetree_generate_sql()}
-								aria-label={m.components_datasourcetree_generate_sql_for({ table: table.name })}
-								onclick={(event) =>
-									openMenuAt(
-										event.currentTarget as HTMLElement,
-										targetFor(catalog, engineId, path, table)
-									)}
-							>
-								<MoreHorizontalIcon class="h-3.5 w-3.5" aria-hidden="true" />
-							</button>
-						{/if}
+						<button
+							type="button"
+							class="shrink-0 rounded-[4px] p-0.5 text-text-muted opacity-0 transition-opacity hover:bg-border focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100"
+							title={m.table_menu_label()}
+							aria-label={m.table_menu_for({ table: table.name })}
+							onclick={(event) =>
+								openMenuAt(
+									event.currentTarget as HTMLElement,
+									rowFor(catalog, engineId, path, table)
+								)}
+						>
+							<MoreHorizontalIcon class="h-3.5 w-3.5" aria-hidden="true" />
+						</button>
 					</div>
 				{/if}
 			{/each}

@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { favorites } from '#lib/stores/favorites.svelte.js';
 import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { catalogAccessStore } from '#lib/stores/catalogAccess.svelte.js';
 import { clearMetadataCache } from '#lib/metadata/client.js';
@@ -22,6 +23,7 @@ function mockTree() {
 	let namespaceCalls = 0;
 	let tableCalls = 0;
 	server.use(
+		http.get('/workspaces/{id}/favorites', ({ response }) => response(200).json({ data: [] })),
 		http.get('/workspaces/{id}/metadata/catalogs', ({ response }) =>
 			response(200).json([makeMetadataCatalog()])
 		),
@@ -57,6 +59,7 @@ function mockTree() {
 
 describe('DataSourceTree', () => {
 	beforeEach(() => {
+		favorites.clear();
 		clearMetadataCache();
 		workspaceStore.select(makeWorkspace());
 	});
@@ -198,23 +201,61 @@ describe('DataSourceTree', () => {
 		expect(data.get(TABLE_DRAG_TYPE)).toBe('lake_t.sales.orders');
 	});
 
-	it('generates SQL from a table context menu (#1190)', async () => {
+	async function openOrdersMenu(
+		props: Record<string, unknown>,
+		catalog: Parameters<typeof makeMetadataCatalog>[0] = {},
+		extra?: () => void
+	) {
 		mockTree();
-		const onGenerateSql = vi.fn();
-		render(DataSourceTree, { props: { onGenerateSql } });
+		extra?.();
+		// Registered after the tree's own handlers, so it is the one that answers.
+		server.use(
+			http.get('/workspaces/{id}/metadata/catalogs', ({ response }) =>
+				response(200).json([makeMetadataCatalog(catalog)])
+			)
+		);
+		render(DataSourceTree, { props });
 		await fireEvent.click(await screen.findByRole('button', { name: /lake/i }));
 		await fireEvent.click(await screen.findByRole('button', { name: /sales/i }));
 		const row = (await screen.findByText('orders')).closest('button') as HTMLButtonElement;
-
 		await fireEvent.contextMenu(row, { clientX: 10, clientY: 20 });
-		const menu = await screen.findByRole('menu', { name: 'Generate SQL' });
-		expect(
-			within(menu)
-				.getAllByRole('menuitem')
-				.map((item) => item.textContent?.trim())
-		).toEqual(['SELECT', 'INSERT', 'UPDATE', 'DELETE']);
+		const menu = await screen.findByRole('menu', { name: 'Table actions' });
+		return { row, menu };
+	}
 
-		await fireEvent.click(within(menu).getByRole('menuitem', { name: 'DELETE' }));
+	const labels = (menu: HTMLElement) =>
+		within(menu)
+			.getAllByRole('menuitem')
+			.map((item) => item.textContent?.replace(/\s+/g, ' ').trim());
+
+	it('lists the frequent actions, with the SQL templates in a submenu (#1331)', async () => {
+		const onGenerateSql = vi.fn();
+		const onSelectRows = vi.fn();
+		const { menu } = await openOrdersMenu({ onGenerateSql, onSelectRows });
+		await waitFor(() => expect(labels(menu).at(-1)).toBe('Add to favorites'));
+		expect(labels(menu)).toEqual([
+			'Select first 100 rows',
+			'Generate SQL',
+			'Open details',
+			'Go to',
+			'Copy',
+			'Add to favorites'
+		]);
+
+		await fireEvent.click(within(menu).getByRole('menuitem', { name: 'Select first 100 rows' }));
+		expect(onSelectRows).toHaveBeenCalledWith(
+			expect.objectContaining({ tableId: TABLE_ID, tableName: 'orders', catalog: 'lake_t' })
+		);
+	});
+
+	it('generates SQL from the submenu with the same output as before (#1190, #1331)', async () => {
+		const onGenerateSql = vi.fn();
+		const { menu } = await openOrdersMenu({ onGenerateSql });
+		await fireEvent.click(within(menu).getByRole('menuitem', { name: 'Generate SQL' }));
+		const sub = await screen.findByRole('menu', { name: 'Generate SQL' });
+		expect(labels(sub)).toEqual(['SELECT', 'INSERT', 'UPDATE', 'DELETE']);
+
+		await fireEvent.click(within(sub).getByRole('menuitem', { name: 'DELETE' }));
 		expect(onGenerateSql).toHaveBeenCalledWith('delete', {
 			tableId: TABLE_ID,
 			tableName: 'orders',
@@ -224,30 +265,131 @@ describe('DataSourceTree', () => {
 		});
 	});
 
-	it('returns focus to the table row when the menu is dismissed with Escape (#1190)', async () => {
+	it('disables the write templates, with the reason, in a read-only catalog (#1331)', async () => {
+		const { menu } = await openOrdersMenu({ onGenerateSql: vi.fn() }, { read_only: true });
+		await fireEvent.click(within(menu).getByRole('menuitem', { name: 'Generate SQL' }));
+		const sub = await screen.findByRole('menu', { name: 'Generate SQL' });
+		expect(
+			(within(sub).getByRole('menuitem', { name: 'SELECT' }) as HTMLButtonElement).disabled
+		).toBe(false);
+		for (const kind of ['INSERT', 'UPDATE', 'DELETE']) {
+			const item = within(sub).getByRole('menuitem', {
+				name: new RegExp(kind)
+			}) as HTMLButtonElement;
+			expect(item.disabled).toBe(true);
+			expect(item.textContent).toContain('This catalog is read-only');
+		}
+	});
+
+	it('offers snapshots and health only for an Iceberg-family catalog (#1331)', async () => {
+		const goTo = async (tableHealth: boolean) => {
+			clearMetadataCache();
+			const { menu } = await openOrdersMenu(
+				{ onGenerateSql: vi.fn() },
+				{ table_health: tableHealth }
+			);
+			await fireEvent.click(within(menu).getByRole('menuitem', { name: 'Go to' }));
+			const sub = await screen.findByRole('menu', { name: 'Go to' });
+			const found = labels(sub);
+			cleanup();
+			return found;
+		};
+		expect(await goTo(true)).toEqual(['Query history', 'Lineage', 'Snapshots', 'Health']);
+		expect(await goTo(false)).toEqual(['Query history', 'Lineage']);
+	});
+
+	it('walks the menu and its submenu with the keyboard, Escape returning to the row (#1331)', async () => {
+		const { row, menu } = await openOrdersMenu({ onGenerateSql: vi.fn() });
+		const first = within(menu).getByRole('menuitem', { name: 'Select first 100 rows' });
+		await waitFor(() => expect(document.activeElement).toBe(first));
+
+		await fireEvent.keyDown(first, { key: 'ArrowDown' });
+		const generate = within(menu).getByRole('menuitem', { name: 'Generate SQL' });
+		expect(document.activeElement).toBe(generate);
+
+		await fireEvent.keyDown(generate, { key: 'ArrowRight' });
+		const sub = await screen.findByRole('menu', { name: 'Generate SQL' });
+		const select = within(sub).getByRole('menuitem', { name: 'SELECT' });
+		await waitFor(() => expect(document.activeElement).toBe(select));
+
+		// Left closes the submenu and gives the focus back to its item.
+		await fireEvent.keyDown(select, { key: 'ArrowLeft' });
+		await waitFor(() => expect(screen.queryByRole('menu', { name: 'Generate SQL' })).toBeNull());
+		expect(document.activeElement).toBe(generate);
+
+		await fireEvent.keyDown(generate, { key: 'Escape' });
+		await waitFor(() => expect(document.activeElement).toBe(row));
+	});
+
+	it('opens the menu from the row button for keyboards (#1190)', async () => {
 		mockTree();
 		render(DataSourceTree, { props: { onGenerateSql: vi.fn() } });
 		await fireEvent.click(await screen.findByRole('button', { name: /lake/i }));
 		await fireEvent.click(await screen.findByRole('button', { name: /sales/i }));
-		const row = (await screen.findByText('orders')).closest('button') as HTMLButtonElement;
 
+		// The "⋯" action is keyboard reachable and names its table.
+		await fireEvent.click(await screen.findByRole('button', { name: 'Actions for orders' }));
+		expect(await screen.findByRole('menu', { name: 'Table actions' })).toBeTruthy();
+	});
+
+	it('gives the explorer the menu without an editor: no SQL, a section instead (#1331)', async () => {
+		const onSelectTable = vi.fn();
+		const { menu } = await openOrdersMenu({ onSelectTable });
+		await waitFor(() => expect(labels(menu).at(-1)).toBe('Add to favorites'));
+		expect(labels(menu)).toEqual([
+			'Select first 100 rows',
+			'Open details',
+			'Go to',
+			'Copy',
+			'Add to favorites'
+		]);
+		await fireEvent.click(within(menu).getByRole('menuitem', { name: 'Select first 100 rows' }));
+		expect(onSelectTable).toHaveBeenCalledWith(
+			expect.objectContaining({ tableId: TABLE_ID, tableName: 'orders' }),
+			'preview'
+		);
+	});
+
+	it('retries a failed favorites read instead of offering a guessed toggle (#1331)', async () => {
+		let calls = 0;
+		const { menu } = await openOrdersMenu({ onGenerateSql: vi.fn() }, {}, () =>
+			server.use(
+				http.get('/workspaces/{id}/favorites', ({ response }) => {
+					calls += 1;
+					return calls === 1
+						? response(404).json({ code: 'not_found', message: 'boom' })
+						: response(200).json({ data: [] });
+				})
+			)
+		);
+		const retry = await within(menu).findByRole('menuitem', { name: /try again/i });
+		await fireEvent.click(retry);
+		await waitFor(() => expect(calls).toBe(2));
+		// Reopened, the list is known: now it can be a toggle.
+		const row = document.activeElement as HTMLElement;
 		await fireEvent.contextMenu(row, { clientX: 10, clientY: 20 });
-		await screen.findByRole('menu', { name: 'Generate SQL' });
-		await fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' });
+		const again = await screen.findByRole('menu', { name: 'Table actions' });
+		await within(again).findByRole('menuitem', { name: 'Add to favorites' });
+	});
 
+	it('returns the focus to the row after a leaf action (#1331)', async () => {
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+		const { row, menu } = await openOrdersMenu({ onGenerateSql: vi.fn() });
+		await fireEvent.click(within(menu).getByRole('menuitem', { name: 'Copy' }));
+		const sub = await screen.findByRole('menu', { name: 'Copy' });
+		await fireEvent.click(within(sub).getByRole('menuitem', { name: 'Table name' }));
 		await waitFor(() => expect(document.activeElement).toBe(row));
 	});
 
-	it('opens the generate menu from the row button for keyboards (#1190)', async () => {
-		mockTree();
-		const onGenerateSql = vi.fn();
-		render(DataSourceTree, { props: { onGenerateSql } });
-		await fireEvent.click(await screen.findByRole('button', { name: /lake/i }));
-		await fireEvent.click(await screen.findByRole('button', { name: /sales/i }));
-
-		// The "⋯" action is keyboard reachable and names its table.
-		await fireEvent.click(await screen.findByRole('button', { name: 'Generate SQL for orders' }));
-		expect(await screen.findByRole('menu', { name: 'Generate SQL' })).toBeTruthy();
+	it('copies the qualified name (#1331)', async () => {
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+		const { menu } = await openOrdersMenu({ onGenerateSql: vi.fn() });
+		await fireEvent.click(within(menu).getByRole('menuitem', { name: 'Copy' }));
+		const sub = await screen.findByRole('menu', { name: 'Copy' });
+		await fireEvent.click(within(sub).getByRole('menuitem', { name: 'Qualified name' }));
+		await waitFor(() => expect(writeText).toHaveBeenCalledWith('lake_t.sales.orders'));
 	});
 
 	it('shows a catalog granted to the selected workspace without a reload (#975)', async () => {
@@ -314,7 +456,7 @@ describe('DataSourceTree', () => {
 		await fireEvent.click(await screen.findByRole('button', { name: /sales/i }));
 
 		// The readable table is a button; the unsupported one is not, but explains itself.
-		expect(await screen.findByRole('button', { name: /orders/i })).toBeTruthy();
+		expect(await screen.findByRole('button', { name: /^orders$/i })).toBeTruthy();
 		expect(screen.queryByRole('button', { name: /^locked/i })).toBeNull();
 		const why = screen.getByRole('button', { name: /Unsupported table: type: TABLE_DB_STORAGE/ });
 		expect(why.getAttribute('title')).toContain('type: TABLE_DB_STORAGE');

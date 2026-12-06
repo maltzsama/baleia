@@ -1,8 +1,13 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
 	import LeftSidebar from './LeftSidebar.svelte';
 	import RightSidebar from './RightSidebar.svelte';
 	import QueryEditor from './QueryEditor.svelte';
-	import type { TableRef } from '#lib/metadata/client.js';
+	import { loadTable, type TableRef } from '#lib/metadata/client.js';
+	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import type { GenerateTarget } from '#lib/workbench/sqlTemplates.js';
+	import { selectRows } from '#lib/workbench/selectRows.js';
 	import { editor } from '#lib/stores/editor.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { browser } from '$app/env';
@@ -19,6 +24,26 @@
 	let rightCollapsed = $state(true);
 	let sidebarTab = $state<'datasources' | 'queries'>('datasources');
 	let selectedTable = $state<TableRef | null>(null);
+	// False once the workbench is left, so a request still loading does not write
+	// into the editor on a later visit.
+	let alive = true;
+	onDestroy(() => (alive = false));
+
+	/** The table's first 100 rows (#1331); see `selectRows` for the cases. A
+	 *  view-only tab gets the query in a new tab. */
+	function previewRows(target: GenerateTarget) {
+		return selectRows(target, {
+			workspaceId: workspaceStore.current?.id,
+			scope: editor.referenceScope,
+			activeTab: () => editor.activeId,
+			visit: () => (alive ? `${editor.generation}:${editor.activations}` : 'left'),
+			load: (tableId, bindingId) => loadTable(workspaceStore.current?.id ?? '', tableId, bindingId),
+			insert: (sql, tabId, bindingId) =>
+				editor.insert(sql, undefined, { tabId, bindingId, orNewTab: true }),
+			template: () => editor.generateSql('select', target),
+			failed: () => toasts.error(m.table_menu_rows_unavailable())
+		});
+	}
 </script>
 
 <div class="panel-split">
@@ -27,6 +52,7 @@
 		bind:activeTab={sidebarTab}
 		onSelectTable={(table) => (selectedTable = table)}
 		onGenerateSql={(kind, target) => editor.generateSql(kind, target)}
+		onSelectRows={(target) => void previewRows(target)}
 		width={leftWidth}
 	/>
 	{#if !leftCollapsed}

@@ -4147,5 +4147,17 @@
 	"settings_monitoring_last_saved": "Last saved",
 	"settings_monitoring_never_saved": "Never saved: the defaults are in use.",
 	"settings_monitoring_load_failed": "Could not load the monitoring settings.",
-	"settings_monitoring_save_failed": "Could not save the monitoring settings."
+	"settings_monitoring_save_failed": "Could not save the monitoring settings.",
+	"table_menu_label": "Table actions",
+	"table_menu_select_rows": "Select first 100 rows",
+	"table_menu_open_details": "Open details",
+	"table_menu_go_to": "Go to",
+	"table_menu_history": "Query history",
+	"table_menu_copy": "Copy",
+	"table_menu_copy_qualified": "Qualified name",
+	"table_menu_copy_name": "Table name",
+	"table_menu_read_only": "This catalog is read-only",
+	"table_menu_view_read_only": "A view cannot be written to",
+	"table_menu_rows_unavailable": "Could not load the table to preview its rows",
+	"table_menu_for": "Actions for {table}"
 }

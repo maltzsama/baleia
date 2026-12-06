@@ -9,6 +9,7 @@
 	import DataSourceTree from './DataSourceTree.svelte';
 	import SavedQueriesList from './SavedQueriesList.svelte';
 	import type { TableRef } from '#lib/metadata/client.js';
+	import type { TableTab } from '#lib/table/tabs.js';
 	import type { DmlKind, GenerateTarget } from '#lib/workbench/sqlTemplates.js';
 
 	let {
@@ -16,13 +17,16 @@
 		activeTab = $bindable<'datasources' | 'queries'>('datasources'),
 		onSelectTable,
 		onGenerateSql,
+		onSelectRows,
 		width = 260
 	}: {
 		collapsed?: boolean;
 		activeTab?: 'datasources' | 'queries';
-		onSelectTable?: (t: TableRef | null) => void;
+		onSelectTable?: (t: TableRef | null, tab?: TableTab) => void;
 		/** Routes a table's "Generate SQL" to the workbench editor (#1190). */
 		onGenerateSql?: (kind: DmlKind, target: GenerateTarget) => void;
+		/** Routes a table's "Select first 100 rows" to the workbench editor (#1331). */
+		onSelectRows?: (target: GenerateTarget) => void;
 		/** Expanded width in px (#468); the workbench makes it resizable. */
 		width?: number;
 	} = $props();
@@ -159,7 +163,13 @@
 				class="flex min-h-0 flex-1 flex-col overflow-hidden"
 			>
 				{#if activeTab === 'datasources'}
-					<DataSourceTree bind:this={tree} bind:search {onSelectTable} {onGenerateSql} />
+					<DataSourceTree
+						bind:this={tree}
+						bind:search
+						{onSelectTable}
+						{onGenerateSql}
+						{onSelectRows}
+					/>
 				{:else}
 					<SavedQueriesList search={querySearch} />
 				{/if}

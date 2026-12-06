@@ -160,7 +160,7 @@ describe('data page deep link', () => {
 
 		await fireEvent.click(await screen.findByRole('button', { name: /warehouse/i }));
 		await fireEvent.click(await screen.findByRole('button', { name: /sales/i }));
-		await fireEvent.click(await screen.findByRole('button', { name: /orders/i }));
+		await fireEvent.click(await screen.findByRole('button', { name: /^orders$/i }));
 
 		await waitFor(() => expect(goto).toHaveBeenCalled());
 		const url = new URL(String(goto.mock.calls.at(-1)?.[0]), 'http://localhost');
@@ -199,7 +199,7 @@ describe('data page deep link', () => {
 
 		await fireEvent.click(await screen.findByRole('button', { name: /warehouse/i }));
 		await fireEvent.click(await screen.findByRole('button', { name: /sales/i }));
-		await fireEvent.click(await screen.findByRole('button', { name: /orders/i }));
+		await fireEvent.click(await screen.findByRole('button', { name: /^orders$/i }));
 
 		// The section lives in the URL: choosing one writes it, and the URL shows it.
 		goto.mockClear();
