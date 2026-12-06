@@ -22,6 +22,6 @@ Set up once by the maintainer:
 
 1. Make the GHCR package `charts/baleia` public and linked to the repository. A private package cannot be indexed.
 2. On Artifact Hub, open **Control Panel → Repositories → Add**, kind *Helm charts*, with the URL above, and copy the repository ID it assigns.
-3. In the repository's **Settings → Secrets and variables → Actions → Variables**, set `ARTIFACTHUB_REPOSITORY_ID` and, for the verified publisher badge, `ARTIFACTHUB_OWNER_EMAIL` (and `ARTIFACTHUB_OWNER_NAME`). They are variables rather than files in git because the owner's e-mail becomes public once pushed.
+3. In the repository's **Settings → Secrets and variables → Actions → Variables**, set `ARTIFACTHUB_REPOSITORY_ID`: the matching ID in the metadata is what makes Artifact Hub show the publisher as verified. To also claim ownership of the repository in Artifact Hub, set `ARTIFACTHUB_OWNER_EMAIL` (and `ARTIFACTHUB_OWNER_NAME`), the e-mail of the Artifact Hub account that claims it; both are optional. They are variables rather than files in git because the owner's e-mail becomes public once pushed.
 
 From the next release, the workflow pushes `artifacthub-repo.yml` as the `artifacthub.io` tag next to the chart. Without `ARTIFACTHUB_REPOSITORY_ID` that step is skipped. The `Helm chart` job in CI runs `ah lint` over `deploy/helm`.
