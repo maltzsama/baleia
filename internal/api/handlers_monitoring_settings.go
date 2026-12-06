@@ -133,16 +133,17 @@ func (h *OpsHandlers) PutMonitoringSettings(ctx context.Context, request PutMoni
 		updatedBy = uid
 	}
 
-	// Everything from reading the stored value to writing the new one happens
-	// under the settings row's lock, which the worker's boot reconciliation
-	// takes too: neither can overwrite what the other just did.
+	// The stored value is read, the schedules moved and the row written under
+	// the settings row's lock, which the worker's boot reconciliation takes
+	// too: neither can overwrite what the other just did. Nothing is undone in
+	// here. When the section fails after the schedules may have moved, they are
+	// reconciled to the row afterwards, once, under a fresh lock and a fresh
+	// deadline, which is also right when the commit itself is what failed.
 	var (
 		old, saved  pollintervals.Intervals
 		row         model.MonitoringSetting
 		unavailable bool
-		// moved is set once the schedules run the new intervals; restored once
-		// they are back, so a failure is not undone twice.
-		moved, restored bool
+		touched     bool
 	)
 	err := store.LockMonitoringSetting(ctx, func(section context.Context, cur model.MonitoringSetting, save repo.MonitoringSave) error {
 		old = pollintervals.Of(cur)
@@ -151,36 +152,30 @@ func (h *OpsHandlers) PutMonitoringSettings(ctx context.Context, request PutMoni
 				unavailable = true
 				return errScheduleUnavailable
 			}
+			// The update may half-apply: the cluster poller can move before
+			// the query one fails.
+			touched = true
 			if err := h.applyPollSchedules(section, next); err != nil {
 				h.logger.WarnContext(ctx, "monitoring settings: update poll schedules", "error", err)
-				// The cluster schedule may have moved before the query one failed.
-				h.restorePollSchedules(section, old)
 				unavailable = true
 				return errScheduleUnavailable
 			}
 		}
-		moved = h.settings.Ops.SchedulesEnabled
 		var err error
 		row, err = save(request.Body.ClusterPollSeconds, request.Body.QueryPollSeconds, updatedBy)
 		if err != nil {
-			// The schedules already run at the new cadence; put them back.
-			h.restorePollSchedules(section, old)
-			restored = true
 			return err
 		}
 		saved = pollintervals.Of(row)
 		return nil
 	})
+	if err != nil && touched {
+		h.reconcilePollSchedules(ctx, store)
+	}
 	if unavailable {
 		return PutMonitoringSettings503JSONResponse{ServiceUnavailableJSONResponse: ServiceUnavailableJSONResponse{Code: ErrorCodeServiceUnavailable, Message: "the schedule service is unavailable"}}, nil
 	}
 	if err != nil {
-		// The commit itself can fail after the schedules moved, and it can fail
-		// after the database committed: reconcile the schedules to whatever the
-		// row holds now, under the lock, instead of guessing which it is.
-		if moved && !restored {
-			h.reconcilePollSchedules(ctx, store)
-		}
 		return nil, err
 	}
 	h.audited(ctx, audit.Event{
@@ -210,20 +205,10 @@ func (h *OpsHandlers) applyPollSchedules(section context.Context, polls pollinte
 	return h.pollSchedules.ApplyPollIntervals(callCtx, polls)
 }
 
-// restorePollSchedules puts the poller schedules back to old after a save that
-// did not complete, inside the locked section and with a budget of its own.
-func (h *OpsHandlers) restorePollSchedules(section context.Context, old pollintervals.Intervals) {
-	if !h.settings.Ops.SchedulesEnabled || h.pollSchedules == nil {
-		return
-	}
-	if err := h.applyPollSchedules(section, old); err != nil {
-		h.logger.WarnContext(section, "monitoring settings: restore poll schedules", "error", err)
-	}
-}
-
 // reconcilePollSchedules moves the poller schedules to the intervals the
 // stored row holds, under the settings lock so a concurrent save cannot land
-// between the read and the update.
+// between the read and the update. It runs after a failed save, on a context
+// that outlives the request and the failed section, with its own deadline.
 func (h *OpsHandlers) reconcilePollSchedules(ctx context.Context, store monitoringSettingsStore) {
 	if !h.settings.Ops.SchedulesEnabled || h.pollSchedules == nil {
 		return
@@ -232,6 +217,8 @@ func (h *OpsHandlers) reconcilePollSchedules(ctx context.Context, store monitori
 		return h.applyPollSchedules(section, pollintervals.Of(cur))
 	})
 	if err != nil {
+		// Temporal itself is likely down. The schedules catch up at the next
+		// save or the next worker boot, which read the same row.
 		h.logger.WarnContext(ctx, "monitoring settings: reconcile poll schedules", "error", err)
 	}
 }
