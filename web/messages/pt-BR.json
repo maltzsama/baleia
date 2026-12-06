@@ -1985,6 +1985,7 @@
 	"data_starred_tables_sort_recent": "Adicionadas recentemente",
 	"data_starred_tables_sort_name": "Nome",
 	"data_starred_tables_no_match": "Nenhuma tabela favorita corresponde.",
+	"data_starred_tables_no_workspace": "Escolha um workspace para ver suas tabelas favoritas.",
 	"data_popular_in_this_workspace": "Populares neste espaço",
 	"data_popular_description": "Tabelas que este espaço mais leu nos últimos 30 dias.",
 	"data_popular_failed": "Não foi possível carregar as tabelas populares",

@@ -1987,6 +1987,7 @@
 	"data_starred_tables_sort_recent": "Recently added",
 	"data_starred_tables_sort_name": "Name",
 	"data_starred_tables_no_match": "No starred table matches.",
+	"data_starred_tables_no_workspace": "Choose a workspace to see your starred tables.",
 	"data_popular_in_this_workspace": "Popular in this workspace",
 	"data_popular_description": "Tables this workspace read most in the last 30 days.",
 	"data_popular_failed": "Could not load the popular tables",

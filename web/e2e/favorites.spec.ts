@@ -126,6 +126,8 @@ test('@issue-1344 starred tables appear on the data landing and can be removed',
 	loginAs,
 	expectNoA11yViolations
 }) => {
+	// The metadata pass this test waits for is longer than the default 60s test budget.
+	test.setTimeout(180_000);
 	const headers = await signIn(page, loginAs, 'admin');
 
 	// The seeded e2e_tpch catalog, in a workspace that has it granted.

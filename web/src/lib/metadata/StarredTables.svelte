@@ -22,6 +22,8 @@
 	// here, and it drops out the moment it is unstarred.
 	const status = $derived(favorites.status(workspaceId));
 	const items = $derived(favorites.list(workspaceId).filter((item) => item.kind === 'table'));
+	// Workspace discovery finished without one: not empty, and not something that retries itself.
+	const noWorkspace = $derived(!workspaceId && !workspaceStore.loading);
 
 	// The favorite carries the catalog id; the row shows its name so a table is
 	// never mistaken for a same-named one in another catalog.
@@ -75,7 +77,13 @@
 	);
 </script>
 
-{#if status === 'error'}
+{#if noWorkspace}
+	<ErrorState
+		title={m.data_starred_tables()}
+		message={m.data_starred_tables_no_workspace()}
+		onretry={() => void workspaceStore.load()}
+	/>
+{:else if status === 'error'}
 	<ErrorState
 		title={m.favorites_could_not_load()}
 		message={favorites.error(workspaceId) || m.favorites_could_not_load()}
@@ -96,7 +104,7 @@
 				{items.length > 0 ? m.data_starred_tables_description() : m.data_starred_tables_empty()}
 			</p>
 		</div>
-		{#if items.length > 1}
+		{#if items.length > 1 || filter.trim() !== ''}
 			<div class="flex flex-wrap items-center gap-2">
 				<input
 					type="search"
@@ -131,7 +139,7 @@
 							<Table2Icon class="h-3.5 w-3.5 shrink-0 text-text-muted" aria-hidden="true" />
 							<span class="truncate font-mono">{pathOf(item)}</span>
 						</button>
-						<CopyButton value={hrefOf(item)} label={pathOf(item)} />
+						<CopyButton value={hrefOf(item)} label={pathOf(item)} text={m.common_copy_link()} />
 					</li>
 				{/each}
 			</ul>

@@ -117,7 +117,10 @@
 			)
 	);
 	function queryHref(id: string): string {
-		return new URL(`/sql/q/${id}`, page.url.origin).toString();
+		const url = new URL(`/sql/q/${id}`, page.url.origin);
+		// The query is scoped by workspace, so the link selects the one it lives in.
+		url.searchParams.set('ws', workspaceId);
+		return url.toString();
 	}
 	let searching = $state(false);
 	let searchError = $state('');
@@ -347,7 +350,7 @@
 					<span class="text-text-muted">({starredQueries.length})</span>
 				</h2>
 			</div>
-			{#if starredQueries.length > 1}
+			{#if starredQueries.length > 1 || starredFilter.trim() !== ''}
 				<div class="mb-3 flex flex-wrap items-center gap-2">
 					<input
 						type="search"
@@ -384,7 +387,7 @@
 							<span class="text-[10px] text-text-muted">
 								{savedQueries.space(q.space_id)?.name ?? ''}
 							</span>
-							<CopyButton value={queryHref(q.id)} label={q.name} />
+							<CopyButton value={queryHref(q.id)} label={q.name} text={m.common_copy_link()} />
 						</li>
 					{/each}
 				</ul>
