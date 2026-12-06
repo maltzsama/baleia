@@ -1,13 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '#lib/i18n/locale.svelte.js';
-import { locate, navAreas, sectionTitle, visiblePages } from './sections';
+import { locate, navAreas, railAreas, sectionTitle, visiblePages } from './sections';
 
 // #465: the header names the section of every route, in both locales.
 describe('nav sections', () => {
 	afterEach(() => setAppLocale('en'));
 
 	it.each([
-		['/home', 'Home', 'Início'],
 		['/sql', 'SQL · Editor', 'SQL · Editor'],
 		['/sql/q/abc', 'SQL · Editor', 'SQL · Editor'],
 		['/history', 'SQL · History', 'SQL · Histórico'],
@@ -35,6 +34,11 @@ describe('nav sections', () => {
 		expect(sectionTitle(path)).toBe(en);
 		setAppLocale('pt-BR');
 		expect(sectionTitle(path)).toBe(pt);
+	});
+
+	it('opens with the SQL editor first and has no Favorites area', () => {
+		expect(railAreas[0].href).toBe('/sql');
+		expect(railAreas.map((area) => area.href)).not.toContain('/favorites');
 	});
 
 	it('takes the longest matching page', () => {
@@ -76,7 +80,7 @@ describe('nav sections', () => {
 	// #1244: every app route belongs to an area, so none opens with no area
 	// highlighted. A route that redirects is the only thing left out.
 	it('places every app route in an area', () => {
-		const redirects = new Set(['/datasources', '/lens']);
+		const redirects = new Set(['/datasources', '/lens', '/home', '/favorites']);
 		const files = import.meta.glob('/src/routes/**/+page.svelte');
 		const paths = Object.keys(files)
 			.filter((file) => file.startsWith('/src/routes/(app)/'))

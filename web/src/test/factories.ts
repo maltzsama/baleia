@@ -11,6 +11,7 @@ type SemanticModel = components['schemas']['SemanticModel'];
 type SemanticMetric = components['schemas']['SemanticMetric'];
 type Space = components['schemas']['Space'];
 type SpaceMember = components['schemas']['SpaceMember'];
+type Favorite = components['schemas']['Favorite'];
 type QueryFolder = components['schemas']['QueryFolder'];
 type Engine = components['schemas']['Engine'];
 type Me = components['schemas']['Me'];
@@ -115,6 +116,17 @@ export function makeSavedQuery(overrides: Partial<SavedQuery> = {}): SavedQuery 
 		created_by: '00000000-0000-0000-0000-000000000003',
 		created_at: '2026-01-01T00:00:00Z',
 		updated_at: '2026-01-01T00:00:00Z',
+		...overrides
+	};
+}
+
+export function makeFavorite(overrides: Partial<Favorite> = {}): Favorite {
+	return {
+		kind: 'saved_query',
+		resource_id: '00000000-0000-0000-0000-000000000002',
+		name: 'Revenue',
+		space_id: '00000000-0000-0000-0000-000000000006',
+		created_at: '2026-01-01T00:00:00Z',
 		...overrides
 	};
 }

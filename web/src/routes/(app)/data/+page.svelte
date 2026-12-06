@@ -9,6 +9,7 @@
 	import DataSourceTree from '#lib/components/DataSourceTree.svelte';
 	import TableDetail from '#lib/components/TableDetail.svelte';
 	import PopularTables from '#lib/metadata/PopularTables.svelte';
+	import StarredTables from '#lib/metadata/StarredTables.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import ErrorState from '#lib/ui/ErrorState.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
@@ -208,7 +209,11 @@
 				onretry={restoreLink}
 			/>
 		{:else}
-			<div class="mx-auto flex w-full max-w-2xl flex-col gap-4 p-6">
+			<div class="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col gap-4 overflow-y-auto p-6">
+				<StarredTables
+					onselect={(catalogId, namespace, tableId, name) =>
+						void tree?.revealTable(catalogId, namespace, { id: tableId, name })}
+				/>
 				<PopularTables
 					onselect={(catalogId, namespace, tableId, name) =>
 						void tree?.revealTable(catalogId, namespace, { id: tableId, name })}

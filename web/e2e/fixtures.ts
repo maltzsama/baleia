@@ -2,33 +2,14 @@ import AxeBuilder from '@axe-core/playwright';
 import { test as base, expect, type Page } from '@playwright/test';
 
 type Fixtures = {
-	/**
-	 * Signs in through the UI with one of the seeded accounts. The browser starts
-	 * in the SQL editor, where most specs work; `landing: 'home'` leaves the start
-	 * page at its default, the home page (#1213).
-	 */
-	loginAs: (
-		role: 'admin' | 'member' | 'viewer',
-		options?: { landing?: 'home' | 'sql' }
-	) => Promise<void>;
+	loginAs: (role: 'admin' | 'member' | 'viewer') => Promise<void>;
 	/** Fails on serious or critical axe violations. */
 	expectNoA11yViolations: (page: Page) => Promise<void>;
 };
 
 export const test = base.extend<Fixtures>({
 	loginAs: async ({ page }, use, testInfo) => {
-		await use(async (role, options) => {
-			const landing = options?.landing ?? 'sql';
-			await page.addInitScript((choice) => {
-				try {
-					// Only the first time: a later page load must not undo a choice made in the app.
-					if (localStorage.getItem('baleia.landing') === null) {
-						localStorage.setItem('baleia.landing', choice);
-					}
-				} catch {
-					// Storage blocked: the default start page applies.
-				}
-			}, landing);
+		await use(async (role) => {
 			await page.goto('/login');
 			await page.getByPlaceholder('you@company.com').fill(`${role}@e2e.test`);
 			await page.getByPlaceholder('••••••••').fill(process.env.E2E_PASSWORD ?? 'e2e-password');
@@ -46,7 +27,7 @@ export const test = base.extend<Fixtures>({
 				testInfo.setTimeout(testInfo.timeout + waitMs);
 				await page.waitForTimeout(waitMs);
 			}
-			await page.waitForURL(`**/${landing}`);
+			await page.waitForURL('**/sql');
 		});
 	},
 	expectNoA11yViolations: async ({ page }, use) => {

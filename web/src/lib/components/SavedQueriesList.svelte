@@ -1,11 +1,14 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import EllipsisVerticalIcon from '@lucide/svelte/icons/ellipsis-vertical';
 	import FileIcon from '@lucide/svelte/icons/file';
 	import LockIcon from '@lucide/svelte/icons/lock';
+	import StarIcon from '@lucide/svelte/icons/star';
 	import { m } from '#lib/paraglide/messages.js';
 	import { editor } from '#lib/stores/editor.svelte.js';
 	import { savedQueries, type SavedQuery, type Space } from '#lib/stores/savedQueries.svelte.js';
+	import { favorites } from '#lib/stores/favorites.svelte.js';
 	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 	import Badge from '#lib/ui/Badge.svelte';
 	import Button from '#lib/ui/Button.svelte';
@@ -23,13 +26,36 @@
 	const spaces = $derived(savedQueries.spaces);
 	const needle = $derived(search.trim().toLowerCase());
 	const searching = $derived(needle !== '');
+	// Starred queries are pinned above their spaces; a search still finds every
+	// query where it lives, so the section steps aside and the tree shows them all.
+	const starredIds = $derived(
+		new Set(
+			favorites
+				.list(workspaceId)
+				.filter((item) => item.kind === 'saved_query')
+				.map((item) => item.resource_id)
+		)
+	);
+	const starredQueries = $derived(savedQueries.list.filter((q) => starredIds.has(q.id)));
 	/** The saved queries of a space that the search keeps (all of them without one). */
 	function visibleIn(spaceId: string): SavedQuery[] {
 		const all = savedQueries.queriesIn(spaceId);
-		if (!searching) return all;
-		return all.filter(
+		// A favorite lives in the Starred section, not repeated under its space.
+		const pool = searching ? all : all.filter((q) => !starredIds.has(q.id));
+		if (!searching) return pool;
+		return pool.filter(
 			(q) => q.name.toLowerCase().includes(needle) || q.slug.toLowerCase().includes(needle)
 		);
+	}
+	/**
+	 * Whether a space's section is shown: it has queries left after the starred
+	 * ones moved up, it is truly empty, or a search is running. A space whose
+	 * queries are all starred is hidden, so it never reads as empty with a count.
+	 */
+	function showSpace(spaceId: string): boolean {
+		const visible = visibleIn(spaceId).length;
+		if (searching) return visible > 0 || !hasQueries;
+		return visible > 0 || savedQueries.queriesIn(spaceId).length === 0;
 	}
 	// Searching with saved queries to search: spaces without a match leave the list.
 	const hasQueries = $derived(spaces.some((space) => savedQueries.queriesIn(space.id).length > 0));
@@ -62,6 +88,13 @@
 
 	$effect(() => {
 		if (workspaceId) void savedQueries.reload(workspaceId);
+	});
+
+	// The favorites are read on their own: the starred section must not tie the
+	// content reload to the favorites store's state.
+	$effect(() => {
+		const ws = workspaceId;
+		if (ws) untrack(() => favorites.ensure(ws));
 	});
 
 	$effect(() => {
@@ -136,6 +169,116 @@
 	}
 </script>
 
+{#snippet queryRow(q: SavedQuery, subtitle: 'sql' | 'space')}
+	{@const canEdit = savedQueries.canEdit(q.space_id)}
+	<div class="group relative">
+		<button
+			class="mb-px flex w-full items-center gap-2 rounded-md border-none bg-none px-2 py-1.5 pl-6 pr-12 text-left text-inherit hover:bg-slate-100 dark:hover:bg-[#1c2128]"
+			onclick={() => openQuery(q)}
+		>
+			<FileIcon class="h-3.5 w-3.5 shrink-0 text-text-muted" />
+			<div class="min-w-0 flex-1">
+				{#if renameId === q.id}
+					<input
+						class="h-6 w-full rounded border border-primary bg-bg-toolbar px-1.5 text-xs outline-none"
+						type="text"
+						bind:value={renameValue}
+						aria-label={m.components_savedquerieslist_rename_2({ name: q.name })}
+						onkeydown={(e) => e.key === 'Enter' && void renameQuery(q)}
+						onblur={() => (renameId = null)}
+						use:focusOnMount
+					/>
+				{:else}
+					<div class="overflow-hidden text-ellipsis whitespace-nowrap text-xs font-medium">
+						{q.name}
+					</div>
+					<div class="mt-px text-[10px] text-text-muted">
+						{#if subtitle === 'space'}
+							{savedQueries.space(q.space_id)?.name ?? ''}
+						{:else}
+							{q.sql.substring(0, 40)}{q.sql.length > 40 ? '...' : ''}
+						{/if}
+					</div>
+				{/if}
+			</div>
+			{#if !canEdit}
+				<LockIcon
+					class="h-3 w-3 text-text-muted"
+					aria-label={m.components_savedquerieslist_read_only()}
+				/>
+			{/if}
+		</button>
+		<FavoriteButton
+			{workspaceId}
+			kind="saved_query"
+			id={q.id}
+			name={q.name}
+			class="absolute top-1 h-5 w-5 {canEdit || mayCreateRetriever() ? 'right-6' : 'right-0'}"
+		/>
+		{#if canEdit || mayCreateRetriever()}
+			<button
+				class="absolute right-0 top-1 flex h-5 w-5 items-center justify-center rounded border-none bg-none text-text-muted opacity-0 group-hover:opacity-100 hover:bg-border hover:text-text-main"
+				onclick={(e) => {
+					e.stopPropagation();
+					menuOpen = menuOpen === q.id ? null : q.id;
+				}}
+				aria-label={m.components_savedquerieslist_actions_for({ name: q.name })}
+			>
+				<EllipsisVerticalIcon class="h-3 w-3" />
+			</button>
+			{#if menuOpen === q.id}
+				<div
+					class="absolute right-0 top-7 z-50 min-w-[130px] overflow-hidden rounded-lg border border-border bg-bg-panel shadow-[0_8px_24px_rgba(0,0,0,.1)]"
+				>
+					{#if canEdit}
+						<button
+							class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-text-main hover:bg-slate-50 dark:hover:bg-[#1c2128]"
+							onclick={() => startRename(q)}
+						>
+							{m.components_savedquerieslist_rename()}
+						</button>
+					{/if}
+					{#if mayCreateRetriever()}
+						<button
+							class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-text-main hover:bg-slate-50 dark:hover:bg-[#1c2128]"
+							onclick={() => {
+								menuOpen = null;
+								void startRetrieverFromQuery(workspaceId, q);
+							}}
+						>
+							{m.retrievers_create_from_query()}
+						</button>
+					{/if}
+					{#if canEdit && spaces.length > 1}
+						<button
+							class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-text-main hover:bg-slate-50 dark:hover:bg-[#1c2128]"
+							onclick={() => {
+								movingQuery = q;
+								movingQueryOpen = true;
+								menuOpen = null;
+							}}
+						>
+							{m.components_savedquerieslist_move_to_space()}
+						</button>
+					{/if}
+					{#if canEdit}
+						<button
+							class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-red-600 hover:bg-red-50 dark:hover:bg-[#1f0f0f]"
+							onclick={() => {
+								deletingQuery = q;
+								deleteQueryOpen = true;
+								menuOpen = null;
+							}}
+						>
+							{m.components_savedquerieslist_delete()}
+						</button>
+					{/if}
+				</div>
+			{/if}
+		{/if}
+	</div>
+{/snippet}
+
 <div class="flex min-h-0 flex-1 flex-col" bind:this={menuRoot}>
 	<div class="flex items-center gap-2 border-b border-border px-2 py-1.5">
 		<span class="flex-1 text-[10px] font-bold tracking-wide text-text-muted uppercase">
@@ -176,9 +319,23 @@
 				{m.components_savedquerieslist_no_match({ search: search.trim() })}
 			</p>
 		{:else}
+			{#if !searching && starredQueries.length > 0}
+				<section class="mb-2" aria-label={m.components_savedquerieslist_starred()}>
+					<div class="flex items-center gap-1 px-2 py-1">
+						<StarIcon class="h-3 w-3 text-primary" aria-hidden="true" />
+						<span class="truncate text-xs font-semibold">
+							{m.components_savedquerieslist_starred()}
+						</span>
+						<span class="ml-auto text-[10px] text-text-muted">{starredQueries.length}</span>
+					</div>
+					{#each starredQueries as q (q.id)}
+						{@render queryRow(q, 'space')}
+					{/each}
+				</section>
+			{/if}
 			{#each spaces as space (space.id)}
 				{@const spaceQueries = visibleIn(space.id)}
-				{#if !searching || !hasQueries || spaceQueries.length > 0}
+				{#if showSpace(space.id)}
 					{@const editable = savedQueries.canEdit(space.id)}
 					<section class="mb-1.5">
 						<div class="group relative flex items-center gap-1">
@@ -265,113 +422,7 @@
 								</p>
 							{:else}
 								{#each spaceQueries as q (q.id)}
-									{@const canEdit = savedQueries.canEdit(space.id)}
-									<div class="group relative">
-										<button
-											class="mb-px flex w-full items-center gap-2 rounded-md border-none bg-none px-2 py-1.5 pl-6 pr-12 text-left text-inherit hover:bg-slate-100 dark:hover:bg-[#1c2128]"
-											onclick={() => openQuery(q)}
-										>
-											<FileIcon class="h-3.5 w-3.5 shrink-0 text-text-muted" />
-											<div class="min-w-0 flex-1">
-												{#if renameId === q.id}
-													<input
-														class="h-6 w-full rounded border border-primary bg-bg-toolbar px-1.5 text-xs outline-none"
-														type="text"
-														bind:value={renameValue}
-														aria-label={m.components_savedquerieslist_rename_2({ name: q.name })}
-														onkeydown={(e) => e.key === 'Enter' && void renameQuery(q)}
-														onblur={() => (renameId = null)}
-														use:focusOnMount
-													/>
-												{:else}
-													<div
-														class="overflow-hidden text-ellipsis whitespace-nowrap text-xs font-medium"
-													>
-														{q.name}
-													</div>
-													<div class="mt-px text-[10px] text-text-muted">
-														{q.sql.substring(0, 40)}{q.sql.length > 40 ? '...' : ''}
-													</div>
-												{/if}
-											</div>
-											{#if !canEdit}
-												<LockIcon
-													class="h-3 w-3 text-text-muted"
-													aria-label={m.components_savedquerieslist_read_only()}
-												/>
-											{/if}
-										</button>
-										<FavoriteButton
-											{workspaceId}
-											kind="saved_query"
-											id={q.id}
-											name={q.name}
-											class="absolute top-1 h-5 w-5 {canEdit || mayCreateRetriever()
-												? 'right-6'
-												: 'right-0'}"
-										/>
-										{#if canEdit || mayCreateRetriever()}
-											<button
-												class="absolute right-0 top-1 flex h-5 w-5 items-center justify-center rounded border-none bg-none text-text-muted opacity-0 group-hover:opacity-100 hover:bg-border hover:text-text-main"
-												onclick={(e) => {
-													e.stopPropagation();
-													menuOpen = menuOpen === q.id ? null : q.id;
-												}}
-												aria-label={m.components_savedquerieslist_actions_for({ name: q.name })}
-											>
-												<EllipsisVerticalIcon class="h-3 w-3" />
-											</button>
-											{#if menuOpen === q.id}
-												<div
-													class="absolute right-0 top-7 z-50 min-w-[130px] overflow-hidden rounded-lg border border-border bg-bg-panel shadow-[0_8px_24px_rgba(0,0,0,.1)]"
-												>
-													{#if canEdit}
-														<button
-															class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-text-main hover:bg-slate-50 dark:hover:bg-[#1c2128]"
-															onclick={() => startRename(q)}
-														>
-															{m.components_savedquerieslist_rename()}
-														</button>
-													{/if}
-													{#if mayCreateRetriever()}
-														<button
-															class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-text-main hover:bg-slate-50 dark:hover:bg-[#1c2128]"
-															onclick={() => {
-																menuOpen = null;
-																void startRetrieverFromQuery(workspaceId, q);
-															}}
-														>
-															{m.retrievers_create_from_query()}
-														</button>
-													{/if}
-													{#if canEdit && spaces.length > 1}
-														<button
-															class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-text-main hover:bg-slate-50 dark:hover:bg-[#1c2128]"
-															onclick={() => {
-																movingQuery = q;
-																movingQueryOpen = true;
-																menuOpen = null;
-															}}
-														>
-															{m.components_savedquerieslist_move_to_space()}
-														</button>
-													{/if}
-													{#if canEdit}
-														<button
-															class="flex w-full items-center gap-2 border-none bg-none px-3 py-[7px] text-left text-xs font-medium text-red-600 hover:bg-red-50 dark:hover:bg-[#1f0f0f]"
-															onclick={() => {
-																deletingQuery = q;
-																deleteQueryOpen = true;
-																menuOpen = null;
-															}}
-														>
-															{m.components_savedquerieslist_delete()}
-														</button>
-													{/if}
-												</div>
-											{/if}
-										{/if}
-									</div>
+									{@render queryRow(q, 'sql')}
 								{/each}
 							{/if}
 						{/if}

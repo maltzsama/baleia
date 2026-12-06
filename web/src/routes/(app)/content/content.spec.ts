@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('$app/state', async () => ({ page: (await import('../../../test/nav.svelte')).testPage }));
@@ -14,12 +15,29 @@ vi.mock('$app/navigation', async () => {
 });
 
 import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+import { favorites } from '#lib/stores/favorites.svelte.js';
 import { http, server } from '../../../test/server';
-import { makeMe, makeSpace, makeWorkspace } from '../../../test/factories';
+import { setTestUrl } from '../../../test/nav.svelte';
+import {
+	makeFavorite,
+	makeMe,
+	makeSavedQuery,
+	makeSpace,
+	makeWorkspace
+} from '../../../test/factories';
 import { renderPage } from '../../../test/render';
 import ContentPage from './+page.svelte';
 
 const WS = '00000000-0000-0000-0000-000000000001';
+
+// No test stars anything unless it says so; a test that does overrides this.
+beforeEach(() => {
+	favorites.clear();
+	setTestUrl('/content');
+	server.use(
+		http.get('/workspaces/{id}/favorites', ({ response }) => response(200).json({ data: [] }))
+	);
+});
 
 // #476: the content search says when it is too short and when nothing
 // matched, apart from the spaces below it.
@@ -83,6 +101,71 @@ describe('content search by keyboard', () => {
 		await fireEvent.keyDown(field, { key: 'Enter' });
 
 		await waitFor(() => expect(asked).toEqual(['revenue']));
+	});
+});
+
+// #1344: the Starred filter lists the person's starred saved queries.
+describe('content starred filter (#1344)', () => {
+	beforeEach(() => {
+		workspaceStore.select(makeWorkspace({ id: WS }));
+		server.use(
+			http.get('/workspaces', ({ response }) => response(200).json([makeWorkspace({ id: WS })])),
+			http.get('/workspaces/{id}/spaces', ({ response }) =>
+				response(200).json([makeSpace({ name: 'General' })])
+			),
+			http.get('/workspaces/{id}/queries', ({ response }) =>
+				response(200).json([makeSavedQuery({ id: 'q1', name: 'Revenue', space_id: 's1' })])
+			),
+			http.get('/workspaces/{id}/folders', ({ response }) => response(200).json([])),
+			http.get('/workspaces/{id}/favorites', ({ response }) =>
+				response(200).json({ data: [makeFavorite({ resource_id: 'q1', name: 'Revenue' })] })
+			)
+		);
+	});
+
+	it('lists the starred queries under the Starred filter', async () => {
+		render(ContentPage);
+		await screen.findByText('General');
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Starred' }));
+
+		expect(await screen.findByText('Revenue')).toBeTruthy();
+		// The spaces give way to the starred list.
+		expect(screen.queryByText('General')).toBeNull();
+	});
+
+	it('removes a starred query from the list with its star', async () => {
+		server.use(
+			http.delete('/workspaces/{id}/favorites/{kind}/{resource_id}', ({ response }) =>
+				response(204).empty()
+			)
+		);
+		render(ContentPage);
+		await screen.findByText('General');
+		await fireEvent.click(screen.getByRole('button', { name: 'Starred' }));
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Favorite Revenue' }));
+
+		expect(
+			await screen.findByText(
+				'You have not starred a saved query yet. Use the star on a saved query to keep it here.'
+			)
+		).toBeTruthy();
+		expect(screen.queryByText('Revenue')).toBeNull();
+	});
+
+	it('shows a retry when the favorites read fails', async () => {
+		server.use(
+			http.get('/workspaces/{id}/favorites', () =>
+				HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 })
+			)
+		);
+		render(ContentPage);
+		await screen.findByText('General');
+		await fireEvent.click(screen.getByRole('button', { name: 'Starred' }));
+
+		expect(await screen.findByText('Could not load content')).toBeTruthy();
+		expect(screen.getByRole('button', { name: /try again/i })).toBeTruthy();
 	});
 });
 

@@ -2,7 +2,6 @@
 	import ChartNoAxesColumnIcon from '@lucide/svelte/icons/chart-no-axes-column';
 	import DatabaseIcon from '@lucide/svelte/icons/database';
 	import FolderIcon from '@lucide/svelte/icons/folder';
-	import HouseIcon from '@lucide/svelte/icons/house';
 	import KeyIcon from '@lucide/svelte/icons/key';
 	import LogOutIcon from '@lucide/svelte/icons/log-out';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
@@ -42,7 +41,6 @@
 
 	// One Lucide icon per area (24×24, stroked like the rest of the shell).
 	const icons: Record<AreaKey, typeof TerminalIcon> = {
-		home: HouseIcon,
 		sql: TerminalIcon,
 		data: Table2Icon,
 		explore: ZoomInIcon,

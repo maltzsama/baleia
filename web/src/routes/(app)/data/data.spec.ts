@@ -1,10 +1,13 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearMetadataCache } from '#lib/metadata/client.js';
+import { favorites } from '#lib/stores/favorites.svelte.js';
 import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { http, server } from '../../../test/server';
 import { setTestUrl } from '../../../test/nav.svelte';
 import {
+	makeFavorite,
 	makeLineageGraph,
 	makeLineageNode,
 	makeMetadataCatalog,
@@ -73,11 +76,11 @@ function useBackend(options: { searchFails?: boolean } = {}) {
 			const catalog = params.table_id === LAKE_ORDERS ? LAKE : WAREHOUSE;
 			return response(200).json(makeTableDetail({ id: params.table_id, catalog_id: catalog }));
 		}),
-		http.get('/workspaces/{id}/metadata/popular-tables', ({ response }) => response(200).json([]))
+		http.get('/workspaces/{id}/metadata/popular-tables', ({ response }) => response(200).json([])),
+		http.get('/workspaces/{id}/favorites', ({ response }) => response(200).json({ data: [] }))
 	);
 	return opened;
 }
-
 function linkTo(catalog: string) {
 	setTestUrl(`/data?catalog=${catalog}&ns=sales&table=orders`);
 }
@@ -85,6 +88,7 @@ function linkTo(catalog: string) {
 describe('data page deep link', () => {
 	beforeEach(() => {
 		clearMetadataCache();
+		favorites.clear();
 		goto.mockReset();
 		workspaceStore.select(makeWorkspace({ id: WS }));
 	});
@@ -259,5 +263,64 @@ describe('data page deep link', () => {
 		expect(lastSearch?.get('q')).toBe('orders');
 		expect(screen.getByText('tag: finance')).toBeTruthy();
 		expect(screen.getByText('type: table')).toBeTruthy();
+	});
+});
+
+// #1344: starred tables are a personal list on the explorer's landing.
+describe('data starred tables (#1344)', () => {
+	beforeEach(() => {
+		clearMetadataCache();
+		favorites.clear();
+		goto.mockReset();
+		workspaceStore.select(makeWorkspace({ id: WS }));
+	});
+
+	it('shows a starred table with its catalog path and opens it', async () => {
+		const opened = useBackend();
+		server.use(
+			http.get('/workspaces/{id}/favorites', ({ response }) =>
+				response(200).json({
+					data: [
+						makeFavorite({
+							kind: 'table',
+							resource_id: LAKE_ORDERS,
+							name: 'orders',
+							space_id: undefined,
+							catalog_id: LAKE,
+							namespace: ['sales']
+						})
+					]
+				})
+			)
+		);
+		setTestUrl('/data');
+		render(DataPage);
+
+		expect(await screen.findByText('Starred tables')).toBeTruthy();
+		const row = await screen.findByRole('button', { name: 'lake.sales.orders' });
+		await fireEvent.click(row);
+		await waitFor(() => expect(opened).toContain(LAKE_ORDERS));
+	});
+
+	it('shows a retry when the favorites read fails', async () => {
+		useBackend();
+		server.use(
+			http.get('/workspaces/{id}/favorites', () =>
+				HttpResponse.json({ code: 'internal', message: 'down' }, { status: 500 })
+			)
+		);
+		setTestUrl('/data');
+		render(DataPage);
+
+		expect(await screen.findByText('Could not load your favorites')).toBeTruthy();
+		expect(screen.getByRole('button', { name: /try again/i })).toBeTruthy();
+	});
+
+	it('invites the person to star a table when none is starred', async () => {
+		useBackend();
+		setTestUrl('/data');
+		render(DataPage);
+
+		expect(await screen.findByText(/Use the star on a table's header/)).toBeTruthy();
 	});
 });

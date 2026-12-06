@@ -1,6 +1,5 @@
 import { redirect } from '@sveltejs/kit';
 import { client } from '#lib/api/client.js';
-import { readLanding } from '#lib/stores/preferences.svelte.js';
 import type { PageLoad } from './$types';
 
 // Not prerendered: the load below needs the live server.
@@ -16,6 +15,5 @@ export const load: PageLoad = async () => {
 		// Server unreachable: fall through to the normal flow instead of trapping the user on /setup.
 	}
 	if (!configured) redirect(307, '/setup');
-	// The SQL editor, unless this browser chose the home page (#1213).
-	redirect(307, readLanding() === 'home' ? '/home' : '/sql');
+	redirect(307, '/sql');
 };
