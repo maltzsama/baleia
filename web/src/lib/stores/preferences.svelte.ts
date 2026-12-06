@@ -7,8 +7,6 @@
 // is the default, and `reset()` forgets the choices.
 
 export type ThemeChoice = 'light' | 'dark' | 'system';
-/** Where `/` opens (#1213): the home page, or straight into the SQL editor. */
-export type LandingChoice = 'home' | 'sql';
 
 export const THEME_CHOICES: readonly ThemeChoice[] = ['system', 'light', 'dark'];
 export const FONT_SIZES: readonly number[] = [11, 12, 13, 14, 16, 18, 20];
@@ -18,16 +16,13 @@ export const DEFAULT_THEME: ThemeChoice = 'system';
 export const DEFAULT_FONT_SIZE = 13;
 export const DEFAULT_TAB_SIZE = 2;
 export const DEFAULT_WRAP = false;
-export const LANDING_CHOICES: readonly LandingChoice[] = ['home', 'sql'];
-export const DEFAULT_LANDING: LandingChoice = 'sql';
 
 // `theme` is the key the app has always used, so existing choices stay.
 const KEYS = {
 	theme: 'theme',
 	fontSize: 'baleia.editor.font-size',
 	tabSize: 'baleia.editor.tab-size',
-	wrap: 'baleia.editor.wrap',
-	landing: 'baleia.landing'
+	wrap: 'baleia.editor.wrap'
 } as const;
 
 function read(key: string): string | null {
@@ -38,42 +33,18 @@ function read(key: string): string | null {
 	}
 }
 
-/** Whether storage took the value; when it did not, the choice applies until the page closes. */
-function write(key: string, value: string | null): boolean {
+/** A blocked write leaves the in-memory preference in effect. */
+function write(key: string, value: string | null): void {
 	try {
 		if (value === null) localStorage.removeItem(key);
 		else localStorage.setItem(key, value);
-		return true;
 	} catch {
-		return false;
+		// Storage can be unavailable in this browser.
 	}
 }
-
-// A landing choice storage refused, kept for this page only. A key that is missing
-// from storage that works is different: another tab reset it, and that means the default.
-let sessionLanding: LandingChoice | null = null;
 
 export function parseTheme(value: string | null): ThemeChoice {
 	return value === 'light' || value === 'dark' || value === 'system' ? value : DEFAULT_THEME;
-}
-
-export function parseLanding(value: string | null): LandingChoice {
-	return value === 'sql' || value === 'home' ? value : DEFAULT_LANDING;
-}
-
-/**
- * The landing choice, for the route that decides where `/` goes before anything
- * mounts: the stored one, and the one made in this session only when storage cannot
- * be read at all. A key that is simply missing (another tab reset the preferences)
- * means the default.
- */
-export function readLanding(): LandingChoice {
-	try {
-		const stored = localStorage.getItem(KEYS.landing);
-		return stored === null ? (sessionLanding ?? DEFAULT_LANDING) : parseLanding(stored);
-	} catch {
-		return preferences.landing;
-	}
 }
 
 function parseChoice(value: string | null, allowed: readonly number[], fallback: number): number {
@@ -92,7 +63,6 @@ class Preferences {
 	fontSize = $state(DEFAULT_FONT_SIZE);
 	tabSize = $state(DEFAULT_TAB_SIZE);
 	wrap = $state(DEFAULT_WRAP);
-	landing = $state<LandingChoice>(DEFAULT_LANDING);
 	// What the operating system asks for now; it follows the system without a reload.
 	systemDark = $state(false);
 
@@ -104,8 +74,7 @@ class Preferences {
 		this.theme !== DEFAULT_THEME ||
 			this.fontSize !== DEFAULT_FONT_SIZE ||
 			this.tabSize !== DEFAULT_TAB_SIZE ||
-			this.wrap !== DEFAULT_WRAP ||
-			this.landing !== DEFAULT_LANDING
+			this.wrap !== DEFAULT_WRAP
 	);
 
 	constructor() {
@@ -118,7 +87,6 @@ class Preferences {
 		this.fontSize = parseChoice(read(KEYS.fontSize), FONT_SIZES, DEFAULT_FONT_SIZE);
 		this.tabSize = parseChoice(read(KEYS.tabSize), TAB_SIZES, DEFAULT_TAB_SIZE);
 		this.wrap = read(KEYS.wrap) === '1';
-		this.landing = parseLanding(read(KEYS.landing));
 		this.systemDark = systemPrefersDark();
 	}
 
@@ -159,11 +127,6 @@ class Preferences {
 		write(KEYS.wrap, wrap ? '1' : '0');
 	}
 
-	setLanding(choice: LandingChoice): void {
-		this.landing = parseLanding(choice);
-		sessionLanding = write(KEYS.landing, this.landing) ? null : this.landing;
-	}
-
 	/** Forgets every choice: the theme follows the system again. */
 	reset(): void {
 		for (const key of Object.values(KEYS)) write(key, null);
@@ -171,8 +134,6 @@ class Preferences {
 		this.fontSize = DEFAULT_FONT_SIZE;
 		this.tabSize = DEFAULT_TAB_SIZE;
 		this.wrap = DEFAULT_WRAP;
-		this.landing = DEFAULT_LANDING;
-		sessionLanding = null;
 	}
 }
 

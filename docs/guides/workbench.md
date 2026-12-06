@@ -103,17 +103,9 @@ Only one `SELECT` query is accepted; a script, or a statement that is not a quer
 
 ### Favorites
 
-The star next to a saved query (in the sidebar, the editor toolbar, or a space's content list) and next to a table (in the data explorer's table header) marks it as a favorite. Favorites are yours: they belong to you and to the workspace you are in, are kept by the server (so they follow you across browsers), and show on the [home page](#home). A workspace keeps up to 100 favorites per person. A favorite points at the item, not at a copy: if the item is deleted, or you lose access to it, it quietly drops out of the list instead of showing a name you can no longer open.
+The star next to a saved query (in the sidebar, the editor toolbar, or a space's content list) and next to a table (in the data explorer's table header) marks it as a favorite. Favorites are yours: they belong to you and to the workspace you are in, are kept by the server (so they follow you across browsers), and appear under **Favorites** (the star after **Content** in the navigation rail). A workspace keeps up to 100 favorites per person. A favorite points at the item, not at a copy: if the item is deleted, or you lose access to it, it quietly drops out of the list instead of showing a name you can no longer open.
 
-## Home
-
-**Home** is the first entry of the navigation rail. `/` opens the SQL editor by default; choose **Start page** in your profile's display preferences to open Home instead. It shows, for the workspace you are in and for you alone:
-
-- your **favorites**;
-- your **recent queries** and your **failed runs**, five of each, each opening that run, with a link to **History** for the rest;
-- **Getting started**, until the workspace has data and you have run a query: connect a data source (only if you may create connections), look at your data (once a catalog is available to you) and run your first query (only if you may run queries here). Steps you cannot take are not shown.
-
-Each part loads on its own: one that fails shows its own error with a retry and does not hold up the others. The start page choice is kept in this browser, like the theme.
+Open a favorite to return to its query or table, or click its star again to remove it. The SQL editor is the first entry in the rail and opens when you visit `/` after setup.
 
 ## History
 

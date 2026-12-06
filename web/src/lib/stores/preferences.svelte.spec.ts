@@ -3,10 +3,8 @@ import {
 	DEFAULT_FONT_SIZE,
 	DEFAULT_TAB_SIZE,
 	applyMode,
-	parseLanding,
 	parseTheme,
-	preferences,
-	readLanding
+	preferences
 } from './preferences.svelte';
 
 // A controllable `prefers-color-scheme: dark`.
@@ -184,81 +182,5 @@ describe('preferences (#1274)', () => {
 		applyMode(false);
 		expect(document.body.classList.contains('dark')).toBe(false);
 		expect(document.documentElement.style.colorScheme).toBe('light');
-	});
-});
-
-// #1213: where `/` opens is this browser's choice, like the rest.
-describe('landing choice (#1213)', () => {
-	beforeEach(() => localStorage.clear());
-	afterEach(() => preferences.reset());
-
-	it('opens the SQL editor unless the browser chose the home page', () => {
-		expect(readLanding()).toBe('sql');
-		preferences.setLanding('home');
-		expect(readLanding()).toBe('home');
-		expect(localStorage.getItem('baleia.landing')).toBe('home');
-		expect(preferences.changed).toBe(true);
-	});
-
-	it('takes any other stored value as the SQL editor, and reset forgets the choice', () => {
-		expect(parseLanding('dashboard')).toBe('sql');
-		expect(parseLanding(null)).toBe('sql');
-		preferences.setLanding('home');
-		preferences.reset();
-		expect(preferences.landing).toBe('sql');
-		expect(readLanding()).toBe('sql');
-	});
-
-	it('survives a blocked store: the choice applies until the page closes', () => {
-		const original = Storage.prototype.getItem;
-		Storage.prototype.getItem = () => {
-			throw new Error('blocked');
-		};
-		try {
-			expect(readLanding()).toBe('sql');
-		} finally {
-			Storage.prototype.getItem = original;
-		}
-	});
-
-	it('answers with the choice made in this session when storage is blocked', () => {
-		const set = Storage.prototype.setItem;
-		const get = Storage.prototype.getItem;
-		Storage.prototype.setItem = () => {
-			throw new Error('blocked');
-		};
-		Storage.prototype.getItem = () => {
-			throw new Error('blocked');
-		};
-		try {
-			preferences.setLanding('home');
-			expect(readLanding()).toBe('home');
-		} finally {
-			Storage.prototype.setItem = set;
-			Storage.prototype.getItem = get;
-		}
-	});
-
-	it('goes back to the SQL editor when another tab reset the preferences', () => {
-		preferences.setLanding('home');
-		localStorage.removeItem('baleia.landing');
-		expect(readLanding()).toBe('sql');
-	});
-
-	it('keeps the choice of this page when storage refuses to save it but still reads', () => {
-		const set = Storage.prototype.setItem;
-		Storage.prototype.setItem = () => {
-			throw new Error('full');
-		};
-		try {
-			preferences.setLanding('home');
-		} finally {
-			Storage.prototype.setItem = set;
-		}
-		expect(readLanding()).toBe('home');
-		// A choice that was stored and then reset elsewhere is the default again.
-		preferences.setLanding('home');
-		localStorage.removeItem('baleia.landing');
-		expect(readLanding()).toBe('sql');
 	});
 });
