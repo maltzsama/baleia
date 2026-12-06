@@ -146,6 +146,7 @@
 								label={m.settings_monitoring_cluster_label()}
 								type="number"
 								bind:value={cluster}
+								disabled={saving}
 								error={clusterError}
 								hint={range}
 								oninput={() => delete serverErrors['cluster_poll_seconds']}
@@ -159,6 +160,7 @@
 								label={m.settings_monitoring_query_label()}
 								type="number"
 								bind:value={query}
+								disabled={saving}
 								error={queryError}
 								hint={range}
 								oninput={() => delete serverErrors['query_poll_seconds']}

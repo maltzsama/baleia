@@ -64,6 +64,29 @@ describe('monitoring settings page', () => {
 		expect(saveButton().disabled).toBe(true);
 	});
 
+	it('locks both fields while a save is in flight so a later edit is not lost', async () => {
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		server.use(
+			http.put('/admin/monitoring-settings', async ({ response }) => {
+				await gate;
+				return response(200).json(
+					makeMonitoringSettings({ cluster_poll_seconds: 45, updated_at: new Date().toISOString() })
+				);
+			})
+		);
+		renderPage(MonitoringPage, { me: makeMe(), url: '/settings/monitoring' });
+		await screen.findByLabelText('Cluster poll interval (seconds)');
+
+		await fireEvent.input(clusterInput(), { target: { value: '45' } });
+		await fireEvent.click(saveButton());
+
+		await waitFor(() => expect(queryInput().disabled).toBe(true));
+		expect(clusterInput().disabled).toBe(true);
+		release();
+		await waitFor(() => expect(queryInput().disabled).toBe(false));
+	});
+
 	it('blocks a value outside the bounds before calling the server', async () => {
 		renderPage(MonitoringPage, { me: makeMe(), url: '/settings/monitoring' });
 		await screen.findByLabelText('Cluster poll interval (seconds)');
