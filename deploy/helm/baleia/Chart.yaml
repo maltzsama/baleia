@@ -12,3 +12,24 @@ keywords:
 home: https://github.com/maltzsama/baleia
 sources:
   - https://github.com/maltzsama/baleia
+icon: https://raw.githubusercontent.com/maltzsama/baleia/main/web/static/baleia.svg
+maintainers:
+  - name: Baleia maintainers
+    url: https://github.com/maltzsama/baleia
+annotations:
+  artifacthub.io/license: Apache-2.0
+  artifacthub.io/category: database
+  artifacthub.io/links: |
+    - name: Documentation
+      url: https://baleia.galileostd.io/
+    - name: Source
+      url: https://github.com/maltzsama/baleia
+    - name: Support
+      url: https://github.com/maltzsama/baleia/issues
+  # APP_VERSION is replaced with the release version when the chart is packaged
+  # (.github/workflows/release.yml), so Artifact Hub scans the images it ships.
+  artifacthub.io/images: |
+    - name: baleia
+      image: ghcr.io/maltzsama/baleia:APP_VERSION
+    - name: trino
+      image: docker.io/trinodb/trino:484
