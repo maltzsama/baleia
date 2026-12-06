@@ -55,7 +55,8 @@
 	} from '#lib/workbench/queryParams.js';
 	import MenuButton from '#lib/ui/MenuButton.svelte';
 	import { SPLIT_DEFAULT, loadSplit } from '#lib/workbench/split.js';
-	import { DEFAULT_THEME, loadTheme, resolveTheme } from '#lib/workbench/theme.js';
+	import { resolveTheme } from '#lib/workbench/theme.js';
+	import { editorTheme } from '#lib/workbench/editorTheme.svelte.js';
 	import { editorSettings } from '#lib/workbench/editorPrefs.js';
 	import { preferences } from '#lib/stores/preferences.svelte.js';
 	import {
@@ -197,9 +198,6 @@
 	let cursorCol = $state(1);
 	// The results area's share of the workbench height, resizable (#395).
 	let resultsPct = $state(browser ? loadSplit() : SPLIT_DEFAULT);
-	// The editor's syntax theme (#1188) is chosen in the profile and read on
-	// mount: the workbench itself does not change it.
-	const themeId = browser ? loadTheme() : DEFAULT_THEME;
 	let rootEl: HTMLDivElement | undefined = $state();
 
 	const workspaceId = $derived(workspaceStore.current?.id || '');
@@ -952,7 +950,7 @@
 				openTable: (table) => onopentable?.(table)
 			}),
 			EditorView.contentAttributes.of({ 'aria-label': m.components_queryeditor_sql_editor() }),
-			themeCompartment.of(resolveTheme(themeId, dark)),
+			themeCompartment.of(resolveTheme(editorTheme.themeId, dark)),
 			settingsCompartment.of(
 				editorSettings({
 					fontSize: preferences.fontSize,
@@ -1007,7 +1005,7 @@
 	// (#1188): the compartment swaps the extensions, the view and its undo
 	// history stay.
 	$effect(() => {
-		const theme = resolveTheme(themeId, dark);
+		const theme = resolveTheme(editorTheme.themeId, dark);
 		if (editorView) {
 			editorView.dispatch({ effects: themeCompartment.reconfigure(theme) });
 		}

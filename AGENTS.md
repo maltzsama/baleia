@@ -2,7 +2,7 @@
 
 Guidance for agents and contributors working in this repository. The backend
 rules follow the ADRs under `docs/adr/`; the frontend rules below are the ones
-the phase-3 issues reference as **FD1–FD16**.
+the phase-3 issues reference as **FD1–FD17**.
 
 ## Repository commands
 
@@ -247,6 +247,9 @@ server.use(http.get('/workspaces', ({ response }) => response(200).json([makeWor
 - **FD13** — timestamps show relative time with an absolute tooltip.
 - **FD14** — typed mock handlers and `renderPage` for page tests.
 - **FD16** — content-as-code: upsert by slug, never delete omitted items.
+- **FD17** — a copy control next to other copy controls needs visible text;
+  an icon-only copy button is only for a single value that is obvious from
+  its position (a slug, an id).
 
 ## Backend conventions
 

@@ -7,6 +7,7 @@ import { authStore } from '#lib/stores/auth.svelte.js';
 import { hashText } from '#lib/util/hash.js';
 import { catalogAccessStore } from '#lib/stores/catalogAccess.svelte.js';
 import { loadDrafts } from '#lib/workbench/drafts.js';
+import { editorTheme } from '#lib/workbench/editorTheme.svelte.js';
 import { clearEnginesCache } from '#lib/engines/client.js';
 import { clearMetadataCache } from '#lib/metadata/client.js';
 import { http, server } from '../../test/server';
@@ -1149,6 +1150,7 @@ describe('QueryEditor', () => {
 
 	it('applies the syntax theme chosen in the profile (#1188)', async () => {
 		localStorage.setItem('baleia.workbench.editor-theme', 'dracula');
+		editorTheme.load();
 		mockWorkbench();
 		render(QueryEditor);
 		await screen.findByText('trino · trino');

@@ -3,7 +3,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import Button from '#lib/ui/Button.svelte';
 	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
-	import CopyButton from '#lib/ui/patterns/CopyButton.svelte';
 	import MarkdownView from '#lib/ui/patterns/MarkdownView.svelte';
 	import { looksLikeSql } from './openSql';
 
@@ -95,7 +94,6 @@
 				>
 					<span>{node.lang || (isSql ? SQL : m.assistant_message_code())}</span>
 					<span class="flex items-center gap-1">
-						<CopyButton value={node.text} label={m.assistant_message_code_label()} />
 						{#if isSql && onopensql}
 							<Button size="sm" variant="ghost" onclick={() => onopensql?.(node.text)}>
 								{m.assistant_message_open_in_workbench()}

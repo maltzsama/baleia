@@ -7,7 +7,7 @@
 	import { sql } from '@maltzsama/lang-sql';
 	import { codemirrorDialect } from '#lib/engines/client.js';
 	import type { EditorCompletion } from './editorCompletion';
-	import { accessibleHighlight } from '#lib/ui/patterns/codeHighlight.js';
+	import { editorTheme } from '#lib/workbench/editorTheme.svelte.js';
 
 	// The SQL source of a model (#121), highlighted in the dialect of the
 	// model's engine. It edits text only; the API validates the model.
@@ -38,6 +38,7 @@
 	const names = new Compartment();
 	const marks = new Compartment();
 	const editable = new Compartment();
+	const theme = new Compartment();
 	let host: HTMLDivElement;
 	let view: EditorView | undefined;
 
@@ -78,7 +79,7 @@
 					names.of(namesOf(completions)),
 					marks.of(marksOf(error)),
 					editable.of(lockOf(readOnly)),
-					accessibleHighlight,
+					theme.of(editorTheme.codeExtension),
 					EditorView.contentAttributes.of({ 'aria-labelledby': `${uid}-label` }),
 					EditorView.updateListener.of((update) => {
 						if (!update.docChanged) return;
@@ -113,6 +114,11 @@
 	$effect(() => {
 		const locked = readOnly;
 		view?.dispatch({ effects: editable.reconfigure(lockOf(locked)) });
+	});
+
+	$effect(() => {
+		const extension = editorTheme.codeExtension;
+		view?.dispatch({ effects: theme.reconfigure(extension) });
 	});
 
 	$effect(() => {

@@ -187,6 +187,7 @@
 	"assistant_panel_conversation": "Conversa",
 	"components_resultgrid_copy_cell": "Copiar célula",
 	"components_resultgrid_copy_column": "Copiar coluna",
+	"common_copy_link": "Copiar link",
 	"components_resultgrid_copy_row": "Copiar linha",
 	"settings_api_keys_copy_this_api_key_now": "Copie esta chave de API agora",
 	"settings_agents_copy_this_token_now": "Copie este token agora",

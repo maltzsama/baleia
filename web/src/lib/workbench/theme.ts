@@ -35,7 +35,7 @@ export type Theme = {
 	variants?: { light: Extension; dark: Extension };
 };
 
-const STORAGE_KEY = 'baleia.workbench.editor-theme';
+export const THEME_STORAGE_KEY = 'baleia.workbench.editor-theme';
 export const DEFAULT_THEME: ThemeId = 'follow-app';
 
 export const THEMES: Theme[] = [
@@ -119,7 +119,7 @@ export function resolveTheme(id: ThemeId, appDark: boolean): Extension {
 
 export function loadTheme(): ThemeId {
 	try {
-		const stored = localStorage.getItem(STORAGE_KEY);
+		const stored = localStorage.getItem(THEME_STORAGE_KEY);
 		return isThemeId(stored) ? stored : DEFAULT_THEME;
 	} catch {
 		return DEFAULT_THEME;
@@ -128,7 +128,7 @@ export function loadTheme(): ThemeId {
 
 export function saveTheme(id: ThemeId): void {
 	try {
-		localStorage.setItem(STORAGE_KEY, id);
+		localStorage.setItem(THEME_STORAGE_KEY, id);
 	} catch {
 		// Storage blocked (private window): the choice just is not remembered.
 	}
