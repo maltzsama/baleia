@@ -33,3 +33,5 @@ annotations:
       image: ghcr.io/maltzsama/baleia:APP_VERSION
     - name: trino
       image: docker.io/trinodb/trino:484
+    - name: redis
+      image: docker.io/library/redis:7-alpine
