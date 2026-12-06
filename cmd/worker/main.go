@@ -10,6 +10,7 @@ import (
 	"github.com/maltzsama/baleia/internal/command"
 	"github.com/maltzsama/baleia/internal/config"
 	"github.com/maltzsama/baleia/internal/pollintervals"
+	"github.com/maltzsama/baleia/internal/temporal/schedules"
 	"github.com/maltzsama/baleia/internal/trino"
 	"github.com/maltzsama/baleia/internal/trino/monitor"
 	"github.com/maltzsama/baleia/internal/webhooks"
@@ -28,6 +29,19 @@ func run(ctx context.Context, cfg *config.Config, logger *slog.Logger) error {
 		return err
 	}
 	defer core.Close()
+
+	// The poll intervals are read from the saved settings at every scrape, so
+	// BaleiaScheduleStale judges the pollers by the cadence in force (#1335).
+	core.Metrics.WatchScheduleIntervals(logger, func(ctx context.Context) (map[string]time.Duration, error) {
+		polls, err := pollintervals.Load(ctx, core.StoreRepo)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]time.Duration{
+			schedules.LensClusterPoller: polls.Cluster,
+			schedules.LensQueryPoller:   polls.Query,
+		}, nil
+	})
 
 	stopMetrics := workerapp.ServeMetrics(ctx, logger, cfg.WorkerMetricsAddr, core.Metrics, cfg.MetricsToken)
 	defer stopMetrics()

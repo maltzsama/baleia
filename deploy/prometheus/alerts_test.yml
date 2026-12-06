@@ -56,6 +56,31 @@ tests:
               description: The last successful pass of lens-query-poller was 7m 0s ago.
               runbook: https://github.com/maltzsama/baleia/blob/main/docs/operations.md#baleiaschedulestale
 
+  - name: every worker reports the same poll interval, so an idle one cannot mislead the alert
+    interval: 1m
+    input_series:
+      # w1 ran the last pass long ago, w2 ran it at t=0. After an admin cut the
+      # interval from 600 s to 5 s, both report 5 s, the value read from the
+      # settings at each scrape.
+      - series: 'baleia_schedule_last_success_timestamp_seconds{schedule="lens-cluster-poller",instance="w1"}'
+        values: '-3600x10'
+      - series: 'baleia_schedule_last_success_timestamp_seconds{schedule="lens-cluster-poller",instance="w2"}'
+        values: '0x10'
+      - series: 'baleia_schedule_interval_seconds{schedule="lens-cluster-poller",instance="w1"}'
+        values: '5x10'
+      - series: 'baleia_schedule_interval_seconds{schedule="lens-cluster-poller",instance="w2"}'
+        values: '5x10'
+    alert_rule_test:
+      # 3 x 5 s have passed since w2's last success: stale, judged by 5 s and not by 600 s.
+      - eval_time: 2m
+        alertname: BaleiaScheduleStale
+        exp_alerts:
+          - exp_labels: {severity: warning, schedule: lens-cluster-poller}
+            exp_annotations:
+              summary: Schedule lens-cluster-poller has not succeeded in 3 intervals
+              description: The last successful pass of lens-cluster-poller was 2m 0s ago.
+              runbook: https://github.com/maltzsama/baleia/blob/main/docs/operations.md#baleiaschedulestale
+
   - name: a worker that stopped answering scrapes
     interval: 1m
     input_series:

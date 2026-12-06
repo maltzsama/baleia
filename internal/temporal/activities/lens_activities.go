@@ -17,7 +17,6 @@ import (
 	"github.com/maltzsama/baleia/internal/monitoring"
 	"github.com/maltzsama/baleia/internal/monitoring/events"
 	"github.com/maltzsama/baleia/internal/monitoring/maintenance"
-	"github.com/maltzsama/baleia/internal/pollintervals"
 	"github.com/maltzsama/baleia/internal/queryengine"
 	"github.com/maltzsama/baleia/internal/temporal/schedules"
 	"github.com/maltzsama/baleia/internal/trino/monitor"
@@ -45,7 +44,7 @@ type LensPollTrinoQueriesParams struct{}
 
 func LensPollTrinoQueries(ctx context.Context, params LensPollTrinoQueriesParams) error {
 	err := defaultActivities.lensPollTrinoQueries(ctx)
-	defaultActivities.pollPassDone(ctx, schedules.LensQueryPoller, err)
+	defaultActivities.passDone(schedules.LensQueryPoller, err)
 	return err
 }
 
@@ -151,36 +150,11 @@ func (a *Activities) lensPollTrinoQueries(ctx context.Context) error {
 	return nil
 }
 
-// pollPassDone records a successful pass of a Lens poller and the interval it
-// runs on now. The interval is read from the stored settings on every pass:
-// the API moves the schedule without telling the worker, and the stale-schedule
-// alert needs the cadence in force, not the one at boot (#1335).
-func (a *Activities) pollPassDone(ctx context.Context, schedule string, err error) {
-	if a == nil || err != nil {
-		return
-	}
-	a.passDone(schedule, nil)
-	reader, ok := a.store.(pollintervals.Reader)
-	if !ok {
-		return
-	}
-	polls, lerr := pollintervals.Load(ctx, reader)
-	if lerr != nil {
-		a.logger.WarnContext(ctx, "read poll interval for the schedule metric", "schedule", schedule, "error", lerr)
-		return
-	}
-	every := polls.Query
-	if schedule == schedules.LensClusterPoller {
-		every = polls.Cluster
-	}
-	a.metrics.schedules.Interval(schedule, every)
-}
-
 type LensPollTrinoClusterParams struct{}
 
 func LensPollTrinoCluster(ctx context.Context, params LensPollTrinoClusterParams) error {
 	err := defaultActivities.lensPollTrinoCluster(ctx)
-	defaultActivities.pollPassDone(ctx, schedules.LensClusterPoller, err)
+	defaultActivities.passDone(schedules.LensClusterPoller, err)
 	return err
 }
 

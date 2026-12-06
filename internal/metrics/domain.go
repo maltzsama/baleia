@@ -223,28 +223,48 @@ func (c *statesCollector) Collect(ch chan<- prometheus.Metric) {
 	}
 }
 
-// Schedules records the last successful pass of each recurring job (#85) and,
-// for the jobs whose cadence an operator can change, the cadence in force.
-type Schedules struct{ last, interval *prometheus.GaugeVec }
+// Schedules records the last successful pass of each recurring job (#85).
+type Schedules struct{ last *prometheus.GaugeVec }
 
 // Schedules registers baleia_schedule_last_success_timestamp_seconds{schedule};
 // schedule is one of the IDs given to schedules.Ensure (bounded).
 func (r *Registry) Schedules() *Schedules {
 	s := &Schedules{last: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Namespace: Namespace, Name: "schedule_last_success_timestamp_seconds", Help: "Unix time of the last successful pass of a schedule.",
-	}, []string{"schedule"}), interval: prometheus.NewGaugeVec(prometheus.GaugeOpts{
-		Namespace: Namespace, Name: "schedule_interval_seconds", Help: "Seconds between passes of a schedule whose interval is configurable (#1335).",
 	}, []string{"schedule"})}
-	r.reg.MustRegister(s.last, s.interval)
+	r.reg.MustRegister(s.last)
 	return s
 }
 
-// Interval records the cadence a schedule runs on.
-func (s *Schedules) Interval(schedule string, every time.Duration) {
-	if s == nil {
+// WatchScheduleIntervals exports baleia_schedule_interval_seconds{schedule}
+// from intervals, which returns the cadence of each schedule an operator can
+// change (#1335). It is read at every scrape, so every worker reports the
+// stored value whether or not it ran the last pass and whether or not that
+// pass succeeded.
+func (r *Registry) WatchScheduleIntervals(logger *slog.Logger, intervals func(ctx context.Context) (map[string]time.Duration, error)) {
+	r.reg.MustRegister(&intervalsCollector{logger: cmp.Or(logger, slog.New(slog.DiscardHandler)), intervals: intervals})
+}
+
+var scheduleInterval = prometheus.NewDesc(Namespace+"_schedule_interval_seconds", "Seconds between passes of a schedule whose interval is configurable (#1335).", []string{"schedule"}, nil)
+
+type intervalsCollector struct {
+	logger    *slog.Logger
+	intervals func(ctx context.Context) (map[string]time.Duration, error)
+}
+
+func (c *intervalsCollector) Describe(ch chan<- *prometheus.Desc) { ch <- scheduleInterval }
+
+func (c *intervalsCollector) Collect(ch chan<- prometheus.Metric) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	every, err := c.intervals(ctx)
+	if err != nil {
+		c.logger.WarnContext(ctx, "schedule_interval_seconds", "err", err)
 		return
 	}
-	s.interval.WithLabelValues(schedule).Set(every.Seconds())
+	for schedule, d := range every {
+		ch <- prometheus.MustNewConstMetric(scheduleInterval, prometheus.GaugeValue, d.Seconds(), schedule)
+	}
 }
 
 // Succeeded records a successful pass now.
