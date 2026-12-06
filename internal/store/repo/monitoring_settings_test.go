@@ -107,3 +107,26 @@ func TestLockMonitoringSetting_Serializes(t *testing.T) {
 		t.Fatal("two sections held the lock at once")
 	}
 }
+
+// TestLockMonitoringSetting_SurvivesCancel: canceling the request must not end
+// the transaction, or the lock would go while the section still restores the
+// schedules.
+func TestLockMonitoringSetting_SurvivesCancel(t *testing.T) {
+	t.Parallel()
+	gdb := testdb.New(t)
+	r := New(gdb)
+	ctx, cancel := context.WithCancel(context.Background())
+
+	err := r.LockMonitoringSetting(ctx, func(_ model.MonitoringSetting, save MonitoringSave) error {
+		cancel()
+		_, serr := save(20, 40, db.UUID{})
+		return serr
+	})
+	if err != nil {
+		t.Fatalf("section after cancel = %v, want it to finish under the lock", err)
+	}
+	stored, err := r.GetMonitoringSetting(context.Background())
+	if err != nil || stored.ClusterPollSeconds != 20 || stored.QueryPollSeconds != 40 {
+		t.Fatalf("stored = %+v, %v", stored, err)
+	}
+}

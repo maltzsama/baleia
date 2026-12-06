@@ -14,6 +14,10 @@ import (
 // defaultPollSeconds is the interval of a row nobody has saved.
 const defaultPollSeconds = 30
 
+// monitoringLockTimeout bounds one locked section: the schedule calls in it
+// and a restore after a failure.
+const monitoringLockTimeout = time.Minute
+
 // GetMonitoringSetting returns the Lens poll intervals or db.ErrNoRows when
 // nothing has created the row yet (treat that as the defaults).
 func (r *Repo) GetMonitoringSetting(ctx context.Context) (model.MonitoringSetting, error) {
@@ -35,8 +39,15 @@ type MonitoringSave func(clusterSeconds, querySeconds int, updatedBy db.UUID) (m
 // neither can read the intervals, move the schedules and write over the other
 // halfway. When fn returns an error the transaction rolls back and the row is
 // as it was.
+//
+// The transaction does not follow ctx's cancellation: a canceled request would
+// roll it back and release the lock while fn is still putting the schedules
+// back, and a second section could then run before that restore lands. It has
+// its own deadline instead, so a stuck section cannot hold the lock forever.
 func (r *Repo) LockMonitoringSetting(ctx context.Context, fn func(cur model.MonitoringSetting, save MonitoringSave) error) error {
-	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	txCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), monitoringLockTimeout)
+	defer cancel()
+	return r.Users.db.WithContext(txCtx).Transaction(func(tx *gorm.DB) error {
 		seed := model.MonitoringSetting{ID: true, ClusterPollSeconds: defaultPollSeconds, QueryPollSeconds: defaultPollSeconds}
 		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&seed).Error; err != nil {
 			return err

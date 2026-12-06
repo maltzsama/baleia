@@ -140,6 +140,9 @@ func (h *OpsHandlers) PutMonitoringSettings(ctx context.Context, request PutMoni
 		old, saved  pollintervals.Intervals
 		row         model.MonitoringSetting
 		unavailable bool
+		// moved is set once the schedules run the new intervals; restored once
+		// they are back, so a failure is not undone twice.
+		moved, restored bool
 	)
 	err := store.LockMonitoringSetting(ctx, func(cur model.MonitoringSetting, save repo.MonitoringSave) error {
 		old = pollintervals.Of(cur)
@@ -156,11 +159,13 @@ func (h *OpsHandlers) PutMonitoringSettings(ctx context.Context, request PutMoni
 				return errScheduleUnavailable
 			}
 		}
+		moved = h.settings.Ops.SchedulesEnabled
 		var err error
 		row, err = save(request.Body.ClusterPollSeconds, request.Body.QueryPollSeconds, updatedBy)
 		if err != nil {
 			// The schedules already run at the new cadence; put them back.
 			h.restorePollSchedules(ctx, old)
+			restored = true
 			return err
 		}
 		saved = pollintervals.Of(row)
@@ -170,6 +175,12 @@ func (h *OpsHandlers) PutMonitoringSettings(ctx context.Context, request PutMoni
 		return PutMonitoringSettings503JSONResponse{ServiceUnavailableJSONResponse: ServiceUnavailableJSONResponse{Code: ErrorCodeServiceUnavailable, Message: "the schedule service is unavailable"}}, nil
 	}
 	if err != nil {
+		// The commit itself can fail after the schedules moved, and it can fail
+		// after the database committed: reconcile the schedules to whatever the
+		// row holds now, under the lock, instead of guessing which it is.
+		if moved && !restored {
+			h.reconcilePollSchedules(ctx, store)
+		}
 		return nil, err
 	}
 	h.audited(ctx, audit.Event{
@@ -197,5 +208,20 @@ func (h *OpsHandlers) restorePollSchedules(ctx context.Context, old pollinterval
 	defer cancel()
 	if err := h.pollSchedules.ApplyPollIntervals(restoreCtx, old); err != nil {
 		h.logger.WarnContext(ctx, "monitoring settings: restore poll schedules", "error", err)
+	}
+}
+
+// reconcilePollSchedules moves the poller schedules to the intervals the
+// stored row holds, under the settings lock so a concurrent save cannot land
+// between the read and the update.
+func (h *OpsHandlers) reconcilePollSchedules(ctx context.Context, store monitoringSettingsStore) {
+	if !h.settings.Ops.SchedulesEnabled || h.pollSchedules == nil {
+		return
+	}
+	err := store.LockMonitoringSetting(ctx, func(cur model.MonitoringSetting, _ repo.MonitoringSave) error {
+		return h.pollSchedules.ApplyPollIntervals(context.WithoutCancel(ctx), pollintervals.Of(cur))
+	})
+	if err != nil {
+		h.logger.WarnContext(ctx, "monitoring settings: reconcile poll schedules", "error", err)
 	}
 }

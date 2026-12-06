@@ -46,6 +46,17 @@ func (f failingSetStore) LockMonitoringSetting(ctx context.Context, fn func(mode
 	})
 }
 
+// commitFailsStore commits the section and then reports an error, as a commit
+// whose acknowledgement was lost does.
+type commitFailsStore struct{ *repo.Repo }
+
+func (f commitFailsStore) LockMonitoringSetting(ctx context.Context, fn func(model.MonitoringSetting, repo.MonitoringSave) error) error {
+	if err := f.Repo.LockMonitoringSetting(ctx, fn); err != nil {
+		return err
+	}
+	return errors.New("commit failed")
+}
+
 type monitoringFixture struct {
 	h         *API
 	sched     *fakePollScheduler
@@ -284,24 +295,23 @@ func TestPutMonitoringSettings_PartialScheduleFailure(t *testing.T) {
 	}
 }
 
-// TestPutMonitoringSettings_RestoreSurvivesCancel: a request canceled after
-// the schedules moved fails the save, and the restore must still reach
-// Temporal.
-func TestPutMonitoringSettings_RestoreSurvivesCancel(t *testing.T) {
+// TestPutMonitoringSettings_CancelAfterSchedules: a request canceled once the
+// schedules moved still finishes its save under the lock, so the schedules and
+// the stored row end up the same and nothing needs undoing.
+func TestPutMonitoringSettings_CancelAfterSchedules(t *testing.T) {
 	t.Parallel()
 	f := newMonitoringFixture(t, true, nil)
 	ctx, cancel := context.WithCancel(f.adminCtx)
-	// The schedules accept the update, then the request is canceled before the save.
 	f.h.pollSchedules = cancelAfterApply{inner: f.sched, cancel: cancel}
 
-	if _, err := f.h.PutMonitoringSettings(ctx, putBody(15, 15)); err == nil {
-		t.Fatal("want the canceled save to fail")
+	if _, err := f.h.PutMonitoringSettings(ctx, putBody(15, 15)); err != nil {
+		t.Fatalf("put = %v, want the save to finish", err)
 	}
-	if len(f.sched.calls) != 2 {
-		t.Fatalf("schedule calls = %+v, want the update and the restore", f.sched.calls)
+	if len(f.sched.calls) != 1 {
+		t.Fatalf("schedule calls = %+v, want only the update", f.sched.calls)
 	}
-	if f.sched.ctxErrs[1] != nil {
-		t.Errorf("restore ran on a canceled context: %v", f.sched.ctxErrs[1])
+	if got := f.get(t); got.ClusterPollSeconds != 15 || got.QueryPollSeconds != 15 {
+		t.Fatalf("stored = %+v, want the saved value", got)
 	}
 }
 
@@ -315,4 +325,24 @@ func (c cancelAfterApply) ApplyPollIntervals(ctx context.Context, p pollinterval
 	err := c.inner.ApplyPollIntervals(ctx, p)
 	c.cancel()
 	return err
+}
+
+// TestPutMonitoringSettings_CommitFails: the schedules moved and the commit
+// then failed, so they are reconciled to what the row holds, whichever way the
+// commit went.
+func TestPutMonitoringSettings_CommitFails(t *testing.T) {
+	t.Parallel()
+	f := newMonitoringFixture(t, true, func(q *repo.Repo) db.Querier { return commitFailsStore{q} })
+
+	if _, err := f.h.PutMonitoringSettings(f.adminCtx, putBody(15, 60)); err == nil {
+		t.Fatal("want the commit error")
+	}
+	stored, err := f.q.GetMonitoringSetting(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := pollintervals.Of(stored)
+	if n := len(f.sched.calls); n < 2 || f.sched.calls[n-1] != want {
+		t.Fatalf("schedule calls = %+v, want the last to match the stored row %+v", f.sched.calls, want)
+	}
 }
