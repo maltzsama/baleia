@@ -16,11 +16,21 @@ import (
 // fakePollScheduler records the intervals the handler asks Temporal for.
 type fakePollScheduler struct {
 	calls []pollintervals.Intervals
-	err   error
+	// ctxErrs is each call's context error: nil unless the caller's context
+	// was already canceled.
+	ctxErrs []error
+	err     error
+	// failFirstOnly fails the first call and lets the rest through, as a
+	// schedule update that half-applied and then recovers.
+	failFirstOnly bool
 }
 
-func (f *fakePollScheduler) ApplyPollIntervals(_ context.Context, p pollintervals.Intervals) error {
+func (f *fakePollScheduler) ApplyPollIntervals(ctx context.Context, p pollintervals.Intervals) error {
 	f.calls = append(f.calls, p)
+	f.ctxErrs = append(f.ctxErrs, ctx.Err())
+	if f.failFirstOnly && len(f.calls) > 1 {
+		return nil
+	}
 	return f.err
 }
 
@@ -242,4 +252,63 @@ func TestPutMonitoringSettings_WriteFailsAfterSchedule(t *testing.T) {
 	if len(f.sched.calls) != 2 || f.sched.calls[0] != want[0] || f.sched.calls[1] != want[1] {
 		t.Fatalf("schedule calls = %+v, want %+v", f.sched.calls, want)
 	}
+}
+
+// TestPutMonitoringSettings_PartialScheduleFailure: the cluster schedule may
+// have moved before the query one failed, so the old intervals are put back
+// and nothing is saved.
+func TestPutMonitoringSettings_PartialScheduleFailure(t *testing.T) {
+	t.Parallel()
+	f := newMonitoringFixture(t, true, nil)
+	f.sched.err = errors.New("query schedule update failed")
+	f.sched.failFirstOnly = true
+
+	res, err := f.h.PutMonitoringSettings(f.adminCtx, putBody(15, 60))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := res.(PutMonitoringSettings503JSONResponse); !ok {
+		t.Fatalf("put = %T, want 503", res)
+	}
+	def := pollintervals.Intervals{Cluster: 30 * time.Second, Query: 30 * time.Second}
+	want := []pollintervals.Intervals{{Cluster: 15 * time.Second, Query: 60 * time.Second}, def}
+	if len(f.sched.calls) != 2 || f.sched.calls[0] != want[0] || f.sched.calls[1] != want[1] {
+		t.Fatalf("schedule calls = %+v, want %+v", f.sched.calls, want)
+	}
+	if got := f.get(t); got.ClusterPollSeconds != 30 || got.QueryPollSeconds != 30 {
+		t.Fatalf("stored = %+v, want the defaults", got)
+	}
+}
+
+// TestPutMonitoringSettings_RestoreSurvivesCancel: a request canceled after
+// the schedules moved fails the save, and the restore must still reach
+// Temporal.
+func TestPutMonitoringSettings_RestoreSurvivesCancel(t *testing.T) {
+	t.Parallel()
+	f := newMonitoringFixture(t, true, nil)
+	ctx, cancel := context.WithCancel(f.adminCtx)
+	// The schedules accept the update, then the request is canceled before the save.
+	f.h.pollSchedules = cancelAfterApply{inner: f.sched, cancel: cancel}
+
+	if _, err := f.h.PutMonitoringSettings(ctx, putBody(15, 15)); err == nil {
+		t.Fatal("want the canceled save to fail")
+	}
+	if len(f.sched.calls) != 2 {
+		t.Fatalf("schedule calls = %+v, want the update and the restore", f.sched.calls)
+	}
+	if f.sched.ctxErrs[1] != nil {
+		t.Errorf("restore ran on a canceled context: %v", f.sched.ctxErrs[1])
+	}
+}
+
+// cancelAfterApply cancels the request once the first schedule update is done.
+type cancelAfterApply struct {
+	inner  *fakePollScheduler
+	cancel context.CancelFunc
+}
+
+func (c cancelAfterApply) ApplyPollIntervals(ctx context.Context, p pollintervals.Intervals) error {
+	err := c.inner.ApplyPollIntervals(ctx, p)
+	c.cancel()
+	return err
 }

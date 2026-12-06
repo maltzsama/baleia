@@ -140,6 +140,8 @@ func (h *OpsHandlers) PutMonitoringSettings(ctx context.Context, request PutMoni
 		}
 		if err := h.pollSchedules.ApplyPollIntervals(ctx, next); err != nil {
 			h.logger.WarnContext(ctx, "monitoring settings: update poll schedules", "error", err)
+			// The cluster schedule may have moved before the query one failed.
+			h.restorePollSchedules(ctx, old)
 			return PutMonitoringSettings503JSONResponse{ServiceUnavailableJSONResponse: ServiceUnavailableJSONResponse{Code: ErrorCodeServiceUnavailable, Message: "the schedule service is unavailable"}}, nil
 		}
 	}
@@ -152,11 +154,7 @@ func (h *OpsHandlers) PutMonitoringSettings(ctx context.Context, request PutMoni
 	if err != nil {
 		// The schedules already run at the new cadence; put them back so
 		// the next worker boot has nothing to correct.
-		if h.settings.Ops.SchedulesEnabled {
-			if rerr := h.pollSchedules.ApplyPollIntervals(ctx, old); rerr != nil {
-				h.logger.WarnContext(ctx, "monitoring settings: restore poll schedules", "error", rerr)
-			}
-		}
+		h.restorePollSchedules(ctx, old)
 		return nil, err
 	}
 	h.audited(ctx, audit.Event{
@@ -168,4 +166,18 @@ func (h *OpsHandlers) PutMonitoringSettings(ctx context.Context, request PutMoni
 	}.Allowed())
 	at := row.UpdatedAt
 	return PutMonitoringSettings200JSONResponse(monitoringSettingsResource(pollintervals.Of(row), &at)), nil
+}
+
+// restorePollSchedules puts the poller schedules back to old after a save that
+// did not complete. It runs on a context the request cannot cancel, because a
+// canceled request is one way the save fails, with its own deadline.
+func (h *OpsHandlers) restorePollSchedules(ctx context.Context, old pollintervals.Intervals) {
+	if !h.settings.Ops.SchedulesEnabled || h.pollSchedules == nil {
+		return
+	}
+	restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := h.pollSchedules.ApplyPollIntervals(restoreCtx, old); err != nil {
+		h.logger.WarnContext(ctx, "monitoring settings: restore poll schedules", "error", err)
+	}
 }
