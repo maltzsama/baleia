@@ -138,6 +138,8 @@ jobs:
       - name: Package the chart
         run: |
           mkdir -p dist
+          # Artifact Hub scans the images the annotation names: point it at this release's.
+          sed -i "s/APP_VERSION/${{ steps.rel.outputs.version }}/" deploy/helm/baleia/Chart.yaml
           helm package deploy/helm/baleia \
             --version "${{ steps.rel.outputs.version }}" \
             --app-version "${{ steps.rel.outputs.version }}" \
@@ -147,6 +149,34 @@ jobs:
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
           helm push "dist/baleia-${{ steps.rel.outputs.version }}.tgz" "oci://ghcr.io/${{ github.repository_owner }}/charts"
+
+      # Artifact Hub reads the repository metadata (its ID and the owners that
+      # make the publisher verified) from an artifact tagged `artifacthub.io`
+      # next to the chart. The owner's e-mail is public once it is pushed, so it
+      # lives in repository variables, not in git. Without the ID the step does
+      # nothing: register the repository on Artifact Hub first.
+      - uses: oras-project/setup-oras@v1
+        if: ${{ vars.ARTIFACTHUB_REPOSITORY_ID != '' }}
+
+      - name: Publish the Artifact Hub repository metadata
+        if: ${{ vars.ARTIFACTHUB_REPOSITORY_ID != '' }}
+        env:
+          REPOSITORY_ID: ${{ vars.ARTIFACTHUB_REPOSITORY_ID }}
+          OWNER_NAME: ${{ vars.ARTIFACTHUB_OWNER_NAME }}
+          OWNER_EMAIL: ${{ vars.ARTIFACTHUB_OWNER_EMAIL }}
+        run: |
+          {
+            echo "repositoryID: ${REPOSITORY_ID}"
+            if [ -n "${OWNER_EMAIL}" ]; then
+              echo "owners:"
+              echo "  - name: ${OWNER_NAME:-Baleia maintainers}"
+              echo "    email: ${OWNER_EMAIL}"
+            fi
+          } > artifacthub-repo.yml
+          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+          oras push "ghcr.io/${{ github.repository_owner }}/charts/baleia:artifacthub.io" \
+            --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+            artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml
 
       - name: Attach the chart to the release
         env:
