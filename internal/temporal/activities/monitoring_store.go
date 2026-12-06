@@ -16,7 +16,6 @@ type monitoringStore interface {
 	UpsertTrinoQuerySnapshot(ctx context.Context, arg db.UpsertTrinoQuerySnapshotParams) (db.TrinoQuerySnapshot, error)
 	SetTrinoQueryProfile(ctx context.Context, arg db.SetTrinoQueryProfileParams) error
 	InsertClusterSnapshot(ctx context.Context, arg db.InsertClusterSnapshotParams) (db.ClusterSnapshot, error)
-	DeleteClusterSnapshotsBefore(ctx context.Context, before time.Time) (int64, error)
 	ListTableHealthCatalogs(ctx context.Context, restKinds, engineKinds []string) ([]db.ListEnabledIcebergCatalogsRow, error)
 	ListTableMaintenancePolicies(ctx context.Context, catalogID db.UUID) ([]db.TableMaintenancePolicy, error)
 	ListSnapshotTablesWithColumns(ctx context.Context, catalogID db.UUID) ([]db.SnapshotTable, error)
@@ -26,6 +25,13 @@ type monitoringStore interface {
 	GetMaintenanceRun(ctx context.Context, id db.UUID) (db.MaintenanceRun, error)
 	GetBinding(ctx context.Context, id db.UUID) (db.CatalogBinding, error)
 	SetMaintenanceRunAttempts(ctx context.Context, arg db.SetMaintenanceRunAttemptsParams) error
+}
+
+// clusterPruner removes cluster samples past their retention; *repo.Repo
+// implements it. It is asked for apart from monitoringStore so a store without
+// it still polls.
+type clusterPruner interface {
+	DeleteClusterSnapshotsBefore(ctx context.Context, before time.Time) (int64, error)
 }
 
 // monitoring returns the GORM store.

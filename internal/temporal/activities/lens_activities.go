@@ -235,8 +235,12 @@ func (a *Activities) pruneClusterSnapshots(ctx context.Context) {
 	if !a.clusterPrunedAt.CompareAndSwap(last, now.UnixNano()) {
 		return // another pass took it
 	}
+	pruner, ok := a.store.(clusterPruner)
+	if !ok {
+		return
+	}
 	cutoff := now.Add(-monitoring.ClusterSnapshotRetention)
-	if _, err := a.monitoring().DeleteClusterSnapshotsBefore(ctx, cutoff); err != nil {
+	if _, err := pruner.DeleteClusterSnapshotsBefore(ctx, cutoff); err != nil {
 		a.clusterPrunedAt.Store(last) // try again on the next pass
 		a.logger.WarnContext(ctx, "prune cluster snapshots", "err", err)
 	}
