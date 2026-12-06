@@ -181,11 +181,19 @@ func (a *Activities) lensPollTrinoCluster(ctx context.Context) error {
 		BlockedQueries:   int32(stats.BlockedQueries),
 		TotalMemoryBytes: totalMem,
 		FreeMemoryBytes:  freeMem,
-		RawPayload:       rawPayload,
+
+		ReservedMemoryBytes: stats.ReservedMemoryBytes,
+		RunningDrivers:      int32Of(stats.RunningDrivers),
+		TotalProcessors:     int32Of(stats.TotalProcessors),
+		InputRowsTotal:      stats.InputRowsTotal,
+		InputBytesTotal:     stats.InputBytesTotal,
+		CPUSecondsTotal:     stats.CPUSecondsTotal,
+		RawPayload:          rawPayload,
 	})
 	if err != nil {
 		return err
 	}
+	a.pruneClusterSnapshots(ctx)
 	if a.metrics.monitoring != nil {
 		var used *float64
 		if totalMem != nil && freeMem != nil && *totalMem > 0 {
@@ -199,6 +207,38 @@ func (a *Activities) lensPollTrinoCluster(ctx context.Context) error {
 	}
 	a.applyAdaptiveGate(ctx, engineID, stats)
 	return nil
+}
+
+// int32Of narrows an optional count; nil stays nil.
+func int32Of(v *int) *int32 {
+	if v == nil {
+		return nil
+	}
+	n := int32(*v)
+	return &n
+}
+
+// clusterPruneEvery is how often a poll pass removes the samples past their
+// retention: the poll can run every few seconds, the pruning need not.
+const clusterPruneEvery = time.Hour
+
+// pruneClusterSnapshots removes the cluster samples older than their retention
+// (monitoring.ClusterSnapshotRetention), at most once an hour. Best effort: a
+// failure is logged and tried again on a later pass, and never fails the poll.
+func (a *Activities) pruneClusterSnapshots(ctx context.Context) {
+	now := time.Now()
+	last := a.clusterPrunedAt.Load()
+	if last != 0 && now.Sub(time.Unix(0, last)) < clusterPruneEvery {
+		return
+	}
+	if !a.clusterPrunedAt.CompareAndSwap(last, now.UnixNano()) {
+		return // another pass took it
+	}
+	cutoff := now.Add(-monitoring.ClusterSnapshotRetention)
+	if _, err := a.monitoring().DeleteClusterSnapshotsBefore(ctx, cutoff); err != nil {
+		a.clusterPrunedAt.Store(last) // try again on the next pass
+		a.logger.WarnContext(ctx, "prune cluster snapshots", "err", err)
+	}
 }
 
 // applyAdaptiveGate signals the engine's admission workflow when the latest

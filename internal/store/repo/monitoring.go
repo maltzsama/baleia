@@ -33,13 +33,27 @@ func (r *Repo) InsertClusterSnapshot(ctx context.Context, arg db.InsertClusterSn
 		BlockedQueries:   arg.BlockedQueries,
 		TotalMemoryBytes: arg.TotalMemoryBytes,
 		FreeMemoryBytes:  arg.FreeMemoryBytes,
-		RawPayload:       modelJSONPtr(arg.RawPayload),
-		EngineID:         model.UUID(UUIDString(arg.EngineID)),
+
+		ReservedMemoryBytes: arg.ReservedMemoryBytes,
+		RunningDrivers:      arg.RunningDrivers,
+		TotalProcessors:     arg.TotalProcessors,
+		InputRowsTotal:      arg.InputRowsTotal,
+		InputBytesTotal:     arg.InputBytesTotal,
+		CPUSecondsTotal:     arg.CPUSecondsTotal,
+		RawPayload:          modelJSONPtr(arg.RawPayload),
+		EngineID:            model.UUID(UUIDString(arg.EngineID)),
 	}
 	if err := r.Users.db.WithContext(ctx).Create(&row).Error; err != nil {
 		return db.ClusterSnapshot{}, err
 	}
 	return toDBClusterSnapshot(row), nil
+}
+
+// DeleteClusterSnapshotsBefore removes the samples older than before and says
+// how many it removed. captured_at is indexed, so it is a range delete.
+func (r *Repo) DeleteClusterSnapshotsBefore(ctx context.Context, before time.Time) (int64, error) {
+	res := r.Users.db.WithContext(ctx).Where("captured_at < ?", before.UTC()).Delete(&model.ClusterSnapshot{})
+	return res.RowsAffected, res.Error
 }
 
 // GetLatestClusterSnapshotByEngine is the newest sample of one engine.
@@ -58,19 +72,22 @@ func (r *Repo) GetLatestClusterSnapshotByEngine(ctx context.Context, engineID db
 	return toDBClusterSnapshot(row), nil
 }
 
-// ListClusterSnapshotsByEngine returns an engine's samples from a time on, oldest first.
+// ListClusterSnapshotsByEngine returns an engine's samples from a time on,
+// oldest first. When the window holds more than Lim samples it keeps the newest
+// Lim, so a long window never loses the present. The raw payload is left out:
+// a series point does not use it and it can hold every node's status.
 func (r *Repo) ListClusterSnapshotsByEngine(ctx context.Context, arg db.ListClusterSnapshotsByEngineParams) ([]db.ClusterSnapshot, error) {
-	q := r.Users.db.WithContext(ctx).Where("engine_id = ?", UUIDString(arg.EngineID))
+	q := r.Users.db.WithContext(ctx).Omit("raw_payload").Where("engine_id = ?", UUIDString(arg.EngineID))
 	if arg.FromTime.Valid {
 		q = q.Where("captured_at >= ?", arg.FromTime.Time)
 	}
 	var rows []model.ClusterSnapshot
-	if err := q.Order("captured_at ASC").Limit(int(arg.Lim)).Find(&rows).Error; err != nil {
+	if err := q.Order("captured_at DESC").Limit(int(arg.Lim)).Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	out := make([]db.ClusterSnapshot, len(rows))
 	for i, row := range rows {
-		out[i] = toDBClusterSnapshot(row)
+		out[len(rows)-1-i] = toDBClusterSnapshot(row)
 	}
 	return out, nil
 }
@@ -731,8 +748,15 @@ func toDBClusterSnapshot(row model.ClusterSnapshot) db.ClusterSnapshot {
 		BlockedQueries:   row.BlockedQueries,
 		TotalMemoryBytes: row.TotalMemoryBytes,
 		FreeMemoryBytes:  row.FreeMemoryBytes,
-		RawPayload:       []byte(modelJSONValue(row.RawPayload)),
-		EngineID:         PGUUID(string(row.EngineID)),
+
+		ReservedMemoryBytes: row.ReservedMemoryBytes,
+		RunningDrivers:      row.RunningDrivers,
+		TotalProcessors:     row.TotalProcessors,
+		InputRowsTotal:      row.InputRowsTotal,
+		InputBytesTotal:     row.InputBytesTotal,
+		CPUSecondsTotal:     row.CPUSecondsTotal,
+		RawPayload:          []byte(modelJSONValue(row.RawPayload)),
+		EngineID:            PGUUID(string(row.EngineID)),
 	}
 }
 

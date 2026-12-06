@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"sync/atomic"
 	"time"
 
 	"github.com/maltzsama/baleia/internal/audit"
@@ -43,6 +44,10 @@ type engineSource interface {
 }
 
 type Activities struct {
+	// clusterPrunedAt is when a poll pass last pruned the cluster samples, in
+	// Unix nanoseconds; 0 before the first.
+	clusterPrunedAt atomic.Int64
+
 	logger *slog.Logger
 	// dialects split and gate scripts by the target engine's dialect.
 	dialects *dialect.Registry

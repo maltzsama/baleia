@@ -435,6 +435,23 @@ func TestMonitoringSnapshots(t *testing.T) {
 	if err != nil || len(series) != 2 || series[0].ID != older.ID {
 		t.Fatalf("ListClusterSnapshotsByEngine = %+v, %v; want oldest first", series, err)
 	}
+	// A window with more samples than the limit keeps the newest, oldest first,
+	// and a series point carries no raw payload.
+	limited, err := f.r.ListClusterSnapshotsByEngine(ctx, db.ListClusterSnapshotsByEngineParams{
+		EngineID: f.engineID(), FromTime: PGTime(time.Now().Add(-time.Hour)), Lim: 1,
+	})
+	if err != nil || len(limited) != 1 || limited[0].ID != newer.ID {
+		t.Fatalf("a limited window = %+v, %v; want the newest sample", limited, err)
+	}
+	if len(series[0].RawPayload) != 0 {
+		t.Fatalf("a series point carries the raw payload: %s", series[0].RawPayload)
+	}
+	if latest, _ := f.r.GetLatestClusterSnapshotByEngine(ctx, f.engineID()); latest.ID != newer.ID {
+		t.Fatalf("latest = %v", latest.ID)
+	}
+	if n, err := f.r.DeleteClusterSnapshotsBefore(ctx, time.Now().Add(time.Hour)); err != nil || n != 2 {
+		t.Fatalf("DeleteClusterSnapshotsBefore = %d, %v; want both samples", n, err)
+	}
 	if _, err := f.r.GetLatestClusterSnapshotByEngine(ctx, PGUUID(NewUUID())); !errors.Is(err, db.ErrNoRows) {
 		t.Fatalf("GetLatestClusterSnapshotByEngine(missing) = %v, want ErrNoRows", err)
 	}

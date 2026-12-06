@@ -44,6 +44,7 @@ import (
 	"github.com/maltzsama/baleia/internal/store/repo"
 	"github.com/maltzsama/baleia/internal/temporal/dial"
 	"github.com/maltzsama/baleia/internal/trino"
+	trinoui "github.com/maltzsama/baleia/internal/trino/ui"
 	"github.com/maltzsama/baleia/internal/webhooks"
 	"go.temporal.io/sdk/client"
 	"gorm.io/gorm"
@@ -112,6 +113,9 @@ type Core struct {
 	TrinoHTTP *http.Client
 	// TrinoCA is the PEM bundle of BALEIA_TRINO_CA_FILE, empty when unset.
 	TrinoCA string
+	// TrinoUI reads the default cluster's UI API (#1336) with the same service
+	// account and CA as TrinoHTTP, but through a form login and a session cookie.
+	TrinoUI *trinoui.Client
 	Binder  *bindtrino.Binder
 	// Audit is best effort: a failed write is counted, never fatal.
 	Audit *audit.Postgres
@@ -292,6 +296,14 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *Core, err er
 		return nil, fmt.Errorf("default trino client: %w", err)
 	}
 	c.TrinoHTTP = obs.WrapHTTPClient(hc)
+	// The UI API wants its own client: a form login and a cookie, not Basic.
+	uiHC := c.Dialer.HTTPClient(60 * time.Second)
+	if c.TrinoCA != "" {
+		if uiHC, err = trino.WithRootCAs(uiHC, c.TrinoCA); err != nil {
+			return nil, fmt.Errorf("trino ui client: %w", err)
+		}
+	}
+	c.TrinoUI = trinoui.New(cfg.TrinoURL, cfg.TrinoAdminUser, cfg.TrinoPassword, obs.WrapHTTPClient(uiHC))
 	c.TrinoAdmin = trino.NewWithHTTPClient(cfg.TrinoURL, cfg.TrinoAdminUser, c.TrinoHTTP)
 	c.Binder = bindtrino.New(c.Logger, c.TrinoAdmin, c.Queries).WithRegistryKeyring(c.RegistryKeyring).
 		WithIcebergMinRetention(cfg.MaintenanceMinRetention()).

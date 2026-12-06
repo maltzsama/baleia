@@ -2,6 +2,7 @@ package activities
 
 import (
 	"context"
+	"time"
 
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/monitoring"
@@ -15,6 +16,7 @@ type monitoringStore interface {
 	UpsertTrinoQuerySnapshot(ctx context.Context, arg db.UpsertTrinoQuerySnapshotParams) (db.TrinoQuerySnapshot, error)
 	SetTrinoQueryProfile(ctx context.Context, arg db.SetTrinoQueryProfileParams) error
 	InsertClusterSnapshot(ctx context.Context, arg db.InsertClusterSnapshotParams) (db.ClusterSnapshot, error)
+	DeleteClusterSnapshotsBefore(ctx context.Context, before time.Time) (int64, error)
 	ListTableHealthCatalogs(ctx context.Context, restKinds, engineKinds []string) ([]db.ListEnabledIcebergCatalogsRow, error)
 	ListTableMaintenancePolicies(ctx context.Context, catalogID db.UUID) ([]db.TableMaintenancePolicy, error)
 	ListSnapshotTablesWithColumns(ctx context.Context, catalogID db.UUID) ([]db.SnapshotTable, error)

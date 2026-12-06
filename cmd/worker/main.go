@@ -49,7 +49,7 @@ func run(ctx context.Context, cfg *config.Config, logger *slog.Logger) error {
 	defer stopMetrics()
 
 	// Lens reads the Trino coordinator's runtime state as the service identity.
-	lensMonitor := monitor.New(trino.NewWithHTTPClient(cfg.TrinoURL, cfg.TrinoServiceUser, core.TrinoHTTP))
+	lensMonitor := monitor.New(trino.NewWithHTTPClient(cfg.TrinoURL, cfg.TrinoServiceUser, core.TrinoHTTP)).WithUI(core.TrinoUI)
 	w, act, err := workerapp.New(core, cfg, logger, lensMonitor)
 	if err != nil {
 		return err

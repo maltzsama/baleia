@@ -183,3 +183,36 @@ func TestPrepare(t *testing.T) {
 		t.Errorf("Fail = %+v", st.failed)
 	}
 }
+
+func TestDownsample(t *testing.T) {
+	t.Parallel()
+	series := func(n int) []db.ClusterSnapshot {
+		out := make([]db.ClusterSnapshot, n)
+		for i := range out {
+			out[i].ActiveWorkers = int32(i)
+		}
+		return out
+	}
+	t.Run("a short series is kept whole", func(t *testing.T) {
+		t.Parallel()
+		if got := Downsample(series(5), 300); len(got) != 5 {
+			t.Fatalf("len = %d, want 5", len(got))
+		}
+	})
+	t.Run("a long series is thinned, oldest first, ending at the newest sample", func(t *testing.T) {
+		t.Parallel()
+		in := series(20000)
+		got := Downsample(in, MaxClusterPoints)
+		if len(got) != MaxClusterPoints {
+			t.Fatalf("len = %d, want %d", len(got), MaxClusterPoints)
+		}
+		if got[len(got)-1].ActiveWorkers != 19999 {
+			t.Fatalf("the newest sample was dropped: last = %d", got[len(got)-1].ActiveWorkers)
+		}
+		for i := 1; i < len(got); i++ {
+			if got[i].ActiveWorkers <= got[i-1].ActiveWorkers {
+				t.Fatalf("not oldest first at %d", i)
+			}
+		}
+	})
+}

@@ -56,8 +56,15 @@ const (
 	DefaultQueries     = 20
 	DefaultTableHealth = 50
 	DefaultRuns        = 20
-	// MaxClusterPoints bounds a cluster series.
+	// MaxClusterPoints bounds a cluster series: what the page draws.
 	MaxClusterPoints = 300
+	// maxClusterRows bounds what one window reads before it is thinned to
+	// MaxClusterPoints; about a day of samples at the shortest poll interval.
+	maxClusterRows = 20000
+	// ClusterSnapshotRetention is how long a cluster sample is kept. The poll
+	// interval can be as short as 5 seconds (#1335), so samples are pruned
+	// rather than kept for ever.
+	ClusterSnapshotRetention = 7 * 24 * time.Hour
 )
 
 var (
@@ -104,17 +111,32 @@ func (s *Service) Cluster(ctx context.Context, engineID db.UUID, window string) 
 	rows, err := s.store.ListClusterSnapshotsByEngine(ctx, db.ListClusterSnapshotsByEngineParams{
 		EngineID: engineID,
 		FromTime: db.Timestamptz{Time: time.Now().Add(-duration), Valid: true},
-		Lim:      MaxClusterPoints,
+		Lim:      maxClusterRows,
 	})
 	if err != nil {
 		return Cluster{}, err
 	}
-	out.Series = rows
+	out.Series = Downsample(rows, MaxClusterPoints)
 	return out, nil
 }
 
+// Downsample thins a series to at most max points, oldest first, keeping the
+// last sample of each equal-sized run and always the newest one. The totals in
+// a sample are cumulative, so a rate between two kept points is the mean rate
+// over everything between them.
+func Downsample(rows []db.ClusterSnapshot, max int) []db.ClusterSnapshot {
+	if max <= 0 || len(rows) <= max {
+		return rows
+	}
+	out := make([]db.ClusterSnapshot, 0, max)
+	for i := 1; i <= max; i++ {
+		out = append(out, rows[i*len(rows)/max-1])
+	}
+	return out
+}
+
 // The window bounds a custom duration: shorter than a minute is noise and
-// longer than 30 days is larger than the retention of the snapshots.
+// longer than 30 days is more than any sample is kept for.
 const (
 	clusterMinWindow = time.Minute
 	clusterMaxWindow = 30 * 24 * time.Hour
