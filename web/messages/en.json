@@ -347,6 +347,7 @@
 	"content_starred_sort_recent": "Recently added",
 	"content_starred_sort_name": "Name",
 	"content_starred_no_match": "No starred query matches.",
+	"content_starred_no_workspace": "Choose a workspace to see your starred queries.",
 	"content_sort_by": "Sort by",
 	"content_sort_name": "Name",
 	"content_sort_updated": "Last updated",

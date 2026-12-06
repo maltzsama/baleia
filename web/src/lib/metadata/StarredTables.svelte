@@ -9,6 +9,7 @@
 	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 	import CopyButton from '#lib/ui/patterns/CopyButton.svelte';
 	import ErrorState from '#lib/ui/ErrorState.svelte';
+	import Skeleton from '#lib/ui/Skeleton.svelte';
 
 	let {
 		onselect
@@ -77,10 +78,15 @@
 {#if status === 'error'}
 	<ErrorState
 		title={m.favorites_could_not_load()}
-		message={favorites.error(workspaceId)}
+		message={favorites.error(workspaceId) || m.favorites_could_not_load()}
 		onretry={() => void favorites.load(workspaceId)}
 	/>
-{:else if status === 'ready'}
+{:else if status !== 'ready'}
+	<div class="space-y-2" role="status" aria-label={m.favorites_loading()}>
+		<Skeleton class="h-8 w-full" />
+		<Skeleton class="h-8 w-2/3" />
+	</div>
+{:else}
 	<section aria-label={m.data_starred_tables()} class="flex flex-col gap-2">
 		<div>
 			<h2 class="text-sm font-semibold">

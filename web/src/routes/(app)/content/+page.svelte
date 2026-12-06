@@ -80,11 +80,15 @@
 	// Distinct from empty: both reads behind the Starred list can be loading or failed.
 	const starredLoading = $derived(
 		loading ||
-			favorites.status(workspaceId) === 'loading' ||
-			favorites.status(workspaceId) === 'idle'
+			workspaceStore.loading ||
+			(!!workspaceId &&
+				(favorites.status(workspaceId) === 'loading' || favorites.status(workspaceId) === 'idle'))
 	);
+	// Workspace discovery finished without one: not empty, and not something that retries itself.
+	const starredNoWorkspace = $derived(!workspaceId && !workspaceStore.loading);
 	const starredError = $derived(
-		error || (favorites.status(workspaceId) === 'error' ? favorites.error(workspaceId) : '')
+		error ||
+			(workspaceId && favorites.status(workspaceId) === 'error' ? favorites.error(workspaceId) : '')
 	);
 	// When each query was starred, for the "recently added" order.
 	const starredAt = $derived(
@@ -314,7 +318,13 @@
 	{/if}
 
 	{#if view === 'starred'}
-		{#if starredError}
+		{#if starredNoWorkspace}
+			<ErrorState
+				title={m.content_starred_queries()}
+				message={m.content_starred_no_workspace()}
+				onretry={() => void workspaceStore.load()}
+			/>
+		{:else if starredError}
 			<ErrorState
 				title={m.content_could_not_load_content()}
 				message={starredError}
