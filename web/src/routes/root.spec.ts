@@ -2,8 +2,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { http, server } from '../test/server';
 import { load } from './+page';
 
-// #1213: `/` opens the home page; a browser can choose the SQL editor instead,
-// and a workspace that was never set up still goes to the first-run setup.
 async function target(): Promise<string> {
 	try {
 		await load({} as never);
@@ -32,10 +30,10 @@ describe('root route', () => {
 		expect(await target()).toBe('/sql');
 	});
 
-	it('opens the home page for a browser that chose it', async () => {
+	it('ignores a legacy Home preference', async () => {
 		setup(true);
 		localStorage.setItem('baleia.landing', 'home');
-		expect(await target()).toBe('/home');
+		expect(await target()).toBe('/sql');
 	});
 
 	it('still sends a workspace that was never set up to the first-run setup', async () => {

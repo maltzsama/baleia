@@ -238,7 +238,7 @@ export async function logout(): Promise<void> {
 
 /**
  * Only same-origin relative paths are honoured after login (#263). Without one, the
- * person goes to `/`, which opens the home page or the start page they chose (#1213).
+ * person goes to `/`, which opens the SQL editor once setup is complete.
  */
 export function safeNext(next: string | null | undefined, fallback = '/'): string {
 	const hasUnsafeCharacter =

@@ -1,8 +1,6 @@
 import { expect, test } from './fixtures';
 
-// #1213: a favorite is kept by the server for the person and the workspace, so it
-// is on the home page after a reload, and removing it there removes it everywhere.
-test('@issue-1213 a favorite is kept on the home page and removed from it', async ({
+test('@issue-1344 starred queries can be reopened and removed from Favorites', async ({
 	page,
 	loginAs,
 	expectNoA11yViolations
@@ -13,9 +11,8 @@ test('@issue-1213 a favorite is kept on the home page and removed from it', asyn
 		if (response.ok()) token = (await response.json()).token;
 		await route.fulfill({ response });
 	});
-	await loginAs('member', { landing: 'home' });
+	await loginAs('member');
 	await page.unroute('**/api/v1/auth/login');
-	await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
 
 	// A saved query in every workspace the member has, whichever the page shows.
 	const headers = { Authorization: `Bearer ${token}` };
@@ -41,7 +38,7 @@ test('@issue-1213 a favorite is kept on the home page and removed from it', asyn
 		await star.click();
 		await expect(star).toHaveAttribute('aria-pressed', 'true');
 
-		await page.goto('/home');
+		await page.goto('/favorites');
 		const favorites = page.getByRole('region', { name: 'Favorites' });
 		await expect(favorites.getByRole('link', { name })).toBeVisible({ timeout: 15_000 });
 		await expectNoA11yViolations(page);
@@ -49,6 +46,10 @@ test('@issue-1213 a favorite is kept on the home page and removed from it', asyn
 		// It is the server that keeps it: a new page load still has it.
 		await page.reload();
 		await expect(favorites.getByRole('link', { name })).toBeVisible({ timeout: 15_000 });
+
+		await favorites.getByRole('link', { name }).click();
+		await expect(page).toHaveURL(/\/sql\/q\//);
+		await page.goBack();
 
 		await favorites.getByRole('button', { name: `Favorite ${name}` }).click();
 		await expect(favorites.getByRole('link', { name })).toBeHidden();
@@ -62,14 +63,38 @@ test('@issue-1213 a favorite is kept on the home page and removed from it', asyn
 	}
 });
 
-test('@issue-1213 / opens the home page, and the editor once that is chosen', async ({
+test('@issue-1344 legacy Home bookmarks open Favorites', async ({ page, loginAs }) => {
+	await loginAs('member');
+	await page.goto('/home');
+	await expect(page).toHaveURL(/\/favorites$/);
+	await expect(page.getByRole('heading', { level: 1, name: 'Favorites' })).toBeVisible();
+});
+
+test('@issue-1344 empty Favorites aligns with History at wide and narrow widths', async ({
 	page,
 	loginAs
 }) => {
-	await loginAs('member', { landing: 'home' });
-	await expect(page).toHaveURL(/\/home$/);
-	await page.goto('/profile');
-	await page.getByLabel('Start page').selectOption('sql');
-	await page.goto('/');
-	await expect(page).toHaveURL(/\/sql$/);
+	await loginAs('member');
+	await page.route('**/api/v1/workspaces/*/favorites', (route) =>
+		route.fulfill({ json: { data: [] } })
+	);
+	for (const width of [1440, 390]) {
+		await page.setViewportSize({ width, height: 900 });
+		await page.goto('/history');
+		const heading = page.getByRole('main').getByRole('heading', { level: 1 });
+		await expect(heading).toBeVisible();
+		const left = await heading.evaluate((el) => el.getBoundingClientRect().left);
+		const right = await heading.evaluate((el) => {
+			const panel = el.closest('main')!.firstElementChild!;
+			return panel.getBoundingClientRect().right - parseFloat(getComputedStyle(panel).paddingRight);
+		});
+		await page.goto('/favorites');
+		await expect(page.getByText('No favorites yet')).toBeVisible();
+		expect(await heading.evaluate((el) => el.getBoundingClientRect().left)).toBe(left);
+		const region = page.getByRole('region', { name: 'Favorites' });
+		const bounds = await region.boundingBox();
+		expect(bounds?.x).toBe(left);
+		expect(bounds!.x + bounds!.width).toBe(right);
+		expect(await region.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+	}
 });
