@@ -83,6 +83,9 @@ class Preferences {
 
 	/** Reads the stored choices again (first use, tests). */
 	load(): void {
+		// The start-page choice was retired when the SQL editor became the only
+		// landing (#1344); a browser that still holds it forgets it here.
+		write('baleia.landing', null);
 		this.theme = parseTheme(read(KEYS.theme));
 		this.fontSize = parseChoice(read(KEYS.fontSize), FONT_SIZES, DEFAULT_FONT_SIZE);
 		this.tabSize = parseChoice(read(KEYS.tabSize), TAB_SIZES, DEFAULT_TAB_SIZE);

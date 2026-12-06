@@ -103,9 +103,9 @@ Only one `SELECT` query is accepted; a script, or a statement that is not a quer
 
 ### Favorites
 
-The star next to a saved query (in the sidebar, the editor toolbar, or a space's content list) and next to a table (in the data explorer's table header) marks it as a favorite. Favorites are yours: they belong to you and to the workspace you are in, are kept by the server (so they follow you across browsers), and appear under **Favorites** (the star after **Content** in the navigation rail). A workspace keeps up to 100 favorites per person. A favorite points at the item, not at a copy: if the item is deleted, or you lose access to it, it quietly drops out of the list instead of showing a name you can no longer open.
+The star next to a saved query (in the sidebar, the editor toolbar, or a space's content list) and next to a table (in the data explorer's table header) marks it as a favorite. Favorites are yours: they belong to you and to the workspace you are in, are kept by the server (so they follow you across browsers), and a workspace keeps up to 100 favorites per person. A favorite points at the item, not at a copy: if the item is deleted, or you lose access to it, it quietly drops out instead of showing a name you can no longer open.
 
-Open a favorite to return to its query or table, or click its star again to remove it. The SQL editor is the first entry in the rail and opens when you visit `/` after setup.
+Starred saved queries are pinned in a **Starred** section at the top of the editor's sidebar, so they stay one click away while you work, and the **Starred** filter on **Content** lists them on their own. Starred tables appear on the data explorer's landing, above **Popular in this workspace**, with their full catalog, namespace and table name. Open a favorite to return to it, or click its star again to remove it. The SQL editor is the first entry in the navigation rail and opens when you visit `/` after setup.
 
 ## History
 

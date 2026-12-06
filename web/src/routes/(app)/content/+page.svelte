@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { spaceRoleLabel } from '#lib/i18n/enumLabel.js';
+	import StarIcon from '@lucide/svelte/icons/star';
 	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -11,6 +12,7 @@
 	import { createLatest } from '#lib/util/latest.js';
 	import { onEnter } from '#lib/util/onEnter.js';
 	import { savedQueries } from '#lib/stores/savedQueries.svelte.js';
+	import { favorites } from '#lib/stores/favorites.svelte.js';
 	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 	import { contentHref, searchContent, type ContentSearchItem } from '#lib/content/client.js';
 	import { kindEntry } from '#lib/content/kinds.js';
@@ -36,9 +38,11 @@
 	let spaceOpen = $state(false);
 	// The search that was run is in the URL (#1265): a link opens its results.
 	const SORTS = ['name', 'updated', 'queries'];
+	const VIEWS = ['all', 'starred'];
 	const VIEW = {
 		q: { param: 'q', max: 200 },
-		sort: { param: 'sort', fallback: 'name', allowed: SORTS }
+		sort: { param: 'sort', fallback: 'name', allowed: SORTS },
+		view: { param: 'view', fallback: 'all', allowed: VIEWS }
 	} satisfies UrlSpec;
 	const initial = readUrlState(page.url, VIEW);
 	let query = $state(initial.q);
@@ -47,14 +51,31 @@
 	// The search the URL holds: a link or Back to another one runs it again, and
 	// a change of sort alone does not. It is not the text typed in the box.
 	let urlQuery = initial.q;
+	// Spaces or the person's starred queries; in the URL so a link keeps it.
+	let view = $state(initial.view);
 	const urlState = useUrlState(VIEW, (next) => {
 		sortKey = next.sort;
+		view = next.view;
 		if (next.q !== urlQuery) {
 			urlQuery = next.q;
 			query = next.q;
 			void search();
 		}
 	});
+	function setView(next: string) {
+		view = next;
+		urlState.commit({ view: next });
+	}
+	// Starred saved queries, kept per person and workspace (#1213).
+	const starredIds = $derived(
+		new Set(
+			favorites
+				.list(workspaceId)
+				.filter((item) => item.kind === 'saved_query')
+				.map((item) => item.resource_id)
+		)
+	);
+	const starredQueries = $derived(savedQueries.list.filter((q) => starredIds.has(q.id)));
 	let searching = $state(false);
 	let searchError = $state('');
 	let results = $state<ContentSearchItem[]>([]);
@@ -139,6 +160,12 @@
 
 	onMount(() => workspaceStore.load());
 
+	// The starred view follows the workspace: the person's favorites are read
+	// with the spaces, so a switch never shows the previous one's stars.
+	$effect(() => {
+		if (workspaceId) favorites.ensure(workspaceId);
+	});
+
 	// The spaces come from the store; the search results belong to one workspace
 	// and are dropped with it, late answers included (#1226).
 	watchWorkspace((id) => {
@@ -179,6 +206,29 @@
 		</div>
 		<Button loading={searching} disabled={searching} onclick={search}>{m.common_search()}</Button>
 	</div>
+	<div class="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label={m.content_filter()}>
+		<span class="text-[11px] font-medium text-text-muted">{m.content_filter()}</span>
+		<button
+			type="button"
+			aria-pressed={view === 'all'}
+			class="rounded-md border px-2.5 py-1 text-xs font-medium {view === 'all'
+				? 'border-primary bg-bg-toolbar text-text-main'
+				: 'border-border text-text-muted hover:text-text-main'}"
+			onclick={() => setView('all')}
+		>
+			{m.content_filter_all()}
+		</button>
+		<button
+			type="button"
+			aria-pressed={view === 'starred'}
+			class="rounded-md border px-2.5 py-1 text-xs font-medium {view === 'starred'
+				? 'border-primary bg-bg-toolbar text-text-main'
+				: 'border-border text-text-muted hover:text-text-main'}"
+			onclick={() => setView('starred')}
+		>
+			{m.content_filter_starred()}
+		</button>
+	</div>
 	<div role="status" class="contents">
 		{#if tooShort}
 			<p class="mb-3 text-[11px] text-slate-600 dark:text-slate-300">
@@ -216,92 +266,118 @@
 		</div>
 	{/if}
 
-	{#if loading}
-		<div
-			class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] gap-3"
-			role="status"
-			aria-label={m.content_loading_spaces()}
-		>
-			{#each [0, 1, 2] as item (item)}
-				<Skeleton class="h-28 w-full" />
-			{/each}
-		</div>
-	{:else if error}
-		<ErrorState title={m.content_could_not_load_content()} message={error} onretry={load} />
-	{:else if spaces.length === 0}
-		<EmptyState
-			title={m.content_no_spaces()}
-			description={m.content_create_a_space_to_organize_saved()}
-		/>
-	{:else}
-		<div class="mb-3 flex flex-wrap items-end justify-between gap-2">
-			<div class="w-48">
-				<Select
-					label={m.content_sort_by()}
-					bind:value={sortKey}
-					onchange={() => urlState.commit({ sort: sortKey })}
-					options={[
-						{ value: 'name', label: m.content_sort_name() },
-						{ value: 'updated', label: m.content_sort_updated() },
-						{ value: 'queries', label: m.content_sort_queries() }
-					]}
-				/>
-			</div>
-			<p class="font-mono text-xs text-text-muted" role="status">
-				{plural(spaces.length, m.content_spaces_count_one, m.content_spaces_count_other)}
-			</p>
-		</div>
-		<div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] gap-3">
-			{#each ordered as space (space.id)}
-				<article class="flex flex-col gap-2 rounded-lg border border-border bg-bg-panel p-4">
-					<div class="flex items-start justify-between gap-2">
+	{#if view === 'starred'}
+		{#if starredQueries.length === 0}
+			<EmptyState title={m.content_starred_queries()} description={m.content_starred_empty()} />
+		{:else}
+			<ul class="flex flex-col gap-1">
+				{#each starredQueries as q (q.id)}
+					<li
+						class="flex items-center gap-2 rounded-md border border-border bg-bg-panel px-3 py-2 text-xs"
+					>
+						<StarIcon class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
 						<a
-							class="text-left text-[13px] font-semibold hover:underline"
-							href={resolve(`content/spaces/${space.id}`)}
+							class="min-w-0 flex-1 truncate font-medium hover:underline"
+							href={resolve(`/sql/q/${q.id}` as '/')}
 						>
-							{space.name}
+							{q.name}
 						</a>
-						{#if space.is_default}<Badge tone="neutral">{m.content_default()}</Badge>{/if}
-					</div>
-					<p class="line-clamp-2 text-[11px] text-slate-600 dark:text-slate-300">
-						{space.description ?? m.content_no_description()}
-					</p>
-					<div class="flex flex-wrap gap-1">
-						<Badge tone={space.visibility === 'workspace' ? 'info' : 'warning'}>
-							{space.visibility === 'workspace'
-								? m.content_everyone_in_the_workspace()
-								: m.content_restricted()}
-						</Badge>
-						{#if space.my_role}<Badge tone="success">{spaceRoleLabel(space.my_role)}</Badge>{/if}
-					</div>
-					<div class="text-[10px] text-slate-600 dark:text-slate-300">
-						{[
-							plural(
-								space.counts?.saved_queries ?? 0,
-								m.content_query_count_one,
-								m.content_query_count_other
-							),
-							plural(
-								space.counts?.semantic_metrics ?? 0,
-								m.content_metric_count_one,
-								m.content_metric_count_other
-							),
-							plural(
-								space.counts?.semantic_models ?? 0,
-								m.content_model_count_one,
-								m.content_model_count_other
-							),
-							plural(
-								space.counts?.folders ?? 0,
-								m.content_folder_count_one,
-								m.content_folder_count_other
-							)
-						].join(' · ')}
-						{#if space.updated_at}{m.content_updated()} <RelativeTime at={space.updated_at} />{/if}
-					</div>
-				</article>
-			{/each}
-		</div>
+						<span class="text-[10px] text-text-muted">
+							{savedQueries.space(q.space_id)?.name ?? ''}
+						</span>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	{:else}
+		{#if loading}
+			<div
+				class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] gap-3"
+				role="status"
+				aria-label={m.content_loading_spaces()}
+			>
+				{#each [0, 1, 2] as item (item)}
+					<Skeleton class="h-28 w-full" />
+				{/each}
+			</div>
+		{:else if error}
+			<ErrorState title={m.content_could_not_load_content()} message={error} onretry={load} />
+		{:else if spaces.length === 0}
+			<EmptyState
+				title={m.content_no_spaces()}
+				description={m.content_create_a_space_to_organize_saved()}
+			/>
+		{:else}
+			<div class="mb-3 flex flex-wrap items-end justify-between gap-2">
+				<div class="w-48">
+					<Select
+						label={m.content_sort_by()}
+						bind:value={sortKey}
+						onchange={() => urlState.commit({ sort: sortKey })}
+						options={[
+							{ value: 'name', label: m.content_sort_name() },
+							{ value: 'updated', label: m.content_sort_updated() },
+							{ value: 'queries', label: m.content_sort_queries() }
+						]}
+					/>
+				</div>
+				<p class="font-mono text-xs text-text-muted" role="status">
+					{plural(spaces.length, m.content_spaces_count_one, m.content_spaces_count_other)}
+				</p>
+			</div>
+			<div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] gap-3">
+				{#each ordered as space (space.id)}
+					<article class="flex flex-col gap-2 rounded-lg border border-border bg-bg-panel p-4">
+						<div class="flex items-start justify-between gap-2">
+							<a
+								class="text-left text-[13px] font-semibold hover:underline"
+								href={resolve(`content/spaces/${space.id}`)}
+							>
+								{space.name}
+							</a>
+							{#if space.is_default}<Badge tone="neutral">{m.content_default()}</Badge>{/if}
+						</div>
+						<p class="line-clamp-2 text-[11px] text-slate-600 dark:text-slate-300">
+							{space.description ?? m.content_no_description()}
+						</p>
+						<div class="flex flex-wrap gap-1">
+							<Badge tone={space.visibility === 'workspace' ? 'info' : 'warning'}>
+								{space.visibility === 'workspace'
+									? m.content_everyone_in_the_workspace()
+									: m.content_restricted()}
+							</Badge>
+							{#if space.my_role}<Badge tone="success">{spaceRoleLabel(space.my_role)}</Badge>{/if}
+						</div>
+						<div class="text-[10px] text-slate-600 dark:text-slate-300">
+							{[
+								plural(
+									space.counts?.saved_queries ?? 0,
+									m.content_query_count_one,
+									m.content_query_count_other
+								),
+								plural(
+									space.counts?.semantic_metrics ?? 0,
+									m.content_metric_count_one,
+									m.content_metric_count_other
+								),
+								plural(
+									space.counts?.semantic_models ?? 0,
+									m.content_model_count_one,
+									m.content_model_count_other
+								),
+								plural(
+									space.counts?.folders ?? 0,
+									m.content_folder_count_one,
+									m.content_folder_count_other
+								)
+							].join(' · ')}
+							{#if space.updated_at}{m.content_updated()}
+								<RelativeTime at={space.updated_at} />{/if}
+						</div>
+					</article>
+				{/each}
+			</div>
+		{/if}
 	{/if}
 </div>
 

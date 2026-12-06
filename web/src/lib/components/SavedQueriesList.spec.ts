@@ -1,13 +1,23 @@
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { authStore } from '#lib/stores/auth.svelte.js';
+import { favorites } from '#lib/stores/favorites.svelte.js';
 import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { http, server } from '../../test/server';
-import { makeMe, makeSavedQuery, makeSpace, makeWorkspace } from '../../test/factories';
+import {
+	makeFavorite,
+	makeMe,
+	makeSavedQuery,
+	makeSpace,
+	makeWorkspace
+} from '../../test/factories';
 import SavedQueriesList from './SavedQueriesList.svelte';
 
-function mockContent(spaceRole: 'viewer' | 'editor' | 'manager') {
+function mockContent(
+	spaceRole: 'viewer' | 'editor' | 'manager',
+	starred: ReturnType<typeof makeFavorite>[] = []
+) {
 	server.use(
 		http.get('/workspaces/{id}/spaces', ({ response }) =>
 			response(200).json([
@@ -17,12 +27,17 @@ function mockContent(spaceRole: 'viewer' | 'editor' | 'manager') {
 		http.get('/workspaces/{id}/queries', ({ response }) =>
 			response(200).json([makeSavedQuery({ space_id: 's1', name: 'Revenue' })])
 		),
-		http.get('/workspaces/{id}/folders', ({ response }) => response(200).json([]))
+		http.get('/workspaces/{id}/folders', ({ response }) => response(200).json([])),
+		http.get('/workspaces/{id}/favorites', ({ response }) => response(200).json({ data: starred })),
+		http.delete('/workspaces/{id}/favorites/{kind}/{resource_id}', ({ response }) =>
+			response(204).empty()
+		)
 	);
 }
 
 describe('SavedQueriesList', () => {
 	beforeEach(() => {
+		favorites.clear();
 		workspaceStore.select(makeWorkspace());
 	});
 
@@ -56,6 +71,23 @@ describe('SavedQueriesList', () => {
 		authStore.set(null);
 	});
 
+	// Starred queries are pinned above their spaces, and unstarring returns the
+	// query to the space it belongs to.
+	it('pins a starred query above its space and returns it when unstarred', async () => {
+		mockContent('manager', [makeFavorite()]);
+		render(SavedQueriesList);
+
+		const starred = await screen.findByRole('region', { name: 'Starred' });
+		expect(within(starred).getByText('Revenue')).toBeTruthy();
+		// Not repeated under its space: exactly one row in the sidebar.
+		expect(screen.getAllByText('Revenue')).toHaveLength(1);
+
+		await fireEvent.click(within(starred).getByRole('button', { name: 'Favorite Revenue' }));
+
+		await waitFor(() => expect(screen.queryByRole('region', { name: 'Starred' })).toBeNull());
+		expect(screen.getByText('Revenue')).toBeTruthy();
+	});
+
 	// #1084: a failed load is a retryable error state, not a bare red line.
 	it('shows a retryable error when the list fails', async () => {
 		server.use(
@@ -79,6 +111,7 @@ describe('SavedQueriesList', () => {
 // #1198: the sidebar search filters saved queries by name and slug.
 describe('SavedQueriesList search (#1198)', () => {
 	beforeEach(() => {
+		favorites.clear();
 		workspaceStore.select(makeWorkspace());
 		server.use(
 			http.get('/workspaces/{id}/spaces', ({ response }) =>

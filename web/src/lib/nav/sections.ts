@@ -7,7 +7,6 @@ import { sectionForPath } from '#lib/settings/sections.js';
 import type { Features } from '#lib/stores/auth.svelte.js';
 
 export type AreaKey =
-	| 'favorites'
 	| 'sql'
 	| 'data'
 	| 'explore'
@@ -78,12 +77,6 @@ export const navAreas: readonly NavArea[] = [
 			{ href: '/retrievers', label: m.nav_page_retrievers, feature: 'retrievers' },
 			{ href: '/content/trash', label: m.nav_page_trash }
 		]
-	},
-	{
-		key: 'favorites',
-		label: m.favorites_title,
-		href: '/favorites',
-		pages: [{ href: '/favorites', label: m.favorites_title }]
 	},
 	{
 		key: 'connections',
