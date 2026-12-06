@@ -26,8 +26,8 @@ func scheduleIntervals(t *testing.T, reg *Registry) map[string]float64 {
 }
 
 // TestWatchScheduleIntervals: the intervals are read at every scrape, so a
-// change shows at the next one, and an unreadable store exports nothing
-// instead of a stale value (#1335).
+// change shows at the next one; an unreadable store keeps the last value read,
+// and exports nothing only before the first successful read (#1335).
 func TestWatchScheduleIntervals(t *testing.T) {
 	t.Parallel()
 	reg := New("worker")
@@ -48,7 +48,27 @@ func TestWatchScheduleIntervals(t *testing.T) {
 	}
 
 	failure = errors.New("db down")
+	current = nil
+	if got := scheduleIntervals(t, reg); got["lens-cluster-poller"] != 5 || got["lens-query-poller"] != 30 {
+		t.Fatalf("unreadable store exported %v, want the last values read", got)
+	}
+
+	failure = nil
+	current = map[string]time.Duration{"lens-cluster-poller": 60 * time.Second, "lens-query-poller": 30 * time.Second}
+	if got := scheduleIntervals(t, reg); got["lens-cluster-poller"] != 60 {
+		t.Fatalf("after recovery = %v, want the new interval", got)
+	}
+}
+
+// TestWatchScheduleIntervals_NeverRead: before any successful read there is
+// nothing to keep, so nothing is exported.
+func TestWatchScheduleIntervals_NeverRead(t *testing.T) {
+	t.Parallel()
+	reg := New("worker")
+	reg.WatchScheduleIntervals(nil, func(context.Context) (map[string]time.Duration, error) {
+		return nil, errors.New("db down")
+	})
 	if got := scheduleIntervals(t, reg); len(got) != 0 {
-		t.Fatalf("unreadable store exported %v, want nothing", got)
+		t.Fatalf("exported %v before any read, want nothing", got)
 	}
 }
