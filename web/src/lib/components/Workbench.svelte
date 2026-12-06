@@ -6,6 +6,7 @@
 	import { toasts } from '#lib/ui/toast.svelte.js';
 	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 	import type { GenerateTarget } from '#lib/workbench/sqlTemplates.js';
+	import { selectRows } from '#lib/workbench/selectRows.js';
 	import { editor } from '#lib/stores/editor.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { browser } from '$app/env';
@@ -23,20 +24,18 @@
 	let sidebarTab = $state<'datasources' | 'queries'>('datasources');
 	let selectedTable = $state<TableRef | null>(null);
 
-	/** The table's first 100 rows (#1331): the query the server renders for the
-	 *  tab's binding (its dialect's limit), or the SELECT template without one. */
-	async function selectRows(target: GenerateTarget) {
-		const workspaceId = workspaceStore.current?.id;
-		if (!workspaceId) return editor.generateSql('select', target);
-		const scope = editor.referenceScope;
-		const bindingId = scope?.catalogId === target.catalogId ? scope.bindingId : undefined;
-		try {
-			const detail = await loadTable(workspaceId, target.tableId, bindingId);
-			if (detail.preview_sql) editor.insert(detail.preview_sql);
-			else editor.generateSql('select', target);
-		} catch {
-			toasts.error(m.table_menu_rows_unavailable());
-		}
+	/** The table's first 100 rows (#1331); see `selectRows` for the cases. A
+	 *  view-only tab gets the query in a new tab. */
+	function previewRows(target: GenerateTarget) {
+		return selectRows(target, {
+			workspaceId: workspaceStore.current?.id,
+			scope: editor.referenceScope,
+			activeTab: () => editor.activeId,
+			load: (tableId, bindingId) => loadTable(workspaceStore.current?.id ?? '', tableId, bindingId),
+			insert: (sql, tabId) => editor.insert(sql, undefined, { tabId, orNewTab: true }),
+			template: () => editor.generateSql('select', target),
+			failed: () => toasts.error(m.table_menu_rows_unavailable())
+		});
 	}
 </script>
 
@@ -46,7 +45,7 @@
 		bind:activeTab={sidebarTab}
 		onSelectTable={(table) => (selectedTable = table)}
 		onGenerateSql={(kind, target) => editor.generateSql(kind, target)}
-		onSelectRows={(target) => void selectRows(target)}
+		onSelectRows={(target) => void previewRows(target)}
 		width={leftWidth}
 	/>
 	{#if !leftCollapsed}

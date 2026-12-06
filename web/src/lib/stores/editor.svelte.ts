@@ -147,6 +147,8 @@ export type EditorInsert = {
 	text: string;
 	/** Where the cursor lands, as an offset into `text`; the end when unset. */
 	caret?: number;
+	/** A view-only tab takes no insert; with this, the text opens in a new tab instead. */
+	orNewTab?: boolean;
 	seq: number;
 };
 
@@ -282,11 +284,23 @@ function createEditorStore() {
 
 	/**
 	 * Asks the active tab's editor to insert text at the cursor. `caret` moves the
-	 * cursor inside the inserted text (a function's parentheses).
+	 * cursor inside the inserted text (a function's parentheses). `tabId` names
+	 * the tab the text is for when the caller decided it earlier: the request is
+	 * dropped if another tab is active by the time the editor applies it.
 	 */
-	function insert(text: string, caret?: number) {
+	function insert(
+		text: string,
+		caret?: number,
+		options: { tabId?: string; orNewTab?: boolean } = {}
+	) {
 		if (!text) return;
-		pendingInsert = { tabId: activeId, text, caret, seq: ++insertSeq };
+		pendingInsert = {
+			tabId: options.tabId ?? activeId,
+			text,
+			caret,
+			orNewTab: options.orNewTab,
+			seq: ++insertSeq
+		};
 	}
 
 	/**

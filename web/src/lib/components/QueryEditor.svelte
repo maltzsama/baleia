@@ -1029,7 +1029,22 @@
 		const pending = editor.pendingInsert;
 		if (!editorView || !pending || pending.seq === appliedInsertSeq) return;
 		appliedInsertSeq = pending.seq;
-		if (pending.tabId !== editor.activeId || activeTab.readOnly) return; // a view-only tab takes no insert
+		if (pending.tabId !== editor.activeId) return;
+		if (activeTab.readOnly) {
+			// A view-only tab takes no insert: the caller may ask for a new tab,
+			// which keeps the source tab's target (#1331).
+			if (pending.orNewTab) {
+				flushSql();
+				editor.addTab({
+					sql: pending.text,
+					bindingId: activeTab.bindingId,
+					schema: activeTab.schema,
+					savedBindingId: activeTab.bindingId,
+					savedSchema: activeTab.schema
+				});
+			}
+			return;
+		}
 		const { from, to } = editorView.state.selection.main;
 		editorView.dispatch({
 			changes: { from, to, insert: pending.text },
