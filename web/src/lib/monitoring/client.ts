@@ -6,6 +6,8 @@ import type { components } from '#lib/api/schema.js';
 export type MonitoringEngine = components['schemas']['MonitoringEngine'];
 export type ClusterSeries = components['schemas']['ClusterSeries'];
 export type ClusterPoint = components['schemas']['ClusterPoint'];
+export type ClusterWorkers = components['schemas']['ClusterWorkers'];
+export type ClusterWorker = components['schemas']['ClusterWorker'];
 export type MonitoringQuery = components['schemas']['MonitoringQuery'];
 export type MonitoringQueryPage = components['schemas']['MonitoringQueryPage'];
 export type MonitoringQueryDetail = components['schemas']['MonitoringQueryDetail'];
@@ -48,6 +50,15 @@ export async function getCluster(engineId: string, window: string): Promise<Clus
 			params: { path: { id: engineId }, query: { window } }
 		}),
 		'Could not load the cluster'
+	);
+}
+
+export async function getWorkers(engineId: string): Promise<ClusterWorkers> {
+	return fail(
+		await client.GET('/engines/{id}/monitoring/workers', {
+			params: { path: { id: engineId } }
+		}),
+		'Could not load the workers'
 	);
 }
 

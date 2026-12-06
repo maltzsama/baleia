@@ -16,9 +16,18 @@ type ClusterSnapshot struct {
 	BlockedQueries   int32     `gorm:"column:blocked_queries;not null;default:0"`
 	TotalMemoryBytes *int64    `gorm:"column:total_memory_bytes"`
 	FreeMemoryBytes  *int64    `gorm:"column:free_memory_bytes"`
-	RawPayload       *JSON     `gorm:"column:raw_payload"`
-	EngineID         UUID      `gorm:"column:engine_id;not null;index:cluster_snapshots_engine_time,priority:1"`
-	Engine           *Engine   `gorm:"foreignKey:EngineID;references:ID;constraint:OnDelete:CASCADE"`
+	// What the coordinator's UI API adds (#1336); NULL when the sample came
+	// from the REST fallback, which does not report them. The input and CPU
+	// totals are cumulative: a rate is the difference between two samples.
+	ReservedMemoryBytes *int64   `gorm:"column:reserved_memory_bytes"`
+	RunningDrivers      *int32   `gorm:"column:running_drivers"`
+	TotalProcessors     *int32   `gorm:"column:total_processors"`
+	InputRowsTotal      *int64   `gorm:"column:input_rows_total"`
+	InputBytesTotal     *int64   `gorm:"column:input_bytes_total"`
+	CPUSecondsTotal     *float64 `gorm:"column:cpu_seconds_total"`
+	RawPayload          *JSON    `gorm:"column:raw_payload"`
+	EngineID            UUID     `gorm:"column:engine_id;not null;index:cluster_snapshots_engine_time,priority:1"`
+	Engine              *Engine  `gorm:"foreignKey:EngineID;references:ID;constraint:OnDelete:CASCADE"`
 }
 
 func (ClusterSnapshot) TableName() string { return "cluster_snapshots" }

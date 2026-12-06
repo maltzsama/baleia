@@ -54,6 +54,10 @@ cp "$SRC/opa-access-control.properties" /policy/opa-access-control.properties
 {{- if not (include "baleia.trinoAuth" .) }}
 {{- $config = regexReplaceAll `(?s)# --- authentication \(#647\).*# --- end authentication\n` $config "" }}
 {{- end }}
+{{- if include "baleia.trinoAuth" . }}
+{{- /* The UI session cookie is signed with the chart's generated secret: it survives a coordinator restart. The compose stack keeps Trino's random key, as its default secret is public. */}}
+{{- $config = printf "%s# Signs the UI session cookie with a stable key (#1336).\nweb-ui.shared-secret=${ENV:TRINO_INTERNAL_SHARED_SECRET}\n" $config }}
+{{- end }}
 {{- if include "baleia.dataPolicies" . }}
 {{- /* OPA is the third access control, after the base rules and the guard. */}}
 {{- $config = regexReplaceAll `(?m)^(access-control\.config-files=.*)$` $config "${1},/etc/trino/opa/opa-access-control.properties" }}

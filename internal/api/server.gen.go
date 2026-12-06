@@ -438,6 +438,9 @@ type ServerInterface interface {
 	// Cancel a running query
 	// (POST /engines/{id}/monitoring/queries/{query_id})
 	KillMonitoringQuery(w http.ResponseWriter, r *http.Request, id PathId, queryId string)
+	// Nodes of an engine as of its latest cluster sample
+	// (GET /engines/{id}/monitoring/workers)
+	GetEngineWorkers(w http.ResponseWriter, r *http.Request, id PathId)
 	// Catalogs the federated engine reported, with managed/adopted mode
 	// (GET /engines/{id}/observations)
 	ListEngineObservations(w http.ResponseWriter, r *http.Request, id PathId)
@@ -1770,6 +1773,12 @@ func (_ Unimplemented) GetMonitoringQuery(w http.ResponseWriter, r *http.Request
 // Cancel a running query
 // (POST /engines/{id}/monitoring/queries/{query_id})
 func (_ Unimplemented) KillMonitoringQuery(w http.ResponseWriter, r *http.Request, id PathId, queryId string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Nodes of an engine as of its latest cluster sample
+// (GET /engines/{id}/monitoring/workers)
+func (_ Unimplemented) GetEngineWorkers(w http.ResponseWriter, r *http.Request, id PathId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -7621,6 +7630,39 @@ func (siw *ServerInterfaceWrapper) KillMonitoringQuery(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.KillMonitoringQuery(w, r, id, queryId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetEngineWorkers operation middleware
+func (siw *ServerInterfaceWrapper) GetEngineWorkers(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetEngineWorkers(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -15236,6 +15278,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/engines/{id}/monitoring/queries/{query_id}", wrapper.KillMonitoringQuery)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/engines/{id}/monitoring/workers", wrapper.GetEngineWorkers)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/engines/{id}/observations", wrapper.ListEngineObservations)
 	})
 	r.Group(func(r chi.Router) {
@@ -21980,6 +22025,41 @@ type KillMonitoringQuery409JSONResponse struct{ ConflictJSONResponse }
 func (response KillMonitoringQuery409JSONResponse) VisitKillMonitoringQueryResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetEngineWorkersRequestObject struct {
+	Id PathId `json:"id"`
+}
+
+type GetEngineWorkersResponseObject interface {
+	VisitGetEngineWorkersResponse(w http.ResponseWriter) error
+}
+
+type GetEngineWorkers200JSONResponse ClusterWorkers
+
+func (response GetEngineWorkers200JSONResponse) VisitGetEngineWorkersResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetEngineWorkers401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetEngineWorkers401JSONResponse) VisitGetEngineWorkersResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetEngineWorkers404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetEngineWorkers404JSONResponse) VisitGetEngineWorkersResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -29769,6 +29849,9 @@ type StrictServerInterface interface {
 	// Cancel a running query
 	// (POST /engines/{id}/monitoring/queries/{query_id})
 	KillMonitoringQuery(ctx context.Context, request KillMonitoringQueryRequestObject) (KillMonitoringQueryResponseObject, error)
+	// Nodes of an engine as of its latest cluster sample
+	// (GET /engines/{id}/monitoring/workers)
+	GetEngineWorkers(ctx context.Context, request GetEngineWorkersRequestObject) (GetEngineWorkersResponseObject, error)
 	// Catalogs the federated engine reported, with managed/adopted mode
 	// (GET /engines/{id}/observations)
 	ListEngineObservations(ctx context.Context, request ListEngineObservationsRequestObject) (ListEngineObservationsResponseObject, error)
@@ -34204,6 +34287,32 @@ func (sh *strictHandler) KillMonitoringQuery(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(KillMonitoringQueryResponseObject); ok {
 		if err := validResponse.VisitKillMonitoringQueryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetEngineWorkers operation middleware
+func (sh *strictHandler) GetEngineWorkers(w http.ResponseWriter, r *http.Request, id PathId) {
+	var request GetEngineWorkersRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetEngineWorkers(ctx, request.(GetEngineWorkersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetEngineWorkers")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetEngineWorkersResponseObject); ok {
+		if err := validResponse.VisitGetEngineWorkersResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

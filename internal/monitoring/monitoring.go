@@ -7,6 +7,7 @@ package monitoring
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"regexp"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/maltzsama/baleia/internal/db"
+	"github.com/maltzsama/baleia/internal/trino"
 )
 
 // Engines reads engine snapshots; *repo.Repo implements it.
@@ -56,8 +58,15 @@ const (
 	DefaultQueries     = 20
 	DefaultTableHealth = 50
 	DefaultRuns        = 20
-	// MaxClusterPoints bounds a cluster series.
+	// MaxClusterPoints bounds a cluster series: what the page draws.
 	MaxClusterPoints = 300
+	// maxClusterRows bounds what one window reads before it is thinned to
+	// MaxClusterPoints; about a day of samples at the shortest poll interval.
+	maxClusterRows = 20000
+	// ClusterSnapshotRetention is how long a cluster sample is kept. The poll
+	// interval can be as short as 5 seconds (#1335), so samples are pruned
+	// rather than kept for ever.
+	ClusterSnapshotRetention = 7 * 24 * time.Hour
 )
 
 var (
@@ -90,7 +99,15 @@ func (s *Service) Engines(ctx context.Context) ([]db.Engine, error) {
 type Cluster struct {
 	// Latest is nil when the engine has no snapshot yet.
 	Latest *db.ClusterSnapshot
-	Series []db.ClusterSnapshot
+	// LatestRates are the rates of the latest sample against the one before it,
+	// the current load; empty with fewer than two samples in the window, or when
+	// a poll landed between the two reads and the window does not end at Latest.
+	LatestRates Rates
+	Series      []db.ClusterSnapshot
+	// SeriesRates are the rates of each Series point against the sample read
+	// just before it, worked out on every sample of the window before the
+	// series is thinned, so a counter reset between two kept points is seen.
+	SeriesRates []Rates
 }
 
 // Cluster returns an engine's cluster snapshots over window: 5m, 1h (the
@@ -104,17 +121,97 @@ func (s *Service) Cluster(ctx context.Context, engineID db.UUID, window string) 
 	rows, err := s.store.ListClusterSnapshotsByEngine(ctx, db.ListClusterSnapshotsByEngineParams{
 		EngineID: engineID,
 		FromTime: db.Timestamptz{Time: time.Now().Add(-duration), Valid: true},
-		Lim:      MaxClusterPoints,
+		Lim:      maxClusterRows,
 	})
 	if err != nil {
 		return Cluster{}, err
 	}
-	out.Series = rows
+	rates := SeriesRates(rows)
+	if n := len(rows); n >= 2 && out.Latest != nil && out.Latest.ID == rows[n-1].ID {
+		out.LatestRates = rates[n-1]
+	}
+	out.Series, out.SeriesRates = Downsample(rows, MaxClusterPoints), ThinRates(rows, rates, MaxClusterPoints)
 	return out, nil
 }
 
+// Workers is the node list of an engine's latest cluster sample.
+type Workers struct {
+	// CapturedAt is when the sample was taken; the zero time with no sample.
+	CapturedAt time.Time
+	// Reported is false when the coordinator's UI API did not report the nodes
+	// (it is disabled, or it authenticates another way), or when no sample
+	// exists yet.
+	Reported bool
+	Items    []Worker
+}
+
+// Worker is one node as the monitoring page shows it. The load fractions are
+// nil when the node's JVM had none to report.
+type Worker struct {
+	NodeID, NodeIP, Version, State string
+	Coordinator, Reported          bool
+	UptimeSeconds                  int64
+	Processors                     int
+	ProcessCPU, SystemCPU          *float64
+	HeapUsed, HeapAvailable        int64
+	NonHeapUsed                    int64
+	PoolMax, PoolReserved          int64
+	PoolFree                       int64
+}
+
+func workerOf(w trino.WorkerStats) Worker {
+	out := Worker{
+		NodeID: w.NodeID, NodeIP: w.NodeIP, Version: w.Version, State: w.State,
+		Coordinator: w.Coordinator, Reported: w.Reported, UptimeSeconds: w.UptimeSeconds,
+		Processors: w.Processors, HeapUsed: w.HeapUsed, HeapAvailable: w.HeapAvailable,
+		NonHeapUsed: w.NonHeapUsed, PoolMax: w.PoolMax, PoolReserved: w.PoolReserved, PoolFree: w.PoolFree,
+	}
+	if w.ProcessCPU >= 0 {
+		out.ProcessCPU = &w.ProcessCPU
+	}
+	if w.SystemCPU >= 0 {
+		out.SystemCPU = &w.SystemCPU
+	}
+	return out
+}
+
+// Workers returns the nodes of an engine's latest cluster sample.
+func (s *Service) Workers(ctx context.Context, engineID db.UUID) (Workers, error) {
+	latest, err := s.store.GetLatestClusterSnapshotByEngine(ctx, engineID)
+	if errors.Is(err, db.ErrNoRows) {
+		return Workers{}, nil
+	}
+	if err != nil {
+		return Workers{}, err
+	}
+	out := Workers{CapturedAt: latest.CapturedAt.Time}
+	var payload trino.ClusterStats
+	if json.Unmarshal(latest.RawPayload, &payload) == nil && len(payload.Workers) > 0 {
+		out.Reported = true
+		for _, w := range payload.Workers {
+			out.Items = append(out.Items, workerOf(w))
+		}
+	}
+	return out, nil
+}
+
+// Downsample thins a series to at most limit points, oldest first, keeping the
+// last sample of each equal-sized run and always the newest one. The totals in
+// a sample are cumulative, so a rate between two kept points is the mean rate
+// over everything between them.
+func Downsample[T any](rows []T, limit int) []T {
+	if limit <= 0 || len(rows) <= limit {
+		return rows
+	}
+	out := make([]T, 0, limit)
+	for i := 1; i <= limit; i++ {
+		out = append(out, rows[i*len(rows)/limit-1])
+	}
+	return out
+}
+
 // The window bounds a custom duration: shorter than a minute is noise and
-// longer than 30 days is larger than the retention of the snapshots.
+// longer than 30 days is more than any sample is kept for.
 const (
 	clusterMinWindow = time.Minute
 	clusterMaxWindow = 30 * 24 * time.Hour

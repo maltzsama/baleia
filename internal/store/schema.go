@@ -363,6 +363,13 @@ func AllMigrations() (*Registry, error) {
 				return AutoMigrate(db, &model.MonitoringSetting{})
 			},
 		},
+		Migration{
+			// What the coordinator's UI API reports on top of the REST data
+			// (#1336). Samples already stored keep NULL: nothing read them.
+			Version: 33,
+			Name:    "add cluster snapshot ui columns",
+			Up:      addClusterSnapshotUIColumns,
+		},
 	)
 }
 
@@ -437,6 +444,20 @@ func addStatementErrorPosition(db *gorm.DB) error {
 		}
 		if err := db.Migrator().AddColumn(&model.QueryStatement{}, field); err != nil {
 			return fmt.Errorf("add query_statements.%s: %w", field, err)
+		}
+	}
+	return nil
+}
+
+// addClusterSnapshotUIColumns adds the nullable columns the UI API fills to
+// cluster_snapshots: only the columns, as the table already holds samples.
+func addClusterSnapshotUIColumns(db *gorm.DB) error {
+	for _, field := range []string{"ReservedMemoryBytes", "RunningDrivers", "TotalProcessors", "InputRowsTotal", "InputBytesTotal", "CPUSecondsTotal"} {
+		if db.Migrator().HasColumn(&model.ClusterSnapshot{}, field) {
+			continue
+		}
+		if err := db.Migrator().AddColumn(&model.ClusterSnapshot{}, field); err != nil {
+			return fmt.Errorf("add cluster_snapshots.%s: %w", field, err)
 		}
 	}
 	return nil

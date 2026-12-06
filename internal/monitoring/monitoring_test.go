@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/db"
+	"github.com/maltzsama/baleia/internal/trino"
 )
 
 func newID() db.UUID { return db.UUID{Bytes: uuid.New(), Valid: true} }
@@ -181,5 +182,103 @@ func TestPrepare(t *testing.T) {
 	s.Fail(ctx, run.ID, errors.New("temporal down"))
 	if len(st.failed) != 1 || st.failed[0].Status != "failed" || *st.failed[0].ErrorCode != "workflow_start_failed" {
 		t.Errorf("Fail = %+v", st.failed)
+	}
+}
+
+func TestDownsample(t *testing.T) {
+	t.Parallel()
+	series := func(n int) []db.ClusterSnapshot {
+		out := make([]db.ClusterSnapshot, n)
+		for i := range out {
+			out[i].ActiveWorkers = int32(i)
+		}
+		return out
+	}
+	t.Run("a short series is kept whole", func(t *testing.T) {
+		t.Parallel()
+		if got := Downsample(series(5), 300); len(got) != 5 {
+			t.Fatalf("len = %d, want 5", len(got))
+		}
+	})
+	t.Run("a long series is thinned, oldest first, ending at the newest sample", func(t *testing.T) {
+		t.Parallel()
+		in := series(20000)
+		got := Downsample(in, MaxClusterPoints)
+		if len(got) != MaxClusterPoints {
+			t.Fatalf("len = %d, want %d", len(got), MaxClusterPoints)
+		}
+		if got[len(got)-1].ActiveWorkers != 19999 {
+			t.Fatalf("the newest sample was dropped: last = %d", got[len(got)-1].ActiveWorkers)
+		}
+		for i := 1; i < len(got); i++ {
+			if got[i].ActiveWorkers <= got[i-1].ActiveWorkers {
+				t.Fatalf("not oldest first at %d", i)
+			}
+		}
+	})
+}
+
+func TestCluster_RatesSeeAResetThinningWouldHide(t *testing.T) {
+	t.Parallel()
+	t0 := time.Now().Add(-time.Hour)
+	total := func(v int64) *int64 { return &v }
+	// 600 samples; the total climbs, resets to 0 on an odd index the thinning
+	// drops, and climbs past its old value.
+	rows := make([]db.ClusterSnapshot, 600)
+	for i := range rows {
+		v := int64(i * 10)
+		if i >= 301 {
+			v = int64((i - 300) * 10)
+		}
+		rows[i] = db.ClusterSnapshot{
+			ID:             newID(),
+			CapturedAt:     db.Timestamptz{Time: t0.Add(time.Duration(i) * time.Second), Valid: true},
+			InputRowsTotal: total(v),
+		}
+	}
+	rates := SeriesRates(rows)
+	if rates[301].RowsPerSecond != nil {
+		t.Fatalf("a reset has a rate: %v", *rates[301].RowsPerSecond)
+	}
+	kept := ThinRates(rows, rates, MaxClusterPoints)
+	if len(kept) != MaxClusterPoints {
+		t.Fatalf("kept = %d", len(kept))
+	}
+}
+
+// All the work happens in one interval; thinning keeps it, spread over the
+// bucket it falls in, instead of dropping it with the sample.
+func TestThinRates_KeepsActivity(t *testing.T) {
+	t.Parallel()
+	t0 := time.Now().Add(-time.Hour)
+	total := func(v int64) *int64 { return &v }
+	rows := make([]db.ClusterSnapshot, 600)
+	for i := range rows {
+		v := int64(0)
+		if i >= 300 {
+			v = 3000
+		}
+		rows[i] = db.ClusterSnapshot{
+			CapturedAt:     db.Timestamptz{Time: t0.Add(time.Duration(i) * time.Second), Valid: true},
+			InputRowsTotal: total(v),
+		}
+	}
+	var busy int
+	for _, r := range ThinRates(rows, SeriesRates(rows), MaxClusterPoints) {
+		if r.RowsPerSecond != nil && *r.RowsPerSecond > 0 {
+			busy++
+		}
+	}
+	if busy != 1 {
+		t.Fatalf("buckets with activity = %d, want 1", busy)
+	}
+}
+
+// The JVM answers a negative load when it has none to report.
+func TestWorkerOf_UnavailableLoadIsNil(t *testing.T) {
+	t.Parallel()
+	got := workerOf(trino.WorkerStats{NodeID: "w", Reported: true, ProcessCPU: -1, SystemCPU: 0.5})
+	if got.ProcessCPU != nil || got.SystemCPU == nil || *got.SystemCPU != 0.5 {
+		t.Fatalf("loads = %v / %v, want none / 0.5", got.ProcessCPU, got.SystemCPU)
 	}
 }

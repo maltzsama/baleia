@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { plural } from '#lib/i18n/plural.js';
 	import TimeSeriesChart from '#lib/monitoring/TimeSeriesChart.svelte';
 	import Sparkline from '#lib/monitoring/Sparkline.svelte';
@@ -49,6 +50,7 @@
 	import {
 		createMaintenance,
 		getCluster,
+		getWorkers,
 		getQuery,
 		killQuery,
 		listHealth,
@@ -57,6 +59,7 @@
 		listQueries,
 		type ClusterPoint,
 		type ClusterSeries,
+		type ClusterWorkers,
 		type MaintenanceRun,
 		type MonitoringEngine,
 		type MonitoringQuery,
@@ -65,7 +68,16 @@
 		type TableHealth
 	} from '#lib/monitoring/client.js';
 	import { engineHealth, memoryUsedPercent, type EngineHealth } from '#lib/monitoring/health.js';
-	import { clusterTimeline, memorySeries, workerSeries } from '#lib/monitoring/clusterSeries.js';
+	import {
+		clusterTimeline,
+		cpuRateSeries,
+		idle,
+		memorySeries,
+		rowsRateSeries,
+		varies,
+		workerSeries
+	} from '#lib/monitoring/clusterSeries.js';
+	import ClusterWorkersTable from '#lib/monitoring/ClusterWorkers.svelte';
 	import { getEngineQueues, type EngineQueue } from '#lib/workload/admin.js';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
@@ -128,6 +140,10 @@
 	let cluster = $state<ClusterSeries | null>(null);
 	let clusterLoading = $state(false);
 	let clusterError = $state('');
+	let workers = $state<ClusterWorkers | null>(null);
+	let workersLoading = $state(false);
+	let workersError = $state('');
+	const workersReq = createLatest();
 	// Live updates arrive over SSE (#733) with a slow poll as the fallback;
 	// pausing stops both, and Refresh still pulls one snapshot on demand.
 	let live = $state(true);
@@ -267,8 +283,12 @@
 		engineId = id;
 		// Nothing of the previous engine stays on screen or actionable.
 		clusterReq.cancel();
+		workersReq.cancel();
 		queriesReq.cancel();
 		cluster = null;
+		workers = null;
+		workersError = '';
+		workersLoading = false;
 		clusterError = '';
 		clusterLoading = false;
 		queryPage = { items: [] };
@@ -360,6 +380,12 @@
 	const timeline = $derived(cluster ? clusterTimeline(cluster.series) : []);
 	const memoryChart = $derived(
 		cluster ? [memorySeries(cluster.series, m.monitoring_memory_used())] : []
+	);
+	const rowsChart = $derived(
+		cluster ? rowsRateSeries(cluster.series, m.monitoring_rows_rate()) : null
+	);
+	const cpuChart = $derived(
+		cluster ? cpuRateSeries(cluster.series, m.monitoring_cpu_rate()) : null
 	);
 	const workersChart = $derived(
 		cluster ? [workerSeries(cluster.series, m.monitoring_workers())] : []
@@ -523,12 +549,30 @@
 		}
 	}
 
+	async function loadWorkers() {
+		const id = engineId;
+		if (!id) return;
+		const current = workersReq.begin();
+		workersLoading = true;
+		workersError = '';
+		try {
+			const next = await getWorkers(id);
+			if (current()) workers = next;
+		} catch (e) {
+			if (current()) workersError = apiErrorMessage(e);
+		} finally {
+			if (current()) workersLoading = false;
+		}
+	}
+
 	async function loadCluster() {
 		const id = engineId;
 		if (!id) return;
 		const current = clusterReq.begin();
 		clusterLoading = true;
 		clusterError = '';
+		// The nodes move with the cluster: the same refresh reads them.
+		void loadWorkers();
 		try {
 			const next = await getCluster(id, clusterWindow);
 			if (current()) cluster = next;
@@ -1398,6 +1442,34 @@
 						</div>
 					</div>
 				</div>
+				{#if cluster.latest.running_drivers != null || cluster.latest.rows_per_second != null}
+					<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+						{#each [[m.monitoring_drivers(), cluster.latest.running_drivers == null ? '—' : `${cluster.latest.running_drivers}`], [m.monitoring_processors(), cluster.latest.total_processors == null ? '—' : `${cluster.latest.total_processors}`], [m.monitoring_reserved_memory(), cluster.latest.reserved_memory_bytes == null ? '—' : formatBytes(cluster.latest.reserved_memory_bytes)], [m.monitoring_rows_rate(), cluster.latest.rows_per_second == null ? '—' : `${Math.round(cluster.latest.rows_per_second).toLocaleString(getLocale())}`], [m.monitoring_cpu_rate(), cluster.latest.cpu_seconds_per_second == null ? '—' : cluster.latest.cpu_seconds_per_second.toLocaleString( getLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 } )]] as [label, value] (label)}
+							<div class="rounded-lg border border-border bg-bg-panel p-3">
+								<div class="text-[10px] uppercase tracking-wide text-slate-600 dark:text-slate-300">
+									{label}
+								</div>
+								<div class="mt-1 text-xl font-semibold">{value}</div>
+							</div>
+						{/each}
+					</div>
+				{/if}
+				{#if rowsChart && cpuChart && (varies(rowsChart) || varies(cpuChart))}
+					<TimeSeriesChart
+						series={[rowsChart]}
+						{timeline}
+						title={m.monitoring_rows_chart_title()}
+						yLabel={m.monitoring_rows_rate()}
+					/>
+					<TimeSeriesChart
+						series={[cpuChart]}
+						{timeline}
+						title={m.monitoring_cpu_chart_title()}
+						yLabel={m.monitoring_cpu_rate()}
+					/>
+				{:else if rowsChart && cpuChart && idle(rowsChart, cpuChart)}
+					<p class="text-[11px] text-text-muted">{m.monitoring_no_queries_in_window()}</p>
+				{/if}
 				<TimeSeriesChart
 					series={clusterSeries}
 					{timeline}
@@ -1419,6 +1491,12 @@
 					title={m.monitoring_workers_chart_title()}
 					yLabel={m.monitoring_workers_axis()}
 					unit={workerUnit}
+				/>
+				<ClusterWorkersTable
+					{workers}
+					loading={workersLoading}
+					error={workersError}
+					onretry={loadWorkers}
 				/>
 			{/if}
 		{:else if tab === 'queries'}

@@ -4800,6 +4800,45 @@ components:
         blocked_queries: { type: integer }
         total_memory_bytes: { type: integer, nullable: true }
         free_memory_bytes: { type: integer, nullable: true }
+        reserved_memory_bytes: { type: integer, format: int64, nullable: true, description: "Memory reserved by running queries; null when the coordinator's UI API did not report it" }
+        running_drivers: { type: integer, nullable: true, description: "Drivers running across the cluster; null when not reported" }
+        total_processors: { type: integer, nullable: true, description: "Processors available across the cluster; null when not reported" }
+        rows_per_second: { type: number, format: double, nullable: true, description: "Input rows read per second since the previous sample; null on the first sample, without totals, or when the total went down (the coordinator forgot queries or restarted)" }
+        bytes_per_second: { type: number, format: double, nullable: true, description: "Input bytes read per second since the previous sample; null as rows_per_second" }
+        cpu_seconds_per_second: { type: number, format: double, nullable: true, description: "CPU seconds spent per second since the previous sample (cores busy); null as rows_per_second" }
+
+    ClusterWorker:
+      type: object
+      required: [node_id, state, reported]
+      properties:
+        node_id: { type: string }
+        node_ip: { type: string }
+        version: { type: string }
+        coordinator: { type: boolean }
+        state: { type: string }
+        reported: { type: boolean, description: "False when the node's own status could not be read; the figures below are then absent" }
+        uptime_seconds: { type: number, format: double, nullable: true }
+        processors: { type: integer, nullable: true }
+        process_cpu_load: { type: number, format: double, nullable: true, description: "Fraction of the node's CPU used by the Trino process, 0 to 1" }
+        system_cpu_load: { type: number, format: double, nullable: true }
+        heap_used_bytes: { type: integer, format: int64, nullable: true }
+        heap_available_bytes: { type: integer, format: int64, nullable: true }
+        non_heap_used_bytes: { type: integer, format: int64, nullable: true }
+        pool_max_bytes: { type: integer, format: int64, nullable: true }
+        pool_reserved_bytes: { type: integer, format: int64, nullable: true }
+        pool_free_bytes: { type: integer, format: int64, nullable: true }
+
+    ClusterWorkers:
+      type: object
+      required: [reported, items]
+      properties:
+        captured_at: { type: string, format: date-time, nullable: true, description: "When the sample holding these nodes was taken; null with no sample" }
+        reported:
+          type: boolean
+          description: "False when the nodes are unknown: no sample yet, the coordinator's UI is disabled or it authenticates another way"
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ClusterWorker" }
 
     ClusterSeries:
       type: object
@@ -10978,6 +11017,22 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ClusterSeries" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /engines/{id}/monitoring/workers:
+    parameters:
+      - $ref: "#/components/parameters/PathId"
+    get:
+      tags: [Monitoring]
+      operationId: getEngineWorkers
+      summary: "Nodes of an engine as of its latest cluster sample"
+      responses:
+        "200":
+          description: "Nodes"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClusterWorkers" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
 

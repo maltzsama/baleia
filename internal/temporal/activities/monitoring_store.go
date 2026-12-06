@@ -2,6 +2,7 @@ package activities
 
 import (
 	"context"
+	"time"
 
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/monitoring"
@@ -24,6 +25,13 @@ type monitoringStore interface {
 	GetMaintenanceRun(ctx context.Context, id db.UUID) (db.MaintenanceRun, error)
 	GetBinding(ctx context.Context, id db.UUID) (db.CatalogBinding, error)
 	SetMaintenanceRunAttempts(ctx context.Context, arg db.SetMaintenanceRunAttemptsParams) error
+}
+
+// clusterPruner removes cluster samples past their retention; *repo.Repo
+// implements it. It is asked for apart from monitoringStore so a store without
+// it still polls.
+type clusterPruner interface {
+	DeleteClusterSnapshotsBefore(ctx context.Context, before time.Time) (int64, error)
 }
 
 // monitoring returns the GORM store.

@@ -274,6 +274,16 @@ not bounded); raise them if a large installation hits them. The rest keep the pr
 `BALEIA_TRINO_EVENTS_TOKEN` (`trino.queryEvents.enabled`). See
 [configuration.md](configuration.md).
 
+## Cluster monitoring (Trino)
+
+The **Monitoring → Cluster** tab reads the coordinator's web UI API (`/ui/api/stats` and `/ui/api/worker`) as the service account (`BALEIA_TRINO_ADMIN_USER` and its password): it logs in at `/ui/auth/login`, keeps the session cookie in memory and logs in again when it expires. From it the page shows running drivers, processors, reserved memory, the rows read, bytes read and CPU time per second, and a table of the nodes with each one's heap, memory pool and CPU.
+
+- The input rows, bytes and CPU time are totals over the queries the coordinator still remembers. Baleia stores them as they are and shows the difference between two samples as a rate; a total that went down (old queries were forgotten) gives no rate for that sample.
+- If the web UI is disabled (`web-ui.enabled=false`) or uses another authentication, the monitor falls back to the REST API: the cards and the node table are empty ("The nodes are not reported") and nothing else changes. It tries the UI again every five minutes.
+- The service account must be allowed to read system information and to view every query. With the bundled access control it is; with the OPA data policies the `baleia_admin` identity is in `trusted_identities` and passes (`deploy/opa/baleia/trino`, covered by `opa test`). A custom access control must grant `ReadSystemInformation`, `ViewQueryOwnedBy` and `FilterViewQuery` to it.
+- The chart sets `web-ui.enabled=true` and, with Trino authentication on, signs the session cookie with `web-ui.shared-secret` taken from the `<release>-trino-internal` Secret, so a session survives a coordinator restart. The compose stack leaves Trino's random per-start key: its default shared secret is public and would let anyone forge a session.
+- Cluster samples are kept for seven days and pruned at most once an hour. The poll interval (**Settings → Monitoring**, 5 s to 10 min) sets how many samples that is.
+
 ## Endpoints
 
 | Process | Endpoint | Notes |

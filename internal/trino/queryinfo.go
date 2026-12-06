@@ -236,16 +236,54 @@ func splitUnit(s string) (num, unit string) {
 	return s[:i], s[i:]
 }
 
-// ClusterStats summarises load on the cluster. Memory totals stay nil: no
-// source the poller reads reports them, and the poller does not run a
-// statement that would fail on the engine just to find out.
+// ClusterStats summarises load on the cluster. The pointer fields and Workers
+// come from the coordinator's UI API (#1336); they stay nil when it does not
+// report them (the UI is disabled, or it authenticates another way), and the
+// page then says they are not reported.
 type ClusterStats struct {
-	RunningQueries   int    `json:"runningQueries"`
-	QueuedQueries    int    `json:"queuedQueries"`
-	BlockedQueries   int    `json:"blockedQueries"`
-	ActiveWorkers    int    `json:"activeWorkers"`
+	RunningQueries int `json:"runningQueries"`
+	QueuedQueries  int `json:"queuedQueries"`
+	BlockedQueries int `json:"blockedQueries"`
+	ActiveWorkers  int `json:"activeWorkers"`
+	// TotalMemoryBytes and FreeMemoryBytes are the sums of the nodes' memory
+	// pools.
 	TotalMemoryBytes *int64 `json:"totalMemoryBytes"`
 	FreeMemoryBytes  *int64 `json:"freeMemoryBytes"`
+
+	RunningDrivers      *int   `json:"runningDrivers,omitempty"`
+	TotalProcessors     *int   `json:"totalProcessors,omitempty"`
+	ReservedMemoryBytes *int64 `json:"reservedMemoryBytes,omitempty"`
+	// The totals are cumulative since the coordinator's history began; a rate
+	// is the difference between two samples.
+	InputRowsTotal  *int64   `json:"inputRowsTotal,omitempty"`
+	InputBytesTotal *int64   `json:"inputBytesTotal,omitempty"`
+	CPUSecondsTotal *float64 `json:"cpuSecondsTotal,omitempty"`
+
+	// Workers is nil when the node list was not read; a node whose status was
+	// not read is listed with only its identity.
+	Workers []WorkerStats `json:"workers,omitempty"`
+}
+
+// WorkerStats is one node of the cluster as the coordinator's UI reports it.
+type WorkerStats struct {
+	NodeID      string `json:"nodeId"`
+	NodeIP      string `json:"nodeIp,omitempty"`
+	Version     string `json:"version,omitempty"`
+	Coordinator bool   `json:"coordinator"`
+	State       string `json:"state"`
+	// Reported is false when the node's status could not be read: the fields
+	// below are then zero and mean nothing.
+	Reported      bool    `json:"reported"`
+	UptimeSeconds int64   `json:"uptimeSeconds,omitempty"`
+	Processors    int     `json:"processors,omitempty"`
+	ProcessCPU    float64 `json:"processCpuLoad,omitempty"`
+	SystemCPU     float64 `json:"systemCpuLoad,omitempty"`
+	HeapUsed      int64   `json:"heapUsedBytes,omitempty"`
+	HeapAvailable int64   `json:"heapAvailableBytes,omitempty"`
+	NonHeapUsed   int64   `json:"nonHeapUsedBytes,omitempty"`
+	PoolMax       int64   `json:"poolMaxBytes,omitempty"`
+	PoolReserved  int64   `json:"poolReservedBytes,omitempty"`
+	PoolFree      int64   `json:"poolFreeBytes,omitempty"`
 }
 
 // ClusterNodesSQL counts the active nodes. Trino 482 has no /v1/cluster or

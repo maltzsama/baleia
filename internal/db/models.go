@@ -222,8 +222,16 @@ type ClusterSnapshot struct {
 	BlockedQueries   int32       `json:"blocked_queries"`
 	TotalMemoryBytes *int64      `json:"total_memory_bytes"`
 	FreeMemoryBytes  *int64      `json:"free_memory_bytes"`
-	RawPayload       []byte      `json:"raw_payload"`
-	EngineID         UUID        `json:"engine_id"`
+	// From the coordinator's UI API (#1336); nil when the sample came from the
+	// REST fallback. The input and CPU totals are cumulative.
+	ReservedMemoryBytes *int64   `json:"reserved_memory_bytes"`
+	RunningDrivers      *int32   `json:"running_drivers"`
+	TotalProcessors     *int32   `json:"total_processors"`
+	InputRowsTotal      *int64   `json:"input_rows_total"`
+	InputBytesTotal     *int64   `json:"input_bytes_total"`
+	CPUSecondsTotal     *float64 `json:"cpu_seconds_total"`
+	RawPayload          []byte   `json:"raw_payload"`
+	EngineID            UUID     `json:"engine_id"`
 }
 
 type ContentVersion struct {

@@ -89,10 +89,61 @@ func (h *OpsHandlers) GetEngineCluster(ctx context.Context, request GetEngineClu
 		point := clusterPoint(*cluster.Latest)
 		series.Latest = &point
 	}
-	for _, row := range cluster.Series {
-		series.Series = append(series.Series, clusterPoint(row))
+	for i, row := range cluster.Series {
+		point := clusterPoint(row)
+		applyRates(&point, cluster.SeriesRates[i])
+		series.Series = append(series.Series, point)
+	}
+	if series.Latest != nil {
+		applyRates(series.Latest, cluster.LatestRates)
 	}
 	return GetEngineCluster200JSONResponse(series), nil
+}
+
+func applyRates(p *ClusterPoint, r monitoring.Rates) {
+	p.RowsPerSecond, p.BytesPerSecond, p.CpuSecondsPerSecond = r.RowsPerSecond, r.BytesPerSecond, r.CPUSecondsPerSecond
+}
+
+// GetEngineWorkers returns the nodes of the engine's latest cluster sample.
+func (h *OpsHandlers) GetEngineWorkers(ctx context.Context, request GetEngineWorkersRequestObject) (GetEngineWorkersResponseObject, error) {
+	p, err := authz.PrincipalFromContext(ctx)
+	if err != nil {
+		return GetEngineWorkers401JSONResponse{UnauthorizedJSONResponse: UnauthorizedJSONResponse{Code: ErrorCodeUnauthorized, Message: "invalid user"}}, nil
+	}
+	engineID := db.UUID{Bytes: request.Id, Valid: true}
+	if _, ok := h.engineForMonitoring(ctx, p, engineID, authz.ActRead); !ok {
+		return GetEngineWorkers404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "engine not found"}}, nil
+	}
+	workers, err := h.monitor.Workers(ctx, engineID)
+	if err != nil {
+		return nil, err
+	}
+	out := ClusterWorkers{Reported: workers.Reported, Items: make([]ClusterWorker, 0, len(workers.Items))}
+	if !workers.CapturedAt.IsZero() {
+		at := workers.CapturedAt
+		out.CapturedAt = &at
+	}
+	for _, w := range workers.Items {
+		out.Items = append(out.Items, clusterWorker(w))
+	}
+	return GetEngineWorkers200JSONResponse(out), nil
+}
+
+func clusterWorker(w monitoring.Worker) ClusterWorker {
+	out := ClusterWorker{
+		NodeId: w.NodeID, NodeIp: &w.NodeIP, Version: &w.Version, Coordinator: &w.Coordinator,
+		State: w.State, Reported: w.Reported,
+	}
+	if !w.Reported {
+		return out
+	}
+	uptime := float64(w.UptimeSeconds)
+	processors := w.Processors
+	out.UptimeSeconds, out.Processors = &uptime, &processors
+	out.ProcessCpuLoad, out.SystemCpuLoad = w.ProcessCPU, w.SystemCPU
+	out.HeapUsedBytes, out.HeapAvailableBytes, out.NonHeapUsedBytes = &w.HeapUsed, &w.HeapAvailable, &w.NonHeapUsed
+	out.PoolMaxBytes, out.PoolReservedBytes, out.PoolFreeBytes = &w.PoolMax, &w.PoolReserved, &w.PoolFree
+	return out
 }
 
 func clusterPoint(s db.ClusterSnapshot) ClusterPoint {
@@ -110,6 +161,15 @@ func clusterPoint(s db.ClusterSnapshot) ClusterPoint {
 	if s.FreeMemoryBytes != nil {
 		v := int(*s.FreeMemoryBytes)
 		out.FreeMemoryBytes = &v
+	}
+	out.ReservedMemoryBytes = s.ReservedMemoryBytes
+	if s.RunningDrivers != nil {
+		v := int(*s.RunningDrivers)
+		out.RunningDrivers = &v
+	}
+	if s.TotalProcessors != nil {
+		v := int(*s.TotalProcessors)
+		out.TotalProcessors = &v
 	}
 	return out
 }
