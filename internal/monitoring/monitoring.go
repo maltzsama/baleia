@@ -158,17 +158,17 @@ func (s *Service) Workers(ctx context.Context, engineID db.UUID) (Workers, error
 	return out, nil
 }
 
-// Downsample thins a series to at most max points, oldest first, keeping the
+// Downsample thins a series to at most limit points, oldest first, keeping the
 // last sample of each equal-sized run and always the newest one. The totals in
 // a sample are cumulative, so a rate between two kept points is the mean rate
 // over everything between them.
-func Downsample(rows []db.ClusterSnapshot, max int) []db.ClusterSnapshot {
-	if max <= 0 || len(rows) <= max {
+func Downsample(rows []db.ClusterSnapshot, limit int) []db.ClusterSnapshot {
+	if limit <= 0 || len(rows) <= limit {
 		return rows
 	}
-	out := make([]db.ClusterSnapshot, 0, max)
-	for i := 1; i <= max; i++ {
-		out = append(out, rows[i*len(rows)/max-1])
+	out := make([]db.ClusterSnapshot, 0, limit)
+	for i := 1; i <= limit; i++ {
+		out = append(out, rows[i*len(rows)/limit-1])
 	}
 	return out
 }

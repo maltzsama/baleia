@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -211,7 +212,7 @@ func (a *Activities) lensPollTrinoCluster(ctx context.Context) error {
 
 // int32Of narrows an optional count; nil stays nil.
 func int32Of(v *int) *int32 {
-	if v == nil {
+	if v == nil || *v < 0 || *v > math.MaxInt32 {
 		return nil
 	}
 	n := int32(*v)

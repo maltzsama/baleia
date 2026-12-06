@@ -24,9 +24,8 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/sync/errgroup"
-
 	"github.com/maltzsama/baleia/internal/trino"
+	"golang.org/x/sync/errgroup"
 )
 
 // ErrUnavailable means the coordinator answered but its UI API cannot be used:
@@ -328,7 +327,7 @@ func (c *Client) do(ctx context.Context, method, path string, payload []byte) (i
 	if err != nil {
 		return 0, nil, &trino.TransportError{Err: err}
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if err != nil {
 		return 0, nil, &trino.TransportError{Err: err}
