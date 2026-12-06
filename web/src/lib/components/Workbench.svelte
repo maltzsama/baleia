@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
 	import LeftSidebar from './LeftSidebar.svelte';
 	import RightSidebar from './RightSidebar.svelte';
 	import QueryEditor from './QueryEditor.svelte';
@@ -23,6 +24,10 @@
 	let rightCollapsed = $state(true);
 	let sidebarTab = $state<'datasources' | 'queries'>('datasources');
 	let selectedTable = $state<TableRef | null>(null);
+	// False once the workbench is left, so a request still loading does not write
+	// into the editor on a later visit.
+	let alive = true;
+	onDestroy(() => (alive = false));
 
 	/** The table's first 100 rows (#1331); see `selectRows` for the cases. A
 	 *  view-only tab gets the query in a new tab. */
@@ -31,7 +36,7 @@
 			workspaceId: workspaceStore.current?.id,
 			scope: editor.referenceScope,
 			activeTab: () => editor.activeId,
-			activations: () => editor.activations,
+			visit: () => (alive ? `${editor.generation}:${editor.activations}` : 'left'),
 			load: (tableId, bindingId) => loadTable(workspaceStore.current?.id ?? '', tableId, bindingId),
 			insert: (sql, tabId, bindingId) =>
 				editor.insert(sql, undefined, { tabId, bindingId, orNewTab: true }),

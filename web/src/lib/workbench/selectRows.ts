@@ -9,8 +9,9 @@ export type SelectRowsDeps = {
 	scope: { catalogId: string; bindingId: string } | null;
 	/** The tab that is active now. */
 	activeTab: () => string;
-	/** Changes whenever the active tab does, even if it comes back to the same one. */
-	activations: () => number;
+	/** Names this visit to this tab: it changes when the active tab does (even
+	 *  if it comes back), when the tabs are replaced and when the workbench is left. */
+	visit: () => string;
 	load: (tableId: string, bindingId: string) => Promise<{ preview_sql?: string | null }>;
 	/** Puts SQL in the named tab; a view-only tab gets a new one. */
 	insert: (sql: string, tabId: string, bindingId: string) => void;
@@ -27,12 +28,12 @@ export async function selectRows(target: GenerateTarget, deps: SelectRowsDeps): 
 		return deps.template();
 	}
 	const tabId = deps.activeTab();
-	const activations = deps.activations();
+	const visit = deps.visit();
 	try {
 		const detail = await deps.load(target.tableId, scope.bindingId);
 		// The person left the tab while the table loaded, even to come back: the
 		// query is not written.
-		if (deps.activeTab() !== tabId || deps.activations() !== activations) return;
+		if (deps.activeTab() !== tabId || deps.visit() !== visit) return;
 		if (detail.preview_sql) deps.insert(detail.preview_sql, tabId, scope.bindingId);
 		else deps.template();
 	} catch {

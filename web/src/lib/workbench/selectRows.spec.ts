@@ -15,7 +15,7 @@ function deps(overrides: Partial<SelectRowsDeps> = {}): SelectRowsDeps {
 		workspaceId: 'w1',
 		scope: { catalogId: 'c1', bindingId: 'b1' },
 		activeTab: () => '1',
-		activations: () => 0,
+		visit: () => '0',
 		load: vi.fn().mockResolvedValue({ preview_sql: 'SELECT * FROM lake.sales.orders LIMIT 100' }),
 		insert: vi.fn(),
 		template: vi.fn(),
@@ -73,17 +73,18 @@ describe('selectRows (#1331)', () => {
 		expect(d.template).not.toHaveBeenCalled();
 	});
 
-	it('writes nowhere when the person left the tab and came back while the table loaded', async () => {
-		let activations = 0;
+	it('writes nowhere when the visit changed while the table loaded: another tab, the same tab again, replaced tabs or a left workbench', async () => {
+		let visit = '0';
 		const d = deps({
-			activations: () => activations,
+			visit: () => visit,
 			load: vi.fn().mockImplementation(async () => {
-				activations += 2; // A to B and back to A: the same tab id, another visit.
+				visit = '1';
 				return { preview_sql: 'SELECT 1' };
 			})
 		});
 		await selectRows(target, d);
 		expect(d.insert).not.toHaveBeenCalled();
+		expect(d.template).not.toHaveBeenCalled();
 	});
 
 	it('reports a table that could not be loaded', async () => {
