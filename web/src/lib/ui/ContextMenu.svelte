@@ -48,6 +48,8 @@
 	// there is no room on the right.
 	let openSub = $state<string | null>(null);
 	let flip = $state(false);
+	// How far the open submenu moves up so it ends inside the viewport.
+	let subShift = $state(0);
 
 	/** The enabled items of one menu level, not those of a submenu inside it. */
 	function levelButtons(level: HTMLElement | null | undefined): HTMLButtonElement[] {
@@ -90,13 +92,17 @@
 
 	async function openSubmenu(item: ContextMenuItem, parent: HTMLElement) {
 		if (item.disabled || !item.submenu) return;
+		subShift = 0;
 		openSub = item.id;
 		await tick();
 		const nested = parent.parentElement?.querySelector<HTMLElement>(':scope > [role="menu"]');
 		if (nested) {
-			flip =
-				parent.getBoundingClientRect().right + nested.getBoundingClientRect().width + 8 >
-				window.innerWidth;
+			const rect = nested.getBoundingClientRect();
+			flip = parent.getBoundingClientRect().right + rect.width + 8 > window.innerWidth;
+			// Lift it when its bottom would fall below the viewport (the page
+			// does not scroll), but never above the top edge.
+			const overflow = rect.bottom + 8 - window.innerHeight;
+			if (overflow > 0) subShift = -Math.min(overflow, Math.max(0, rect.top - 8));
 		}
 		levelButtons(nested)[0]?.focus({ preventScroll: true });
 	}
@@ -174,7 +180,10 @@
 			else void openSubmenu(item, button);
 			return;
 		}
+		// Closing returns the focus to the opener, as Escape does; an action that
+		// needs focus elsewhere (the editor) takes it after this.
 		open = false;
+		returnTo?.focus?.({ preventScroll: true });
 		item.onselect?.();
 	}
 
@@ -223,7 +232,8 @@
 				role="menu"
 				aria-label={item.label}
 				tabindex="-1"
-				class="absolute top-0 z-50 min-w-[160px] rounded-md border border-border bg-bg-panel py-1 shadow-lg {flip
+				style:top="{subShift}px"
+				class="absolute z-50 max-h-[calc(100vh-16px)] min-w-[160px] overflow-y-auto rounded-md border border-border bg-bg-panel py-1 shadow-lg {flip
 					? 'right-full'
 					: 'left-full'}"
 				onkeydown={(event) => onKeydown(event, item)}
