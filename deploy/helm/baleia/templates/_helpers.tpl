@@ -83,7 +83,7 @@ in-chart Redis, else empty (no shared layer). */}}
     secretKeyRef: { name: {{ $name }}, key: DATABASE_URL }
 - name: BALEIA_TRINO_DB_PASSWORD
   valueFrom:
-    secretKeyRef: { name: {{ $name }}, key: BALEIA_TRINO_DB_PASSWORD }
+    secretKeyRef: { name: {{ $name }}, key: BALEIA_TRINO_DB_PASSWORD, optional: true }
 - name: S3_ACCESS_KEY
   valueFrom:
     secretKeyRef: { name: {{ $name }}, key: S3_ACCESS_KEY }
@@ -92,7 +92,7 @@ in-chart Redis, else empty (no shared layer). */}}
     secretKeyRef: { name: {{ $name }}, key: S3_SECRET_KEY }
 - name: SMTP_PASSWORD
   valueFrom:
-    secretKeyRef: { name: {{ $name }}, key: SMTP_PASSWORD }
+    secretKeyRef: { name: {{ $name }}, key: SMTP_PASSWORD, optional: true }
 - name: BALEIA_METRICS_TOKEN
   valueFrom:
     secretKeyRef: { name: {{ $name }}, key: BALEIA_METRICS_TOKEN, optional: true }

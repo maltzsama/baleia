@@ -15,7 +15,7 @@ The chart does not install Baleia's dependencies:
 
 ## Install
 
-Put the credentials in a Secret (`JWT_SECRET`, `BALEIA_ENCRYPTION_KEY`, `DATABASE_URL`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `BALEIA_BI_GATEWAY_SECRET`) and name it in `existingSecret`:
+Put the credentials in a Secret (`JWT_SECRET`, `BALEIA_ENCRYPTION_KEY`, `DATABASE_URL`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `BALEIA_BI_GATEWAY_SECRET`) and name it in `existingSecret`. `SMTP_PASSWORD` and `BALEIA_TRINO_DB_PASSWORD` are optional; add them when you use SMTP or the in-chart Trino:
 
 ```bash
 kubectl create namespace baleia
