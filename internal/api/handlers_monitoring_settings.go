@@ -20,7 +20,7 @@ import (
 // monitoringSettingsStore persists the Lens poll intervals (#1335).
 type monitoringSettingsStore interface {
 	GetMonitoringSetting(ctx context.Context) (model.MonitoringSetting, error)
-	LockMonitoringSetting(ctx context.Context, fn func(cur model.MonitoringSetting, save repo.MonitoringSave) error) error
+	LockMonitoringSetting(ctx context.Context, fn func(ctx context.Context, cur model.MonitoringSetting, save repo.MonitoringSave) error) error
 }
 
 // pollScheduler moves the two Lens poller schedules to new intervals.
@@ -144,17 +144,17 @@ func (h *OpsHandlers) PutMonitoringSettings(ctx context.Context, request PutMoni
 		// they are back, so a failure is not undone twice.
 		moved, restored bool
 	)
-	err := store.LockMonitoringSetting(ctx, func(cur model.MonitoringSetting, save repo.MonitoringSave) error {
+	err := store.LockMonitoringSetting(ctx, func(section context.Context, cur model.MonitoringSetting, save repo.MonitoringSave) error {
 		old = pollintervals.Of(cur)
 		if h.settings.Ops.SchedulesEnabled {
 			if h.pollSchedules == nil {
 				unavailable = true
 				return errScheduleUnavailable
 			}
-			if err := h.pollSchedules.ApplyPollIntervals(ctx, next); err != nil {
+			if err := h.applyPollSchedules(section, next); err != nil {
 				h.logger.WarnContext(ctx, "monitoring settings: update poll schedules", "error", err)
 				// The cluster schedule may have moved before the query one failed.
-				h.restorePollSchedules(ctx, old)
+				h.restorePollSchedules(section, old)
 				unavailable = true
 				return errScheduleUnavailable
 			}
@@ -164,7 +164,7 @@ func (h *OpsHandlers) PutMonitoringSettings(ctx context.Context, request PutMoni
 		row, err = save(request.Body.ClusterPollSeconds, request.Body.QueryPollSeconds, updatedBy)
 		if err != nil {
 			// The schedules already run at the new cadence; put them back.
-			h.restorePollSchedules(ctx, old)
+			h.restorePollSchedules(section, old)
 			restored = true
 			return err
 		}
@@ -197,17 +197,27 @@ func (h *OpsHandlers) PutMonitoringSettings(ctx context.Context, request PutMoni
 // be moved; the handler answers it with 503 and nothing is saved.
 var errScheduleUnavailable = errors.New("schedules unavailable")
 
+// scheduleCallBudget bounds one call that moves the poller schedules. The
+// locked section lasts a minute, so an update and a restore after it both fit
+// inside the lock.
+const scheduleCallBudget = 20 * time.Second
+
+// applyPollSchedules moves the poller schedules to polls within the budget,
+// on section, the context the lock lives on.
+func (h *OpsHandlers) applyPollSchedules(section context.Context, polls pollintervals.Intervals) error {
+	callCtx, cancel := context.WithTimeout(section, scheduleCallBudget)
+	defer cancel()
+	return h.pollSchedules.ApplyPollIntervals(callCtx, polls)
+}
+
 // restorePollSchedules puts the poller schedules back to old after a save that
-// did not complete. It runs on a context the request cannot cancel, because a
-// canceled request is one way the save fails, with its own deadline.
-func (h *OpsHandlers) restorePollSchedules(ctx context.Context, old pollintervals.Intervals) {
+// did not complete, inside the locked section and with a budget of its own.
+func (h *OpsHandlers) restorePollSchedules(section context.Context, old pollintervals.Intervals) {
 	if !h.settings.Ops.SchedulesEnabled || h.pollSchedules == nil {
 		return
 	}
-	restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	if err := h.pollSchedules.ApplyPollIntervals(restoreCtx, old); err != nil {
-		h.logger.WarnContext(ctx, "monitoring settings: restore poll schedules", "error", err)
+	if err := h.applyPollSchedules(section, old); err != nil {
+		h.logger.WarnContext(section, "monitoring settings: restore poll schedules", "error", err)
 	}
 }
 
@@ -218,8 +228,8 @@ func (h *OpsHandlers) reconcilePollSchedules(ctx context.Context, store monitori
 	if !h.settings.Ops.SchedulesEnabled || h.pollSchedules == nil {
 		return
 	}
-	err := store.LockMonitoringSetting(ctx, func(cur model.MonitoringSetting, _ repo.MonitoringSave) error {
-		return h.pollSchedules.ApplyPollIntervals(context.WithoutCancel(ctx), pollintervals.Of(cur))
+	err := store.LockMonitoringSetting(ctx, func(section context.Context, cur model.MonitoringSetting, _ repo.MonitoringSave) error {
+		return h.applyPollSchedules(section, pollintervals.Of(cur))
 	})
 	if err != nil {
 		h.logger.WarnContext(ctx, "monitoring settings: reconcile poll schedules", "error", err)

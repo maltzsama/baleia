@@ -44,7 +44,10 @@ type MonitoringSave func(clusterSeconds, querySeconds int, updatedBy db.UUID) (m
 // roll it back and release the lock while fn is still putting the schedules
 // back, and a second section could then run before that restore lands. It has
 // its own deadline instead, so a stuck section cannot hold the lock forever.
-func (r *Repo) LockMonitoringSetting(ctx context.Context, fn func(cur model.MonitoringSetting, save MonitoringSave) error) error {
+// fn receives that same context: everything it does that must finish while the
+// lock is held, such as moving the schedules, has to run on it, so the work
+// ends no later than the lock does.
+func (r *Repo) LockMonitoringSetting(ctx context.Context, fn func(ctx context.Context, cur model.MonitoringSetting, save MonitoringSave) error) error {
 	txCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), monitoringLockTimeout)
 	defer cancel()
 	return r.Users.db.WithContext(txCtx).Transaction(func(tx *gorm.DB) error {
@@ -56,7 +59,7 @@ func (r *Repo) LockMonitoringSetting(ctx context.Context, fn func(cur model.Moni
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", true).First(&row).Error; err != nil {
 			return err
 		}
-		return fn(row, func(clusterSeconds, querySeconds int, updatedBy db.UUID) (model.MonitoringSetting, error) {
+		return fn(txCtx, row, func(clusterSeconds, querySeconds int, updatedBy db.UUID) (model.MonitoringSetting, error) {
 			now := time.Now().UTC()
 			by := modelUUIDPtr(updatedBy)
 			if err := tx.Model(&model.MonitoringSetting{}).Where("id = ?", true).Updates(map[string]any{

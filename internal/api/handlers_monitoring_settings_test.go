@@ -19,6 +19,8 @@ type fakePollScheduler struct {
 	// ctxErrs is each call's context error: nil unless the caller's context
 	// was already canceled.
 	ctxErrs []error
+	// budgets is how long each call had before its context's deadline.
+	budgets []time.Duration
 	err     error
 	// failFirstOnly fails the first call and lets the rest through, as a
 	// schedule update that half-applied and then recovers.
@@ -28,6 +30,11 @@ type fakePollScheduler struct {
 func (f *fakePollScheduler) ApplyPollIntervals(ctx context.Context, p pollintervals.Intervals) error {
 	f.calls = append(f.calls, p)
 	f.ctxErrs = append(f.ctxErrs, ctx.Err())
+	if dl, ok := ctx.Deadline(); ok {
+		f.budgets = append(f.budgets, time.Until(dl))
+	} else {
+		f.budgets = append(f.budgets, -1)
+	}
 	if f.failFirstOnly && len(f.calls) > 1 {
 		return nil
 	}
@@ -38,9 +45,9 @@ func (f *fakePollScheduler) ApplyPollIntervals(ctx context.Context, p pollinterv
 // are put back.
 type failingSetStore struct{ *repo.Repo }
 
-func (f failingSetStore) LockMonitoringSetting(ctx context.Context, fn func(model.MonitoringSetting, repo.MonitoringSave) error) error {
-	return f.Repo.LockMonitoringSetting(ctx, func(cur model.MonitoringSetting, _ repo.MonitoringSave) error {
-		return fn(cur, func(int, int, db.UUID) (model.MonitoringSetting, error) {
+func (f failingSetStore) LockMonitoringSetting(ctx context.Context, fn func(context.Context, model.MonitoringSetting, repo.MonitoringSave) error) error {
+	return f.Repo.LockMonitoringSetting(ctx, func(section context.Context, cur model.MonitoringSetting, _ repo.MonitoringSave) error {
+		return fn(section, cur, func(int, int, db.UUID) (model.MonitoringSetting, error) {
 			return model.MonitoringSetting{}, errors.New("write failed")
 		})
 	})
@@ -50,7 +57,7 @@ func (f failingSetStore) LockMonitoringSetting(ctx context.Context, fn func(mode
 // whose acknowledgement was lost does.
 type commitFailsStore struct{ *repo.Repo }
 
-func (f commitFailsStore) LockMonitoringSetting(ctx context.Context, fn func(model.MonitoringSetting, repo.MonitoringSave) error) error {
+func (f commitFailsStore) LockMonitoringSetting(ctx context.Context, fn func(context.Context, model.MonitoringSetting, repo.MonitoringSave) error) error {
 	if err := f.Repo.LockMonitoringSetting(ctx, fn); err != nil {
 		return err
 	}
@@ -152,6 +159,10 @@ func TestPutMonitoringSettings_Save(t *testing.T) {
 	}
 	if _, ok := res.(PutMonitoringSettings200JSONResponse); !ok {
 		t.Fatalf("put = %T, want 200", res)
+	}
+	// The schedule call is bounded, so it cannot outlive the settings lock.
+	if len(f.sched.budgets) != 1 || f.sched.budgets[0] <= 0 || f.sched.budgets[0] > 20*time.Second {
+		t.Errorf("schedule call budget = %v, want a deadline of at most 20s", f.sched.budgets)
 	}
 	want := pollintervals.Intervals{Cluster: 15 * time.Second, Query: 2 * time.Minute}
 	if len(f.sched.calls) != 1 || f.sched.calls[0] != want {

@@ -27,7 +27,7 @@ func TestMonitoringSettingStore(t *testing.T) {
 		t.Fatalf("get before any lock = %v, want db.ErrNoRows", err)
 	}
 
-	err := r.LockMonitoringSetting(ctx, func(cur model.MonitoringSetting, _ MonitoringSave) error {
+	err := r.LockMonitoringSetting(ctx, func(_ context.Context, cur model.MonitoringSetting, _ MonitoringSave) error {
 		if cur.ClusterPollSeconds != 30 || cur.QueryPollSeconds != 30 || cur.UpdatedAt != nil || cur.UpdatedBy != nil {
 			t.Errorf("first lock sees %+v, want the unsaved defaults", cur)
 		}
@@ -38,7 +38,7 @@ func TestMonitoringSettingStore(t *testing.T) {
 	}
 
 	var got model.MonitoringSetting
-	err = r.LockMonitoringSetting(ctx, func(_ model.MonitoringSetting, save MonitoringSave) error {
+	err = r.LockMonitoringSetting(ctx, func(_ context.Context, _ model.MonitoringSetting, save MonitoringSave) error {
 		var serr error
 		got, serr = save(15, 90, by)
 		return serr
@@ -51,7 +51,7 @@ func TestMonitoringSettingStore(t *testing.T) {
 	}
 
 	boom := errors.New("section failed")
-	err = r.LockMonitoringSetting(ctx, func(_ model.MonitoringSetting, save MonitoringSave) error {
+	err = r.LockMonitoringSetting(ctx, func(_ context.Context, _ model.MonitoringSetting, save MonitoringSave) error {
 		if _, serr := save(60, 5, db.UUID{}); serr != nil {
 			return serr
 		}
@@ -80,13 +80,13 @@ func TestLockMonitoringSetting_Serializes(t *testing.T) {
 	gdb := testdb.New(t)
 	ctx := context.Background()
 	r := New(gdb)
-	if err := r.LockMonitoringSetting(ctx, func(model.MonitoringSetting, MonitoringSave) error { return nil }); err != nil {
+	if err := r.LockMonitoringSetting(ctx, func(context.Context, model.MonitoringSetting, MonitoringSave) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 
 	var inside atomic.Int32
 	var overlapped atomic.Bool
-	section := func(model.MonitoringSetting, MonitoringSave) error {
+	section := func(context.Context, model.MonitoringSetting, MonitoringSave) error {
 		if inside.Add(1) > 1 {
 			overlapped.Store(true)
 		}
@@ -117,7 +117,7 @@ func TestLockMonitoringSetting_SurvivesCancel(t *testing.T) {
 	r := New(gdb)
 	ctx, cancel := context.WithCancel(context.Background())
 
-	err := r.LockMonitoringSetting(ctx, func(_ model.MonitoringSetting, save MonitoringSave) error {
+	err := r.LockMonitoringSetting(ctx, func(_ context.Context, _ model.MonitoringSetting, save MonitoringSave) error {
 		cancel()
 		_, serr := save(20, 40, db.UUID{})
 		return serr
@@ -128,5 +128,30 @@ func TestLockMonitoringSetting_SurvivesCancel(t *testing.T) {
 	stored, err := r.GetMonitoringSetting(context.Background())
 	if err != nil || stored.ClusterPollSeconds != 20 || stored.QueryPollSeconds != 40 {
 		t.Fatalf("stored = %+v, %v", stored, err)
+	}
+}
+
+// TestLockMonitoringSetting_SectionContext: the context fn receives carries the
+// lock's deadline and ignores the request's cancellation, so work done on it
+// cannot outlive the lock.
+func TestLockMonitoringSetting_SectionContext(t *testing.T) {
+	t.Parallel()
+	gdb := testdb.New(t)
+	r := New(gdb)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := r.LockMonitoringSetting(ctx, func(section context.Context, _ model.MonitoringSetting, _ MonitoringSave) error {
+		if section.Err() != nil {
+			t.Errorf("section context ended with the request: %v", section.Err())
+		}
+		dl, ok := section.Deadline()
+		if !ok || time.Until(dl) > monitoringLockTimeout {
+			t.Errorf("section deadline = %v (set %v), want one within %s", dl, ok, monitoringLockTimeout)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

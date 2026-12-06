@@ -63,8 +63,8 @@ func run(ctx context.Context, cfg *config.Config, logger *slog.Logger) error {
 		// Read the saved intervals and ensure the schedules under the settings
 		// row's lock, the one a settings save holds, so a save that lands
 		// during boot is neither overwritten nor missed (#1335).
-		err := core.StoreRepo.LockMonitoringSetting(ctx, func(cur model.MonitoringSetting, _ repo.MonitoringSave) error {
-			return workerapp.EnsureSchedules(ctx, core.Temporal, cfg, pollintervals.Of(cur))
+		err := core.StoreRepo.LockMonitoringSetting(ctx, func(section context.Context, cur model.MonitoringSetting, _ repo.MonitoringSave) error {
+			return workerapp.EnsureSchedules(section, core.Temporal, cfg, pollintervals.Of(cur))
 		})
 		if err != nil {
 			return err
