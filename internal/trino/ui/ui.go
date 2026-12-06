@@ -42,6 +42,9 @@ const retryAfterUnavailable = 5 * time.Minute
 // maxWorkerStatusCalls bounds the concurrent per-node status requests.
 const maxWorkerStatusCalls = 8
 
+// workerStatusTimeout bounds all the node status reads of one call.
+const workerStatusTimeout = 10 * time.Second
+
 // Client reads a coordinator's UI API.
 type Client struct {
 	base     string
@@ -147,6 +150,10 @@ func (c *Client) Workers(ctx context.Context) ([]Worker, error) {
 	if err := c.getCluster(ctx, "/ui/api/worker", &nodes); err != nil {
 		return nil, err
 	}
+	// A node that does not answer must not hold the whole poll: its status read
+	// is cut short and the node stays listed without one.
+	ctx, cancel := context.WithTimeout(ctx, workerStatusTimeout)
+	defer cancel()
 	var g errgroup.Group
 	g.SetLimit(maxWorkerStatusCalls)
 	for i := range nodes {
