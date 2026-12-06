@@ -1030,10 +1030,18 @@
 		if (!editorView || !pending || pending.seq === appliedInsertSeq) return;
 		appliedInsertSeq = pending.seq;
 		if (pending.tabId !== editor.activeId) return;
+		// Written for one binding: if the tab has another by now, the text would
+		// disagree with it.
+		if (pending.bindingId !== undefined && pending.bindingId !== activeTab.bindingId) {
+			editor.consumeInsert(pending.seq);
+			return;
+		}
 		if (activeTab.readOnly) {
 			// A view-only tab takes no insert: the caller may ask for a new tab,
-			// which keeps the source tab's target (#1331).
+			// which keeps the source tab's target (#1331). The request is consumed
+			// first, so a remount never opens it again.
 			if (pending.orNewTab) {
+				editor.consumeInsert(pending.seq);
 				flushSql();
 				editor.addTab({
 					sql: pending.text,

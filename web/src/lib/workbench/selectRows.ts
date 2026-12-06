@@ -9,9 +9,11 @@ export type SelectRowsDeps = {
 	scope: { catalogId: string; bindingId: string } | null;
 	/** The tab that is active now. */
 	activeTab: () => string;
+	/** Changes whenever the active tab does, even if it comes back to the same one. */
+	activations: () => number;
 	load: (tableId: string, bindingId: string) => Promise<{ preview_sql?: string | null }>;
 	/** Puts SQL in the named tab; a view-only tab gets a new one. */
-	insert: (sql: string, tabId: string) => void;
+	insert: (sql: string, tabId: string, bindingId: string) => void;
 	/** The SELECT template, for when there is no query for the tab's engine. */
 	template: () => void;
 	failed: () => void;
@@ -25,12 +27,13 @@ export async function selectRows(target: GenerateTarget, deps: SelectRowsDeps): 
 		return deps.template();
 	}
 	const tabId = deps.activeTab();
+	const activations = deps.activations();
 	try {
 		const detail = await deps.load(target.tableId, scope.bindingId);
-		// The person moved to another tab while the table loaded: the query was
-		// for the first one, so it is not written anywhere else.
-		if (deps.activeTab() !== tabId) return;
-		if (detail.preview_sql) deps.insert(detail.preview_sql, tabId);
+		// The person left the tab while the table loaded, even to come back: the
+		// query is not written.
+		if (deps.activeTab() !== tabId || deps.activations() !== activations) return;
+		if (detail.preview_sql) deps.insert(detail.preview_sql, tabId, scope.bindingId);
 		else deps.template();
 	} catch {
 		deps.failed();

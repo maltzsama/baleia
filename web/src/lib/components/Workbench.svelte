@@ -31,8 +31,10 @@
 			workspaceId: workspaceStore.current?.id,
 			scope: editor.referenceScope,
 			activeTab: () => editor.activeId,
+			activations: () => editor.activations,
 			load: (tableId, bindingId) => loadTable(workspaceStore.current?.id ?? '', tableId, bindingId),
-			insert: (sql, tabId) => editor.insert(sql, undefined, { tabId, orNewTab: true }),
+			insert: (sql, tabId, bindingId) =>
+				editor.insert(sql, undefined, { tabId, bindingId, orNewTab: true }),
 			template: () => editor.generateSql('select', target),
 			failed: () => toasts.error(m.table_menu_rows_unavailable())
 		});

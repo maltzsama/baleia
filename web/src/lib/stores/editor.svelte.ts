@@ -149,6 +149,8 @@ export type EditorInsert = {
 	caret?: number;
 	/** A view-only tab takes no insert; with this, the text opens in a new tab instead. */
 	orNewTab?: boolean;
+	/** The binding the text was written for; it is dropped if the tab no longer has it. */
+	bindingId?: string;
 	seq: number;
 };
 
@@ -173,6 +175,13 @@ export type EditorRun = { tabId: string; seq: number };
 function createEditorStore() {
 	const tabs = $state<EditorTab[]>([emptyTab('1')]);
 	let activeId = $state('1');
+	// Counts the changes of the active tab, so a request that waited can tell
+	// that the person left its tab and came back.
+	let activations = 0;
+	function setActiveId(id: string) {
+		if (id !== activeId) activations++;
+		activeId = id;
+	}
 	let counter = 1;
 	// A pending insert is a typed store channel, never a window event: the
 	// editor applies it at the cursor and bumps `seq` (FD rule).
@@ -195,7 +204,7 @@ function createEditorStore() {
 	const dirty = $derived(tabs.some((tab) => tab.dirty));
 
 	function activate(id: string) {
-		if (tabs.some((tab) => tab.id === id)) activeId = id;
+		if (tabs.some((tab) => tab.id === id)) setActiveId(id);
 	}
 
 	function addTab(overrides: Partial<EditorTab> = {}): EditorTab {
@@ -208,7 +217,7 @@ function createEditorStore() {
 		);
 		// Return the reactive proxy, not the raw object pushed above.
 		const tab = tabs[tabs.length - 1];
-		activeId = tab.id;
+		setActiveId(tab.id);
 		return tab;
 	}
 
@@ -217,7 +226,7 @@ function createEditorStore() {
 		const index = tabs.findIndex((tab) => tab.id === id);
 		if (index < 0) return;
 		tabs.splice(index, 1);
-		if (activeId === id) activeId = tabs[Math.max(0, index - 1)].id;
+		if (activeId === id) setActiveId(tabs[Math.max(0, index - 1)].id);
 	}
 
 	/** Focuses the tab already linked to this saved query, or opens a new one. */
@@ -225,7 +234,7 @@ function createEditorStore() {
 		const existing = tabs.find((tab) => tab.savedId === query.id);
 		if (existing) {
 			// Never overwrite local edits of an already-open dirty tab.
-			activeId = existing.id;
+			setActiveId(existing.id);
 			return existing;
 		}
 		return addTab({
@@ -291,7 +300,7 @@ function createEditorStore() {
 	function insert(
 		text: string,
 		caret?: number,
-		options: { tabId?: string; orNewTab?: boolean } = {}
+		options: { tabId?: string; orNewTab?: boolean; bindingId?: string } = {}
 	) {
 		if (!text) return;
 		pendingInsert = {
@@ -299,6 +308,7 @@ function createEditorStore() {
 			text,
 			caret,
 			orNewTab: options.orNewTab,
+			bindingId: options.bindingId,
 			seq: ++insertSeq
 		};
 	}
@@ -310,6 +320,12 @@ function createEditorStore() {
 	 */
 	function generateSql(kind: DmlKind, target: GenerateTarget) {
 		pendingGenerate = { kind, target, tabId: activeId, seq: ++generateSeq };
+	}
+
+	/** Clears an insert once the editor has handled it, so a remount never
+	 *  replays it. A newer request is left untouched. */
+	function consumeInsert(seq: number) {
+		if (pendingInsert?.seq === seq) pendingInsert = null;
 	}
 
 	/** Clears a generate request once the editor has applied it, so a remount
@@ -439,7 +455,7 @@ function createEditorStore() {
 		tabs.splice(0, tabs.length, ...drafts.map(fromPersisted));
 		counter = Math.max(counter, ...tabs.map((tab) => Number(tab.id) || 0));
 		for (const tab of kept) tabs.push({ ...tab, id: String(++counter) });
-		activeId = tabs[kept.length > 0 ? tabs.length - 1 : 0].id;
+		setActiveId(tabs[kept.length > 0 ? tabs.length - 1 : 0].id);
 		generation++;
 		return true;
 	}
@@ -452,7 +468,7 @@ function createEditorStore() {
 	function resetTabs() {
 		hydratedKey = '';
 		tabs.splice(0, tabs.length, emptyTab('1'));
-		activeId = '1';
+		setActiveId('1');
 		counter = 1;
 		// An insert, generate or run asked for before the reset must not land in
 		// the new tabs.
@@ -487,6 +503,10 @@ function createEditorStore() {
 		get dirty() {
 			return dirty;
 		},
+		/** How many times the active tab changed; see `setActiveId`. */
+		get activations() {
+			return activations;
+		},
 		get generation() {
 			return generation;
 		},
@@ -499,6 +519,7 @@ function createEditorStore() {
 		insert,
 		generateSql,
 		consumeGenerate,
+		consumeInsert,
 		setReferenceScope,
 		setTarget,
 		setExecution,

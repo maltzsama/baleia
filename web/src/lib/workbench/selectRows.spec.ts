@@ -15,6 +15,7 @@ function deps(overrides: Partial<SelectRowsDeps> = {}): SelectRowsDeps {
 		workspaceId: 'w1',
 		scope: { catalogId: 'c1', bindingId: 'b1' },
 		activeTab: () => '1',
+		activations: () => 0,
 		load: vi.fn().mockResolvedValue({ preview_sql: 'SELECT * FROM lake.sales.orders LIMIT 100' }),
 		insert: vi.fn(),
 		template: vi.fn(),
@@ -28,7 +29,7 @@ describe('selectRows (#1331)', () => {
 		const d = deps();
 		await selectRows(target, d);
 		expect(d.load).toHaveBeenCalledWith('t1', 'b1');
-		expect(d.insert).toHaveBeenCalledWith('SELECT * FROM lake.sales.orders LIMIT 100', '1');
+		expect(d.insert).toHaveBeenCalledWith('SELECT * FROM lake.sales.orders LIMIT 100', '1', 'b1');
 		expect(d.template).not.toHaveBeenCalled();
 	});
 
@@ -70,6 +71,19 @@ describe('selectRows (#1331)', () => {
 		await selectRows(target, d);
 		expect(d.insert).not.toHaveBeenCalled();
 		expect(d.template).not.toHaveBeenCalled();
+	});
+
+	it('writes nowhere when the person left the tab and came back while the table loaded', async () => {
+		let activations = 0;
+		const d = deps({
+			activations: () => activations,
+			load: vi.fn().mockImplementation(async () => {
+				activations += 2; // A to B and back to A: the same tab id, another visit.
+				return { preview_sql: 'SELECT 1' };
+			})
+		});
+		await selectRows(target, d);
+		expect(d.insert).not.toHaveBeenCalled();
 	});
 
 	it('reports a table that could not be loaded', async () => {

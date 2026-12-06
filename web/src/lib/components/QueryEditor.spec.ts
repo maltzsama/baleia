@@ -253,6 +253,33 @@ describe('QueryEditor', () => {
 		);
 	});
 
+	it('opens an insert in a new tab on a view-only tab, once, and drops one written for another binding (#1331)', async () => {
+		mockWorkbench();
+		render(QueryEditor);
+		await waitFor(() => expect(editor.referenceScope).not.toBeNull());
+		const source = editor.activeTab;
+		source.readOnly = true;
+		const before = editor.tabs.length;
+
+		editor.insert('SELECT 1', undefined, {
+			tabId: source.id,
+			orNewTab: true,
+			bindingId: 'another-binding'
+		});
+		await waitFor(() => expect(editor.pendingInsert).toBeNull());
+		expect(editor.tabs.length).toBe(before);
+
+		editor.insert('SELECT 2', undefined, {
+			tabId: source.id,
+			orNewTab: true,
+			bindingId: source.bindingId
+		});
+		await waitFor(() => expect(editor.tabs.length).toBe(before + 1));
+		// Consumed, so a remount cannot replay it.
+		expect(editor.pendingInsert).toBeNull();
+		expect(editor.activeTab.sql).toBe('SELECT 2');
+	});
+
 	it('generates a DML template at the cursor from the metadata list (#1190)', async () => {
 		mockWorkbench();
 		server.use(
