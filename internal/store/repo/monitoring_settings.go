@@ -44,5 +44,6 @@ func (r *Repo) SetMonitoringSetting(ctx context.Context, clusterSeconds, querySe
 	}).Create(&row).Error; err != nil {
 		return model.MonitoringSetting{}, err
 	}
-	return r.GetMonitoringSetting(ctx)
+	// The write has committed: a failed reread must not read as a failed save.
+	return row, nil
 }
