@@ -3816,6 +3816,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/engines/{id}/monitoring/workers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        /** Nodes of an engine as of its latest cluster sample */
+        get: operations["getEngineWorkers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/engines/{id}/monitoring/queries": {
         parameters: {
             query?: never;
@@ -8289,6 +8308,71 @@ export interface components {
             blocked_queries: number;
             total_memory_bytes?: number | null;
             free_memory_bytes?: number | null;
+            /**
+             * Format: int64
+             * @description Memory reserved by running queries; null when the coordinator's UI API did not report it
+             */
+            reserved_memory_bytes?: number | null;
+            /** @description Drivers running across the cluster; null when not reported */
+            running_drivers?: number | null;
+            /** @description Processors available across the cluster; null when not reported */
+            total_processors?: number | null;
+            /**
+             * Format: double
+             * @description Input rows read per second since the previous sample; null on the first sample, without totals, or after the coordinator forgot queries
+             */
+            rows_per_second?: number | null;
+            /**
+             * Format: double
+             * @description Input bytes read per second since the previous sample; null as rows_per_second
+             */
+            bytes_per_second?: number | null;
+            /**
+             * Format: double
+             * @description CPU seconds spent per second since the previous sample (cores busy); null as rows_per_second
+             */
+            cpu_seconds_per_second?: number | null;
+        };
+        ClusterWorker: {
+            node_id: string;
+            node_ip?: string;
+            version?: string;
+            coordinator?: boolean;
+            state: string;
+            /** @description False when the node's own status could not be read; the figures below are then absent */
+            reported: boolean;
+            /** Format: double */
+            uptime_seconds?: number | null;
+            processors?: number | null;
+            /**
+             * Format: double
+             * @description Fraction of the node's CPU used by the Trino process, 0 to 1
+             */
+            process_cpu_load?: number | null;
+            /** Format: double */
+            system_cpu_load?: number | null;
+            /** Format: int64 */
+            heap_used_bytes?: number | null;
+            /** Format: int64 */
+            heap_available_bytes?: number | null;
+            /** Format: int64 */
+            non_heap_used_bytes?: number | null;
+            /** Format: int64 */
+            pool_max_bytes?: number | null;
+            /** Format: int64 */
+            pool_reserved_bytes?: number | null;
+            /** Format: int64 */
+            pool_free_bytes?: number | null;
+        };
+        ClusterWorkers: {
+            /**
+             * Format: date-time
+             * @description When the sample holding these nodes was taken; null with no sample
+             */
+            captured_at?: string | null;
+            /** @description False when the nodes are unknown: no sample yet, the coordinator's UI is disabled or it authenticates another way */
+            reported: boolean;
+            items: components["schemas"]["ClusterWorker"][];
         };
         ClusterSeries: {
             latest?: components["schemas"]["ClusterPoint"] | null;
@@ -15607,6 +15691,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClusterSeries"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getEngineWorkers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Nodes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterWorkers"];
                 };
             };
             401: components["responses"]["Unauthorized"];
