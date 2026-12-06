@@ -20,7 +20,7 @@ import (
 // monitoringSettingsStore persists the Lens poll intervals (#1335).
 type monitoringSettingsStore interface {
 	GetMonitoringSetting(ctx context.Context) (model.MonitoringSetting, error)
-	SetMonitoringSetting(ctx context.Context, clusterSeconds, querySeconds int, updatedBy db.UUID) (model.MonitoringSetting, error)
+	LockMonitoringSetting(ctx context.Context, fn func(cur model.MonitoringSetting, save repo.MonitoringSave) error) error
 }
 
 // pollScheduler moves the two Lens poller schedules to new intervals.
@@ -68,8 +68,7 @@ func storedPollIntervals(ctx context.Context, store monitoringSettingsStore) (po
 	if err != nil {
 		return pollintervals.Intervals{}, nil, err
 	}
-	at := row.UpdatedAt
-	return pollintervals.Of(row), &at, nil
+	return pollintervals.Of(row), row.UpdatedAt, nil
 }
 
 // GetMonitoringSettings — GET /admin/monitoring-settings (#1335). Admins read
@@ -125,36 +124,52 @@ func (h *OpsHandlers) PutMonitoringSettings(ctx context.Context, request PutMoni
 	if store == nil {
 		return nil, errors.New("monitoring settings are unavailable without the store")
 	}
-	old, _, err := storedPollIntervals(ctx, store)
-	if err != nil {
-		return nil, err
-	}
 	next := pollintervals.Intervals{
 		Cluster: time.Duration(request.Body.ClusterPollSeconds) * time.Second,
 		Query:   time.Duration(request.Body.QueryPollSeconds) * time.Second,
 	}
-
-	if h.settings.Ops.SchedulesEnabled {
-		if h.pollSchedules == nil {
-			return PutMonitoringSettings503JSONResponse{ServiceUnavailableJSONResponse: ServiceUnavailableJSONResponse{Code: ErrorCodeServiceUnavailable, Message: "the schedule service is unavailable"}}, nil
-		}
-		if err := h.pollSchedules.ApplyPollIntervals(ctx, next); err != nil {
-			h.logger.WarnContext(ctx, "monitoring settings: update poll schedules", "error", err)
-			// The cluster schedule may have moved before the query one failed.
-			h.restorePollSchedules(ctx, old)
-			return PutMonitoringSettings503JSONResponse{ServiceUnavailableJSONResponse: ServiceUnavailableJSONResponse{Code: ErrorCodeServiceUnavailable, Message: "the schedule service is unavailable"}}, nil
-		}
-	}
-
 	var updatedBy db.UUID
 	if uid, err := uuidFromString(auth.UserIDFromContext(ctx)); err == nil {
 		updatedBy = uid
 	}
-	row, err := store.SetMonitoringSetting(ctx, request.Body.ClusterPollSeconds, request.Body.QueryPollSeconds, updatedBy)
+
+	// Everything from reading the stored value to writing the new one happens
+	// under the settings row's lock, which the worker's boot reconciliation
+	// takes too: neither can overwrite what the other just did.
+	var (
+		old, saved  pollintervals.Intervals
+		row         model.MonitoringSetting
+		unavailable bool
+	)
+	err := store.LockMonitoringSetting(ctx, func(cur model.MonitoringSetting, save repo.MonitoringSave) error {
+		old = pollintervals.Of(cur)
+		if h.settings.Ops.SchedulesEnabled {
+			if h.pollSchedules == nil {
+				unavailable = true
+				return errScheduleUnavailable
+			}
+			if err := h.pollSchedules.ApplyPollIntervals(ctx, next); err != nil {
+				h.logger.WarnContext(ctx, "monitoring settings: update poll schedules", "error", err)
+				// The cluster schedule may have moved before the query one failed.
+				h.restorePollSchedules(ctx, old)
+				unavailable = true
+				return errScheduleUnavailable
+			}
+		}
+		var err error
+		row, err = save(request.Body.ClusterPollSeconds, request.Body.QueryPollSeconds, updatedBy)
+		if err != nil {
+			// The schedules already run at the new cadence; put them back.
+			h.restorePollSchedules(ctx, old)
+			return err
+		}
+		saved = pollintervals.Of(row)
+		return nil
+	})
+	if unavailable {
+		return PutMonitoringSettings503JSONResponse{ServiceUnavailableJSONResponse: ServiceUnavailableJSONResponse{Code: ErrorCodeServiceUnavailable, Message: "the schedule service is unavailable"}}, nil
+	}
 	if err != nil {
-		// The schedules already run at the new cadence; put them back so
-		// the next worker boot has nothing to correct.
-		h.restorePollSchedules(ctx, old)
 		return nil, err
 	}
 	h.audited(ctx, audit.Event{
@@ -164,9 +179,12 @@ func (h *OpsHandlers) PutMonitoringSettings(ctx context.Context, request PutMoni
 			"query_poll_seconds":   {From: int(old.Query / time.Second), To: row.QueryPollSeconds},
 		},
 	}.Allowed())
-	at := row.UpdatedAt
-	return PutMonitoringSettings200JSONResponse(monitoringSettingsResource(pollintervals.Of(row), &at)), nil
+	return PutMonitoringSettings200JSONResponse(monitoringSettingsResource(saved, row.UpdatedAt)), nil
 }
+
+// errScheduleUnavailable ends the locked section when the schedules could not
+// be moved; the handler answers it with 503 and nothing is saved.
+var errScheduleUnavailable = errors.New("schedules unavailable")
 
 // restorePollSchedules puts the poller schedules back to old after a save that
 // did not complete. It runs on a context the request cannot cancel, because a

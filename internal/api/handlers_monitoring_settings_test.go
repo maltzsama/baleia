@@ -34,12 +34,16 @@ func (f *fakePollScheduler) ApplyPollIntervals(ctx context.Context, p pollinterv
 	return f.err
 }
 
-// failingSetStore is the real store whose write fails, to prove the schedules
+// failingSetStore is the real store whose save fails, to prove the schedules
 // are put back.
 type failingSetStore struct{ *repo.Repo }
 
-func (failingSetStore) SetMonitoringSetting(context.Context, int, int, db.UUID) (model.MonitoringSetting, error) {
-	return model.MonitoringSetting{}, errors.New("write failed")
+func (f failingSetStore) LockMonitoringSetting(ctx context.Context, fn func(model.MonitoringSetting, repo.MonitoringSave) error) error {
+	return f.Repo.LockMonitoringSetting(ctx, func(cur model.MonitoringSetting, _ repo.MonitoringSave) error {
+		return fn(cur, func(int, int, db.UUID) (model.MonitoringSetting, error) {
+			return model.MonitoringSetting{}, errors.New("write failed")
+		})
+	})
 }
 
 type monitoringFixture struct {

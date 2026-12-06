@@ -11,8 +11,11 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// defaultPollSeconds is the interval of a row nobody has saved.
+const defaultPollSeconds = 30
+
 // GetMonitoringSetting returns the Lens poll intervals or db.ErrNoRows when
-// nobody has saved them (treat that as the defaults).
+// nothing has created the row yet (treat that as the defaults).
 func (r *Repo) GetMonitoringSetting(ctx context.Context) (model.MonitoringSetting, error) {
 	var row model.MonitoringSetting
 	err := r.Users.db.WithContext(ctx).Where("id = ?", true).First(&row).Error
@@ -22,28 +25,39 @@ func (r *Repo) GetMonitoringSetting(ctx context.Context) (model.MonitoringSettin
 	return row, err
 }
 
-// SetMonitoringSetting writes the singleton and returns what is stored.
-func (r *Repo) SetMonitoringSetting(ctx context.Context, clusterSeconds, querySeconds int, updatedBy db.UUID) (model.MonitoringSetting, error) {
-	now := time.Now().UTC()
-	by := modelUUIDPtr(updatedBy)
-	row := model.MonitoringSetting{
-		ID:                 true,
-		ClusterPollSeconds: clusterSeconds,
-		QueryPollSeconds:   querySeconds,
-		UpdatedBy:          by,
-		UpdatedAt:          now,
-	}
-	if err := r.Users.db.WithContext(ctx).Select("*").Clauses(clause.OnConflict{
-		Columns: []clause.Column{{Name: "id"}},
-		DoUpdates: clause.Assignments(map[string]any{
-			"cluster_poll_seconds": clusterSeconds,
-			"query_poll_seconds":   querySeconds,
-			"updated_by":           by,
-			"updated_at":           now,
-		}),
-	}).Create(&row).Error; err != nil {
-		return model.MonitoringSetting{}, err
-	}
-	// The write has committed: a failed reread must not read as a failed save.
-	return row, nil
+// MonitoringSave writes the intervals of the row LockMonitoringSetting holds
+// and returns what it stored.
+type MonitoringSave func(clusterSeconds, querySeconds int, updatedBy db.UUID) (model.MonitoringSetting, error)
+
+// LockMonitoringSetting runs fn while holding the settings row's lock, in one
+// transaction: cur is the row as read under the lock, and save writes it. A
+// settings save and the worker's boot reconciliation both go through here, so
+// neither can read the intervals, move the schedules and write over the other
+// halfway. When fn returns an error the transaction rolls back and the row is
+// as it was.
+func (r *Repo) LockMonitoringSetting(ctx context.Context, fn func(cur model.MonitoringSetting, save MonitoringSave) error) error {
+	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		seed := model.MonitoringSetting{ID: true, ClusterPollSeconds: defaultPollSeconds, QueryPollSeconds: defaultPollSeconds}
+		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&seed).Error; err != nil {
+			return err
+		}
+		var row model.MonitoringSetting
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", true).First(&row).Error; err != nil {
+			return err
+		}
+		return fn(row, func(clusterSeconds, querySeconds int, updatedBy db.UUID) (model.MonitoringSetting, error) {
+			now := time.Now().UTC()
+			by := modelUUIDPtr(updatedBy)
+			if err := tx.Model(&model.MonitoringSetting{}).Where("id = ?", true).Updates(map[string]any{
+				"cluster_poll_seconds": clusterSeconds,
+				"query_poll_seconds":   querySeconds,
+				"updated_by":           by,
+				"updated_at":           now,
+			}).Error; err != nil {
+				return model.MonitoringSetting{}, err
+			}
+			row.ClusterPollSeconds, row.QueryPollSeconds, row.UpdatedBy, row.UpdatedAt = clusterSeconds, querySeconds, by, &now
+			return row, nil
+		})
+	})
 }

@@ -3,14 +3,18 @@ package repo
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/maltzsama/baleia/internal/db"
+	"github.com/maltzsama/baleia/internal/store/model"
 	"github.com/maltzsama/baleia/internal/testdb"
 )
 
-// TestMonitoringSettingStore: nothing is saved until the first write, a write
-// is the one row, and a second write replaces it (#1335).
+// TestMonitoringSettingStore: nothing exists until the first lock, the row it
+// creates has the defaults and was never saved, a save is the one row, and a
+// failed section leaves the row as it was (#1335).
 func TestMonitoringSettingStore(t *testing.T) {
 	t.Parallel()
 	gdb := testdb.New(t)
@@ -20,26 +24,86 @@ func TestMonitoringSettingStore(t *testing.T) {
 	by := PGUUID(string(user.ID))
 
 	if _, err := r.GetMonitoringSetting(ctx); !errors.Is(err, db.ErrNoRows) {
-		t.Fatalf("get before any write = %v, want db.ErrNoRows", err)
+		t.Fatalf("get before any lock = %v, want db.ErrNoRows", err)
 	}
 
-	got, err := r.SetMonitoringSetting(ctx, 15, 90, by)
+	err := r.LockMonitoringSetting(ctx, func(cur model.MonitoringSetting, _ MonitoringSave) error {
+		if cur.ClusterPollSeconds != 30 || cur.QueryPollSeconds != 30 || cur.UpdatedAt != nil || cur.UpdatedBy != nil {
+			t.Errorf("first lock sees %+v, want the unsaved defaults", cur)
+		}
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ClusterPollSeconds != 15 || got.QueryPollSeconds != 90 || got.UpdatedBy == nil || got.UpdatedAt.IsZero() {
-		t.Fatalf("first write = %+v", got)
-	}
 
-	got, err = r.SetMonitoringSetting(ctx, 60, 5, db.UUID{})
+	var got model.MonitoringSetting
+	err = r.LockMonitoringSetting(ctx, func(_ model.MonitoringSetting, save MonitoringSave) error {
+		var serr error
+		got, serr = save(15, 90, by)
+		return serr
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ClusterPollSeconds != 60 || got.QueryPollSeconds != 5 || got.UpdatedBy != nil {
-		t.Fatalf("second write = %+v", got)
+	if got.ClusterPollSeconds != 15 || got.QueryPollSeconds != 90 || got.UpdatedBy == nil || got.UpdatedAt == nil {
+		t.Fatalf("save = %+v", got)
+	}
+
+	boom := errors.New("section failed")
+	err = r.LockMonitoringSetting(ctx, func(_ model.MonitoringSetting, save MonitoringSave) error {
+		if _, serr := save(60, 5, db.UUID{}); serr != nil {
+			return serr
+		}
+		return boom
+	})
+	if !errors.Is(err, boom) {
+		t.Fatalf("err = %v, want the section's error", err)
+	}
+	stored, err := r.GetMonitoringSetting(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.ClusterPollSeconds != 15 || stored.QueryPollSeconds != 90 {
+		t.Fatalf("a failed section changed the row: %+v", stored)
 	}
 	var rows int64
 	if err := gdb.Table("monitoring_settings").Count(&rows).Error; err != nil || rows != 1 {
 		t.Fatalf("rows = %d, %v; want the single row", rows, err)
+	}
+}
+
+// TestLockMonitoringSetting_Serializes: a second section waits for the first
+// to finish, so a save and the worker's boot reconciliation cannot interleave.
+func TestLockMonitoringSetting_Serializes(t *testing.T) {
+	t.Parallel()
+	gdb := testdb.New(t)
+	ctx := context.Background()
+	r := New(gdb)
+	if err := r.LockMonitoringSetting(ctx, func(model.MonitoringSetting, MonitoringSave) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	var inside atomic.Int32
+	var overlapped atomic.Bool
+	section := func(model.MonitoringSetting, MonitoringSave) error {
+		if inside.Add(1) > 1 {
+			overlapped.Store(true)
+		}
+		time.Sleep(300 * time.Millisecond)
+		inside.Add(-1)
+		return nil
+	}
+	done := make(chan error, 2)
+	for range 2 {
+		go func() { done <- r.LockMonitoringSetting(ctx, section) }()
+	}
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if overlapped.Load() {
+		t.Fatal("two sections held the lock at once")
 	}
 }
