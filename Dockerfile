@@ -31,9 +31,17 @@ ARG COMMIT=dev
 ARG TARGETOS
 ARG TARGETARCH
 ENV GOOS=$TARGETOS GOARCH=$TARGETARCH
-RUN CGO_ENABLED=0 go build -ldflags "-X github.com/maltzsama/baleia/internal/version.Version=${VERSION} -X github.com/maltzsama/baleia/internal/version.Commit=${COMMIT}" -o /api ./cmd/api
-RUN CGO_ENABLED=0 go build -ldflags "-X github.com/maltzsama/baleia/internal/version.Version=${VERSION} -X github.com/maltzsama/baleia/internal/version.Commit=${COMMIT}" -o /worker ./cmd/worker
-RUN CGO_ENABLED=0 go build -o /migrate ./cmd/migrate
+# The compiler cache is a BuildKit cache mount: `COPY . ./` above invalidates
+# the build layer on any source change, so as a layer it would be recompiled
+# from scratch every run. The Image job persists this mount across runs with
+# buildkit-cache-dance (the gha layer cache does not carry cache mounts), so
+# only the packages a change touches recompile (#516 keeps it keyed per GOARCH).
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -ldflags "-X github.com/maltzsama/baleia/internal/version.Version=${VERSION} -X github.com/maltzsama/baleia/internal/version.Commit=${COMMIT}" -o /api ./cmd/api
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -ldflags "-X github.com/maltzsama/baleia/internal/version.Version=${VERSION} -X github.com/maltzsama/baleia/internal/version.Commit=${COMMIT}" -o /worker ./cmd/worker
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -o /migrate ./cmd/migrate
 
 FROM alpine:3.20
 RUN apk --no-cache add ca-certificates && adduser -D -u 10001 baleia
