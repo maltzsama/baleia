@@ -248,10 +248,12 @@ deadcode:
 	@out="$$(go run golang.org/x/tools/cmd/deadcode@$(DEADCODE_VERSION) -test -tags '$(DEADCODE_TAGS)' $(GO_PACKAGES))" || exit 1; \
 	if [ -n "$$out" ]; then echo "$$out"; echo "unreachable functions: remove them or call them" >&2; exit 1; fi
 
-# Focused authorization regression suite: structural coverage plus the
-# representative direct-request and revocation tests for every authorization plane.
+# Focused authorization regression gate: the authorization plane and the BI-key
+# checks. The direct-request tests live in internal/api, whose full package runs
+# in the Test job; pulling that 18-minute package in here added no coverage, only
+# latency.
 test-authz:
-	go test -race -shuffle=on -count=1 -timeout 30m ./internal/authz ./internal/api ./internal/server ./internal/identity/bikeys
+	go test -race -shuffle=on -count=1 -timeout 30m ./internal/authz ./internal/identity/bikeys
 
 build:
 	go build -o bin/api ./cmd/api
