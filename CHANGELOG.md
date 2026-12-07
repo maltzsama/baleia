@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.12.1](https://github.com/maltzsama/baleia/compare/v0.12.0...v0.12.1) (2026-12-07)
+
+
+### Miscellaneous
+
+* **ci:** consolidate the static checks into one job ([28b5c9e](https://github.com/maltzsama/baleia/commit/28b5c9ed9c31c4c5f4eafcffbad73cd571b4fabb))
+* **ci:** run the authorization gate against the authz and BI-key packages only ([95fa016](https://github.com/maltzsama/baleia/commit/95fa0166e33680f595f43615590ebc3fabd22486))
+* **image:** persist the Go compiler cache across image builds ([d3c197e](https://github.com/maltzsama/baleia/commit/d3c197e529645ac6d95f411cf8efcde89e22cee3))
+* **test:** clone a migrated template instead of migrating every test database ([44f7b96](https://github.com/maltzsama/baleia/commit/44f7b96ff08a5977006988f6708f82378fb2dfd4))
+
 ## [0.12.0](https://github.com/maltzsama/baleia/compare/v0.11.0...v0.12.0) (2026-12-06)
 
 
