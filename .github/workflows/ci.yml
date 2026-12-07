@@ -167,10 +167,12 @@ jobs:
           BALEIA_TEST_MARIADB_URL: mysql://root:baleia_dev@127.0.0.1:3307
           BALEIA_TEST_REDIS_URL: redis://127.0.0.1:6379/0
         # Tests are independent and parallel (#374): a random order keeps them so.
-        # The suite creates a migrated database per test (testdb.maxTests=4), so
-        # the default 10m per-package timeout is too tight for internal/api;
-        # 30m gives headroom without masking a real hang. The store suite runs
-        # in the Store job, once per backend.
+        # Each DB-backed test clones a migrated template instead of re-running the
+        # migrations (testdb), so the default 10m per-package timeout is only just
+        # tight for internal/api; 30m gives headroom without masking a real hang.
+        # -parallel stays at GOMAXPROCS: the remaining cost is the CPU-bound seed
+        # fixture under -race, and going above GOMAXPROCS degrades it. The store
+        # suite runs in the Store job, once per backend.
         run: |
           go test -race -shuffle=on -timeout 30m \
             $(go list ./... | grep -vE '/internal/store(/|$)|/internal/persistence/partitioning$')
@@ -217,20 +219,25 @@ jobs:
             image: postgres:18
             port: 5432
             health: pg_isready -U postgres
+            command: postgres -c max_connections=300
             url: postgres://postgres:baleia_dev@127.0.0.1:5432/postgres?sslmode=disable
           - db: mysql
             image: mysql:8.4
             port: 3306
             health: mysqladmin ping -h 127.0.0.1 -uroot -pbaleia_dev
+            command: mysqld --max-connections=300
             url: root:baleia_dev@tcp(127.0.0.1:3306)/
           - db: mariadb
             image: mariadb:11.4
             port: 3306
             health: healthcheck.sh --connect --innodb_initialized
+            command: mariadbd --max-connections=300
             url: root:baleia_dev@tcp(127.0.0.1:3306)/
     services:
       db:
         image: ${{ matrix.image }}
+        # The suite runs wider under BALEIA_TESTDB_MAX_TESTS; size the server for it.
+        command: ${{ matrix.command }}
         # Each image reads only its own variables and ignores the others.
         env:
           POSTGRES_PASSWORD: baleia_dev
@@ -250,13 +257,15 @@ jobs:
       - name: Store suite
         env:
           BALEIA_TEST_DATABASE_URL: ${{ matrix.url }}
-        run: go test -race -shuffle=on -count=1 -timeout 60m ./internal/store/... ./internal/persistence/partitioning
+          BALEIA_TESTDB_MAX_TESTS: "8"
+        run: go test -race -shuffle=on -parallel 8 -count=1 -timeout 60m ./internal/store/... ./internal/persistence/partitioning
 
-  # Existing findings are a baseline: only new issues fail the job (#369). A
-  # pull request is compared with its merge base on main; a push with the
-  # commit before it (a branch's first push has none and falls back).
-  lint:
-    name: Lint
+  # One job for the static checks that share a checkout and a Go build cache,
+  # instead of four that each recompile the module and hold a runner slot.
+  # They are off the critical path (the Test job is the long pole), so running
+  # them serially here is free and frees slots the DB jobs can use first.
+  checks:
+    name: Checks (lint, vuln, deadcode, build)
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
@@ -264,10 +273,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # The latest 1.26 patch: the Go the release image builds with
+      # (golang:1.26-alpine), so a standard-library fix only needs a rebuild.
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: "1.26.x"
+          check-latest: true
           cache: true
+      # Existing findings are a baseline: only new issues fail the job (#369). A
+      # pull request is compared with its merge base on main; a push with the
+      # commit before it (a branch's first push has none and falls back).
       - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
@@ -275,39 +290,14 @@ jobs:
             ${{ github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000'
             && format('--new-from-rev={0}', github.event.before)
             || '--new-from-merge-base=origin/main' }}
-
-  # Scans with the latest 1.26 patch, the Go the release image builds with
-  # (golang:1.26-alpine), so a standard-library fix only needs a rebuild.
-  vuln:
-    name: Vulnerabilities
-    needs: changes
-    if: needs.changes.outputs.go == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version: "1.26.x"
-          check-latest: true
-          cache: true
-      - name: govulncheck
+      - name: Vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
-
-  # Functions nothing reaches from a binary, a test or a build-tagged suite
-  # (make deadcode); golangci-lint's unused misses exported ones.
-  deadcode:
-    name: Dead code
-    needs: changes
-    if: needs.changes.outputs.go == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
-      - name: deadcode
+      # Functions nothing reaches from a binary, a test or a build-tagged suite
+      # (make deadcode); golangci-lint's unused misses exported ones.
+      - name: Dead code
         run: make deadcode
+      - name: Build
+        run: go build ./cmd/...
 
   # Baleia's half of the registry contract against the fixtures of the pinned
   # plugin release (#39): the Makefile's BALEIA_PLUGIN_VERSION.
@@ -390,20 +380,6 @@ jobs:
           promtool check rules deploy/prometheus/alerts.yml
           promtool test rules deploy/prometheus/alerts_test.yml
 
-  build:
-    name: Build
-    needs: changes
-    if: needs.changes.outputs.go == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
-      - name: Build
-        run: go build ./cmd/...
-
   # The release publishes amd64 and arm64 (#516); build both here so an
   # ARM-only break shows up on the PR, not at release time. Nothing is pushed.
   image:
@@ -415,6 +391,22 @@ jobs:
       - uses: actions/checkout@v7
       - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
+      # The gha layer cache does not carry RUN --mount=type=cache contents, and a
+      # fresh runner starts with an empty builder, so the Dockerfile's Go
+      # compiler cache would be cold on every run. cache-dance saves it to the
+      # actions cache and injects it into the builder before the build.
+      - name: Restore the Go compiler cache
+        uses: actions/cache@v6
+        with:
+          path: go-build-cache
+          key: ${{ runner.os }}-image-go-build-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-image-go-build-
+      - name: Inject the Go compiler cache into the builder
+        uses: reproducible-containers/buildkit-cache-dance@4b2444fec0c0fb9dbf175a96c094720a692ef810 # v2.1.4
+        with:
+          cache-source: go-build-cache
+          cache-target: /root/.cache/go-build
       - uses: docker/build-push-action@v7
         with:
           context: .

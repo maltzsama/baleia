@@ -130,8 +130,8 @@ For every new protected endpoint:
 5. Update the OpenAPI and closed error-code contract when the response changes.
 6. Verify that the frontend gates affordances with action predicates, never role strings.
 
-Run `make test-authz` locally. CI runs the same focused suite as a separate regression gate in
-addition to the full test suite.
+Run `make test-authz` locally. CI runs the same focused suite (the authorization plane and the
+BI-key checks) as a separate regression gate; the direct-request tests run in the full suite.
 
 ## Alternatives considered
 

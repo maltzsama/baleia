@@ -25,8 +25,8 @@ Backend definition of done (`DoD-standard`): `go vet ./...`, `go test -race
 `make vuln`, `make deadcode`, regenerated OpenAPI when the contract changes, and a Bruno
 case for every new endpoint. CI (`.github/workflows/ci.yml`) runs the same:
 `Test` with Postgres and `-race`, `Store` (the store suite once per backend:
-Postgres, MySQL, MariaDB), `Lint` (golangci-lint, `.golangci.yml`, new issues
-only), `Vulnerabilities` (govulncheck), `Dead code` (deadcode) and `OPA`
+Postgres, MySQL, MariaDB), a `Checks` job (golangci-lint with `.golangci.yml`
+on new issues only, govulncheck, deadcode and the binary build) and `OPA`
 (`opa check`, `opa fmt` and `opa test` over the data policy Rego in
 `deploy/opa/baleia`). On a pull request the `Changes` job
 skips the jobs its paths cannot affect; pushes run everything. The release
