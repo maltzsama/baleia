@@ -28,6 +28,7 @@ below are the ones issues reference as **FD1–FD17**.
 |---|---|
 | `make dev` / `make worker` | Run the API / Temporal worker locally. |
 | `make up` / `make down` | Start / stop the compose stack. |
+| `make k8s-reload` | Rebuild and restart the API and worker in minikube (the backend edit loop, `docs/development.md`). |
 | `make generate` | Regenerate OpenAPI handlers. |
 | `make lint` / `make lint-all` | `golangci-lint` on what is new since `origin/main` / on everything. |
 | `make vuln` | `govulncheck`. |
