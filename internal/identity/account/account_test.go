@@ -100,6 +100,38 @@ func TestUpdateProfile_KeepsUnsetFields(t *testing.T) {
 	}
 }
 
+func TestUpdateProfile_EmailIsFixed(t *testing.T) {
+	t.Parallel()
+	name := "Ana Maria"
+	tests := []struct {
+		name  string
+		email string
+		want  error
+	}{
+		{name: "current address", email: "ana@x.io"},
+		{name: "current address in another case", email: "Ana@X.io"},
+		{name: "another address", email: "boss@x.io", want: ErrEmailFixed},
+		{name: "empty", email: "", want: ErrEmailFixed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s, st, _, u := setup(t)
+			_, err := s.UpdateProfile(context.Background(), u.ID, Profile{Name: &name, Email: &tt.email})
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("UpdateProfile = %v, want %v", err, tt.want)
+			}
+			stored := st.users[u.ID.Bytes]
+			if stored.Email != u.Email {
+				t.Errorf("stored e-mail = %q, want it unchanged", stored.Email)
+			}
+			if tt.want != nil && stored.Name != u.Name {
+				t.Errorf("a refused change wrote the name %q", stored.Name)
+			}
+		})
+	}
+}
+
 func TestChangePassword(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

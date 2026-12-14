@@ -6375,6 +6375,7 @@ type UpdatePasswordRequest struct {
 
 // UpdateProfileRequest defines model for UpdateProfileRequest.
 type UpdateProfileRequest struct {
+	// Email The address cannot be changed. Omit it or send the current one; any other value is a 422.
 	Email  *openapi_types.Email `json:"email,omitempty"`
 	Locale *Locale              `json:"locale,omitempty"`
 	Name   *string              `json:"name,omitempty"`

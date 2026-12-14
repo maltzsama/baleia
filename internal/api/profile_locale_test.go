@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/maltzsama/baleia/internal/db"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 const localeTestUserID = "11111111-1111-1111-1111-111111111111"
@@ -98,4 +99,30 @@ func TestPatchMeLocale(t *testing.T) {
 			t.Error("an invalid locale must not be stored")
 		}
 	})
+}
+
+// TestPatchMeEmail: PATCH /me refuses another e-mail with a field code and
+// writes nothing.
+func TestPatchMeEmail(t *testing.T) {
+	t.Parallel()
+	fake := &fakeLocaleQuerier{user: db.User{ID: mustUUID(t, localeTestUserID), Email: "ana@baleia.test"}}
+	h := testAPI(handlerFields{queries: fake, tx: directTx{q: fake}})
+	email := openapi_types.Email("boss@baleia.test")
+
+	resp, err := h.UpdateProfile(ctxAs(localeTestUserID, "member"), UpdateProfileRequestObject{
+		Body: &UpdateProfileRequest{Email: &email},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused, ok := resp.(UpdateProfile422JSONResponse)
+	if !ok {
+		t.Fatalf("UpdateProfile = %T, want 422", resp)
+	}
+	if refused.Fields == nil || len(*refused.Fields) != 1 || (*refused.Fields)[0].Code != FieldCodeNotAllowed {
+		t.Errorf("fields = %+v, want email not_allowed", refused.Fields)
+	}
+	if fake.updated != nil {
+		t.Errorf("wrote %+v", fake.updated)
+	}
 }

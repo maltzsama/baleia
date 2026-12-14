@@ -5,6 +5,7 @@ package account
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/maltzsama/baleia/internal/auth"
 	"github.com/maltzsama/baleia/internal/db"
@@ -37,11 +38,16 @@ var (
 	ErrWrongPassword = errors.New("account: current password is incorrect")
 	// ErrPasswordTooShort: the new password is below the minimum length.
 	ErrPasswordTooShort = errors.New("account: password too short")
+	// ErrEmailFixed: the profile cannot change the e-mail. It identifies the
+	// account to other people and, with BALEIA_TRINO_USER_IDENTITY=email, to
+	// the engine, and nothing proves the caller owns a new address.
+	ErrEmailFixed = errors.New("account: the e-mail cannot be changed")
 )
 
 // Profile is a partial profile change; nil fields keep their value.
 type Profile struct {
-	Name   *string
+	Name *string
+	// Email is never written: a value other than the current one is refused.
 	Email  *string
 	Locale *string
 }
@@ -90,12 +96,12 @@ func (s *Service) UpdateProfile(ctx context.Context, id db.UUID, change Profile)
 	if err != nil {
 		return db.User{}, err
 	}
+	if change.Email != nil && !strings.EqualFold(*change.Email, current.Email) {
+		return db.User{}, ErrEmailFixed
+	}
 	params := db.UpdateUserParams{ID: id, Name: current.Name, Email: current.Email, Locale: current.Locale}
 	if change.Name != nil {
 		params.Name = *change.Name
-	}
-	if change.Email != nil {
-		params.Email = *change.Email
 	}
 	if change.Locale != nil {
 		params.Locale = change.Locale

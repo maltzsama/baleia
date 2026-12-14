@@ -5458,7 +5458,10 @@ export interface components {
         };
         UpdateProfileRequest: {
             name?: string;
-            /** Format: email */
+            /**
+             * Format: email
+             * @description The address cannot be changed. Omit it or send the current one; any other value is a 422.
+             */
             email?: string;
             locale?: components["schemas"]["Locale"];
         };
