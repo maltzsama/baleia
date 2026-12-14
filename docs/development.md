@@ -42,7 +42,7 @@ make k8s-forward                  # the API on :8080
 cd web && npm ci && npm run dev   # the web app with hot reload, on :5173
 ```
 
-The Vite dev server forwards `/api` to `http://localhost:8080`; set `BALEIA_API_URL` to point it elsewhere. After changing Go code, `make k8s-reload` rebuilds the image and replaces the API and worker pods; run `make k8s-forward` again afterwards.
+Stop the compose stack first (`make down`): it also serves the API on port 8080. The Vite dev server forwards `/api` to `http://localhost:8080`; set `BALEIA_API_URL` to point it elsewhere, for example `http://localhost:9000` for an API started with `make dev`. After changing Go code, `make k8s-reload` rebuilds the image and replaces the API and worker pods; run `make k8s-forward` again afterwards.
 
 ### Temporal version
 

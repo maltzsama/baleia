@@ -35,7 +35,7 @@ After changing the code, rebuild the API and worker images, which include the we
 docker compose up -d --build api worker
 ```
 
-For a faster loop, with hot reload for the web app, use minikube (it also needs `kubectl` and Helm): see the [edit loop](docs/development.md#edit-loop).
+For a faster loop, with hot reload for the web app, use minikube (it also needs `kubectl` and Helm). Run `make down` first, since both serve the API on port 8080, then follow the [edit loop](docs/development.md#edit-loop).
 
 The end-to-end suite and the integration tests against real databases run on minikube (`make k8s-up`, `make e2e`). [Development](docs/development.md) covers both environments, the repository layout and how to add a connection provider.
 
