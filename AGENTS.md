@@ -15,8 +15,9 @@ below are the ones issues reference as **FD1–FD17**.
   change, comment on the issue (or open one) so the approach is agreed first.
 - **`proposal` issues are not accepted scope.** Discuss them, but do not
   implement one until a maintainer removes the label.
-- **Stay inside the issue.** A bug you find on the way is fixed in the same PR,
-  as its own `fix` commit, and mentioned in the PR description. Do not
+- **Stay inside the issue.** A bug you find on the way gets its own issue or
+  its own PR, linked from your PR description. Fix it in the same PR, as its
+  own `fix` commit, only when the issue cannot be finished without it. Do not
   refactor, rename or reformat code the issue does not touch.
 - **Never report a vulnerability in public.** Use GitHub's private
   vulnerability reporting.
