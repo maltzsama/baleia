@@ -101,7 +101,12 @@ func ResolvePath(root, path string) (string, error) {
 	if root == "" {
 		return "", errors.New("BALEIA_SQLITE_ROOT not set")
 	}
-	root, err := filepath.EvalSymlinks(filepath.Clean(root))
+	// Absolute, so that a relative root compares with an absolute path.
+	configured, err := filepath.Abs(root)
+	if err != nil {
+		return "", fmt.Errorf("BALEIA_SQLITE_ROOT: %w", err)
+	}
+	root, err = filepath.EvalSymlinks(configured)
 	if err != nil {
 		return "", fmt.Errorf("BALEIA_SQLITE_ROOT: %w", err)
 	}
@@ -111,9 +116,10 @@ func ResolvePath(root, path string) (string, error) {
 	path = filepath.Clean(path)
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		// A path outside the root gets one answer whether or not something is
+		// Only a path that stays under the root without crossing a link says
+		// why it failed. Any other gets one answer whether or not something is
 		// there, so the error cannot be used to probe the server's files.
-		if !within(root, followLinks(path)) {
+		if !plainlyWithin(root, path) && !plainlyWithin(configured, path) {
 			return "", ErrOutsideRoot
 		}
 		if errors.Is(err, os.ErrNotExist) {
@@ -134,38 +140,34 @@ func ResolvePath(root, path string) (string, error) {
 	return resolved, nil
 }
 
-// followLinks is where an absolute path leads, following every symlink that
-// exists on the way, also when what it finally names does not exist, which
-// EvalSymlinks cannot say. It gives up on a loop.
-func followLinks(path string) string {
-	const maxLinks = 40
-	sep := string(filepath.Separator)
-	volume := filepath.VolumeName(path)
-	done, rest := volume+sep, strings.TrimPrefix(path[len(volume):], sep)
-	for links := 0; rest != "" && links < maxLinks; {
-		name, tail, _ := strings.Cut(rest, sep)
-		next := filepath.Join(done, name)
-		target, err := os.Readlink(next)
-		if err != nil {
-			done, rest = next, tail
-			continue
-		}
-		links++
-		if !filepath.IsAbs(target) {
-			target = filepath.Join(done, target)
-		}
-		volume = filepath.VolumeName(target)
-		done = volume + sep
-		rest = strings.TrimPrefix(filepath.Join(target, tail)[len(volume):], sep)
-	}
-	return filepath.Join(done, rest)
-}
-
 // within reports whether path is dir or lies under it, comparing the two as
 // written: symlinks are the caller's concern.
 func within(dir, path string) bool {
 	rel, err := filepath.Rel(dir, path)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+// plainlyWithin reports whether path lies under dir and no symlink below dir
+// leads to it, as far as it exists.
+func plainlyWithin(dir, path string) bool {
+	if !within(dir, path) {
+		return false
+	}
+	rel, err := filepath.Rel(dir, path)
+	if err != nil {
+		return false
+	}
+	for _, name := range strings.Split(rel, string(filepath.Separator)) {
+		dir = filepath.Join(dir, name)
+		info, err := os.Lstat(dir)
+		if err != nil {
+			return true
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func (p *Provider) Validate(cfg connections.Config) (connections.Config, error) {

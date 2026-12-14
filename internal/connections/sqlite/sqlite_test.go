@@ -172,3 +172,17 @@ func TestSQLiteMissingFileAnswers(t *testing.T) {
 		}
 	}
 }
+
+// A relative root is resolved against the working directory, and a missing file
+// under it is still "not found". t.Chdir rules out t.Parallel.
+func TestSQLiteRelativeRoot(t *testing.T) {
+	root, _ := fixture(t)
+	t.Chdir(filepath.Dir(root))
+	p := New(Options{Root: filepath.Base(root)})
+	if _, err := p.Resolve("app.db"); err != nil {
+		t.Errorf("app.db: %v", err)
+	}
+	if _, err := p.Resolve("missing.db"); !errors.Is(err, connections.ErrNotFound) {
+		t.Errorf("missing.db: err = %v, want ErrNotFound", err)
+	}
+}
