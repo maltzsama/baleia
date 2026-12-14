@@ -156,7 +156,7 @@ jobs:
       # the repository. The owner's e-mail is public once it is pushed, so it
       # lives in repository variables, not in git. Without the ID the step does
       # nothing: register the repository on Artifact Hub first.
-      - uses: oras-project/setup-oras@v1
+      - uses: oras-project/setup-oras@v2
         if: ${{ vars.ARTIFACTHUB_REPOSITORY_ID != '' }}
 
       - name: Publish the Artifact Hub repository metadata
