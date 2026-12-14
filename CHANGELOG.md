@@ -1,5 +1,82 @@
 # Changelog
 
+## [0.12.1](https://github.com/maltzsama/baleia/compare/v0.12.0...v0.12.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **build:** keep .git in the image build context for the commit label ([289e0e7](https://github.com/maltzsama/baleia/commit/289e0e71d908621e616071406e395a00c81c3a44))
+* **build:** track .dockerignore so rebuilds skip the stack data ([4412ae9](https://github.com/maltzsama/baleia/commit/4412ae9069d3c8fce619c3fc4b1bf87eef57a7f1))
+* **connections:** answer alike for SQLite paths outside the root ([2868eb7](https://github.com/maltzsama/baleia/commit/2868eb7ebdd0422a4165b1604670112d163e46cc))
+* **connections:** do not require a listable SQLite root ([355383a](https://github.com/maltzsama/baleia/commit/355383ad02ed1e64dbe2b40e6c92e6bfa0667822))
+* **connections:** follow symlinks before judging a missing SQLite path ([2f301a5](https://github.com/maltzsama/baleia/commit/2f301a5551d2fbb6bd22c47af0da51304d09f2d2))
+* **connections:** judge a missing SQLite path without following its links ([f66e74b](https://github.com/maltzsama/baleia/commit/f66e74bd0b297b758abbfd0c587f8563dc12d388))
+* **connections:** read a path through the configured root name first ([b7bde0b](https://github.com/maltzsama/baleia/commit/b7bde0bd1ec7de07e2023a961b1bf38a51a77501))
+* **connections:** read SQLite files through a handle confined to the root ([cf1e732](https://github.com/maltzsama/baleia/commit/cf1e7329e83ed0a52fb941cddbb345611b0c8dba))
+* **deps:** patch Go 1.26.12, x/net and go-jose vulnerabilities ([5dbe4dc](https://github.com/maltzsama/baleia/commit/5dbe4dc2a796e51b622a4f9543f8d2bc0c903128))
+* **dev:** run the edit loop against minikube ([2b80f4a](https://github.com/maltzsama/baleia/commit/2b80f4a530c8e5cd033ef4645222047b64ba0b12))
+* **docs:** require a Node version that can load css-what ([de0ddeb](https://github.com/maltzsama/baleia/commit/de0ddebbd75329000a01e92a04ab61a792e7839e))
+* **mail:** greet without the account name in invite and reset e-mails ([0599109](https://github.com/maltzsama/baleia/commit/059910956ce0007f7fe036936373d5277a6bc7ad))
+* **results:** build no batch after a row that failed to append ([6c926c2](https://github.com/maltzsama/baleia/commit/6c926c2fa951828a3298820e6a337efdba006a93))
+* **results:** refuse an integer that does not fit its column instead of truncating it ([a78ba83](https://github.com/maltzsama/baleia/commit/a78ba83f9f5b96a85ddd47a1f2a36a89f169e330))
+* saturate counts and positions that exceed int32 ([afab549](https://github.com/maltzsama/baleia/commit/afab549bfe29aeb1c82e5c6c592dbec4ef6061e3))
+* **server:** clean the static file path in a form code scanning recognizes ([3c01d56](https://github.com/maltzsama/baleia/commit/3c01d5610082c36b711dfcd0a08cdaabf5cb2bb6))
+* **server:** keep the static file check inside the build directory ([10c421d](https://github.com/maltzsama/baleia/commit/10c421da285e92ce422e3f86617510cebd6152c5))
+* **web:** accept a snapshot event without statements ([554b21f](https://github.com/maltzsama/baleia/commit/554b21f75f4a16060d402d6deebb3c060e6d998e))
+* **web:** proxy the API from the Vite dev server ([f0a0c76](https://github.com/maltzsama/baleia/commit/f0a0c76e6aee4a60acef0fd6d719f1c795322d2a))
+* **ws:** send no snapshot when the statements cannot be read ([51e0182](https://github.com/maltzsama/baleia/commit/51e0182ffdc381c6fc14cac67b8ae96e7ed5fea7))
+
+
+### Miscellaneous
+
+* **ci:** consolidate the static checks into one job ([28b5c9e](https://github.com/maltzsama/baleia/commit/28b5c9ed9c31c4c5f4eafcffbad73cd571b4fabb))
+* **ci:** run the authorization gate against the authz and BI-key packages only ([95fa016](https://github.com/maltzsama/baleia/commit/95fa0166e33680f595f43615590ebc3fabd22486))
+* clear two code scanning findings in a capacity hint and a test regex ([079b152](https://github.com/maltzsama/baleia/commit/079b1524fb2bd4c4f2662ac1996c76446da952a6))
+* **deps-dev:** bump cross-spawn from 7.0.6 to 7.1.2 in /web ([b5e00f2](https://github.com/maltzsama/baleia/commit/b5e00f2cba8a5e7e1839db40c8223d96fb371e24))
+* **deps-dev:** bump cross-spawn from 7.0.6 to 7.1.2 in /web ([#1377](https://github.com/maltzsama/baleia/issues/1377)) ([4fa33b4](https://github.com/maltzsama/baleia/commit/4fa33b40c7fbac335be9c9d7fee6d5a3f3e2baf7))
+* **deps-dev:** bump minimatch from 11.0.9 to 11.0.13 in /web ([5eaa2c7](https://github.com/maltzsama/baleia/commit/5eaa2c7821b620cc2f6289e9d9155d56dd194d9a))
+* **deps-dev:** bump minimatch from 11.0.9 to 11.0.13 in /web ([#1376](https://github.com/maltzsama/baleia/issues/1376)) ([5473983](https://github.com/maltzsama/baleia/commit/5473983d2b2114f7104f69a610f22fe177f8c75e))
+* **deps:** adapt the SQL checks to sqlglot-go 0.43 ([6842dcd](https://github.com/maltzsama/baleia/commit/6842dcde592b346985d4cba1d71f6688a353de11))
+* **deps:** bump cross-spawn from 7.0.6 to 7.1.2 in /website ([106e8f0](https://github.com/maltzsama/baleia/commit/106e8f0731b8a462422341b55689dd9e857a440b))
+* **deps:** bump cross-spawn from 7.0.6 to 7.1.2 in /website ([#1371](https://github.com/maltzsama/baleia/issues/1371)) ([aa3de28](https://github.com/maltzsama/baleia/commit/aa3de28af089f827486611f5b3b525d753def234))
+* **deps:** bump dompurify from 3.4.17 to 3.5.1 in /website ([fbce373](https://github.com/maltzsama/baleia/commit/fbce37377dfa7d4798f995d5e6560828ad85972b))
+* **deps:** bump dompurify from 3.4.17 to 3.5.1 in /website ([#1370](https://github.com/maltzsama/baleia/issues/1370)) ([514c2f1](https://github.com/maltzsama/baleia/commit/514c2f11951be3eaf7885ab44b2ff1559cc640f4))
+* **deps:** bump http-proxy-middleware from 2.0.11 to 2.0.12 in /website ([#1369](https://github.com/maltzsama/baleia/issues/1369)) ([37b1e05](https://github.com/maltzsama/baleia/commit/37b1e05f45771ee6438d1731eb29fd896d9581e4))
+* **deps:** bump http-proxy-middleware in /website ([a9aefc0](https://github.com/maltzsama/baleia/commit/a9aefc0678224ce4c7ca6b449b39a0a7ba00c43a))
+* **deps:** bump terser from 5.51.2 to 5.51.4 in /website ([07db327](https://github.com/maltzsama/baleia/commit/07db32722fab434cf5b8ca828e0aeaeeede933a0))
+* **deps:** bump terser from 5.51.2 to 5.51.4 in /website ([#1368](https://github.com/maltzsama/baleia/issues/1368)) ([a414eaf](https://github.com/maltzsama/baleia/commit/a414eaf4763c0f9f000e031dead1c90afa2b16d8))
+* **deps:** bump the actions group across 1 directory with 2 updates ([0817a29](https://github.com/maltzsama/baleia/commit/0817a2995ff75a1d976a167eeb304d17defb2de2))
+* **deps:** bump the actions group across 1 directory with 2 updates ([#1386](https://github.com/maltzsama/baleia/issues/1386)) ([2cb02d4](https://github.com/maltzsama/baleia/commit/2cb02d41834759d166ba6846c66280d43368eb26))
+* **deps:** bump the go group across 1 directory with 21 updates ([711338e](https://github.com/maltzsama/baleia/commit/711338e1df06004fd369e8dff4e69704826dabbc))
+* **deps:** bump the go group across 1 directory with 21 updates ([#1387](https://github.com/maltzsama/baleia/issues/1387)) ([7282e49](https://github.com/maltzsama/baleia/commit/7282e49b2e1d6ac3883152b6bc764fa29fbb28a9))
+* **deps:** bump the web group in /web with 28 updates ([959bf72](https://github.com/maltzsama/baleia/commit/959bf72dd7d0fbe7025e78f3df57110106a7dd5a))
+* **deps:** bump the web group in /web with 28 updates ([#1385](https://github.com/maltzsama/baleia/issues/1385)) ([a9d8b93](https://github.com/maltzsama/baleia/commit/a9d8b930abc2b99c9b33cfc755800fdf49ae5136))
+* **deps:** bump ws from 8.22.0 to 8.23.2 in /website ([7e1da36](https://github.com/maltzsama/baleia/commit/7e1da36c424f3b78babfd02bcc532e1061673a39))
+* **deps:** bump ws from 8.22.0 to 8.23.2 in /website ([#1367](https://github.com/maltzsama/baleia/issues/1367)) ([bc714a7](https://github.com/maltzsama/baleia/commit/bc714a73017e6866ede8a047d7e3a6b297a7be60))
+* **deps:** keep TypeScript on 6 in web ([05e0051](https://github.com/maltzsama/baleia/commit/05e00516384263da346a72091a3701d08b6dd92c))
+* **deps:** override vulnerable build dependencies of the docs site ([4c777c9](https://github.com/maltzsama/baleia/commit/4c777c92f6c3ee7a66a79dad2a58c57f6ed12341))
+* **image:** persist the Go compiler cache across image builds ([d3c197e](https://github.com/maltzsama/baleia/commit/d3c197e529645ac6d95f411cf8efcde89e22cee3))
+* **test:** clone a migrated template instead of migrating every test database ([44f7b96](https://github.com/maltzsama/baleia/commit/44f7b96ff08a5977006988f6708f82378fb2dfd4))
+* **ws:** close the dial response body ([b059aba](https://github.com/maltzsama/baleia/commit/b059aba86b67f7095a8d919c28a1d0c62f4b0c9f))
+
+
+### Documentation
+
+* adapt the agent guide to outside contributors ([09347e9](https://github.com/maltzsama/baleia/commit/09347e99e0ab5a00ba56720cfa565692a48284fa))
+* add a contributing guide for new contributors ([c7b4727](https://github.com/maltzsama/baleia/commit/c7b472778f287e9f06b22d6669a6b06604503cbe))
+* add a security policy ([266a4ba](https://github.com/maltzsama/baleia/commit/266a4ba299912cc3e8aa916231b69be2f7beb223))
+* adopt the Contributor Covenant code of conduct ([feba42b](https://github.com/maltzsama/baleia/commit/feba42bc2b4d862172ebc8c148e087adbe5bf238))
+* drop the limit on open pull requests ([6e31e4b](https://github.com/maltzsama/baleia/commit/6e31e4b4452824f7c8edd87fdf2284084bf2e24d))
+* fetch after syncing the fork ([e20305b](https://github.com/maltzsama/baleia/commit/e20305b2accf56675f28315a49b3c19b569988f4))
+* merge pull requests that are only behind main ([76989ce](https://github.com/maltzsama/baleia/commit/76989ce6051830af2aea5206575aa4b8e86d1059))
+* rebuild the containers instead of the broken host dev loop ([437641b](https://github.com/maltzsama/baleia/commit/437641b706c847fc1126be3c9a45053574a910f4))
+* say each dev process needs its own terminal ([c5f1a13](https://github.com/maltzsama/baleia/commit/c5f1a137a88ad5a703c151e96507e553993aa56e))
+* scope the Go checks and clarify dependent and fork PRs ([d1bbde4](https://github.com/maltzsama/baleia/commit/d1bbde4fda964f94936251610d0ea66d44bf0146))
+* send bugs found mid-work to their own pull request ([1405fd6](https://github.com/maltzsama/baleia/commit/1405fd6e8a61e611bb2a349f96049ffe56e701e2))
+* set up a fork with upstream and install web dependencies ([a113ffa](https://github.com/maltzsama/baleia/commit/a113ffadfcd796cd2dcd3999b593aa09775c0f15))
+* stop compose before the minikube edit loop ([20cbac5](https://github.com/maltzsama/baleia/commit/20cbac519e05ef38966886b50f45b1ea654052e0))
+* sync the fork before running make lint ([c393603](https://github.com/maltzsama/baleia/commit/c39360357f3dfbb7e6e1f8802da9cc751465a51b))
+
 ## [0.12.0](https://github.com/maltzsama/baleia/compare/v0.11.0...v0.12.0) (2026-12-06)
 
 
