@@ -53,10 +53,10 @@ workflow starts only after CI succeeds on `main`, and a failed nightly
 ## Pull requests
 
 One theme per PR: group sibling issues into one coherent PR and keep unrelated
-changes out. You may have more than one PR open **only when they are
-independent**, meaning they don't touch the same files and don't depend on each
-other's changes. The `release-please` branch and its PRs are automated, so
-ignore them.
+changes out. There is no limit on open PRs, so many people can work at the same
+time. A PR that depends on another one waits for it to merge, or says so in its
+description. When two PRs touch the same files, whichever merges second is
+brought up to date (step 5).
 
 Outside contributors work from a fork and open the PR against `main`;
 maintainers may push branches to this repository.
