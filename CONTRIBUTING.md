@@ -53,7 +53,7 @@ make vuln
 make deadcode
 ```
 
-- `make lint` compares your branch with `origin/main`, which in a fork is your fork's `main`. Sync it with the project first (GitHub's **Sync fork** button, or `git fetch upstream && git push origin upstream/main:main && git fetch origin`); otherwise project changes your fork hasn't picked up count as new and can fail the check.
+- `make lint` compares your branch with `origin/main`, which in a fork is your fork's `main`. Sync it with the project first (GitHub's **Sync fork** button followed by `git fetch origin`, or `git fetch upstream && git push origin upstream/main:main && git fetch origin`); otherwise project changes your fork hasn't picked up count as new and can fail the check.
 
 - If you change the API contract (`api/swagger.yaml`), run `make generate` and add a [Bruno](bruno/) case for every new endpoint.
 - Database changes are versioned Go migrations in `internal/store`, never raw SQL.
