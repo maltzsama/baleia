@@ -52,9 +52,12 @@ func ParseCIDRs(in []string) ([]netip.Prefix, error) {
 
 // Resolve is the client address of r: the peer's host, unless the peer is a
 // trusted proxy, in which case it is the right-most X-Forwarded-For entry that
-// is a valid address and not a trusted proxy itself. Entries to the left of
-// that one are whatever the client sent and are never used. When the header
-// has no such entry, the client is the peer.
+// is a valid address and not a trusted proxy itself. The walk goes from the
+// right and skips trusted entries. An entry that cannot be read as an address
+// (such as "unknown" or an obfuscated identifier) ends the walk: the chain
+// cannot be followed past it, so the client is the peer. Entries to the left
+// of the one returned are whatever the client sent and are never used. When
+// the header has no such entry, the client is the peer.
 func (res *Resolver) Resolve(r *http.Request) string {
 	peer := peerHost(r.RemoteAddr)
 	if res == nil || len(res.trusted) == 0 || !res.isTrusted(peer) {
@@ -66,7 +69,10 @@ func (res *Resolver) Resolve(r *http.Request) string {
 	}
 	for i := len(entries) - 1; i >= 0; i-- {
 		addr, ok := parseEntry(entries[i])
-		if !ok || res.contains(addr) {
+		if !ok {
+			return peer
+		}
+		if res.contains(addr) {
 			continue
 		}
 		return addr.String()
