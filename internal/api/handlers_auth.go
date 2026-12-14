@@ -604,6 +604,12 @@ func (h *AuthHandlers) UpdateProfile(ctx context.Context, request UpdateProfileR
 	if errors.Is(err, account.ErrNotFound) {
 		return UpdateProfile401JSONResponse{UnauthorizedJSONResponse: UnauthorizedJSONResponse{Code: ErrorCodeUnauthorized, Message: "user not found"}}, nil
 	}
+	if errors.Is(err, account.ErrEmailFixed) {
+		return UpdateProfile422JSONResponse{UnprocessableEntityJSONResponse: unprocessableFields(
+			"email cannot be changed",
+			FieldError{Field: "email", Code: FieldCodeNotAllowed},
+		)}, nil
+	}
 	if err != nil {
 		return nil, err
 	}

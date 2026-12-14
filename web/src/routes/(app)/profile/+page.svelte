@@ -29,7 +29,6 @@
 	// follow the user once it arrives, without clobbering later edits (#1078).
 	let syncedUserId = authStore.user?.id ?? null;
 	let name = $state(authStore.user?.name ?? '');
-	let email = $state(authStore.user?.email ?? '');
 	let locale = $state(authStore.user?.locale ?? localeStore.current);
 
 	let currentPassword = $state('');
@@ -41,7 +40,6 @@
 		if (!loaded || loaded.id === syncedUserId) return;
 		syncedUserId = loaded.id;
 		name = loaded.name;
-		email = loaded.email;
 		locale = loaded.locale ?? localeStore.current;
 	});
 
@@ -50,7 +48,7 @@
 		error = '';
 		try {
 			const { data, error: err } = await client.PATCH('/me', {
-				body: { name, email, locale: locale as 'en' | 'pt-BR' }
+				body: { name, locale: locale as 'en' | 'pt-BR' }
 			});
 			if (data) {
 				const current = authStore.user;
@@ -134,9 +132,9 @@
 						<Input
 							label={m.common_email()}
 							type="email"
-							autocomplete="email"
-							bind:value={email}
-							disabled={user.auth_provider !== 'local'}
+							value={user.email}
+							disabled
+							hint={m.settings_profile_email_cannot_be_changed()}
 						/>
 					</div>
 					<div class="mt-3 sm:max-w-xs">
