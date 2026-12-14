@@ -124,9 +124,11 @@ func ResolvePath(root, path string) (string, error) {
 		// Only a path that stays under the root without crossing a link says
 		// why it failed. Any other gets one answer whether or not something is
 		// there, so the error cannot be used to probe the server's files.
-		rel, ok := relWithin(root, path)
+		// The configured name goes first: it may itself be a link that lies
+		// under the resolved root, and that one is not crossing anything.
+		rel, ok := relWithin(configured, path)
 		if !ok {
-			rel, ok = relWithin(configured, path)
+			rel, ok = relWithin(root, path)
 		}
 		if !ok || crossesLink(dir, rel) {
 			return "", ErrOutsideRoot

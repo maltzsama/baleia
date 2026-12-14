@@ -204,3 +204,20 @@ func TestSQLiteUnlistableRoot(t *testing.T) {
 		t.Errorf("missing.db: err = %v, want ErrNotFound", err)
 	}
 }
+
+// The root may be configured by a link that lives inside the directory it
+// points to. Going through that name is not leaving the root.
+func TestSQLiteRootAliasInsideRoot(t *testing.T) {
+	t.Parallel()
+	root, _ := fixture(t)
+	alias := filepath.Join(root, "root-link")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Fatal(err)
+	}
+	p := New(Options{Root: alias})
+	for _, path := range []string{"missing.db", filepath.Join(alias, "missing.db"), filepath.Join(root, "missing.db")} {
+		if _, err := p.Resolve(path); !errors.Is(err, connections.ErrNotFound) {
+			t.Errorf("%s: err = %v, want ErrNotFound", path, err)
+		}
+	}
+}
