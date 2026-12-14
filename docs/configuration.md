@@ -90,6 +90,7 @@ Baleia (the API and the worker) is configured with environment variables. The de
 | `BALEIA_HTTP_IDLE_TIMEOUT` | `2m` | How long an idle keep-alive connection to the API stays open |
 | `BALEIA_HTTP_SHUTDOWN_TIMEOUT` | `20s` | How long the API drains in-flight requests on shutdown (keep it below the pod's termination grace period); `0` waits without a deadline |
 | `BALEIA_HTTP_MAX_BODY_BYTES` | `8388608` (8 MiB) | Largest request body the API reads, in bytes; a larger one is answered `413` with the error code `payload_too_large`. The default is eight times the 1 MiB the spec allows for a SQL field, which leaves room for JSON escaping. Importing a content bundle (`POST /workspaces/{id}/spaces/{space_id}/import`) accepts eight times this value. Must be a whole number of at least 1 |
+| `BALEIA_TRUSTED_PROXY_CIDRS` | _(unset)_ | Comma-separated CIDR blocks (or single addresses) of the reverse proxies in front of the API. When the connection comes from one of them, the client address is read from `X-Forwarded-For`; otherwise the header is ignored. Unset, every client address is the peer address of the connection. See [Behind a reverse proxy](#behind-a-reverse-proxy) |
 | `BALEIA_SECRET_ENV_ALLOW` | _(unset)_ | When set, the only variables `@baleia-secret[env:VAR]` connection references may read: comma-separated names or prefixes ending in `*`. Unset, any variable but Baleia's own configuration ([secrets.md](secrets.md#which-variables-env-may-read)). Read once at startup |
 | `BALEIA_SECRET_FILE_BASE_DIR` | _(unset)_ | Directory `@baleia-secret[file:name]` references resolve under ([secrets.md](secrets.md)); unset refuses `file:` references. Read once at startup |
 | `BALEIA_SQLITE_ROOT` | _(unset)_ | Directory SQLite connections are confined to (symlinks resolved); unset disables the SQLite provider. The API and the worker must see the same files (shared volume) |
@@ -115,6 +116,23 @@ Baleia (the API and the worker) is configured with environment variables. The de
 | `BALEIA_AGENT_MAX_QUERIES_PER_HOUR` | `2000` | Ceiling for `max_queries_per_hour` |
 | `BALEIA_AGENT_MAX_TOOL_CALLS_PER_MINUTE` | `600` | Ceiling for `max_tool_calls_per_minute`, a token-bucket burst limit (not a strict rolling-minute quota) |
 | `BALEIA_MCP_ALLOWED_ORIGINS` | _(unset)_ | Comma-separated `Origin` allow-list for `/mcp`; empty rejects any request that carries one |
+
+## Behind a reverse proxy
+
+The per-address limits (login, password reset and refresh requests) and the client address in the audit trail use the address of the client. Behind an ingress or load balancer the peer address of every connection is the proxy's, so all clients would share one limit and one audit address. Set `BALEIA_TRUSTED_PROXY_CIDRS` to the ranges the proxy connects from and Baleia reads the client from `X-Forwarded-For` instead:
+
+- the header is read only when the connection comes from a listed range; from any other peer it is ignored;
+- the entries are read from the right, skipping those that are themselves listed proxies, and the first remaining address is the client; entries to its left are whatever the client sent and are never used;
+- when no usable entry is found, the client is the peer.
+
+For an ingress controller whose pods run in `10.244.0.0/16`:
+
+```yaml
+config:
+  BALEIA_TRUSTED_PROXY_CIDRS: "10.244.0.0/16"
+```
+
+List only proxies that set or append `X-Forwarded-For` themselves: a listed range that lets clients connect directly would let them choose their own address.
 
 ## Store backend
 

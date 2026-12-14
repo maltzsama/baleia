@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/maltzsama/baleia/internal/clientip"
 )
 
 // DefaultJWTSecret is the insecure placeholder shipped for local development.
@@ -337,6 +338,10 @@ type Config struct {
 	// zero, as in a Config built without Load, is DefaultHTTPMaxBodyBytes. A
 	// few operations with large bodies get a multiple of it.
 	HTTPMaxBodyBytes int64
+	// TrustedProxyCIDRs are the reverse proxies whose X-Forwarded-For is read
+	// to find the client address (BALEIA_TRUSTED_PROXY_CIDRS). Empty, the
+	// default, uses the peer address of the connection.
+	TrustedProxyCIDRs []string
 	// AgentsEnabled mounts the agent management API and /mcp (#59). Off by
 	// default: no agent token exists until an administrator enables it.
 	AgentsEnabled bool
@@ -501,6 +506,7 @@ func Load() *Config {
 		HTTPIdleTimeout:             getEnvDuration("BALEIA_HTTP_IDLE_TIMEOUT", 2*time.Minute),
 		HTTPShutdownTimeout:         getEnvDuration("BALEIA_HTTP_SHUTDOWN_TIMEOUT", 20*time.Second),
 		HTTPMaxBodyBytes:            int64(st.positiveInt("BALEIA_HTTP_MAX_BODY_BYTES", DefaultHTTPMaxBodyBytes)),
+		TrustedProxyCIDRs:           splitList(getEnv("BALEIA_TRUSTED_PROXY_CIDRS", "")),
 
 		AuditRetentionCadence:          getEnv("BALEIA_AUDIT_RETENTION_CADENCE", CadenceWeekly),
 		QueryHistoryRetentionCadence:   getEnv("BALEIA_QUERY_HISTORY_RETENTION_CADENCE", CadenceWeekly),
@@ -692,6 +698,9 @@ func (c *Config) Validate() error {
 	}
 	if c.HTTPMaxBodyBytes < 0 {
 		return fmt.Errorf("BALEIA_HTTP_MAX_BODY_BYTES must be positive (got %d)", c.HTTPMaxBodyBytes)
+	}
+	if _, err := clientip.ParseCIDRs(c.TrustedProxyCIDRs); err != nil {
+		return fmt.Errorf("BALEIA_TRUSTED_PROXY_CIDRS: %w", err)
 	}
 	if c.BcryptCost != 0 && (c.BcryptCost < MinBcryptCost || c.BcryptCost > MaxBcryptCost) {
 		return fmt.Errorf("BALEIA_BCRYPT_COST must be between %d and %d (got %d)", MinBcryptCost, MaxBcryptCost, c.BcryptCost)

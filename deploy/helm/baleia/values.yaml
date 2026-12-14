@@ -46,6 +46,13 @@ config:
   # Largest API request body in bytes (default 8 MiB); a content bundle import
   # accepts eight times this.
   BALEIA_HTTP_MAX_BODY_BYTES: "8388608"
+  # Reverse proxies (the ingress controller, a load balancer) whose
+  # X-Forwarded-For names the client, as comma-separated CIDRs. Empty uses the
+  # address of the connection, which behind an ingress is the proxy's: every
+  # client then shares one per-address limit. Example for an ingress whose pods
+  # run in 10.244.0.0/16:
+  #   BALEIA_TRUSTED_PROXY_CIDRS: "10.244.0.0/16"
+  BALEIA_TRUSTED_PROXY_CIDRS: ""
   BALEIA_STATEMENT_TIMEOUT: "30m"
   BALEIA_EXECUTION_TIMEOUT: "2h"
   # BI gateway limits (ADR 0017); they only apply when biGateway.enabled. A

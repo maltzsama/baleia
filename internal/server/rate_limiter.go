@@ -2,13 +2,13 @@ package server
 
 import (
 	"context"
-	"net"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/maltzsama/baleia/internal/clientip"
 	"github.com/maltzsama/baleia/internal/realtime"
 	"golang.org/x/time/rate"
 )
@@ -153,10 +153,7 @@ func (l *AuthRouteLimiter) Middleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		ip, _, _ := net.SplitHostPort(r.RemoteAddr)
-		if ip == "" {
-			ip = r.RemoteAddr
-		}
+		ip := clientip.Of(r)
 		if retryAfter, ok := bucket.allow(r.Context(), ip); !ok {
 			if l.onLimited != nil {
 				l.onLimited(bucket.limit.Kind)
@@ -254,10 +251,7 @@ func RateLimitRefreshMiddleware(rl *RateLimiter, onRefreshLimited func()) func(h
 				return
 			}
 
-			ip, _, _ := net.SplitHostPort(r.RemoteAddr)
-			if ip == "" {
-				ip = r.RemoteAddr
-			}
+			ip := clientip.Of(r)
 
 			if !rl.Allow(r.Context(), ip) {
 				if onRefreshLimited != nil && r.URL.Path == "/api/v1/auth/refresh" {

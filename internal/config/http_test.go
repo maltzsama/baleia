@@ -40,3 +40,20 @@ func TestHTTPMaxBodyBytes(t *testing.T) {
 		t.Errorf("zero Config cap = %d, want the default", got)
 	}
 }
+
+//nolint:paralleltest // t.Setenv
+func TestTrustedProxyCIDRs(t *testing.T) {
+	c := loadWith(t, map[string]string{"BALEIA_TRUSTED_PROXY_CIDRS": ""})
+	if err := validate(c); err != nil || len(c.TrustedProxyCIDRs) != 0 {
+		t.Fatalf("unset: err %v, proxies %v; want none", err, c.TrustedProxyCIDRs)
+	}
+	c = loadWith(t, map[string]string{"BALEIA_TRUSTED_PROXY_CIDRS": "10.0.0.0/8, fd00::/8"})
+	if err := validate(c); err != nil || len(c.TrustedProxyCIDRs) != 2 {
+		t.Fatalf("set: err %v, proxies %v; want two", err, c.TrustedProxyCIDRs)
+	}
+	c = loadWith(t, map[string]string{"BALEIA_TRUSTED_PROXY_CIDRS": "10.0.0.0/8,ingress.internal"})
+	err := validate(c)
+	if err == nil || !strings.Contains(err.Error(), "BALEIA_TRUSTED_PROXY_CIDRS") {
+		t.Fatalf("Validate() = %v, want an error naming BALEIA_TRUSTED_PROXY_CIDRS", err)
+	}
+}

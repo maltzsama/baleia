@@ -25,6 +25,7 @@ import (
 	"github.com/maltzsama/baleia/internal/audit"
 	"github.com/maltzsama/baleia/internal/auth"
 	"github.com/maltzsama/baleia/internal/bigateway"
+	"github.com/maltzsama/baleia/internal/clientip"
 	"github.com/maltzsama/baleia/internal/config"
 	"github.com/maltzsama/baleia/internal/connections"
 	"github.com/maltzsama/baleia/internal/datapolicy"
@@ -71,6 +72,9 @@ type Server struct {
 	// biGateway is the separate BI listener (ADR 0017); nil unless
 	// BALEIA_BI_GATEWAY_ADDR is set.
 	biGateway http.Handler
+	// clientIPs resolves the client address of a request once, for the
+	// per-IP limits and the audit trail.
+	clientIPs *clientip.Resolver
 	// rl and authLimiter run cleanup goroutines; Run stops them on shutdown.
 	rl               *RateLimiter
 	authLimiter      *AuthRouteLimiter
@@ -88,6 +92,11 @@ type drainer interface {
 func New(ctx context.Context, core *app.Core) (*Server, error) {
 	cfg := core.Config
 	s := &Server{logger: core.Logger, cfg: cfg, mux: chi.NewRouter(), store: core.Store, queries: core.Queries, metrics: core.Metrics, storage: core.Storage}
+	proxies, err := clientip.ParseCIDRs(cfg.TrustedProxyCIDRs)
+	if err != nil {
+		return nil, fmt.Errorf("BALEIA_TRUSTED_PROXY_CIDRS: %w", err)
+	}
+	s.clientIPs = clientip.NewResolver(proxies)
 
 	// Monitoring SSE: changes written by the worker reach this process through
 	// PostgreSQL LISTEN/NOTIFY, then fan out to connected clients (#733).
@@ -291,6 +300,7 @@ func startAssistant(
 
 // routes mounts what New built; it builds nothing (#362).
 func (s *Server) routes() {
+	s.mux.Use(s.clientIPs.Middleware)
 	s.mux.Use(middleware.RequestID)
 	s.mux.Use(obs.RouteName)               // names the tracing span after chi has routed (#47)
 	s.mux.Use(s.metrics.HTTP().Middleware) // route templates, never raw paths (#87)
