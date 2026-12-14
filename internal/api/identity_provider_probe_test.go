@@ -37,15 +37,20 @@ func checkMessage(res IdentityProviderTestResult, name string) (IdentityProvider
 // through the dialer, so a denied range is refused and an allowed one works.
 func TestProbeOIDCThroughDialer(t *testing.T) {
 	t.Parallel()
-	idp, err := oidctest.New("", "client")
-	if err != nil {
-		t.Fatal(err)
+	// Each case has its own provider, so a request counts for that case only.
+	stub := func(t *testing.T) (*oidctest.StubIDP, providerConfig) {
+		t.Helper()
+		idp, err := oidctest.New("", "client")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(idp.Close)
+		return idp, providerConfig{oidc: &auth.OIDCProviderConfig{IssuerURL: idp.URL, ClientID: "client", ClientSecret: "secret"}}
 	}
-	t.Cleanup(idp.Close)
-	cfg := providerConfig{oidc: &auth.OIDCProviderConfig{IssuerURL: idp.URL, ClientID: "client", ClientSecret: "secret"}}
 
 	t.Run("denied issuer", func(t *testing.T) {
 		t.Parallel()
+		idp, cfg := stub(t)
 		res := defaultIdentityProviderProbe(context.Background(), probeDialer(t, "127.0.0.0/8"), cfg, "")
 		if res.Ok {
 			t.Fatal("a denied issuer must fail the probe")
@@ -60,6 +65,7 @@ func TestProbeOIDCThroughDialer(t *testing.T) {
 
 	t.Run("allowed issuer", func(t *testing.T) {
 		t.Parallel()
+		_, cfg := stub(t)
 		res := defaultIdentityProviderProbe(context.Background(), probeDialer(t, "10.0.0.0/8"), cfg, "")
 		if !res.Ok {
 			t.Fatalf("the probe failed: %+v", res.Checks)
@@ -71,9 +77,13 @@ func TestProbeOIDCThroughDialer(t *testing.T) {
 
 	t.Run("no dialer", func(t *testing.T) {
 		t.Parallel()
+		idp, cfg := stub(t)
 		res := defaultIdentityProviderProbe(context.Background(), nil, cfg, "")
 		if res.Ok {
 			t.Fatalf("a probe without a dialer must fail: %+v", res)
+		}
+		if idp.DiscoveryCount() != 0 {
+			t.Fatal("the provider was reached without a dialer")
 		}
 	})
 }
