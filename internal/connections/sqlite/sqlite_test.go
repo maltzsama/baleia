@@ -150,7 +150,18 @@ func TestSQLiteMissingFileAnswers(t *testing.T) {
 	}
 	p := New(Options{Root: alias})
 
-	for _, path := range []string{"../missing.db", filepath.Join(filepath.Dir(outside), "missing.db"), outside + "/below"} {
+	// Links inside the root that lead out of it, one of them to nothing.
+	if err := os.Symlink(filepath.Dir(outside), filepath.Join(root, "dir-out")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../gone.db", filepath.Join(root, "dangling-out")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{
+		"../missing.db", filepath.Join(filepath.Dir(outside), "missing.db"), outside + "/below",
+		"dir-out/missing.db", "dir-out/secret.db", "dangling-out", "link.db",
+	} {
 		if _, err := p.Resolve(path); !errors.Is(err, ErrOutsideRoot) {
 			t.Errorf("%s: err = %v, want ErrOutsideRoot", path, err)
 		}

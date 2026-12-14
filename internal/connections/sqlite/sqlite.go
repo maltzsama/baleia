@@ -101,8 +101,7 @@ func ResolvePath(root, path string) (string, error) {
 	if root == "" {
 		return "", errors.New("BALEIA_SQLITE_ROOT not set")
 	}
-	configured := filepath.Clean(root)
-	root, err := filepath.EvalSymlinks(configured)
+	root, err := filepath.EvalSymlinks(filepath.Clean(root))
 	if err != nil {
 		return "", fmt.Errorf("BALEIA_SQLITE_ROOT: %w", err)
 	}
@@ -114,7 +113,7 @@ func ResolvePath(root, path string) (string, error) {
 	if err != nil {
 		// A path outside the root gets one answer whether or not something is
 		// there, so the error cannot be used to probe the server's files.
-		if !within(root, path) && !within(configured, path) {
+		if !within(root, followLinks(path)) {
 			return "", ErrOutsideRoot
 		}
 		if errors.Is(err, os.ErrNotExist) {
@@ -133,6 +132,33 @@ func ResolvePath(root, path string) (string, error) {
 		return "", errors.New("database path is not a regular file")
 	}
 	return resolved, nil
+}
+
+// followLinks is where an absolute path leads, following every symlink that
+// exists on the way, also when what it finally names does not exist, which
+// EvalSymlinks cannot say. It gives up on a loop.
+func followLinks(path string) string {
+	const maxLinks = 40
+	sep := string(filepath.Separator)
+	volume := filepath.VolumeName(path)
+	done, rest := volume+sep, strings.TrimPrefix(path[len(volume):], sep)
+	for links := 0; rest != "" && links < maxLinks; {
+		name, tail, _ := strings.Cut(rest, sep)
+		next := filepath.Join(done, name)
+		target, err := os.Readlink(next)
+		if err != nil {
+			done, rest = next, tail
+			continue
+		}
+		links++
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(done, target)
+		}
+		volume = filepath.VolumeName(target)
+		done = volume + sep
+		rest = strings.TrimPrefix(filepath.Join(target, tail)[len(volume):], sep)
+	}
+	return filepath.Join(done, rest)
 }
 
 // within reports whether path is dir or lies under it, comparing the two as
