@@ -43,6 +43,9 @@ config:
   SMTP_USER: ""
   SMTP_FROM: ""
   # Execution limits (api and worker). Defaults match the binary's own.
+  # Largest API request body in bytes (default 8 MiB); a content bundle import
+  # accepts eight times this.
+  BALEIA_HTTP_MAX_BODY_BYTES: "8388608"
   BALEIA_STATEMENT_TIMEOUT: "30m"
   BALEIA_EXECUTION_TIMEOUT: "2h"
   # BI gateway limits (ADR 0017); they only apply when biGateway.enabled. A

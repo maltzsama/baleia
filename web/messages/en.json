@@ -92,6 +92,7 @@
 	"field_not_unique": "This value is already in use.",
 	"field_not_allowed": "This value is not allowed.",
 	"error_cancelled": "The query was cancelled.",
+	"error_payload_too_large": "The request is too large.",
 	"error_permission_denied": "The engine denied permission for this operation.",
 	"error_read_only_unsupported": "The engine cannot enforce a read-only session.",
 	"error_resource_exhausted": "The engine ran out of resources.",

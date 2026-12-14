@@ -346,6 +346,7 @@ func (s *Server) routes() {
 
 	s.mux.Route("/api/v1", func(r chi.Router) {
 		r.Use(audit.Middleware)
+		r.Use(MaxRequestBody(s.cfg.MaxBodyBytes()))
 		r.Use(refreshCookieContext)
 		r.Use(RateLimitRefreshMiddleware(s.rl, s.onRefreshLimited))
 		r.Use(s.authLimiter.Middleware)

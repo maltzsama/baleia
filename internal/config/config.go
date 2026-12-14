@@ -333,6 +333,10 @@ type Config struct {
 	HTTPReadHeaderTimeout time.Duration
 	HTTPIdleTimeout       time.Duration
 	HTTPShutdownTimeout   time.Duration
+	// HTTPMaxBodyBytes caps a request body of the API (BALEIA_HTTP_MAX_BODY_BYTES);
+	// zero, as in a Config built without Load, is DefaultHTTPMaxBodyBytes. A
+	// few operations with large bodies get a multiple of it.
+	HTTPMaxBodyBytes int64
 	// AgentsEnabled mounts the agent management API and /mcp (#59). Off by
 	// default: no agent token exists until an administrator enables it.
 	AgentsEnabled bool
@@ -496,6 +500,7 @@ func Load() *Config {
 		HTTPReadHeaderTimeout:       getEnvDuration("BALEIA_HTTP_READ_HEADER_TIMEOUT", 10*time.Second),
 		HTTPIdleTimeout:             getEnvDuration("BALEIA_HTTP_IDLE_TIMEOUT", 2*time.Minute),
 		HTTPShutdownTimeout:         getEnvDuration("BALEIA_HTTP_SHUTDOWN_TIMEOUT", 20*time.Second),
+		HTTPMaxBodyBytes:            int64(st.positiveInt("BALEIA_HTTP_MAX_BODY_BYTES", DefaultHTTPMaxBodyBytes)),
 
 		AuditRetentionCadence:          getEnv("BALEIA_AUDIT_RETENTION_CADENCE", CadenceWeekly),
 		QueryHistoryRetentionCadence:   getEnv("BALEIA_QUERY_HISTORY_RETENTION_CADENCE", CadenceWeekly),
@@ -685,6 +690,9 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("%s must be positive (got %s)", ttl.name, ttl.v)
 		}
 	}
+	if c.HTTPMaxBodyBytes < 0 {
+		return fmt.Errorf("BALEIA_HTTP_MAX_BODY_BYTES must be positive (got %d)", c.HTTPMaxBodyBytes)
+	}
 	if c.BcryptCost != 0 && (c.BcryptCost < MinBcryptCost || c.BcryptCost > MaxBcryptCost) {
 		return fmt.Errorf("BALEIA_BCRYPT_COST must be between %d and %d (got %d)", MinBcryptCost, MaxBcryptCost, c.BcryptCost)
 	}
@@ -715,6 +723,18 @@ func (c *Config) PolarisDefaultCredentials() map[string]string {
 		return nil
 	}
 	return map[string]string{"client_id": c.PolarisClientID, "client_secret": c.PolarisClientSecret}
+}
+
+// DefaultHTTPMaxBodyBytes is the request body cap of the API: eight times the
+// 1 MiB the spec allows for a SQL field, which leaves room for JSON escaping.
+const DefaultHTTPMaxBodyBytes = 8 << 20
+
+// MaxBodyBytes is the request body cap of the API.
+func (c *Config) MaxBodyBytes() int64 {
+	if c.HTTPMaxBodyBytes <= 0 {
+		return DefaultHTTPMaxBodyBytes
+	}
+	return c.HTTPMaxBodyBytes
 }
 
 // AccessTTL is the access-token lifetime; zero means DefaultAccessTokenTTL.

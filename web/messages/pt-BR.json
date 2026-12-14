@@ -92,6 +92,7 @@
 	"field_not_unique": "Este valor já está em uso.",
 	"field_not_allowed": "Este valor não é permitido.",
 	"error_cancelled": "A consulta foi cancelada.",
+	"error_payload_too_large": "A requisição é grande demais.",
 	"error_permission_denied": "O motor negou permissão para esta operação.",
 	"error_read_only_unsupported": "O motor não consegue impor uma sessão somente leitura.",
 	"error_resource_exhausted": "O motor ficou sem recursos.",

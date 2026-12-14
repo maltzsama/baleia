@@ -704,6 +704,7 @@ const (
 	ErrorCodeNotFound                  ErrorCode = "not_found"
 	ErrorCodeNotRunning                ErrorCode = "not_running"
 	ErrorCodeNotSupported              ErrorCode = "not_supported"
+	ErrorCodePayloadTooLarge           ErrorCode = "payload_too_large"
 	ErrorCodePermissionDenied          ErrorCode = "permission_denied"
 	ErrorCodePropertyNotOverridable    ErrorCode = "property_not_overridable"
 	ErrorCodeProviderInUse             ErrorCode = "provider_in_use"
@@ -6840,6 +6841,9 @@ type Forbidden = Error
 
 // NotFound defines model for NotFound.
 type NotFound = Error
+
+// PayloadTooLarge defines model for PayloadTooLarge.
+type PayloadTooLarge = Error
 
 // ServiceUnavailable defines model for ServiceUnavailable.
 type ServiceUnavailable = Error

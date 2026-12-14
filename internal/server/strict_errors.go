@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/go-chi/chi/v5/middleware"
@@ -22,6 +23,11 @@ func (s *Server) strictResponseError(w http.ResponseWriter, r *http.Request, err
 // strictRequestError answers a request the generated code could not decode
 // (malformed body or parameter); the decoder's message is about the input.
 func strictRequestError(w http.ResponseWriter, _ *http.Request, err error) {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		writePayloadTooLarge(w)
+		return
+	}
 	writeStrictError(w, http.StatusBadRequest, "bad_request", err.Error())
 }
 
