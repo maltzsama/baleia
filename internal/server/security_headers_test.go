@@ -32,6 +32,8 @@ func headersMux(t *testing.T, frameAncestors []string) http.Handler {
 	return mux
 }
 
+const wantResourcePolicy = "img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'"
+
 func TestSecurityHeadersDefault(t *testing.T) {
 	t.Parallel()
 	mux := headersMux(t, nil)
@@ -44,7 +46,7 @@ func TestSecurityHeadersDefault(t *testing.T) {
 				"X-Content-Type-Options":  "nosniff",
 				"Referrer-Policy":         "strict-origin-when-cross-origin",
 				"X-Frame-Options":         "DENY",
-				"Content-Security-Policy": "frame-ancestors 'none'",
+				"Content-Security-Policy": "frame-ancestors 'none'; " + wantResourcePolicy,
 			} {
 				if got := rec.Header().Get(header); got != want {
 					t.Errorf("GET %s: %s = %q, want %q (status %d)", target, header, got, want, rec.Code)
@@ -62,7 +64,7 @@ func TestSecurityHeadersFrameAncestors(t *testing.T) {
 	}
 	rec := httptest.NewRecorder()
 	headersMux(t, sources).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/ping", nil))
-	if got, want := rec.Header().Get("Content-Security-Policy"), "frame-ancestors 'self' https://portal.example.com https://*.corp.example:8443"; got != want {
+	if got, want := rec.Header().Get("Content-Security-Policy"), "frame-ancestors 'self' https://portal.example.com https://*.corp.example:8443; "+wantResourcePolicy; got != want {
 		t.Errorf("Content-Security-Policy = %q, want %q", got, want)
 	}
 	if got := rec.Header().Get("X-Frame-Options"); got != "" {
