@@ -52,7 +52,10 @@ type core struct {
 	keyring  *crypto.Keyring
 	// oidcLogin and idpTokens are shared with the worker (#648); nil in
 	// tests, where the auth group builds its own service.
-	oidcLogin      *oidclogin.Service
+	oidcLogin *oidclogin.Service
+	// dialer is the SSRF-safe dialer outbound calls go through (#12, #378):
+	// the identity providers' too (#1393).
+	dialer         *connections.Dialer
 	idpTokens      *idptoken.Tokens
 	temporalClient client.Client
 	catalogCache   cacheStore[[]workspaceCatalogEntry]

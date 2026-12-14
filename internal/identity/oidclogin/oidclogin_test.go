@@ -363,3 +363,13 @@ func TestServiceAccountForToken(t *testing.T) {
 		t.Errorf("unlinked client: %v", err)
 	}
 }
+
+// TestDiscoverIssuerRequiresClient: the default discovery never falls back to
+// an unchecked HTTP client.
+func TestDiscoverIssuerRequiresClient(t *testing.T) {
+	t.Parallel()
+	_, err := DiscoverIssuer(nil)(context.Background(), auth.OIDCConfig{IssuerURL: "http://127.0.0.1:1"})
+	if !errors.Is(err, auth.ErrNoHTTPClient) {
+		t.Fatalf("err = %v, want ErrNoHTTPClient", err)
+	}
+}

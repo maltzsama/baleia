@@ -31,6 +31,11 @@ type StubIDP struct {
 	Groups            []string
 	ExtraClaims       map[string]any
 	ExpectedChallenge string
+	// JWKSURL and TokenURL replace the addresses the discovery document
+	// publishes for the signing keys and the token endpoint; empty keeps the
+	// stub's own.
+	JWKSURL  string
+	TokenURL string
 
 	key *rsa.PrivateKey
 
@@ -66,11 +71,18 @@ func New(expectedChallenge, clientID string) (*StubIDP, error) {
 
 func (s *StubIDP) discovery(w http.ResponseWriter, _ *http.Request) {
 	s.discoveryHits.Add(1)
+	jwksURL, tokenURL := s.URL+"/jwks", s.URL+"/token"
+	if s.JWKSURL != "" {
+		jwksURL = s.JWKSURL
+	}
+	if s.TokenURL != "" {
+		tokenURL = s.TokenURL
+	}
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"issuer":                                s.URL,
 		"authorization_endpoint":                s.URL + "/authorize",
-		"token_endpoint":                        s.URL + "/token",
-		"jwks_uri":                              s.URL + "/jwks",
+		"token_endpoint":                        tokenURL,
+		"jwks_uri":                              jwksURL,
 		"response_types_supported":              []string{"code"},
 		"subject_types_supported":               []string{"public"},
 		"id_token_signing_alg_values_supported": []string{"RS256"},

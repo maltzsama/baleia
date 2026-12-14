@@ -2,12 +2,15 @@ package api
 
 import (
 	"context"
+	"net/http"
 	"sync"
 	"time"
 
+	"github.com/maltzsama/baleia/internal/connections"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/identity/account"
 	"github.com/maltzsama/baleia/internal/identity/apikeys"
+	identityldap "github.com/maltzsama/baleia/internal/identity/ldap"
 	"github.com/maltzsama/baleia/internal/identity/login"
 	"github.com/maltzsama/baleia/internal/identity/oidclogin"
 	"github.com/maltzsama/baleia/internal/identity/passwordreset"
@@ -57,17 +60,17 @@ type identityProviderProber interface {
 	Probe(ctx context.Context, cfg providerConfig, testUsername string) IdentityProviderTestResult
 }
 
-// networkProber reaches the provider over the network.
-type networkProber struct{}
+// networkProber reaches the provider over the network, through the dialer.
+type networkProber struct{ dialer *connections.Dialer }
 
-func (networkProber) Probe(ctx context.Context, cfg providerConfig, testUsername string) IdentityProviderTestResult {
-	return defaultIdentityProviderProbe(ctx, cfg, testUsername)
+func (p networkProber) Probe(ctx context.Context, cfg providerConfig, testUsername string) IdentityProviderTestResult {
+	return defaultIdentityProviderProbe(ctx, p.dialer, cfg, testUsername)
 }
 
 func newAuthHandlers(c *core) *AuthHandlers {
 	a := &AuthHandlers{
 		core:     c,
-		prober:   networkProber{},
+		prober:   networkProber{dialer: c.dialer},
 		sessions: newSessions(c),
 	}
 	if c.store != nil {
@@ -78,7 +81,7 @@ func newAuthHandlers(c *core) *AuthHandlers {
 			return c.inTx(ctx, func(q db.Querier) error { return fn(q) })
 		}, c.settings.Auth.PasswordCost)
 	}
-	a.logins = newLogins(c, login.LDAP{})
+	a.logins = newLogins(c, login.LDAP{Dialer: ldapDialer(c.dialer)})
 	if c.store != nil {
 		a.apiKeys = apikeys.New(repo.NewAPIKeys(c.store))
 	} else {
@@ -104,13 +107,13 @@ func newAuthHandlers(c *core) *AuthHandlers {
 	if a.oidc == nil {
 		if c.store != nil {
 			r := repo.New(c.store)
-			a.oidc = oidclogin.New(r, r, c.keyring, oidclogin.DiscoverIssuer, oidclogin.Config{
+			a.oidc = oidclogin.New(r, r, c.keyring, oidclogin.DiscoverIssuer(oidcHTTPClient(c.dialer)), oidclogin.Config{
 				PublicURL: c.settings.Mail.PublicURL,
 				CacheTTL:  time.Hour,
 				Logger:    c.logger,
 			})
 		} else {
-			a.oidc = oidclogin.New(c.queries, c.queries, c.keyring, oidclogin.DiscoverIssuer, oidclogin.Config{
+			a.oidc = oidclogin.New(c.queries, c.queries, c.keyring, oidclogin.DiscoverIssuer(oidcHTTPClient(c.dialer)), oidclogin.Config{
 				PublicURL: c.settings.Mail.PublicURL,
 				CacheTTL:  time.Hour,
 				Logger:    c.logger,
@@ -183,6 +186,26 @@ type groupMailer struct{ a *AuthHandlers }
 
 func (m groupMailer) Send(ctx context.Context, to, locale string, template mail.Template, data map[string]any) error {
 	return m.a.mailSender().Send(ctx, to, locale, template, data)
+}
+
+// oidcHTTPClient is the client identity providers are reached with: nil
+// without a dialer, which makes a discovery fail instead of going out
+// unchecked.
+func oidcHTTPClient(d *connections.Dialer) *http.Client {
+	if d == nil {
+		return nil
+	}
+	return d.HTTPClient(idpClientTimeout)
+}
+
+// ldapDialer is the dialer directory servers are reached with: nil, which
+// refuses every dial, without one. A nil *connections.Dialer must not become a
+// non-nil interface.
+func ldapDialer(d *connections.Dialer) identityldap.Dialer {
+	if d == nil {
+		return nil
+	}
+	return d
 }
 
 // newLogins builds the credential verifier over the core's database; tests

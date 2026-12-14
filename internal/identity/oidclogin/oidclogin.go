@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"log/slog"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -46,9 +47,13 @@ type TokenSaver interface {
 // Discover reaches an issuer and returns its provider.
 type Discover func(ctx context.Context, cfg auth.OIDCConfig) (Provider, error)
 
-// DiscoverIssuer discovers the issuer over the network.
-func DiscoverIssuer(ctx context.Context, cfg auth.OIDCConfig) (Provider, error) {
-	return auth.NewOIDCProvider(ctx, cfg)
+// DiscoverIssuer discovers an issuer, and later reaches the provider, with
+// client, which must come from the connections dialer.
+func DiscoverIssuer(client *http.Client) Discover {
+	return func(ctx context.Context, cfg auth.OIDCConfig) (Provider, error) {
+		cfg.HTTPClient = client
+		return auth.NewOIDCProvider(ctx, cfg)
+	}
 }
 
 var (

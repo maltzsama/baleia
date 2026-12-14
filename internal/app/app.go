@@ -60,6 +60,9 @@ type Options struct {
 	Logger *slog.Logger
 }
 
+// identityProviderTimeout bounds each call to an OIDC identity provider.
+const identityProviderTimeout = 15 * time.Second
+
 // Core is the shared dependency graph. Close releases it.
 type Core struct {
 	Config *config.Config
@@ -261,7 +264,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *Core, err er
 	oidcStore := oidclogin.Store(c.StoreRepo)
 	tokenStore := idptoken.Store(c.StoreRepo)
 	tokenTx := c.StoreRepo.TxIDPToken
-	c.OIDC = oidclogin.New(oidcStore, c.Queries, c.Keyring, oidclogin.DiscoverIssuer, oidclogin.Config{
+	c.OIDC = oidclogin.New(oidcStore, c.Queries, c.Keyring, oidclogin.DiscoverIssuer(c.Dialer.HTTPClient(identityProviderTimeout)), oidclogin.Config{
 		PublicURL: cfg.PublicURL,
 		CacheTTL:  time.Hour,
 		Logger:    c.Logger,

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/maltzsama/baleia/internal/connections"
 	"github.com/maltzsama/baleia/internal/identity"
 )
 
@@ -48,7 +49,7 @@ func TestIntegration_OpenLDAP(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
-	user, err := Authenticate(ctx, cfg,
+	user, err := Authenticate(ctx, &connections.Dialer{Timeout: 10 * time.Second}, cfg,
 		envOr("BALEIA_TEST_LDAP_USER", "alice"),
 		envOr("BALEIA_TEST_LDAP_PASSWORD", "ldap-password"))
 	if err != nil {
@@ -65,7 +66,7 @@ func TestIntegration_OpenLDAP(t *testing.T) {
 	}
 
 	// A wrong password is the uniform failure.
-	if _, err := Authenticate(ctx, cfg, "alice", "wrong"); err != ErrInvalidCredentials {
+	if _, err := Authenticate(ctx, &connections.Dialer{Timeout: 10 * time.Second}, cfg, "alice", "wrong"); err != ErrInvalidCredentials {
 		t.Fatalf("wrong password = %v, want ErrInvalidCredentials", err)
 	}
 }

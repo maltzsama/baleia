@@ -432,6 +432,22 @@ describe('identity providers settings', () => {
 			expect(screen.getByText(/serves the openid-configuration document/)).toBeTruthy();
 		});
 
+		it('explains a destination the server does not allow', async () => {
+			server.use(
+				http.post('/admin/identity-providers/test', ({ response }) =>
+					response(200).json({
+						ok: false,
+						checks: [{ name: 'discovery', status: 'failed', message: 'connection_denied_network' }]
+					})
+				)
+			);
+			await openNewOidc();
+			await fireEvent.click(screen.getByRole('button', { name: 'Test configuration' }));
+			expect(
+				await screen.findByText(/does not allow Baleia to connect to this address/)
+			).toBeTruthy();
+		});
+
 		it('tests an LDAP provider with the username to look up', async () => {
 			let body: TestBody | null = null;
 			server.use(

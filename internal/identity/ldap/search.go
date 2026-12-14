@@ -40,9 +40,32 @@ type Conn interface {
 // dialFunc opens a connection. Tests substitute a fake.
 type dialFunc func(ctx context.Context, cfg Config) (Conn, error)
 
+// Dialer opens the network connection to a directory server;
+// *connections.Dialer implements it, so the operator's deny and allow lists
+// apply (docs/adr/0011).
+type Dialer interface {
+	DialContext(ctx context.Context, network, address string) (net.Conn, error)
+}
+
+// ErrNoDialer means a directory call was made without a dialer. Nothing is
+// dialed: an unchecked connection to an admin-supplied host is never a
+// fallback.
+var ErrNoDialer = errors.New("ldap: no dialer configured")
+
+// dialerFunc binds a dialer to dialLDAP.
+func dialerFunc(d Dialer) dialFunc {
+	return func(ctx context.Context, cfg Config) (Conn, error) {
+		return dialLDAP(ctx, d, cfg)
+	}
+}
+
 // dialLDAP opens a TLS connection (ldaps://) or a plain connection upgraded
-// with StartTLS (ldap:// with start_tls).
-func dialLDAP(ctx context.Context, cfg Config) (Conn, error) {
+// with StartTLS (ldap:// with start_tls). The TCP connection itself comes from
+// d.
+func dialLDAP(ctx context.Context, d Dialer, cfg Config) (Conn, error) {
+	if d == nil {
+		return nil, ErrNoDialer
+	}
 	timeout := time.Duration(cfg.TimeoutSeconds) * time.Second
 	u, err := url.Parse(cfg.URL)
 	if err != nil {
@@ -57,16 +80,34 @@ func dialLDAP(ctx context.Context, cfg Config) (Conn, error) {
 		tlsConfig.RootCAs = pool
 	}
 
-	conn, err := ldapv3.DialURL(cfg.URL,
-		ldapv3.DialWithDialer(&net.Dialer{Timeout: timeout}),
-		ldapv3.DialWithTLSConfig(tlsConfig),
-	)
+	isTLS := strings.EqualFold(u.Scheme, "ldaps")
+	port := u.Port()
+	if port == "" {
+		port = "389"
+		if isTLS {
+			port = "636"
+		}
+	}
+	dialCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	raw, err := d.DialContext(dialCtx, "tcp", net.JoinHostPort(u.Hostname(), port))
 	if err != nil {
 		return nil, fmt.Errorf("ldap: dial: %w", err)
 	}
+	var netConn net.Conn = raw
+	if isTLS {
+		tlsConn := tls.Client(raw, tlsConfig)
+		if err := tlsConn.HandshakeContext(dialCtx); err != nil {
+			_ = raw.Close()
+			return nil, fmt.Errorf("ldap: dial: %w", err)
+		}
+		netConn = tlsConn
+	}
+	conn := ldapv3.NewConn(netConn, isTLS)
+	conn.Start()
 	conn.SetTimeout(timeout)
 
-	if strings.EqualFold(u.Scheme, "ldap") && cfg.StartTLS {
+	if !isTLS && cfg.StartTLS {
 		if err := conn.StartTLS(tlsConfig); err != nil {
 			_ = conn.Close()
 			return nil, fmt.Errorf("ldap: starttls: %w", err)

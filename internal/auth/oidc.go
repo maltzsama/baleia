@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -82,9 +83,20 @@ type OIDCProvider struct {
 	config   oauth2.Config
 	verifier *oidc.IDTokenVerifier
 	claims   OIDCClaimsConfig
+	// client makes every call to the provider: the discovery document, the
+	// signing keys, the token endpoint and userinfo.
+	client *http.Client
 }
 
+// ErrNoHTTPClient means a provider was built without an HTTP client. Nothing
+// is fetched: a provider's issuer is an admin-supplied address, so it is
+// reached only through the connections dialer, never through a default client.
+var ErrNoHTTPClient = errors.New("oidc: no HTTP client configured")
+
 type OIDCConfig struct {
+	// HTTPClient reaches the provider; it comes from connections.Dialer, so
+	// the operator's deny and allow lists apply. Required.
+	HTTPClient   *http.Client
 	IssuerURL    string
 	ClientID     string
 	ClientSecret string
@@ -123,8 +135,20 @@ func idpTokenSet(tok *oauth2.Token) IDPTokens {
 	return IDPTokens{AccessToken: tok.AccessToken, RefreshToken: tok.RefreshToken, Expiry: tok.Expiry}
 }
 
+// withClient puts the provider's HTTP client in ctx, where go-oidc (discovery,
+// signing keys, userinfo) and oauth2 (token exchange and refresh) look for it.
+func withClient(ctx context.Context, client *http.Client) context.Context {
+	return context.WithValue(oidc.ClientContext(ctx, client), oauth2.HTTPClient, client)
+}
+
+// NewOIDCProvider discovers the provider. The signing keys are fetched later,
+// when a token is verified, with the client the provider was created with:
+// go-oidc keeps the values of the context it was given for those fetches.
 func NewOIDCProvider(ctx context.Context, cfg OIDCConfig) (*OIDCProvider, error) {
-	provider, err := oidc.NewProvider(ctx, cfg.IssuerURL)
+	if cfg.HTTPClient == nil {
+		return nil, ErrNoHTTPClient
+	}
+	provider, err := oidc.NewProvider(withClient(ctx, cfg.HTTPClient), cfg.IssuerURL)
 	if err != nil {
 		return nil, fmt.Errorf("oidc provider: %w", err)
 	}
@@ -144,6 +168,7 @@ func NewOIDCProvider(ctx context.Context, cfg OIDCConfig) (*OIDCProvider, error)
 		config:   oauthConfig,
 		verifier: verifier,
 		claims:   cfg.Claims.withDefaults(),
+		client:   cfg.HTTPClient,
 	}, nil
 }
 
@@ -172,6 +197,7 @@ func (p *OIDCProvider) Exchange(ctx context.Context, code, verifier, nonce strin
 	if verifier == "" || nonce == "" {
 		return nil, errors.New("oidc: PKCE verifier and nonce are required")
 	}
+	ctx = withClient(ctx, p.client)
 	token, err := p.config.Exchange(ctx, code, oauth2.VerifierOption(verifier))
 	if err != nil {
 		return nil, fmt.Errorf("token exchange: %w", err)
@@ -272,7 +298,7 @@ func (p *OIDCProvider) Refresh(ctx context.Context, refreshToken string) (IDPTok
 	if refreshToken == "" {
 		return IDPTokens{}, errors.New("oidc: no refresh token")
 	}
-	tok, err := p.config.TokenSource(ctx, &oauth2.Token{RefreshToken: refreshToken}).Token()
+	tok, err := p.config.TokenSource(withClient(ctx, p.client), &oauth2.Token{RefreshToken: refreshToken}).Token()
 	if err != nil {
 		return IDPTokens{}, fmt.Errorf("token refresh: %w", err)
 	}
@@ -307,7 +333,7 @@ var ErrNotClientToken = errors.New("oidc: not a client access token of this prov
 // issued for a resource, not for Baleia's sign-in client; the client id is
 // what identifies the service account.
 func (p *OIDCProvider) ClientAccessToken(ctx context.Context, raw string) (string, time.Time, error) {
-	tok, err := p.provider.Verifier(&oidc.Config{SkipClientIDCheck: true}).Verify(ctx, raw)
+	tok, err := p.provider.Verifier(&oidc.Config{SkipClientIDCheck: true}).Verify(withClient(ctx, p.client), raw)
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("%w: %w", ErrNotClientToken, err)
 	}

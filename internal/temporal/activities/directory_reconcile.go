@@ -191,7 +191,7 @@ func (a *Activities) reconcileOneDirectory(ctx context.Context, ap db.AuthProvid
 		return 0, 0, false, runErr
 	}
 
-	dir, err := identityldap.ListUsers(ctx, cfg)
+	dir, err := identityldap.ListUsers(ctx, a.directoryDialer, cfg)
 	if err != nil {
 		return fail(err)
 	}

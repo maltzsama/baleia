@@ -4,14 +4,17 @@ import (
 	"context"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/maltzsama/baleia/internal/auth"
+	"github.com/maltzsama/baleia/internal/connections"
 	"github.com/maltzsama/baleia/internal/oidctest"
 )
 
 func newProvider(t *testing.T, idp *oidctest.StubIDP) *auth.OIDCProvider {
 	t.Helper()
 	provider, err := auth.NewOIDCProvider(context.Background(), auth.OIDCConfig{
+		HTTPClient:   (&connections.Dialer{Timeout: 5 * time.Second}).HTTPClient(10 * time.Second),
 		IssuerURL:    idp.URL,
 		ClientID:     idp.ClientID,
 		ClientSecret: "secret",
