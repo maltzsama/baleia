@@ -32,7 +32,17 @@ There are two ([ADR 0010](adr/0010-dev-environments.md)):
 
 Both stacks run the bundled Trino with HTTPS and password authentication (#647), as in production: it serves clients on port 8443 and refuses plain HTTP except for `/v1/info`. Baleia logs in as `baleia_admin` with `BALEIA_TRINO_PASSWORD`, a fixed development value in `docker-compose.yaml` and `deploy/dev/values-dev.yaml` that is never for production. To use the Trino CLI on minikube, extract `ca.crt` from the `baleia-trino-tls` Secret, port-forward `svc/baleia-trino 8443`, and connect with `--server https://localhost:8443 --truststore-path` on a truststore built from that CA (or `--insecure`), `--user baleia_admin` and `--password`.
 
-To work on the code with fast reloads, run the processes on the host against either stack: `make dev` (API on :9000) and `make worker`, and `cd web && npm run dev` for the web app with hot reload.
+### Edit loop
+
+The backend runs in the minikube cluster, so there is one worker and every service is reachable under the names the stored connections use.
+
+```bash
+make k8s-up                       # once
+make k8s-forward                  # the API on :8080
+cd web && npm ci && npm run dev   # the web app with hot reload, on :5173
+```
+
+The Vite dev server forwards `/api` to `http://localhost:8080`; set `BALEIA_API_URL` to point it elsewhere. After changing Go code, `make k8s-reload` rebuilds the image and replaces the API and worker pods; run `make k8s-forward` again afterwards.
 
 ### Temporal version
 
@@ -48,6 +58,7 @@ and `go.temporal.io/sdk` together, in one change (#525).
 | `make dev` / `make worker` | Run the API (:9000) / the Temporal worker on the host |
 | `make up` / `down` / `down-v` / `logs` | Compose stack |
 | `make k8s-up` / `k8s-forward` / `k8s-logs` / `k8s-down` | minikube environment |
+| `make k8s-reload` | Rebuild the API and worker image in minikube and restart them |
 | `make store-migrate` / `store-migrate-down` / `store-migrate-status` | GORM store migrations (also applied at API start) |
 | `make generate` | Regenerate the API handlers from `api/swagger.yaml` |
 | `make lint` | golangci-lint |

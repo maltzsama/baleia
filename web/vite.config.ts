@@ -11,8 +11,13 @@ export default defineConfig({
 	// Keep Kit's cookie version in the server bundle instead of resolving MSW's hoisted major.
 	ssr: { noExternal: ['cookie'] },
 	// The app calls /api/v1 on its own origin, so the dev server forwards it,
-	// execution WebSocket included, to the API `make dev` runs.
-	server: { proxy: { '/api': { target: 'http://localhost:9000', ws: true } } },
+	// execution WebSocket included. The default is the port `make k8s-forward`
+	// opens.
+	server: {
+		proxy: {
+			'/api': { target: process.env.BALEIA_API_URL ?? 'http://localhost:8080', ws: true }
+		}
+	},
 	plugins: [
 		tailwindcss(),
 		// Compiled, tree-shakable messages (#67). A missing m.* key is a
