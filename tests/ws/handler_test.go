@@ -3,10 +3,12 @@ package ws_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -318,5 +320,51 @@ func TestWebSocketEventsJSON(t *testing.T) {
 
 	if decoded.Type != evt.Type || decoded.Seq != evt.Seq || decoded.TS != evt.TS {
 		t.Errorf("expected %+v, got %+v", evt, decoded)
+	}
+}
+
+// A lookup that fails must not produce a snapshot with no statements: for a
+// finished run nothing would follow it.
+func TestWebSocketWaitsForTheStatements(t *testing.T) {
+	t.Parallel()
+	execID := "00000000-0000-0000-0000-00000000000a"
+	wsID := "00000000-0000-0000-0000-00000000000b"
+	userID := "00000000-0000-0000-0000-00000000000c"
+
+	var calls atomic.Int32
+	handler, tickets := newHandler(&mockQuerier{
+		execution: func(context.Context, db.UUID, db.UUID) (ws.QuerierQueryExecution, error) {
+			return finishedExecution(), nil
+		},
+		statements: func(context.Context, db.UUID, db.UUID) ([]ws.QuerierQueryStatement, error) {
+			if calls.Add(1) == 1 {
+				return nil, errors.New("database unavailable")
+			}
+			return finishedStatements(), nil
+		},
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.SetPathValue("id", wsID)
+		r.SetPathValue("execution_id", execID)
+		handler.StreamExecution(w, r)
+	}))
+	defer srv.Close()
+
+	ticket, _ := tickets.Issue(userID, execID)
+	conn, _, err := websocket.DefaultDialer.Dial(strings.Replace(srv.URL, "http://", "ws://", 1)+"?ticket="+ticket, nil)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer func() { _ = conn.Close() }()
+	if err := conn.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatalf("deadline: %v", err)
+	}
+
+	var evt ws.WSEvent
+	if err := conn.ReadJSON(&evt); err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if evt.Type != "snapshot" || len(evt.Statements) != 1 {
+		t.Fatalf("first event = %q with %d statements, want a snapshot with 1", evt.Type, len(evt.Statements))
 	}
 }

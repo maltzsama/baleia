@@ -402,9 +402,12 @@ func (h *Handler) poll(ctx context.Context, conn *websocket.Conn, executionID st
 	}
 	st.execution = execution
 
+	// Without the statements this poll would report a run that has none, and
+	// for a finished run nothing would follow: try again on the next one.
 	statements, err := h.queries.ListQueryStatementsByWorkspace(ctx, execID, workspaceID)
 	if err != nil {
-		statements = nil
+		h.logger.WarnContext(ctx, "websocket: list statements", "execution_id", executionID, "err", err)
+		return true
 	}
 
 	// The first message of every connection replaces the client state.
