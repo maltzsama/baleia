@@ -65,6 +65,17 @@ for command in curl docker go jq kubectl sha256sum; do
   }
 done
 
+# The images come from a public registry that now and then times out (#1364).
+retry() {
+  local attempt
+  for attempt in 1 2; do
+    "$@" && return 0
+    echo "openmetadata-e2e: attempt $attempt of 3 failed, retrying: $*" >&2
+    sleep $((attempt * 30))
+  done
+  "$@"
+}
+
 workdir="$(mktemp -d "${TMPDIR:-/tmp}/baleia-openmetadata-e2e.XXXXXX")"
 compose="$workdir/docker-compose.yml"
 compose_override="$workdir/docker-compose.override.yml"
@@ -108,7 +119,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-curl -fsSL -o "$compose" "$OPENMETADATA_COMPOSE_URL"
+curl -fsSL --retry 3 --retry-all-errors -o "$compose" "$OPENMETADATA_COMPOSE_URL"
 actual_sha256="$(sha256sum "$compose" | cut -d ' ' -f1)"
 if [[ "$actual_sha256" != "$OPENMETADATA_COMPOSE_SHA256" ]]; then
   echo "openmetadata-e2e: compose checksum mismatch for OpenMetadata $OPENMETADATA_VERSION" >&2
@@ -190,6 +201,7 @@ else
   gateway_hostport="${gateway_hostport#http://}"
 fi
 
+retry docker compose "${compose_args[@]}" pull --quiet
 docker compose "${compose_args[@]}" up -d
 
 for _ in $(seq 1 120); do
