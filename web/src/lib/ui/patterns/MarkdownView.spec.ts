@@ -75,6 +75,30 @@ describe('MarkdownView sanitizing', () => {
 		expect(a?.getAttribute('href')).toMatch(/a=1&b=2$/);
 	});
 
+	it('renders an image inside a link as the alt text of that link', () => {
+		const root = renderMd('[![build](https://img.example/b.svg)](https://ci.example/run)');
+		const anchors = root.querySelectorAll('a');
+		expect(anchors).toHaveLength(1);
+		expect(anchors[0].getAttribute('href')).toBe('https://ci.example/run');
+		expect(anchors[0].textContent).toBe('build');
+	});
+
+	it('renders an image nested in emphasis inside a link as one anchor', () => {
+		const root = renderMd('[**![x](https://i/x.png)**](https://l)');
+		const anchors = root.querySelectorAll('a');
+		expect(anchors).toHaveLength(1);
+		expect(anchors[0].getAttribute('href')).toBe('https://l');
+		expect(anchors[0].textContent).toBe('x');
+	});
+
+	it('escapes the alt text of an image inside a link and falls back to its source', () => {
+		const root = renderMd('[![<b>&amp;](https://i/x.png) ![](https://i/y.png)](https://l)');
+		const anchors = root.querySelectorAll('a');
+		expect(anchors).toHaveLength(1);
+		expect(anchors[0].querySelector('b')).toBeNull();
+		expect(anchors[0].textContent).toBe('<b>& https://i/y.png');
+	});
+
 	it('keeps a quote in an image alt text or href inside its attribute', () => {
 		const root = renderMd('![a" onclick="f()](<https://a" style="position:fixed">)');
 		const a = root.querySelector('a') as HTMLAnchorElement;

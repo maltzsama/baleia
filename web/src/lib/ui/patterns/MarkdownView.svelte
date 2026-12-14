@@ -89,15 +89,39 @@
 </script>
 
 <script lang="ts">
-	import { Marked } from 'marked';
+	import { Marked, type Token, type Tokens } from 'marked';
 
 	let { source }: { source: string } = $props();
+
+	// An image inside a link label would nest an anchor in an anchor, and browsers
+	// split those. Inside a link the image becomes its alt text (the source when
+	// the alt is empty), so the outer link keeps its href and content.
+	function imagesToText(tokens: Token[] | undefined): void {
+		if (!tokens) return;
+		tokens.forEach((token, index) => {
+			if (token.type === 'image') {
+				const image = token as Tokens.Image;
+				const text = image.text || image.href;
+				tokens[index] = { type: 'text', raw: image.raw, text: escapeHtml(text), escaped: true };
+				return;
+			}
+			const children = (token as { tokens?: Token[] }).tokens;
+			imagesToText(children);
+			if (token.type === 'list') {
+				for (const item of (token as Tokens.List).items) imagesToText(item.tokens);
+			}
+		});
+	}
 
 	const marked = new Marked({
 		gfm: true,
 		breaks: true,
+		walkTokens(token) {
+			if (token.type === 'link') imagesToText((token as Tokens.Link).tokens);
+		},
 		renderer: {
-			// Remote images are never rendered: show the alt text as a link instead.
+			// Remote images are never rendered: show the alt text as a link instead
+			// (inside a link label, walkTokens has already turned them into text).
 			// Links keep marked's own renderer; the sanitizer adds target and rel.
 			image({ href, text }) {
 				return `<a href="${escapeHtml(href)}">${escapeHtml(text || href)}</a>`;
