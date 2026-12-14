@@ -38,8 +38,10 @@ below are the ones issues reference as **FD1–FD17**.
 | `make e2e-openmetadata` | OpenMetadata 2.0.9 and 2.1.0 against the seeded cluster (Trino connector through the BI gateway, semantic catalog routes); opt-in, and nightly in `openmetadata-e2e`. |
 | `make e2e-down` | Tear minikube down (`k8s-down` with `K8S_PURGE=1`). |
 
-Backend definition of done (`DoD-standard`): `go vet ./...`, `go test -race
-./...` (with `BALEIA_TEST_DATABASE_URL` for the DB-backed tests), `make lint`,
+Backend definition of done (`DoD-standard`): `go vet` and `go test -race` over
+`./cmd/... ./internal/... ./tests/...` (the Makefile's `GO_PACKAGES`; a bare
+`./...` walks into the compose stack's `tmp/postgres-data` and fails), with
+`BALEIA_TEST_DATABASE_URL` for the DB-backed tests, `make lint`,
 `make vuln`, `make deadcode`, regenerated OpenAPI when the contract changes, and a Bruno
 case for every new endpoint. CI (`.github/workflows/ci.yml`) runs the same:
 `Test` with Postgres and `-race`, `Store` (the store suite once per backend:
@@ -55,8 +57,8 @@ workflow starts only after CI succeeds on `main`, and a failed nightly
 
 One theme per PR: group sibling issues into one coherent PR and keep unrelated
 changes out. There is no limit on open PRs, so many people can work at the same
-time. A PR that depends on another one waits for it to merge, or says so in its
-description. When two PRs touch the same files, whichever merges second
+time. A PR that depends on another one says so in its description and waits
+for that PR to merge. When two PRs touch the same files, whichever merges second
 resolves the conflicts (step 5).
 
 Outside contributors work from a fork and open the PR against `main`;
@@ -70,7 +72,7 @@ maintainers may push branches to this repository.
    - If it is rate-limited or skips the review, the human review and CI decide.
 4. **Only maintainers merge**, never an agent working for an outside contributor. Maintainers merge with a merge commit, and only a merge commit: squash and rebase merges are never used here (`gh pr merge <n> --merge --delete-branch`). The repository history keeps the PR's atomic commits and a merge commit.
 5. **A PR with conflicts is not merged.** A branch that is only behind `main` merges as it is, as long as CI is green. To resolve conflicts:
-   - Run `git fetch origin && git rebase origin/main` on the branch (`upstream/main` from a fork) and `git push --force-with-lease`.
+   - Run `git fetch origin && git rebase origin/main` on the branch, or `git fetch upstream && git rebase upstream/main` from a fork, then `git push --force-with-lease`.
    - Resolve the conflicts in the rebase, re-run the DoD for the affected area and push.
    - Rebasing your own unmerged branch is fine; `main` is never rewritten.
 6. After merging, the maintainer switches to `main`, runs `git pull --ff-only` and checks that each `Closes` issue is closed.
