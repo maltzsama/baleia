@@ -9,7 +9,6 @@ import (
 func TestTemplatesBothLocales(t *testing.T) {
 	t.Parallel()
 	data := map[string]any{
-		"Name":      "Ana",
 		"ResetURL":  "https://baleia.test/reset-password?token=abc",
 		"InviteURL": "https://baleia.test/accept-invite?token=abc",
 	}
@@ -43,6 +42,23 @@ func TestTemplatesBothLocales(t *testing.T) {
 	}
 }
 
+// The account name is free text, so no template may carry it.
+func TestTemplatesLeaveOutTheAccountName(t *testing.T) {
+	t.Parallel()
+	data := map[string]any{"Name": "free text", "ResetURL": "https://baleia.test/r", "InviteURL": "https://baleia.test/i"}
+	for _, locale := range []string{LocaleEnglish, LocalePtBR} {
+		for _, template := range []Template{TemplatePasswordReset, TemplateInvite} {
+			message, err := Render(locale, template, data)
+			if err != nil {
+				t.Fatalf("%s/%s: %v", locale, template, err)
+			}
+			if strings.Contains(message.Subject+message.Body, "free text") {
+				t.Errorf("%s/%s carries the account name", locale, template)
+			}
+		}
+	}
+}
+
 func TestRenderRejectsUnknownTemplate(t *testing.T) {
 	t.Parallel()
 	if _, err := Render(LocaleEnglish, Template("nope"), nil); err == nil {
@@ -52,7 +68,7 @@ func TestRenderRejectsUnknownTemplate(t *testing.T) {
 
 func TestRenderRejectsMissingData(t *testing.T) {
 	t.Parallel()
-	if _, err := Render(LocaleEnglish, TemplatePasswordReset, map[string]any{"Name": "Ana"}); err == nil {
+	if _, err := Render(LocaleEnglish, TemplatePasswordReset, map[string]any{}); err == nil {
 		t.Fatal("a missing template value must fail")
 	}
 }
@@ -88,7 +104,7 @@ func TestSendSkipsWithoutSMTP(t *testing.T) {
 	t.Parallel()
 	sender := New(Config{})
 	if err := sender.Send(context.Background(), "ana@baleia.test", LocaleEnglish, TemplateInvite,
-		map[string]any{"Name": "Ana", "InviteURL": "https://baleia.test/x"}); err != nil {
+		map[string]any{"InviteURL": "https://baleia.test/x"}); err != nil {
 		t.Fatalf("Send without SMTP = %v, want nil", err)
 	}
 }

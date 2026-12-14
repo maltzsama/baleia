@@ -160,7 +160,6 @@ func (s *Service) Invite(ctx context.Context, email, role string) (db.User, erro
 	inviteURL := s.cfg.PublicURL + "/accept-invite?token=" + token
 	locale := mail.LocaleOrDefault(user.Locale, s.cfg.DefaultLocale)
 	if err := s.mailer.Send(ctx, user.Email, locale, mail.TemplateInvite, map[string]any{
-		"Name":      user.Name,
 		"InviteURL": inviteURL,
 	}); err != nil {
 		// The link carries the invitation token: never log it.
