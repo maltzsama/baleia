@@ -133,7 +133,6 @@ func (s *Service) deliver(ctx context.Context, user db.User) error {
 
 	locale := mail.LocaleOrDefault(user.Locale, s.cfg.DefaultLocale)
 	if err := s.mailer.Send(ctx, user.Email, locale, mail.TemplatePasswordReset, map[string]any{
-		"Name":     user.Name,
 		"ResetURL": s.cfg.PublicURL + "/reset-password?token=" + token,
 	}); err != nil {
 		return fmt.Errorf("send password reset e-mail: %w", err)
