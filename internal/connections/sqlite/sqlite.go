@@ -101,32 +101,45 @@ func ResolvePath(root, path string) (string, error) {
 	if root == "" {
 		return "", errors.New("BALEIA_SQLITE_ROOT not set")
 	}
-	root, err := filepath.EvalSymlinks(filepath.Clean(root))
+	configured := filepath.Clean(root)
+	root, err := filepath.EvalSymlinks(configured)
 	if err != nil {
 		return "", fmt.Errorf("BALEIA_SQLITE_ROOT: %w", err)
 	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(root, path)
 	}
-	real, err := filepath.EvalSymlinks(filepath.Clean(path))
+	path = filepath.Clean(path)
+	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
+		// A path outside the root gets one answer whether or not something is
+		// there, so the error cannot be used to probe the server's files.
+		if !within(root, path) && !within(configured, path) {
+			return "", ErrOutsideRoot
+		}
 		if errors.Is(err, os.ErrNotExist) {
 			return "", fmt.Errorf("%w: database file not found", connections.ErrNotFound)
 		}
 		return "", err
 	}
-	rel, err := filepath.Rel(root, real)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+	if !within(root, resolved) {
 		return "", ErrOutsideRoot
 	}
-	info, err := os.Stat(real)
+	info, err := os.Stat(resolved)
 	if err != nil {
 		return "", err
 	}
 	if !info.Mode().IsRegular() {
 		return "", errors.New("database path is not a regular file")
 	}
-	return real, nil
+	return resolved, nil
+}
+
+// within reports whether path is dir or lies under it, comparing the two as
+// written: symlinks are the caller's concern.
+func within(dir, path string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
 func (p *Provider) Validate(cfg connections.Config) (connections.Config, error) {

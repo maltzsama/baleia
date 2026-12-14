@@ -137,3 +137,27 @@ func TestReadOnlyUnlessBothAllow(t *testing.T) {
 		t.Errorf("both allow writes: %v", err)
 	}
 }
+
+// A missing path outside the root answers like an existing one, or the error
+// tells which files the server has. Inside the root, under either name of a
+// symlinked root, it is still "not found".
+func TestSQLiteMissingFileAnswers(t *testing.T) {
+	t.Parallel()
+	root, outside := fixture(t)
+	alias := filepath.Join(t.TempDir(), "root-link")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Fatal(err)
+	}
+	p := New(Options{Root: alias})
+
+	for _, path := range []string{"../missing.db", filepath.Join(filepath.Dir(outside), "missing.db"), outside + "/below"} {
+		if _, err := p.Resolve(path); !errors.Is(err, ErrOutsideRoot) {
+			t.Errorf("%s: err = %v, want ErrOutsideRoot", path, err)
+		}
+	}
+	for _, path := range []string{"missing.db", filepath.Join(alias, "missing.db"), filepath.Join(root, "missing.db")} {
+		if _, err := p.Resolve(path); !errors.Is(err, connections.ErrNotFound) {
+			t.Errorf("%s: err = %v, want ErrNotFound", path, err)
+		}
+	}
+}
