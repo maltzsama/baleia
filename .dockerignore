@@ -1,0 +1,5 @@
+# Keep the compose stack data and local installs out of the build context:
+# tmp/postgres-data is root-owned after make up and fails the build. .git/ stays
+# in, because go build stamps vcs.revision for the baleia_build_info commit label.
+tmp/
+web/node_modules/

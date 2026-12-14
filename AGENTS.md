@@ -1,8 +1,26 @@
 # AGENTS.md
 
-Guidance for agents and contributors working in this repository. The backend
-rules follow the ADRs under `docs/adr/`; the frontend rules below are the ones
-the phase-3 issues reference as **FD1–FD17**.
+Guidance for coding agents working in this repository, and for the people who
+run them, whether maintainers or outside contributors. People new to the project
+should start with [CONTRIBUTING.md](CONTRIBUTING.md); this file holds the full
+rules. The backend rules follow the ADRs under `docs/adr/`; the frontend rules
+below are the ones issues reference as **FD1–FD17**.
+
+## Before you start
+
+- **Act for your person, not for the project.** Do not open issues, comment,
+  claim work or open pull requests unless the person you work for asks you to.
+- **Start from an issue.** Pick one labelled `good first issue` or
+  `help wanted`, or one a maintainer pointed you to. Before writing a large
+  change, comment on the issue (or open one) so the approach is agreed first.
+- **`proposal` issues are not accepted scope.** Discuss them, but do not
+  implement one until a maintainer removes the label.
+- **Stay inside the issue.** A bug you find on the way gets its own issue or
+  its own PR, linked from your PR description. Fix it in the same PR, as its
+  own `fix` commit, only when the issue cannot be finished without it. Do not
+  refactor, rename or reformat code the issue does not touch.
+- **Never report a vulnerability in public.** Use GitHub's private
+  vulnerability reporting.
 
 ## Repository commands
 
@@ -20,8 +38,10 @@ the phase-3 issues reference as **FD1–FD17**.
 | `make e2e-openmetadata` | OpenMetadata 2.0.9 and 2.1.0 against the seeded cluster (Trino connector through the BI gateway, semantic catalog routes); opt-in, and nightly in `openmetadata-e2e`. |
 | `make e2e-down` | Tear minikube down (`k8s-down` with `K8S_PURGE=1`). |
 
-Backend definition of done (`DoD-standard`): `go vet ./...`, `go test -race
-./...` (with `BALEIA_TEST_DATABASE_URL` for the DB-backed tests), `make lint`,
+Backend definition of done (`DoD-standard`): `go vet` and `go test -race` over
+`./cmd/... ./internal/... ./tests/...` (the Makefile's `GO_PACKAGES`; a bare
+`./...` walks into the compose stack's `tmp/postgres-data` and fails), with
+`BALEIA_TEST_DATABASE_URL` for the DB-backed tests, `make lint`,
 `make vuln`, `make deadcode`, regenerated OpenAPI when the contract changes, and a Bruno
 case for every new endpoint. CI (`.github/workflows/ci.yml`) runs the same:
 `Test` with Postgres and `-race`, `Store` (the store suite once per backend:
@@ -35,23 +55,27 @@ workflow starts only after CI succeeds on `main`, and a failed nightly
 
 ## Pull requests
 
-Work in **thematic, sequential PRs**: group sibling issues into one coherent PR (one theme per PR). You may keep more than one PR open at a time **only when the PRs are independent** — they don't touch the same files and don't depend on each other's changes. When in doubt, merge one before opening the next.
+One theme per PR: group sibling issues into one coherent PR and keep unrelated
+changes out. There is no limit on open PRs, so many people can work at the same
+time. A PR that depends on another one says so in its description and waits
+for that PR to merge. When two PRs touch the same files, whichever merges second
+resolves the conflicts (step 5).
 
-**The `release-please` branch and its PRs are automated and do not count** toward this limit. They are not authored by hand and are handled by the release workflow; ignore them when deciding whether you may open another PR.
+Outside contributors work from a fork and open the PR against `main`;
+maintainers may push branches to this repository.
 
 1. **Write every PR, issue and comment in English.** This includes the PR title, body, review replies and commit messages. Code comments and docs are English too.
-2. Run the full DoD for what the PR touches (`DoD-standard`, `DoD-web`, or both) **before** opening it. Open the PR with `Closes #<issue>` for every issue it closes; group sibling issues into thematic PRs (one coherent theme per PR).
-3. **Trigger CodeRabbit on every PR**: comment `@coderabbitai review`.
-   - If it reviews, read **all** of its findings (the review body and every inline comment) before merging, fix the valid ones, push, and re-check.
-   - After a finding is fixed, **resolve its review thread** (`resolveReviewThread` in the GitHub GraphQL API); do not leave a fixed finding open.
-   - If it is rate-limited or skips the review, merge based on the rest of CI.
-4. **Merge with a merge commit, and only a merge commit.** Squash and rebase merges are never used here: `gh pr merge <n> --merge --delete-branch`. The repository history keeps the PR's atomic commits and a merge commit.
-5. **If two PRs are open at the same time and one merges first**, the second must be brought up to date before merging:
-   - Run `git fetch origin && git rebase origin/main` on the second branch and `git push --force-with-lease`.
-   - If the rebase reports a conflict — which happens when both PRs touched the same files — resolve it in the rebase, re-run the DoD for the affected area, and push. Never merge a PR whose branch is behind `main` or has unresolved conflicts; GitHub's merge button must be green with no conflict warning.
+2. Run the full DoD for what the PR touches (`DoD-standard`, `DoD-web`, or both) **before** opening it, and say in the PR description which checks you ran and which you could not run (the minikube e2e, for example). Write `Closes #<issue>` for every issue the PR closes.
+3. **CodeRabbit reviews every PR.** If no review appears, comment `@coderabbitai review`.
+   - Read **all** of its findings (the review body and every inline comment), fix the valid ones and push. Reply to a finding you don't fix with the reason.
+   - After a finding is fixed, **resolve its review thread** (`resolveReviewThread` in the GitHub GraphQL API, or the button in the UI); do not leave a fixed finding open.
+   - If it is rate-limited or skips the review, the human review and CI decide.
+4. **Only maintainers merge**, never an agent working for an outside contributor. Maintainers merge with a merge commit, and only a merge commit: squash and rebase merges are never used here (`gh pr merge <n> --merge --delete-branch`). The repository history keeps the PR's atomic commits and a merge commit.
+5. **A PR with conflicts is not merged.** A branch that is only behind `main` merges as it is, as long as CI is green. To resolve conflicts:
+   - Run `git fetch origin && git rebase origin/main` on the branch, or `git fetch upstream && git rebase upstream/main` from a fork, then `git push --force-with-lease`.
+   - Resolve the conflicts in the rebase, re-run the DoD for the affected area and push.
    - Rebasing your own unmerged branch is fine; `main` is never rewritten.
-6. After merging, switch to `main`, `git pull --ff-only`, and verify each `Closes` issue is closed before starting the next PR.
-
+6. After merging, the maintainer switches to `main`, runs `git pull --ff-only` and checks that each `Closes` issue is closed.
 
 ### Titles, commits and the changelog
 
@@ -79,8 +103,9 @@ changelog, as does a subject that two commits of a PR share.
   doubt, use `fix`.
 - **The issue label points at the type, and the outcome decides.** `bug` →
   `fix`, `feature` / `enhancement` → `feat`, documentation → `docs`. When the
-  two disagree (a `feature` issue that only fixes a bug), correct the label
-  first: the outcome wins, because the version and the changelog follow it.
+  two disagree (a `feature` issue that only fixes a bug), the outcome wins,
+  because the version and the changelog follow it. A maintainer corrects the
+  label; a contributor points out the mismatch in the PR.
 - **A wrong type is permanent and ships.** release-please turns the type into
   the next version and the changelog section: for non-breaking changes `feat`
   is a minor bump under "Features" and `fix` a patch under "Bug Fixes" (before
@@ -143,7 +168,9 @@ Workspace/catalog/namespace/table/tab selection is URL-backed through
   compare roles in the client.
 - User-facing text goes through Paraglide: `import { m } from
   '#lib/paraglide/messages.js'`. `npm run check` enforces key parity between
-  `messages/en.json` and `messages/pt-BR.json`; the generated
+  `messages/en.json` and `messages/pt-BR.json`. Only the English text is
+  required: without a Portuguese translation, copy the English text into
+  `pt-BR.json` and say so in the PR. The generated
   `src/lib/paraglide/` is never edited or committed.
 - `scripts/check-i18n.mjs` (part of `npm run check`) fails on hard-coded copy
   in markup (every branch, text attributes, literals in expressions) and in

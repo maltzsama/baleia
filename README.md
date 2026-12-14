@@ -128,7 +128,7 @@ Baleia is in beta and moving fast: expect changes between minor versions, and re
 
 ## Contributing
 
-Help is welcome, especially on the web app (Svelte 5). Start with [development](docs/development.md) and [AGENTS.md](AGENTS.md), then open an issue or a pull request. Code, comments and docs are written in English.
+Testers, developers, designers and writers are all welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to set up, which checks to run and how pull requests work; issues labelled `good first issue` are a good place to start. Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Credits
 
