@@ -273,3 +273,38 @@ func TestStreamingBatches(t *testing.T) {
 	}
 	require.Equal(t, wantBatches, batches)
 }
+
+func TestAppendRowsRefusesOutOfRangeIntegers(t *testing.T) {
+	t.Parallel()
+	cases := []struct{ typ, value string }{
+		{"tinyint", "128"},
+		{"smallint", "-32769"},
+		{"integer", "2147483648"},
+	}
+	for _, c := range cases {
+		t.Run(c.typ, func(t *testing.T) {
+			t.Parallel()
+			var buf bytes.Buffer
+			sw, err := NewStreamWriter(&buf, []ColumnInfo{{Name: "v", Type: c.typ}})
+			require.NoError(t, err)
+			err = sw.AppendRows([][]any{{json.Number(c.value)}})
+			if err == nil {
+				err = sw.Close()
+			}
+			require.ErrorContains(t, err, "out of range")
+		})
+	}
+}
+
+func TestFailedRowStopsTheWriter(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	sw, err := NewStreamWriter(&buf, []ColumnInfo{{Name: "a", Type: "integer"}, {Name: "b", Type: "tinyint"}})
+	require.NoError(t, err)
+	require.NoError(t, sw.AppendRows([][]any{{json.Number("1"), json.Number("1")}}))
+	require.ErrorContains(t, sw.AppendRows([][]any{{json.Number("2"), json.Number("128")}}), "out of range")
+
+	// Column a holds the bad row's value and column b does not.
+	require.ErrorContains(t, sw.AppendRows([][]any{{json.Number("3"), json.Number("3")}}), "out of range")
+	require.ErrorContains(t, sw.Close(), "out of range")
+}

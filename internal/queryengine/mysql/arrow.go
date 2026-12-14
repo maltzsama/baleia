@@ -3,6 +3,7 @@ package mysql
 import (
 	"database/sql"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -106,19 +107,43 @@ func appendValue(b array.Builder, c column, v any) error {
 	}
 	switch bb := b.(type) {
 	case *array.Int8Builder:
-		bb.Append(int8(toInt(v)))
+		n := toInt(v)
+		if n < math.MinInt8 || n > math.MaxInt8 {
+			return fmt.Errorf("column %q: %d is out of range for int8", c.name, n)
+		}
+		bb.Append(int8(n))
 	case *array.Int16Builder:
-		bb.Append(int16(toInt(v)))
+		n := toInt(v)
+		if n < math.MinInt16 || n > math.MaxInt16 {
+			return fmt.Errorf("column %q: %d is out of range for int16", c.name, n)
+		}
+		bb.Append(int16(n))
 	case *array.Int32Builder:
-		bb.Append(int32(toInt(v)))
+		n := toInt(v)
+		if n < math.MinInt32 || n > math.MaxInt32 {
+			return fmt.Errorf("column %q: %d is out of range for int32", c.name, n)
+		}
+		bb.Append(int32(n))
 	case *array.Int64Builder:
 		bb.Append(toInt(v))
 	case *array.Uint8Builder:
-		bb.Append(uint8(toUint(v)))
+		n := toUint(v)
+		if n > math.MaxUint8 {
+			return fmt.Errorf("column %q: %d is out of range for uint8", c.name, n)
+		}
+		bb.Append(uint8(n))
 	case *array.Uint16Builder:
-		bb.Append(uint16(toUint(v)))
+		n := toUint(v)
+		if n > math.MaxUint16 {
+			return fmt.Errorf("column %q: %d is out of range for uint16", c.name, n)
+		}
+		bb.Append(uint16(n))
 	case *array.Uint32Builder:
-		bb.Append(uint32(toUint(v)))
+		n := toUint(v)
+		if n > math.MaxUint32 {
+			return fmt.Errorf("column %q: %d is out of range for uint32", c.name, n)
+		}
+		bb.Append(uint32(n))
 	case *array.Uint64Builder:
 		bb.Append(toUint(v))
 	case *array.Float32Builder:

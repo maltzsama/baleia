@@ -480,7 +480,7 @@ func render(q semantic.ExploreQuery, base semantic.Model, models map[string]sema
 	}
 
 	inner := selectSQL(p.selects, p.from, p.where, p.groupBy, p.having)
-	outerSelects := make([]string, 0, len(q.Dimensions)+len(q.Metrics))
+	outerSelects := make([]string, 0, len(q.Dimensions))
 	outerPos := map[string]int{}
 	for _, name := range q.Dimensions {
 		alias, err := d.QuoteIdent(name)

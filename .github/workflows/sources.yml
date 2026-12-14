@@ -18,6 +18,10 @@ on:
       - "internal/persistence/**"
       - ".github/workflows/sources.yml"
 
+# Jobs that need more than reading the repository declare it themselves.
+permissions:
+  contents: read
+
 jobs:
   providers:
     name: Provider integration

@@ -176,10 +176,10 @@ func (a *Activities) lensPollTrinoCluster(ctx context.Context) error {
 	engineID := engineUUID(eng.ID())
 	_, err = a.monitoring().InsertClusterSnapshot(ctx, db.InsertClusterSnapshotParams{
 		EngineID:         engineID,
-		ActiveWorkers:    int32(stats.ActiveWorkers),
-		RunningQueries:   int32(stats.RunningQueries),
-		QueuedQueries:    int32(stats.QueuedQueries),
-		BlockedQueries:   int32(stats.BlockedQueries),
+		ActiveWorkers:    clampInt32(int64(stats.ActiveWorkers)),
+		RunningQueries:   clampInt32(int64(stats.RunningQueries)),
+		QueuedQueries:    clampInt32(int64(stats.QueuedQueries)),
+		BlockedQueries:   clampInt32(int64(stats.BlockedQueries)),
 		TotalMemoryBytes: totalMem,
 		FreeMemoryBytes:  freeMem,
 

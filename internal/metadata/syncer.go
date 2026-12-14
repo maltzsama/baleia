@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -323,7 +324,7 @@ func (w *writer) storeTable(t TableSnapshot) error {
 		}
 		p := db.InsertMetadataColumnsParams{TableID: row.ID, TypeSystem: w.typeSystem}
 		for _, c := range t.Columns {
-			p.Ordinals = append(p.Ordinals, int32(c.Ordinal))
+			p.Ordinals = append(p.Ordinals, clampInt32(c.Ordinal))
 			p.Names = append(p.Names, c.Name)
 			p.NativeTypes = append(p.NativeTypes, c.NativeType)
 			p.Nullables = append(p.Nullables, c.Nullable)
@@ -385,8 +386,19 @@ func truncate(s string, n int) string {
 	return s
 }
 
+// clampInt32 keeps a count or position a source reported inside its column.
+func clampInt32(n int) int32 {
+	if n > math.MaxInt32 {
+		return math.MaxInt32
+	}
+	if n < math.MinInt32 {
+		return math.MinInt32
+	}
+	return int32(n)
+}
+
 func i32(n int) *int32 {
-	v := int32(n)
+	v := clampInt32(n)
 	return &v
 }
 
