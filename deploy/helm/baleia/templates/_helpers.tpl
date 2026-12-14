@@ -157,7 +157,7 @@ once, at start, so a running pod would keep signing with the old key or
 checking the old token. With existingSecret, restart them yourself. */}}
 {{- define "baleia.dataPolicySecretsChecksum" -}}
 {{- if and (include "baleia.dataPolicies" .) .Values.secrets.create }}
-checksum/data-policy-secrets: {{ printf "%s\n%s" (.Values.secrets.values.BALEIA_DATA_POLICY_SIGNING_KEY | default "") (.Values.secrets.values.BALEIA_OPA_TOKEN | default "") | sha256sum }}
+checksum/data-policy-secrets: {{ printf "%s\n%s" (.Values.secrets.values.BALEIA_DATA_POLICY_SIGNING_KEY | default "") (.Values.secrets.values.BALEIA_OPA_TOKEN | default "") | sha256sum | quote }}
 {{- end }}
 {{- end }}
 
