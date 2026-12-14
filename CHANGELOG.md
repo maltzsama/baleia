@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.12.2](https://github.com/maltzsama/baleia/compare/v0.12.1...v0.12.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **account:** refuse e-mail changes in profile updates ([990bd3e](https://github.com/maltzsama/baleia/commit/990bd3e7ebd4bb9e371757a5eab11af2c5a1c50c))
+* **chart:** check that rendered checksum annotations are quoted strings ([bda2ab8](https://github.com/maltzsama/baleia/commit/bda2ab8d257bf852485efd3f4f925955096b83ea))
+* **chart:** match the quoted config checksum in the Trino chart check ([d84b5ae](https://github.com/maltzsama/baleia/commit/d84b5aebaa89dcb70b0b46ca8ed6dcbf5dffd226))
+* **chart:** quote the checksum annotations so a numeric hash stays a string ([4f86234](https://github.com/maltzsama/baleia/commit/4f862348fc09b5bc990838c836b892b3ed0aed76))
+* **clientip:** stop at an unreadable forwarded entry ([dd1d699](https://github.com/maltzsama/baleia/commit/dd1d6993c6dbcc1fa528f6c465a977f610aa3154))
+* **identity:** dial identity providers through connections.Dialer ([0d3eff6](https://github.com/maltzsama/baleia/commit/0d3eff6104fb305cbd61b24a623d71268a0c32c2))
+* **identity:** end the discovery context before the OIDC key fetch test ([01dd624](https://github.com/maltzsama/baleia/commit/01dd624294252e11392910bdec5ccbb12c7e8a46))
+* **identity:** isolate the provider probe test fixtures ([0c7e396](https://github.com/maltzsama/baleia/commit/0c7e396e8031218334c9aa58db36146ba71d53b9))
+* **identity:** run the directory dial tests in parallel ([2aee956](https://github.com/maltzsama/baleia/commit/2aee956927be74f27fba85b79f172a024ad3894e))
+* **server:** cap API request body size ([50e7fc5](https://github.com/maltzsama/baleia/commit/50e7fc513315dffcde1db86415e99b9e214bbf70))
+* **server:** resolve the client address through trusted proxies ([fe895db](https://github.com/maltzsama/baleia/commit/fe895db66453b0d208660b5fa71b5ad2961b5d60))
+* **server:** send browser security headers ([29fd7b3](https://github.com/maltzsama/baleia/commit/29fd7b3b5a30d9f48994022378b9f82a803f5f7f))
+
+
+### Miscellaneous
+
+* **web:** expect the profile e-mail read-only in the admin smoke ([48d4731](https://github.com/maltzsama/baleia/commit/48d47315a82c4f91687cce9fe489b9ceff26839a))
+
 ## [0.12.1](https://github.com/maltzsama/baleia/compare/v0.12.0...v0.12.1) (2026-12-14)
 
 
