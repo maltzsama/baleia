@@ -1,0 +1,5 @@
+# Keep the compose stack data, git history and local installs out of the build
+# context: tmp/postgres-data is root-owned after make up and fails the build.
+.git/
+tmp/
+web/node_modules/
