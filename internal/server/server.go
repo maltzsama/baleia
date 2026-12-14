@@ -8,7 +8,6 @@ import (
 	"mime"
 	"net/http"
 	"os"
-	pathpkg "path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -463,7 +462,7 @@ func staticHandler(users staticUsers, dir string, opts ...staticOption) http.Han
 		// prerendered connections/new.html) is the app, never a listing.
 		// The path is cleaned as a rooted one, so ".." cannot make this look
 		// outside the build and answer differently for a file that exists.
-		fullPath := filepath.Join(dir, filepath.FromSlash(pathpkg.Clean("/"+path)))
+		fullPath := filepath.Join(dir, filepath.Clean("/"+path))
 		if info, err := os.Stat(fullPath); os.IsNotExist(err) || (err == nil && info.IsDir()) {
 			shell(w, r)
 			return
