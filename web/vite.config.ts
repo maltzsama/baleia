@@ -10,6 +10,9 @@ export default defineConfig({
 	define: { __APP_VERSION__: JSON.stringify(releaseVersion()) },
 	// Keep Kit's cookie version in the server bundle instead of resolving MSW's hoisted major.
 	ssr: { noExternal: ['cookie'] },
+	// The app calls /api/v1 on its own origin, so the dev server forwards it,
+	// execution WebSocket included, to the API `make dev` runs.
+	server: { proxy: { '/api': { target: 'http://localhost:9000', ws: true } } },
 	plugins: [
 		tailwindcss(),
 		// Compiled, tree-shakable messages (#67). A missing m.* key is a
