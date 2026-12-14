@@ -351,10 +351,11 @@ func TestWebSocketWaitsForTheStatements(t *testing.T) {
 	defer srv.Close()
 
 	ticket, _ := tickets.Issue(userID, execID)
-	conn, _, err := websocket.DefaultDialer.Dial(strings.Replace(srv.URL, "http://", "ws://", 1)+"?ticket="+ticket, nil)
+	conn, res, err := websocket.DefaultDialer.Dial(strings.Replace(srv.URL, "http://", "ws://", 1)+"?ticket="+ticket, nil)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
+	defer func() { _ = res.Body.Close() }()
 	defer func() { _ = conn.Close() }()
 	if err := conn.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		t.Fatalf("deadline: %v", err)
