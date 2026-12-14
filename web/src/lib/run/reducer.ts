@@ -84,7 +84,8 @@ export function applyEvent(state: RunState, event: ExecutionEvent): RunState {
 	switch (event.type) {
 		case 'snapshot': {
 			const statements: Record<number, StatementState> = {};
-			for (const statement of event.statements) {
+			// The server omits the field when there are no statements.
+			for (const statement of event.statements ?? []) {
 				statements[statement.position] = fromStatement(statement);
 			}
 			return {

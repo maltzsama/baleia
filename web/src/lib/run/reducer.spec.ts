@@ -31,6 +31,13 @@ describe('run reducer', () => {
 		expect(orderedStatements(state).map((s) => s.position)).toEqual([1, 2]);
 	});
 
+	it('accepts a snapshot with no statements', () => {
+		const bare = { ...snapshot, statements: undefined } as unknown as ExecutionEvent;
+		const state = applyEvent(initialRunState('e1'), bare);
+		expect(state.status).toBe('running');
+		expect(orderedStatements(state)).toEqual([]);
+	});
+
 	it('carries the queue through snapshot, queue_position and admitted', () => {
 		const base = snapshot as Extract<ExecutionEvent, { type: 'snapshot' }>;
 		const queued = {
