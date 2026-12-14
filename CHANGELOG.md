@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.12.3](https://github.com/maltzsama/baleia/compare/v0.12.2...v0.12.3) (2026-12-14)
+
+
+### Bug Fixes
+
+* **server:** restrict resource origins in the content security policy ([9f4f9a1](https://github.com/maltzsama/baleia/commit/9f4f9a11218ee3c44a9a8e3da2839efa82821854))
+* **web:** keep only listed URI schemes and character references in Markdown links ([c9d8578](https://github.com/maltzsama/baleia/commit/c9d8578ee7e36211048878a73e7541d6b52df7ed))
+* **web:** render an image inside a Markdown link as its text ([6d2f82d](https://github.com/maltzsama/baleia/commit/6d2f82d34a469969e04fd7258037ae5b9d783fb2))
+* **web:** render Markdown through an allow-list of elements ([4ae079e](https://github.com/maltzsama/baleia/commit/4ae079e5279df8c14b9d741e07d63aaa721db12c))
+
 ## [0.12.2](https://github.com/maltzsama/baleia/compare/v0.12.1...v0.12.2) (2026-12-14)
 
 
