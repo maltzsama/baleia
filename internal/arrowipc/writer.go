@@ -76,6 +76,9 @@ type Batcher struct {
 	schema   *arrow.Schema
 	rowCount int
 	total    int64
+	// failed is set by a row that could not be appended: the columns before the
+	// bad value already hold theirs, so no batch can be built any more.
+	failed error
 }
 
 // NewBatcher builds a batcher for the given columns.
@@ -109,13 +112,17 @@ func (b *Batcher) RowCount() int64 { return b.total }
 
 // Append converts rows, handing every full batch to emit, which owns it.
 func (b *Batcher) Append(rows [][]any, emit func(arrow.RecordBatch) error) error {
+	if b.failed != nil {
+		return b.failed
+	}
 	for _, row := range rows {
 		if len(row) != len(b.builders) {
 			return fmt.Errorf("row %d: got %d values, expected %d columns", b.total, len(row), len(b.builders))
 		}
 		for i, val := range row {
 			if err := appendValue(b.builders[i], b.types[i], val); err != nil {
-				return fmt.Errorf("column %q row %d: %w", b.names[i], b.total, err)
+				b.failed = fmt.Errorf("column %q row %d: %w", b.names[i], b.total, err)
+				return b.failed
 			}
 		}
 		b.rowCount++
@@ -131,6 +138,9 @@ func (b *Batcher) Append(rows [][]any, emit func(arrow.RecordBatch) error) error
 
 // Flush hands the pending rows to emit as one batch; nothing when empty.
 func (b *Batcher) Flush(emit func(arrow.RecordBatch) error) error {
+	if b.failed != nil {
+		return b.failed
+	}
 	if b.rowCount == 0 {
 		return nil
 	}

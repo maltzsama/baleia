@@ -295,3 +295,16 @@ func TestAppendRowsRefusesOutOfRangeIntegers(t *testing.T) {
 		})
 	}
 }
+
+func TestFailedRowStopsTheWriter(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	sw, err := NewStreamWriter(&buf, []ColumnInfo{{Name: "a", Type: "integer"}, {Name: "b", Type: "tinyint"}})
+	require.NoError(t, err)
+	require.NoError(t, sw.AppendRows([][]any{{json.Number("1"), json.Number("1")}}))
+	require.ErrorContains(t, sw.AppendRows([][]any{{json.Number("2"), json.Number("128")}}), "out of range")
+
+	// Column a holds the bad row's value and column b does not.
+	require.ErrorContains(t, sw.AppendRows([][]any{{json.Number("3"), json.Number("3")}}), "out of range")
+	require.ErrorContains(t, sw.Close(), "out of range")
+}
