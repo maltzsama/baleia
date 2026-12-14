@@ -143,17 +143,17 @@ Every response of the API listener (the API, the web app, its static files and `
 |---|---|
 | `X-Content-Type-Options` | `nosniff` |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` |
-| `Content-Security-Policy` | `frame-ancestors 'none'` |
+| `Content-Security-Policy` | `frame-ancestors 'none'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'` |
 | `X-Frame-Options` | `DENY` |
 
-Together the last two refuse to show Baleia inside a frame of another page. To embed it in a portal, list the portal's origin in `BALEIA_FRAME_ANCESTORS`; the policy then becomes `frame-ancestors <the list>` and `X-Frame-Options` is no longer sent, since it cannot name an origin:
+The policy also restricts where images, media and objects load from, the document base URL and where forms submit: only Baleia's own origin (plus `data:` and `blob:` for generated images and downloads). The last two headers together refuse to show Baleia inside a frame of another page. To embed it in a portal, list the portal's origin in `BALEIA_FRAME_ANCESTORS`; the `frame-ancestors` directive then becomes `<the list>` (the other directives stay) and `X-Frame-Options` is no longer sent, since it cannot name an origin:
 
 ```yaml
 config:
   BALEIA_FRAME_ANCESTORS: "https://portal.example.com"
 ```
 
-The headers do not include a `script-src` policy or `Strict-Transport-Security`; HSTS belongs to the component that terminates TLS. The BI gateway listener speaks the Trino protocol and sends none of them.
+The policy does not include `default-src`, `script-src`, `style-src` or `connect-src`, and the headers do not include `Strict-Transport-Security`; HSTS belongs to the component that terminates TLS. The BI gateway listener speaks the Trino protocol and sends none of them.
 
 ## Store backend
 
