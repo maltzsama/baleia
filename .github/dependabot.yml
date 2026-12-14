@@ -1,6 +1,5 @@
-# One grouped pull request per ecosystem and month keeps dependency updates in
-# step with the one-PR-at-a-time flow (AGENTS.md); security updates still open
-# as soon as an advisory lands.
+# Version updates arrive as one grouped pull request per ecosystem and month.
+# Security updates open as soon as an advisory lands, also grouped per ecosystem.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -9,6 +8,9 @@ updates:
       interval: monthly
     groups:
       actions:
+        patterns: ["*"]
+      actions-security:
+        applies-to: security-updates
         patterns: ["*"]
     commit-message:
       prefix: chore
@@ -22,6 +24,9 @@ updates:
     groups:
       go:
         patterns: ["*"]
+      go-security:
+        applies-to: security-updates
+        patterns: ["*"]
     commit-message:
       prefix: chore
       include: scope
@@ -34,6 +39,9 @@ updates:
     groups:
       web:
         patterns: ["*"]
+      web-security:
+        applies-to: security-updates
+        patterns: ["*"]
     commit-message:
       prefix: chore
       include: scope
@@ -45,6 +53,9 @@ updates:
       interval: monthly
     groups:
       website:
+        patterns: ["*"]
+      website-security:
+        applies-to: security-updates
         patterns: ["*"]
     commit-message:
       prefix: chore
