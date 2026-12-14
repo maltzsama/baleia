@@ -75,6 +75,9 @@ type Server struct {
 	// clientIPs resolves the client address of a request once, for the
 	// per-IP limits and the audit trail.
 	clientIPs *clientip.Resolver
+	// frameAncestors are the origins allowed to embed the app, in the form of
+	// a Content-Security-Policy source list; empty forbids framing.
+	frameAncestors []string
 	// rl and authLimiter run cleanup goroutines; Run stops them on shutdown.
 	rl               *RateLimiter
 	authLimiter      *AuthRouteLimiter
@@ -97,6 +100,9 @@ func New(ctx context.Context, core *app.Core) (*Server, error) {
 		return nil, fmt.Errorf("BALEIA_TRUSTED_PROXY_CIDRS: %w", err)
 	}
 	s.clientIPs = clientip.NewResolver(proxies)
+	if s.frameAncestors, err = config.NormalizeFrameAncestors(cfg.FrameAncestors); err != nil {
+		return nil, fmt.Errorf("BALEIA_FRAME_ANCESTORS: %w", err)
+	}
 
 	// Monitoring SSE: changes written by the worker reach this process through
 	// PostgreSQL LISTEN/NOTIFY, then fan out to connected clients (#733).
@@ -301,6 +307,7 @@ func startAssistant(
 // routes mounts what New built; it builds nothing (#362).
 func (s *Server) routes() {
 	s.mux.Use(s.clientIPs.Middleware)
+	s.mux.Use(securityHeaders(s.frameAncestors))
 	s.mux.Use(middleware.RequestID)
 	s.mux.Use(obs.RouteName)               // names the tracing span after chi has routed (#47)
 	s.mux.Use(s.metrics.HTTP().Middleware) // route templates, never raw paths (#87)

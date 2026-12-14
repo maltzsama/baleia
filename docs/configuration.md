@@ -91,6 +91,7 @@ Baleia (the API and the worker) is configured with environment variables. The de
 | `BALEIA_HTTP_SHUTDOWN_TIMEOUT` | `20s` | How long the API drains in-flight requests on shutdown (keep it below the pod's termination grace period); `0` waits without a deadline |
 | `BALEIA_HTTP_MAX_BODY_BYTES` | `8388608` (8 MiB) | Largest request body the API reads, in bytes; a larger one is answered `413` with the error code `payload_too_large`. The default is eight times the 1 MiB the spec allows for a SQL field, which leaves room for JSON escaping. Importing a content bundle (`POST /workspaces/{id}/spaces/{space_id}/import`) accepts eight times this value. Must be a whole number of at least 1 |
 | `BALEIA_TRUSTED_PROXY_CIDRS` | _(unset)_ | Comma-separated CIDR blocks (or single addresses) of the reverse proxies in front of the API. When the connection comes from one of them, the client address is read from `X-Forwarded-For`; otherwise the header is ignored. Unset, every client address is the peer address of the connection. See [Behind a reverse proxy](#behind-a-reverse-proxy) |
+| `BALEIA_FRAME_ANCESTORS` | _(unset)_ | Origins allowed to embed Baleia in a frame (an `<iframe>` in a portal), separated by spaces or commas: `self` for Baleia's own origin, or `http(s)` origins such as `https://portal.example.com` (a `*.` host wildcard and a port are accepted). Unset, framing is refused. See [Browser security headers](#browser-security-headers) |
 | `BALEIA_SECRET_ENV_ALLOW` | _(unset)_ | When set, the only variables `@baleia-secret[env:VAR]` connection references may read: comma-separated names or prefixes ending in `*`. Unset, any variable but Baleia's own configuration ([secrets.md](secrets.md#which-variables-env-may-read)). Read once at startup |
 | `BALEIA_SECRET_FILE_BASE_DIR` | _(unset)_ | Directory `@baleia-secret[file:name]` references resolve under ([secrets.md](secrets.md)); unset refuses `file:` references. Read once at startup |
 | `BALEIA_SQLITE_ROOT` | _(unset)_ | Directory SQLite connections are confined to (symlinks resolved); unset disables the SQLite provider. The API and the worker must see the same files (shared volume) |
@@ -133,6 +134,26 @@ config:
 ```
 
 List only proxies that set or append `X-Forwarded-For` themselves: a listed range that lets clients connect directly would let them choose their own address.
+
+## Browser security headers
+
+Every response of the API listener (the API, the web app, its static files and `/mcp`) carries:
+
+| Header | Value |
+|---|---|
+| `X-Content-Type-Options` | `nosniff` |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` |
+| `Content-Security-Policy` | `frame-ancestors 'none'` |
+| `X-Frame-Options` | `DENY` |
+
+Together the last two refuse to show Baleia inside a frame of another page. To embed it in a portal, list the portal's origin in `BALEIA_FRAME_ANCESTORS`; the policy then becomes `frame-ancestors <the list>` and `X-Frame-Options` is no longer sent, since it cannot name an origin:
+
+```yaml
+config:
+  BALEIA_FRAME_ANCESTORS: "https://portal.example.com"
+```
+
+The headers do not include a `script-src` policy or `Strict-Transport-Security`; HSTS belongs to the component that terminates TLS. The BI gateway listener speaks the Trino protocol and sends none of them.
 
 ## Store backend
 

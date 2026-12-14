@@ -7,9 +7,11 @@ import (
 	"math"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/clientip"
@@ -342,6 +344,10 @@ type Config struct {
 	// to find the client address (BALEIA_TRUSTED_PROXY_CIDRS). Empty, the
 	// default, uses the peer address of the connection.
 	TrustedProxyCIDRs []string
+	// FrameAncestors are the origins allowed to embed the app in a frame
+	// (BALEIA_FRAME_ANCESTORS, space or comma separated); 'self' allows the
+	// app's own origin. Empty, the default, forbids framing.
+	FrameAncestors []string
 	// AgentsEnabled mounts the agent management API and /mcp (#59). Off by
 	// default: no agent token exists until an administrator enables it.
 	AgentsEnabled bool
@@ -507,6 +513,7 @@ func Load() *Config {
 		HTTPShutdownTimeout:         getEnvDuration("BALEIA_HTTP_SHUTDOWN_TIMEOUT", 20*time.Second),
 		HTTPMaxBodyBytes:            int64(st.positiveInt("BALEIA_HTTP_MAX_BODY_BYTES", DefaultHTTPMaxBodyBytes)),
 		TrustedProxyCIDRs:           splitList(getEnv("BALEIA_TRUSTED_PROXY_CIDRS", "")),
+		FrameAncestors:              splitSources(getEnv("BALEIA_FRAME_ANCESTORS", "")),
 
 		AuditRetentionCadence:          getEnv("BALEIA_AUDIT_RETENTION_CADENCE", CadenceWeekly),
 		QueryHistoryRetentionCadence:   getEnv("BALEIA_QUERY_HISTORY_RETENTION_CADENCE", CadenceWeekly),
@@ -702,6 +709,9 @@ func (c *Config) Validate() error {
 	if _, err := clientip.ParseCIDRs(c.TrustedProxyCIDRs); err != nil {
 		return fmt.Errorf("BALEIA_TRUSTED_PROXY_CIDRS: %w", err)
 	}
+	if _, err := NormalizeFrameAncestors(c.FrameAncestors); err != nil {
+		return fmt.Errorf("BALEIA_FRAME_ANCESTORS: %w", err)
+	}
 	if c.BcryptCost != 0 && (c.BcryptCost < MinBcryptCost || c.BcryptCost > MaxBcryptCost) {
 		return fmt.Errorf("BALEIA_BCRYPT_COST must be between %d and %d (got %d)", MinBcryptCost, MaxBcryptCost, c.BcryptCost)
 	}
@@ -788,6 +798,40 @@ func splitList(s string) []string {
 		}
 	}
 	return out
+}
+
+// splitSources splits a list separated by commas or white space.
+func splitSources(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
+}
+
+// hostChars are the characters of a host, an IPv6 literal and a port; nothing
+// that could end a Content-Security-Policy source or start another directive.
+var hostChars = regexp.MustCompile(`^[A-Za-z0-9.:\[\]-]+$`)
+
+// NormalizeFrameAncestors checks the sources of BALEIA_FRAME_ANCESTORS and
+// returns them as a Content-Security-Policy frame-ancestors list. A source is
+// self (written with or without quotes) or an http(s) origin: a scheme, a host
+// that may start with a *. wildcard, and an optional port, with no path.
+func NormalizeFrameAncestors(in []string) ([]string, error) {
+	out := make([]string, 0, len(in))
+	for _, src := range in {
+		if src == "self" || src == "'self'" {
+			out = append(out, "'self'")
+			continue
+		}
+		u, err := url.Parse(src)
+		host := ""
+		if err == nil {
+			host = strings.TrimPrefix(u.Host, "*.")
+		}
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || host == "" || strings.Contains(host, "*") ||
+			!hostChars.MatchString(host) || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
+			return nil, fmt.Errorf("%q is not 'self' or an http(s) origin such as https://portal.example.com", src)
+		}
+		out = append(out, u.Scheme+"://"+u.Host)
+	}
+	return out, nil
 }
 
 // SlogLevel parses LogLevel; empty, as in a Config built without Load, is

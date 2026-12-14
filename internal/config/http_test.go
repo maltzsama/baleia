@@ -57,3 +57,36 @@ func TestTrustedProxyCIDRs(t *testing.T) {
 		t.Fatalf("Validate() = %v, want an error naming BALEIA_TRUSTED_PROXY_CIDRS", err)
 	}
 }
+
+//nolint:paralleltest // t.Setenv
+func TestFrameAncestors(t *testing.T) {
+	c := loadWith(t, map[string]string{"BALEIA_FRAME_ANCESTORS": ""})
+	if err := validate(c); err != nil || len(c.FrameAncestors) != 0 {
+		t.Fatalf("unset: err %v, ancestors %v; want none", err, c.FrameAncestors)
+	}
+	c = loadWith(t, map[string]string{"BALEIA_FRAME_ANCESTORS": "'self', https://portal.example.com  http://localhost:3000"})
+	if err := validate(c); err != nil || len(c.FrameAncestors) != 3 {
+		t.Fatalf("set: err %v, ancestors %v; want three", err, c.FrameAncestors)
+	}
+	for _, bad := range []string{
+		"*", "portal.example.com", "ftp://portal.example.com", "https://portal.example.com/path",
+		"https://user@portal.example.com", "https://portal.example.com;script-src", "https://*", "'none'", "data:",
+	} {
+		c = loadWith(t, map[string]string{"BALEIA_FRAME_ANCESTORS": bad})
+		if err := validate(c); err == nil || !strings.Contains(err.Error(), "BALEIA_FRAME_ANCESTORS") {
+			t.Errorf("%q: Validate() = %v, want an error naming BALEIA_FRAME_ANCESTORS", bad, err)
+		}
+	}
+}
+
+func TestNormalizeFrameAncestors(t *testing.T) {
+	t.Parallel()
+	got, err := NormalizeFrameAncestors([]string{"self", "'self'", "HTTPS://Portal.Example.com", "https://[::1]:8443"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"'self'", "'self'", "https://Portal.Example.com", "https://[::1]:8443"}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("NormalizeFrameAncestors() = %v, want %v", got, want)
+	}
+}

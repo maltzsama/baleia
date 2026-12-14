@@ -53,6 +53,10 @@ config:
   # run in 10.244.0.0/16:
   #   BALEIA_TRUSTED_PROXY_CIDRS: "10.244.0.0/16"
   BALEIA_TRUSTED_PROXY_CIDRS: ""
+  # Origins allowed to embed the app in a frame, space or comma separated
+  # ('self' or http(s) origins). Empty refuses framing. Example:
+  #   BALEIA_FRAME_ANCESTORS: "https://portal.example.com"
+  BALEIA_FRAME_ANCESTORS: ""
   BALEIA_STATEMENT_TIMEOUT: "30m"
   BALEIA_EXECUTION_TIMEOUT: "2h"
   # BI gateway limits (ADR 0017); they only apply when biGateway.enabled. A
