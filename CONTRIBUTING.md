@@ -26,13 +26,13 @@ make up                    # Postgres, Temporal, S3-compatible storage, Polaris,
 
 Open http://localhost:8080. The first visit runs the setup wizard, which creates the admin account.
 
-For a fast edit loop, keep the stack running and run the processes on your machine. Each command stays in the foreground, so run each one in its own terminal, from the repository root:
+After changing the code, rebuild the API and worker images, which include the web app, and restart them:
 
 ```bash
-make dev                   # API on :9000
-make worker                # Temporal worker
-cd web && npm ci && npm run dev   # web app with hot reload
+docker compose up -d --build api worker
 ```
+
+Running the API, the worker or the Vite dev server directly on your machine against this stack does not work yet; [#1372](https://github.com/maltzsama/baleia/issues/1372) tracks it.
 
 The end-to-end suite and the integration tests against real databases run on minikube (`make k8s-up`, `make e2e`). [Development](docs/development.md) covers both environments, the repository layout and how to add a connection provider.
 
@@ -43,8 +43,8 @@ Run the checks for the part you changed. CI runs the same ones.
 **Backend (Go)**
 
 ```bash
-go vet ./...
-go test -race ./...        # DB-backed tests need BALEIA_TEST_DATABASE_URL, see docs/development.md
+go vet ./cmd/... ./internal/... ./tests/...
+go test -race ./cmd/... ./internal/... ./tests/...   # DB-backed tests need BALEIA_TEST_DATABASE_URL, see docs/development.md
 make lint                  # golangci-lint on what changed since origin/main
 make vuln
 make deadcode
