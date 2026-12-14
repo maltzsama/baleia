@@ -18,9 +18,12 @@ Before you start on something bigger than a small fix, comment on the issue, or 
 
 You need Docker with Compose, `make`, Go (the version in `go.mod`) and Node.js 22+.
 
+[Fork the repository](https://github.com/maltzsama/baleia/fork), then clone your fork and add the project as `upstream`, so you can bring your branch up to date with its `main`:
+
 ```bash
-git clone https://github.com/maltzsama/baleia.git
+git clone https://github.com/<your-user>/baleia.git
 cd baleia
+git remote add upstream https://github.com/maltzsama/baleia.git
 make up                    # Postgres, Temporal, S3-compatible storage, Polaris, Trino, API and worker
 ```
 
@@ -56,6 +59,8 @@ make deadcode
 **Web app (`web/`)**
 
 ```bash
+cd web
+npm ci                     # once, and again when package-lock.json changes
 npm run check              # svelte-check, plus the i18n checks
 npm run lint
 npm run format:check
