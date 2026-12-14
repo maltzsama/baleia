@@ -75,7 +75,7 @@ func TestCompile_Refused(t *testing.T) {
 		{name: "current_role as column", input: "current_role = a", reason: ReasonFunctionNotAllow, detail: "current_role"},
 		{name: "clock", input: "now() > ts", reason: ReasonFunctionNotAllow, detail: "currenttimestamp"},
 		{name: "localtimestamp", input: "localtimestamp > ts", reason: ReasonFunctionNotAllow, detail: "localtimestamp"},
-		{name: "random", input: "random() > 0.5", reason: ReasonFunctionNotAllow, detail: "random"},
+		{name: "random", input: "random() > 0.5", reason: ReasonFunctionNotAllow, detail: "rand"},
 		{name: "aggregate", input: "max(a) > 1", reason: ReasonFunctionNotAllow, detail: "max"},
 		{name: "window", input: "row_number() OVER () = 1", reason: ReasonNotAllowed, detail: "window"},
 		{name: "user-defined function", input: "my_udf(a) = 1", reason: ReasonFunctionNotAllow, detail: "my_udf"},
@@ -134,9 +134,9 @@ func TestAllowedFunctionKinds(t *testing.T) {
 	}
 	slices.Sort(gotKinds)
 	expectedKinds := []string{
-		"Abs", "Ceil", "Concat", "DateAdd", "DateDiff", "DateTrunc", "Day", "Encode", "Floor", "Greatest", "Least",
-		"Lower", "Month", "Quarter", "RegexpExtract", "RegexpLike", "RegexpReplace", "Replace", "Reverse",
-		"Round", "SHA2Digest", "Sign", "StrPosition", "Substring", "TimestampTrunc", "Trim", "Trunc", "Upper", "Year",
+		"Abs", "Ceil", "Concat", "DateAdd", "DateDiff", "DateTrunc", "Day", "Encode", "Floor", "Greatest", "Hex", "Least",
+		"Length", "Lower", "Month", "Nullif", "Pad", "Quarter", "RegexpExtract", "RegexpLike", "RegexpReplace", "Replace", "Reverse",
+		"Round", "SHA2Digest", "Sign", "SplitPart", "StartsWith", "StrPosition", "Substring", "TimestampTrunc", "Trim", "Trunc", "Upper", "Year",
 	}
 	if !slices.Equal(gotKinds, expectedKinds) {
 		t.Fatalf("allowed function kinds = %v, want %v", gotKinds, expectedKinds)
@@ -147,7 +147,7 @@ func TestAllowedFunctionKinds(t *testing.T) {
 		gotAnonymous = append(gotAnonymous, name)
 	}
 	slices.Sort(gotAnonymous)
-	expectedAnonymous := []string{"length", "lpad", "ltrim", "nullif", "rpad", "rtrim", "split_part", "starts_with", "to_hex"}
+	expectedAnonymous := []string{}
 	if !slices.Equal(gotAnonymous, expectedAnonymous) {
 		t.Fatalf("allowed anonymous functions = %v, want %v", gotAnonymous, expectedAnonymous)
 	}

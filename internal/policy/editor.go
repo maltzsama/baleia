@@ -132,8 +132,9 @@ func statementForbiddenWithDialect(d dialect.Dialect, sql string) bool {
 		}
 		return !allowedCommands[commandRoot(expr)]
 	case expressions.KindSet:
-		// PostgreSQL parses SET SESSION AUTHORIZATION as a structured Set,
-		// unlike the other engines where it is an opaque Command.
+		// PostgreSQL and T-SQL parse SET SESSION AUTHORIZATION as a
+		// structured Set, unlike the other engines, where it is an opaque
+		// Command.
 		return setSessionAuthorization(expr)
 	case expressions.KindExecute:
 		// T-SQL parses EXECUTE IMMEDIATE (dynamic SQL) as an Execute; a plain
@@ -147,7 +148,8 @@ func statementForbiddenWithDialect(d dialect.Dialect, sql string) bool {
 // setSessionAuthorization reports whether a statement is
 // SET SESSION AUTHORIZATION, which lets a user impersonate an admin target the
 // guard grants to. PostgreSQL's structured Set carries the kind on its
-// SetItem; the opaque Command on the other engines is judged by keywords.
+// SetItem. T-SQL's Set reads AUTHORIZATION as a variable name, so it is judged
+// by keywords, like the opaque Command on the other engines.
 func setSessionAuthorization(expr expressions.Expression) bool {
 	if expr.Kind() == expressions.KindSet {
 		for _, item := range expr.FindAll(expressions.KindSetItem) {
@@ -155,7 +157,6 @@ func setSessionAuthorization(expr expressions.Expression) bool {
 				return true
 			}
 		}
-		return false
 	}
 	fields := strings.Fields(strings.ToUpper(stripComments(spanText(expr))))
 	for i := 0; i+1 < len(fields); i++ {
