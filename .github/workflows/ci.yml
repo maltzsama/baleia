@@ -491,3 +491,5 @@ jobs:
         run: ./scripts/verify-trino-security-config.sh
       - name: Data policies chart wiring (OPA sidecar)
         run: ./scripts/verify-data-policies-chart.sh
+      - name: Checksum annotations are quoted strings
+        run: ./scripts/verify-chart-checksum-annotations.sh
