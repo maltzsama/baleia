@@ -186,3 +186,21 @@ func TestSQLiteRelativeRoot(t *testing.T) {
 		t.Errorf("missing.db: err = %v, want ErrNotFound", err)
 	}
 }
+
+// A root the service may go through but not list (mode 0711 for another user)
+// still serves its files.
+func TestSQLiteUnlistableRoot(t *testing.T) {
+	t.Parallel()
+	root, _ := fixture(t)
+	if err := os.Chmod(root, 0o311); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(root, 0o755) })
+	p := New(Options{Root: root})
+	if _, err := p.Resolve("app.db"); err != nil {
+		t.Errorf("app.db: %v", err)
+	}
+	if _, err := p.Resolve("missing.db"); !errors.Is(err, connections.ErrNotFound) {
+		t.Errorf("missing.db: err = %v, want ErrNotFound", err)
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/url"
 	"os"
@@ -114,13 +115,9 @@ func ResolvePath(root, path string) (string, error) {
 		path = filepath.Join(root, path)
 	}
 	path = filepath.Clean(path)
-	// Everything read about the file goes through this handle, which cannot
-	// reach outside the root.
-	dir, err := os.OpenRoot(root)
-	if err != nil {
-		return "", fmt.Errorf("BALEIA_SQLITE_ROOT: %w", err)
-	}
-	defer func() { _ = dir.Close() }()
+	// The file is looked at by its name under the root only. Unlike os.OpenRoot,
+	// this needs no permission to read the root itself, just to go through it.
+	dir := os.DirFS(root)
 
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
@@ -143,7 +140,7 @@ func ResolvePath(root, path string) (string, error) {
 	if !ok {
 		return "", ErrOutsideRoot
 	}
-	info, err := dir.Stat(rel)
+	info, err := fs.Stat(dir, filepath.ToSlash(rel))
 	if err != nil {
 		return "", err
 	}
@@ -165,11 +162,11 @@ func relWithin(dir, path string) (string, bool) {
 
 // crossesLink reports whether a symlink lies on the way to rel, as far as rel
 // exists.
-func crossesLink(dir *os.Root, rel string) bool {
+func crossesLink(dir fs.FS, rel string) bool {
 	walked := ""
 	for _, name := range strings.Split(rel, string(filepath.Separator)) {
 		walked = filepath.Join(walked, name)
-		info, err := dir.Lstat(walked)
+		info, err := fs.Lstat(dir, filepath.ToSlash(walked))
 		if err != nil {
 			return false
 		}
