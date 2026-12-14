@@ -114,12 +114,24 @@ func ResolvePath(root, path string) (string, error) {
 		path = filepath.Join(root, path)
 	}
 	path = filepath.Clean(path)
+	// Everything read about the file goes through this handle, which cannot
+	// reach outside the root.
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return "", fmt.Errorf("BALEIA_SQLITE_ROOT: %w", err)
+	}
+	defer func() { _ = dir.Close() }()
+
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		// Only a path that stays under the root without crossing a link says
 		// why it failed. Any other gets one answer whether or not something is
 		// there, so the error cannot be used to probe the server's files.
-		if !plainlyWithin(root, path) && !plainlyWithin(configured, path) {
+		rel, ok := relWithin(root, path)
+		if !ok {
+			rel, ok = relWithin(configured, path)
+		}
+		if !ok || crossesLink(dir, rel) {
 			return "", ErrOutsideRoot
 		}
 		if errors.Is(err, os.ErrNotExist) {
@@ -127,10 +139,11 @@ func ResolvePath(root, path string) (string, error) {
 		}
 		return "", err
 	}
-	if !within(root, resolved) {
+	rel, ok := relWithin(root, resolved)
+	if !ok {
 		return "", ErrOutsideRoot
 	}
-	info, err := os.Stat(resolved)
+	info, err := dir.Stat(rel)
 	if err != nil {
 		return "", err
 	}
@@ -140,34 +153,31 @@ func ResolvePath(root, path string) (string, error) {
 	return resolved, nil
 }
 
-// within reports whether path is dir or lies under it, comparing the two as
+// relWithin is path relative to dir, when path is dir or lies under it as
 // written: symlinks are the caller's concern.
-func within(dir, path string) bool {
+func relWithin(dir, path string) (string, bool) {
 	rel, err := filepath.Rel(dir, path)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+	if err != nil || !filepath.IsLocal(rel) {
+		return "", false
+	}
+	return rel, true
 }
 
-// plainlyWithin reports whether path lies under dir and no symlink below dir
-// leads to it, as far as it exists.
-func plainlyWithin(dir, path string) bool {
-	if !within(dir, path) {
-		return false
-	}
-	rel, err := filepath.Rel(dir, path)
-	if err != nil {
-		return false
-	}
+// crossesLink reports whether a symlink lies on the way to rel, as far as rel
+// exists.
+func crossesLink(dir *os.Root, rel string) bool {
+	walked := ""
 	for _, name := range strings.Split(rel, string(filepath.Separator)) {
-		dir = filepath.Join(dir, name)
-		info, err := os.Lstat(dir)
+		walked = filepath.Join(walked, name)
+		info, err := dir.Lstat(walked)
 		if err != nil {
-			return true
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
 			return false
 		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return true
+		}
 	}
-	return true
+	return false
 }
 
 func (p *Provider) Validate(cfg connections.Config) (connections.Config, error) {
