@@ -67,7 +67,7 @@ Baleia (the API and the worker) is configured with environment variables. The de
 | `BALEIA_LOB_MAX_BYTES` | `1048576` | Max bytes an Oracle engine reads from one CLOB/NCLOB/BLOB value into a result (1 MiB) |
 | `BALEIA_RESULT_MAX_BYTES` | `536870912` | Max Arrow bytes per statement result before truncation |
 | `BALEIA_SCHEDULES_ENABLED` | `true` | Ensure recurring Temporal Schedules (Lens pollers, table health, retriever) at worker boot |
-| `BALEIA_CONNECTIONS_DENY_CIDRS` | _(unset)_ | Comma-separated CIDRs that connections may never reach. The dialer hardcodes no ranges, so this is the operator's deny policy; it always wins over `BALEIA_CONNECTIONS_ALLOW_CIDRS`. The Helm chart ships `127.0.0.0/8,::1/128,0.0.0.0/8,::/128` as its default; cloud-metadata ranges (e.g. `169.254.0.0/16` on OKE/AWS) are **not** denied by default — add them for your environment. See [ADR 0011](adr/0011-direct-connections-security.md) |
+| `BALEIA_CONNECTIONS_DENY_CIDRS` | _(unset)_ | Comma-separated CIDRs that connections may never reach. The dialer hardcodes no ranges, so this is the operator's deny policy; it always wins over `BALEIA_CONNECTIONS_ALLOW_CIDRS`. The Helm chart ships `127.0.0.0/8,::1/128,0.0.0.0/8,::/128` as its default; cloud-metadata ranges (e.g. `169.254.0.0/16` on OKE/AWS) are **not** denied by default — add them for your environment. The deny and allow lists apply to every connection to a host an administrator supplies: engines, catalogs, the assistant's provider and the identity providers (OIDC issuer, signing keys and token endpoint, LDAP server), so an identity provider on loopback needs its range removed from the deny list. See [ADR 0011](adr/0011-direct-connections-security.md) |
 | `BALEIA_CONNECTIONS_ALLOW_CIDRS` | _(unset)_ | If set, connections may only reach these comma-separated CIDRs. An explicit `BALEIA_CONNECTIONS_DENY_CIDRS` entry still wins |
 | `BALEIA_CONNECTIONS_CREATE` | `admins` | Who may create and edit connections: `admins` (the default), or `everyone`. The CIDR lists bind admins too; `everyone` is for deployments where every authenticated user may point connections at approved hosts |
 | `BALEIA_LOG_LEVEL` | `info` | Lowest level the API, the worker and `cmd/migrate` log: `debug`, `info`, `warn` or `error`. They log JSON lines to stdout; a line logged during a traced request or activity carries its `trace_id` and `span_id` (#379) |
@@ -89,6 +89,9 @@ Baleia (the API and the worker) is configured with environment variables. The de
 | `BALEIA_HTTP_READ_HEADER_TIMEOUT` | `10s` | Time a client has to send the request headers to the API |
 | `BALEIA_HTTP_IDLE_TIMEOUT` | `2m` | How long an idle keep-alive connection to the API stays open |
 | `BALEIA_HTTP_SHUTDOWN_TIMEOUT` | `20s` | How long the API drains in-flight requests on shutdown (keep it below the pod's termination grace period); `0` waits without a deadline |
+| `BALEIA_HTTP_MAX_BODY_BYTES` | `8388608` (8 MiB) | Largest request body the API reads, in bytes; a larger one is answered `413` with the error code `payload_too_large`. The default is eight times the 1 MiB the spec allows for a SQL field, which leaves room for JSON escaping. Importing a content bundle (`POST /workspaces/{id}/spaces/{space_id}/import`) accepts eight times this value. Must be a whole number of at least 1 |
+| `BALEIA_TRUSTED_PROXY_CIDRS` | _(unset)_ | Comma-separated CIDR blocks (or single addresses) of the reverse proxies in front of the API. When the connection comes from one of them, the client address is read from `X-Forwarded-For`; otherwise the header is ignored. Unset, every client address is the peer address of the connection. See [Behind a reverse proxy](#behind-a-reverse-proxy) |
+| `BALEIA_FRAME_ANCESTORS` | _(unset)_ | Origins allowed to embed Baleia in a frame (an `<iframe>` in a portal), separated by spaces or commas: `self` for Baleia's own origin, or `http(s)` origins such as `https://portal.example.com` (a `*.` host wildcard and a port are accepted). Unset, framing is refused. See [Browser security headers](#browser-security-headers) |
 | `BALEIA_SECRET_ENV_ALLOW` | _(unset)_ | When set, the only variables `@baleia-secret[env:VAR]` connection references may read: comma-separated names or prefixes ending in `*`. Unset, any variable but Baleia's own configuration ([secrets.md](secrets.md#which-variables-env-may-read)). Read once at startup |
 | `BALEIA_SECRET_FILE_BASE_DIR` | _(unset)_ | Directory `@baleia-secret[file:name]` references resolve under ([secrets.md](secrets.md)); unset refuses `file:` references. Read once at startup |
 | `BALEIA_SQLITE_ROOT` | _(unset)_ | Directory SQLite connections are confined to (symlinks resolved); unset disables the SQLite provider. The API and the worker must see the same files (shared volume) |
@@ -114,6 +117,43 @@ Baleia (the API and the worker) is configured with environment variables. The de
 | `BALEIA_AGENT_MAX_QUERIES_PER_HOUR` | `2000` | Ceiling for `max_queries_per_hour` |
 | `BALEIA_AGENT_MAX_TOOL_CALLS_PER_MINUTE` | `600` | Ceiling for `max_tool_calls_per_minute`, a token-bucket burst limit (not a strict rolling-minute quota) |
 | `BALEIA_MCP_ALLOWED_ORIGINS` | _(unset)_ | Comma-separated `Origin` allow-list for `/mcp`; empty rejects any request that carries one |
+
+## Behind a reverse proxy
+
+The per-address limits (login, password reset and refresh requests) and the client address in the audit trail use the address of the client. Behind an ingress or load balancer the peer address of every connection is the proxy's, so all clients would share one limit and one audit address. Set `BALEIA_TRUSTED_PROXY_CIDRS` to the ranges the proxy connects from and Baleia reads the client from `X-Forwarded-For` instead:
+
+- the header is read only when the connection comes from a listed range; from any other peer it is ignored;
+- the entries are read from the right, skipping those that are themselves listed proxies, and the first remaining address is the client; entries to its left are whatever the client sent and are never used;
+- when no usable entry is found, the client is the peer.
+
+For an ingress controller whose pods run in `10.244.0.0/16`:
+
+```yaml
+config:
+  BALEIA_TRUSTED_PROXY_CIDRS: "10.244.0.0/16"
+```
+
+List only proxies that set or append `X-Forwarded-For` themselves: a listed range that lets clients connect directly would let them choose their own address.
+
+## Browser security headers
+
+Every response of the API listener (the API, the web app, its static files and `/mcp`) carries:
+
+| Header | Value |
+|---|---|
+| `X-Content-Type-Options` | `nosniff` |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` |
+| `Content-Security-Policy` | `frame-ancestors 'none'` |
+| `X-Frame-Options` | `DENY` |
+
+Together the last two refuse to show Baleia inside a frame of another page. To embed it in a portal, list the portal's origin in `BALEIA_FRAME_ANCESTORS`; the policy then becomes `frame-ancestors <the list>` and `X-Frame-Options` is no longer sent, since it cannot name an origin:
+
+```yaml
+config:
+  BALEIA_FRAME_ANCESTORS: "https://portal.example.com"
+```
+
+The headers do not include a `script-src` policy or `Strict-Transport-Security`; HSTS belongs to the component that terminates TLS. The BI gateway listener speaks the Trino protocol and sends none of them.
 
 ## Store backend
 

@@ -2,9 +2,11 @@ package ldap
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	ldapv3 "github.com/go-ldap/ldap/v3"
+	"github.com/maltzsama/baleia/internal/connections"
 )
 
 // Probe status values, matching the admin API's check vocabulary (#286).
@@ -25,8 +27,8 @@ type ProbeCheck struct {
 // Probe validates the connection and the service bind, then optionally looks
 // up one directory username. It never binds as the end user: the submitted
 // test username is only searched for, so a probe can never authenticate.
-func Probe(ctx context.Context, cfg Config, testUsername string) []ProbeCheck {
-	return probe(ctx, cfg, testUsername, dialLDAP)
+func Probe(ctx context.Context, d Dialer, cfg Config, testUsername string) []ProbeCheck {
+	return probe(ctx, cfg, testUsername, dialerFunc(d))
 }
 
 func probe(ctx context.Context, cfg Config, testUsername string, dial dialFunc) []ProbeCheck {
@@ -34,7 +36,11 @@ func probe(ctx context.Context, cfg Config, testUsername string, dial dialFunc) 
 
 	conn, err := dial(ctx, cfg)
 	if err != nil {
-		return append(checks, ProbeCheck{Name: "tls", Status: ProbeFailed, Message: "tls_handshake_failed"})
+		message := "tls_handshake_failed"
+		if errors.Is(err, connections.ErrDeniedNetwork) {
+			message = connections.ErrDeniedNetwork.Error()
+		}
+		return append(checks, ProbeCheck{Name: "tls", Status: ProbeFailed, Message: message})
 	}
 	defer conn.Close()
 	checks = append(checks, ProbeCheck{Name: "tls", Status: ProbeOK})

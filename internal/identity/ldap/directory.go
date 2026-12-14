@@ -22,8 +22,8 @@ type DirectoryUser struct {
 // ListUsers pages the whole directory as the service account. It never binds
 // as a user. A malformed entry fails the pass instead of being treated as
 // missing, so a parsing bug can never mass-suspend accounts.
-func ListUsers(ctx context.Context, cfg Config) ([]DirectoryUser, error) {
-	return listUsers(ctx, cfg, dialLDAP)
+func ListUsers(ctx context.Context, d Dialer, cfg Config) ([]DirectoryUser, error) {
+	return listUsers(ctx, cfg, dialerFunc(d))
 }
 
 func listUsers(ctx context.Context, cfg Config, dial dialFunc) ([]DirectoryUser, error) {

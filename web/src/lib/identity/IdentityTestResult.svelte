@@ -43,6 +43,8 @@
 				return m.idtest_hint_grant_not_supported();
 			case 'client_credentials_failed':
 				return m.idtest_hint_client_credentials_failed();
+			case 'connection_denied_network':
+				return m.idtest_hint_connection_denied_network();
 			case 'empty_configuration':
 				return m.idtest_hint_empty_configuration();
 			case 'tls_handshake_failed':

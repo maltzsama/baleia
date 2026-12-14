@@ -9,13 +9,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"net"
 	"net/http"
 	"net/netip"
 	"strings"
 
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/maltzsama/baleia/internal/auth"
+	"github.com/maltzsama/baleia/internal/clientip"
 )
 
 // Outcome is how the audited operation ended.
@@ -145,15 +145,12 @@ func WithRequest(ctx context.Context, ri RequestInfo) context.Context {
 }
 
 // Middleware records the client of every request for the audit trail: the
-// peer address (proxies' X-Forwarded-For is not trusted) and the user agent.
+// address clientip resolved (the peer's, unless it is a trusted proxy that
+// forwarded the client's) and the user agent.
 func Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ri := RequestInfo{UserAgent: truncate(r.UserAgent(), 512)}
-		host := r.RemoteAddr
-		if h, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-			host = h
-		}
-		if ip, err := netip.ParseAddr(host); err == nil {
+		if ip, err := netip.ParseAddr(clientip.Of(r)); err == nil {
 			ri.ClientIP = ip.Unmap()
 		}
 		next.ServeHTTP(w, r.WithContext(WithRequest(r.Context(), ri)))

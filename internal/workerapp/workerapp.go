@@ -50,6 +50,7 @@ func wireActivities(core *app.Core, cfg *config.Config, logger *slog.Logger, len
 	reg := core.Metrics
 	act := activities.New(logger, core.Notifier, core.StoreRepo, cfg, core.Keyring, core.Connections, core.Engines, lens, core.Storage, core.Dialects)
 	act.SetStore(core.StoreRepo)
+	act.SetDirectoryDialer(core.Dialer)
 	act.SetMetrics(reg)
 	act.SetTemporal(core.Temporal)
 	// Data policies (ADR 0028): the key is loaded only while they are on.

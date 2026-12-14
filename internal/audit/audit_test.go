@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/maltzsama/baleia/internal/auth"
+	"github.com/maltzsama/baleia/internal/clientip"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/store/model"
 	"github.com/maltzsama/baleia/internal/store/repo"
@@ -162,6 +163,27 @@ func TestMiddlewareRecordsClient(t *testing.T) {
 	h.ServeHTTP(httptest.NewRecorder(), req)
 	if got.ClientIP.String() != "192.0.2.7" || got.UserAgent != "baleia-ui" {
 		t.Fatalf("request info = %+v", got)
+	}
+}
+
+// TestMiddlewareRecordsResolvedClient: behind the client address resolver the
+// trail records the address it resolved, not the proxy's.
+func TestMiddlewareRecordsResolvedClient(t *testing.T) {
+	t.Parallel()
+	prefixes, err := clientip.ParseCIDRs([]string{"192.0.2.0/24"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got RequestInfo
+	h := clientip.NewResolver(prefixes).Middleware(Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		got, _ = requestOf(r.Context())
+	})))
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.RemoteAddr = "192.0.2.7:5555"
+	req.Header.Set("X-Forwarded-For", "203.0.113.9")
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	if got.ClientIP.String() != "203.0.113.9" {
+		t.Fatalf("client = %v, want the forwarded address", got.ClientIP)
 	}
 }
 

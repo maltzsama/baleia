@@ -25,6 +25,15 @@ username does not break the link, and e-mail is never used to link accounts.
 - The whole provider config, including `bind_password`, is sealed with
   `BALEIA_ENCRYPTION_KEY` and bound to the provider id through AAD. A config
   that cannot be opened fails closed.
+- The directory server is dialed through the same SSRF-safe dialer as
+  connections ([ADR 0011](adr/0011-direct-connections-security.md)), by the API
+  (sign-in, **Test configuration**) and by the worker (reconciliation):
+  `BALEIA_CONNECTIONS_DENY_CIDRS` and `BALEIA_CONNECTIONS_ALLOW_CIDRS` apply to
+  the `url`. A directory on loopback (a local OpenLDAP, for example) needs its
+  loopback range removed from `BALEIA_CONNECTIONS_DENY_CIDRS`, which the Helm
+  chart sets to loopback by default; a directory on a private network address
+  is not affected by that default. A refused destination shows as
+  `connection_denied_network` in **Test configuration**.
 - Directory users are **not auto-created**. An account must already exist and
   be linked by its stable id (default deny). This mirrors the OIDC provisioning
   policy.

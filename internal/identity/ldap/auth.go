@@ -27,8 +27,8 @@ type User struct {
 
 // Authenticate verifies the submitted password with a user bind and resolves
 // the user's groups and platform mapping (#281).
-func Authenticate(ctx context.Context, cfg Config, username, password string) (*User, error) {
-	return authenticate(ctx, cfg, username, password, dialLDAP)
+func Authenticate(ctx context.Context, d Dialer, cfg Config, username, password string) (*User, error) {
+	return authenticate(ctx, cfg, username, password, dialerFunc(d))
 }
 
 func authenticate(ctx context.Context, cfg Config, username, password string, dial dialFunc) (*User, error) {

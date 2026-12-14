@@ -15795,6 +15795,8 @@ type NoContentResponse struct {
 
 type NotFoundJSONResponse Error
 
+type PayloadTooLargeJSONResponse Error
+
 type ServiceUnavailableJSONResponse Error
 
 type TooManyRequestsResponseHeaders struct {
@@ -17759,6 +17761,15 @@ type Login403JSONResponse struct{ ForbiddenJSONResponse }
 func (response Login403JSONResponse) VisitLoginResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type Login413JSONResponse struct{ PayloadTooLargeJSONResponse }
+
+func (response Login413JSONResponse) VisitLoginResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -28995,6 +29006,15 @@ type ImportSpaceBundle404JSONResponse struct{ NotFoundJSONResponse }
 func (response ImportSpaceBundle404JSONResponse) VisitImportSpaceBundleResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ImportSpaceBundle413JSONResponse struct{ PayloadTooLargeJSONResponse }
+
+func (response ImportSpaceBundle413JSONResponse) VisitImportSpaceBundleResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
 
 	return json.NewEncoder(w).Encode(response)
 }

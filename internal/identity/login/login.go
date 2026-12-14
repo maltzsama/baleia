@@ -36,12 +36,14 @@ type Directory interface {
 	Authenticate(ctx context.Context, cfg identityldap.Config, username, password string) (*identityldap.User, error)
 }
 
-// LDAP binds to the configured server.
-type LDAP struct{}
+// LDAP binds to the configured server, reaching it through Dialer.
+type LDAP struct {
+	Dialer identityldap.Dialer
+}
 
 // Authenticate binds as the user and maps their groups.
-func (LDAP) Authenticate(ctx context.Context, cfg identityldap.Config, username, password string) (*identityldap.User, error) {
-	return identityldap.Authenticate(ctx, cfg, username, password)
+func (l LDAP) Authenticate(ctx context.Context, cfg identityldap.Config, username, password string) (*identityldap.User, error) {
+	return identityldap.Authenticate(ctx, l.Dialer, cfg, username, password)
 }
 
 var (

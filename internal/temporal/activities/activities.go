@@ -22,6 +22,7 @@ import (
 	"github.com/maltzsama/baleia/internal/datapolicy"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/dialect"
+	identityldap "github.com/maltzsama/baleia/internal/identity/ldap"
 	"github.com/maltzsama/baleia/internal/metrics"
 	"github.com/maltzsama/baleia/internal/monitoring/events"
 	"github.com/maltzsama/baleia/internal/policy"
@@ -101,7 +102,13 @@ type Activities struct {
 	// dataPolicies re-issues the published data policy revision (ADR 0028);
 	// nil while data policies are off.
 	dataPolicies *datapolicy.Publisher
+	// directoryDialer reaches LDAP servers; nil refuses every directory dial.
+	directoryDialer identityldap.Dialer
 }
+
+// SetDirectoryDialer wires the dialer directory reconciliation reaches LDAP
+// servers through (docs/adr/0011).
+func (a *Activities) SetDirectoryDialer(d identityldap.Dialer) { a.directoryDialer = d }
 
 // SetTemporal wires the client the cluster poller signals admission with.
 func (a *Activities) SetTemporal(c client.Client) { a.temporalClient = c }

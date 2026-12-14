@@ -1,9 +1,11 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/maltzsama/baleia/internal/audit"
 	bindtrino "github.com/maltzsama/baleia/internal/bindings/trino"
@@ -63,6 +65,7 @@ func testAPI(f handlerFields) *API {
 		kinds:          f.kinds,
 		dialects:       f.dialects,
 		audit:          f.audit,
+		dialer:         cmp.Or(f.dialer, &connections.Dialer{Timeout: 10 * time.Second}),
 	}
 	c.history = history.New(c.queries)
 	if c.store != nil {
