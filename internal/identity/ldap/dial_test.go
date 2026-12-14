@@ -38,7 +38,7 @@ func TestDialLDAPDeniedNetwork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
+	t.Cleanup(func() { _ = ln.Close() })
 	go func() {
 		for {
 			c, err := ln.Accept()
@@ -60,6 +60,7 @@ func TestDialLDAPDeniedNetwork(t *testing.T) {
 		{"plain url with starttls", "ldap://" + ln.Addr().String(), denyingDialer(t, "127.0.0.0/8")},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			cfg := Config{URL: tt.url, StartTLS: strings.HasPrefix(tt.url, "ldap://"), TimeoutSeconds: 2}
 			_, err := dialLDAP(context.Background(), tt.dialer, cfg)
 			if !errors.Is(err, connections.ErrDeniedNetwork) {
@@ -67,9 +68,12 @@ func TestDialLDAPDeniedNetwork(t *testing.T) {
 			}
 		})
 	}
-	if n := accepted.Load(); n != 0 {
-		t.Fatalf("the denied server accepted %d connection(s)", n)
-	}
+	// Cleanups run after the parallel subtests have finished.
+	t.Cleanup(func() {
+		if n := accepted.Load(); n != 0 {
+			t.Errorf("the denied server accepted %d connection(s)", n)
+		}
+	})
 }
 
 func TestDialLDAPWithoutDialer(t *testing.T) {
@@ -129,7 +133,7 @@ func TestDialLDAPAllowed(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer ln.Close()
+		t.Cleanup(func() { _ = ln.Close() })
 		done := make(chan struct{})
 		go func() {
 			defer close(done)

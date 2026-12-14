@@ -94,7 +94,7 @@ func dialLDAP(ctx context.Context, d Dialer, cfg Config) (Conn, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ldap: dial: %w", err)
 	}
-	var netConn net.Conn = raw
+	netConn := raw
 	if isTLS {
 		tlsConn := tls.Client(raw, tlsConfig)
 		if err := tlsConn.HandshakeContext(dialCtx); err != nil {
