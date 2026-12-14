@@ -131,22 +131,28 @@ func TestOIDC_AllowedIssuerThroughDialer(t *testing.T) {
 	t.Parallel()
 	idp, verifier, nonce := newPKCEStub(t)
 	client := idpDialer(t, "10.0.0.0/8", nil)
-	provider, err := auth.NewOIDCProvider(context.Background(), auth.OIDCConfig{
+	// The provider is created with a context that ends right after discovery,
+	// as a request context does; it is cached and used long after.
+	discoveryCtx, endDiscovery := context.WithCancel(context.Background())
+	provider, err := auth.NewOIDCProvider(discoveryCtx, auth.OIDCConfig{
 		HTTPClient: client, IssuerURL: idp.URL, ClientID: "client",
 		RedirectURL: "http://localhost/callback",
 	})
+	endDiscovery()
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A cancelled request context must not cancel the key fetch of a provider
-	// that outlives the request.
+	// The signing keys are fetched now, with the provider's client, though
+	// the context the provider was created with is over.
+	if _, err := provider.Exchange(context.Background(), "code", verifier, nonce); err != nil {
+		t.Fatalf("Exchange: %v", err)
+	}
+
+	// A cancelled context of the call itself still fails the call.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if _, err := provider.Exchange(ctx, "code", verifier, nonce); err == nil {
 		t.Fatal("a cancelled context must fail the exchange")
-	}
-	if _, err := provider.Exchange(context.Background(), "code", verifier, nonce); err != nil {
-		t.Fatalf("Exchange: %v", err)
 	}
 }
 
