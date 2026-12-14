@@ -10,6 +10,10 @@ on:
     - cron: "0 5 * * *"
   workflow_dispatch:
 
+# Jobs that need more than reading the repository declare it themselves.
+permissions:
+  contents: read
+
 jobs:
   openmetadata:
     name: OpenMetadata ${{ matrix.openmetadata }} on minikube

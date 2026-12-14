@@ -12,6 +12,10 @@ concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Jobs that need more than reading the repository declare it themselves.
+permissions:
+  contents: read
+
 jobs:
   # Which job groups a pull request can affect. Pushes run everything. A job
   # whose `if` is false is reported as skipped, which satisfies a required
