@@ -153,6 +153,31 @@ func TestStaticAPIAndAssets(t *testing.T) {
 	}
 }
 
+// The answer for a path with ".." must not depend on what exists outside the
+// build: a different status told an anonymous caller which files exist.
+func TestStaticDotDotDoesNotRevealFiles(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	dir := filepath.Join(base, "build")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{filepath.Join(dir, "app.html"), filepath.Join(base, "outside.txt")} {
+		if err := os.WriteFile(name, []byte("content"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	handler := staticHandler(&fakeStaticUsers{configured: true}, dir)
+
+	existing := serve(handler, http.MethodGet, "/../outside.txt")
+	missing := serve(handler, http.MethodGet, "/../missing.txt")
+
+	if existing.Code != missing.Code || existing.Body.String() != missing.Body.String() {
+		t.Fatalf("existing = %d %q, missing = %d %q, want the same answer",
+			existing.Code, existing.Body.String(), missing.Code, missing.Body.String())
+	}
+}
+
 // The PWA manifest is only installed when it is served as
 // application/manifest+json instead of the text/plain FileServer sniffs.
 func TestStaticWebManifestContentType(t *testing.T) {
