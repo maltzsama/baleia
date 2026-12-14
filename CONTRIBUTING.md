@@ -26,7 +26,7 @@ make up                    # Postgres, Temporal, S3-compatible storage, Polaris,
 
 Open http://localhost:8080. The first visit runs the setup wizard, which creates the admin account.
 
-For a fast edit loop, keep the stack running and run the processes on your machine:
+For a fast edit loop, keep the stack running and run the processes on your machine. Each command stays in the foreground, so run each one in its own terminal, from the repository root:
 
 ```bash
 make dev                   # API on :9000
