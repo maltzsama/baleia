@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/url"
 	"os"
 	"strconv"
@@ -809,10 +810,17 @@ func getEnvInt(key string, fallback int) int {
 
 // PoolSize is DBMaxConns, or the process default when unset.
 func (c *Config) PoolSize(processDefault int) int32 {
+	size := processDefault
 	if c.DBMaxConns > 0 {
-		return int32(c.DBMaxConns)
+		size = c.DBMaxConns
 	}
-	return int32(processDefault)
+	if size > math.MaxInt32 {
+		return math.MaxInt32
+	}
+	if size < 0 {
+		return 0
+	}
+	return int32(size)
 }
 
 // DefaultMetadataSyncInterval is used when BALEIA_METADATA_SYNC_INTERVAL is
