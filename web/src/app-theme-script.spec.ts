@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // The script at the start of <body> (#1274) runs before the app: it must pick
 // the same mode the preferences store will, so nothing flashes.
-const script = /<script>([\s\S]*?)<\/script>/.exec(readFileSync('src/app.html', 'utf8'))?.[1] ?? '';
+const script =
+	/<script>([\s\S]*?)<\/script>/i.exec(readFileSync('src/app.html', 'utf8'))?.[1] ?? '';
 
 function run(options: { stored?: string | 'throws'; systemDark?: boolean }) {
 	vi.stubGlobal('localStorage', {
