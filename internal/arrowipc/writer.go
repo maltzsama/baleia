@@ -312,17 +312,26 @@ func appendValue(b array.Builder, typ arrow.DataType, val any) error {
 		if err != nil {
 			return err
 		}
+		if n < math.MinInt8 || n > math.MaxInt8 {
+			return fmt.Errorf("%d is out of range for int8", n)
+		}
 		b.(*array.Int8Builder).Append(int8(n))
 	case *arrow.Int16Type:
 		n, err := toInt64Exact(val)
 		if err != nil {
 			return err
 		}
+		if n < math.MinInt16 || n > math.MaxInt16 {
+			return fmt.Errorf("%d is out of range for int16", n)
+		}
 		b.(*array.Int16Builder).Append(int16(n))
 	case *arrow.Int32Type:
 		n, err := toInt64Exact(val)
 		if err != nil {
 			return err
+		}
+		if n < math.MinInt32 || n > math.MaxInt32 {
+			return fmt.Errorf("%d is out of range for int32", n)
 		}
 		b.(*array.Int32Builder).Append(int32(n))
 	case *arrow.Int64Type:

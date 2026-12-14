@@ -3,6 +3,7 @@ package mysql
 import (
 	"testing"
 
+	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/maltzsama/baleia/internal/queryengine"
 )
 
@@ -70,5 +71,32 @@ func TestConnectionID(t *testing.T) {
 	id, err := connectionID(queryengine.QueryHandle{Extra: map[string]string{"connection_id": "42"}})
 	if err != nil || id != 42 {
 		t.Errorf("id=%d err=%v", id, err)
+	}
+}
+
+func TestBuildRecordRefusesOutOfRangeIntegers(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name  string
+		typ   arrow.DataType
+		value any
+	}{
+		{"int8", arrow.PrimitiveTypes.Int8, int64(128)},
+		{"int16", arrow.PrimitiveTypes.Int16, []byte("-32769")},
+		{"int32", arrow.PrimitiveTypes.Int32, int64(1) << 31},
+		{"uint8", arrow.PrimitiveTypes.Uint8, uint64(256)},
+		{"uint16", arrow.PrimitiveTypes.Uint16, []byte("65536")},
+		{"uint32", arrow.PrimitiveTypes.Uint32, uint64(1) << 32},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			schema := arrow.NewSchema([]arrow.Field{{Name: "v", Type: c.typ}}, nil)
+			rec, err := buildRecord(schema, []column{{name: "v", typ: c.typ}}, [][]any{{c.value}})
+			if err == nil {
+				rec.Release()
+				t.Fatalf("%v was accepted as %s", c.value, c.typ)
+			}
+		})
 	}
 }
