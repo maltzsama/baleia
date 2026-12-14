@@ -35,7 +35,7 @@
 	];
 	const ALLOWED_ATTR = ['href', 'title', 'align', 'start', 'class', 'type', 'disabled', 'checked'];
 	// http(s), mailto and relative or fragment references.
-	const ALLOWED_URI = /^(?:(?:https?|mailto):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i;
+	const ALLOWED_URI = /^(?:(?:https?|mailto):|[^a-z]|[a-z][a-z0-9+.-]*(?:[^a-z0-9+.\-:]|$))/i;
 	const CODE_LANGUAGE = /^language-[\w+#.-]+$/;
 
 	let purifier: ReturnType<typeof DOMPurify> | undefined;
@@ -76,9 +76,11 @@
 		return instance;
 	}
 
+	// marked leaves character references (&amp;, &#38;) in token fields as written,
+	// so an & that starts one stays as is and every other & is escaped.
 	function escapeHtml(value: string): string {
 		return value
-			.replaceAll('&', '&amp;')
+			.replace(/&(?!#?[a-zA-Z0-9]+;)/g, '&amp;')
 			.replaceAll('<', '&lt;')
 			.replaceAll('>', '&gt;')
 			.replaceAll('"', '&quot;')

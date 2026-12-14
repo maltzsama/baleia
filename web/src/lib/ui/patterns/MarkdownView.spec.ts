@@ -68,6 +68,42 @@ describe('MarkdownView sanitizing', () => {
 		expect(a?.querySelector('b')).toBeNull();
 	});
 
+	it('keeps character references in an image link', () => {
+		const root = renderMd('![A &amp; B](https://example.com/p?a=1&amp;b=2)');
+		const a = root.querySelector('a');
+		expect(a?.textContent).toBe('A & B');
+		expect(a?.getAttribute('href')).toMatch(/a=1&b=2$/);
+	});
+
+	it('keeps a quote in an image alt text or href inside its attribute', () => {
+		const root = renderMd('![a" onclick="f()](<https://a" style="position:fixed">)');
+		const a = root.querySelector('a') as HTMLAnchorElement;
+		expect(a).not.toBeNull();
+		expect(a.hasAttribute('onclick')).toBe(false);
+		expect(a.hasAttribute('style')).toBe(false);
+		expect([...a.getAttributeNames()].sort()).toEqual(['href', 'rel', 'target']);
+	});
+
+	it.each(['ed2k://file', 'web+foo:x', 'a1b:x'])('drops the href of %s', (href) => {
+		const a = renderMd(`[x](${href})`).querySelector('a');
+		expect(a?.hasAttribute('href') ?? false).toBe(false);
+	});
+
+	it.each([
+		'https://example.com/a',
+		'mailto:a@b.co',
+		'./file',
+		'../x',
+		'/path',
+		'?q=1',
+		'#section',
+		'docs/page',
+		'file.md'
+	])('keeps the href of %s', (href) => {
+		const a = renderMd(`[x](${href})`).querySelector('a');
+		expect(a?.getAttribute('href')).toBe(href);
+	});
+
 	it('still renders GFM', () => {
 		const root = renderMd(
 			[
