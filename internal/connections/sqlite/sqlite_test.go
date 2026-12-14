@@ -137,3 +137,87 @@ func TestReadOnlyUnlessBothAllow(t *testing.T) {
 		t.Errorf("both allow writes: %v", err)
 	}
 }
+
+// A missing path outside the root answers like an existing one, or the error
+// tells which files the server has. Inside the root, under either name of a
+// symlinked root, it is still "not found".
+func TestSQLiteMissingFileAnswers(t *testing.T) {
+	t.Parallel()
+	root, outside := fixture(t)
+	alias := filepath.Join(t.TempDir(), "root-link")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Fatal(err)
+	}
+	p := New(Options{Root: alias})
+
+	// Links inside the root that lead out of it, one of them to nothing.
+	if err := os.Symlink(filepath.Dir(outside), filepath.Join(root, "dir-out")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../gone.db", filepath.Join(root, "dangling-out")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{
+		"../missing.db", filepath.Join(filepath.Dir(outside), "missing.db"), outside + "/below",
+		"dir-out/missing.db", "dir-out/secret.db", "dangling-out", "link.db",
+	} {
+		if _, err := p.Resolve(path); !errors.Is(err, ErrOutsideRoot) {
+			t.Errorf("%s: err = %v, want ErrOutsideRoot", path, err)
+		}
+	}
+	for _, path := range []string{"missing.db", filepath.Join(alias, "missing.db"), filepath.Join(root, "missing.db")} {
+		if _, err := p.Resolve(path); !errors.Is(err, connections.ErrNotFound) {
+			t.Errorf("%s: err = %v, want ErrNotFound", path, err)
+		}
+	}
+}
+
+// A relative root is resolved against the working directory, and a missing file
+// under it is still "not found". t.Chdir rules out t.Parallel.
+func TestSQLiteRelativeRoot(t *testing.T) {
+	root, _ := fixture(t)
+	t.Chdir(filepath.Dir(root))
+	p := New(Options{Root: filepath.Base(root)})
+	if _, err := p.Resolve("app.db"); err != nil {
+		t.Errorf("app.db: %v", err)
+	}
+	if _, err := p.Resolve("missing.db"); !errors.Is(err, connections.ErrNotFound) {
+		t.Errorf("missing.db: err = %v, want ErrNotFound", err)
+	}
+}
+
+// A root the service may go through but not list (mode 0711 for another user)
+// still serves its files.
+func TestSQLiteUnlistableRoot(t *testing.T) {
+	t.Parallel()
+	root, _ := fixture(t)
+	if err := os.Chmod(root, 0o311); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(root, 0o755) })
+	p := New(Options{Root: root})
+	if _, err := p.Resolve("app.db"); err != nil {
+		t.Errorf("app.db: %v", err)
+	}
+	if _, err := p.Resolve("missing.db"); !errors.Is(err, connections.ErrNotFound) {
+		t.Errorf("missing.db: err = %v, want ErrNotFound", err)
+	}
+}
+
+// The root may be configured by a link that lives inside the directory it
+// points to. Going through that name is not leaving the root.
+func TestSQLiteRootAliasInsideRoot(t *testing.T) {
+	t.Parallel()
+	root, _ := fixture(t)
+	alias := filepath.Join(root, "root-link")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Fatal(err)
+	}
+	p := New(Options{Root: alias})
+	for _, path := range []string{"missing.db", filepath.Join(alias, "missing.db"), filepath.Join(root, "missing.db")} {
+		if _, err := p.Resolve(path); !errors.Is(err, connections.ErrNotFound) {
+			t.Errorf("%s: err = %v, want ErrNotFound", path, err)
+		}
+	}
+}

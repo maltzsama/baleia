@@ -11,6 +11,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/url"
 	"os"
@@ -101,32 +102,81 @@ func ResolvePath(root, path string) (string, error) {
 	if root == "" {
 		return "", errors.New("BALEIA_SQLITE_ROOT not set")
 	}
-	root, err := filepath.EvalSymlinks(filepath.Clean(root))
+	// Absolute, so that a relative root compares with an absolute path.
+	configured, err := filepath.Abs(root)
+	if err != nil {
+		return "", fmt.Errorf("BALEIA_SQLITE_ROOT: %w", err)
+	}
+	root, err = filepath.EvalSymlinks(configured)
 	if err != nil {
 		return "", fmt.Errorf("BALEIA_SQLITE_ROOT: %w", err)
 	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(root, path)
 	}
-	real, err := filepath.EvalSymlinks(filepath.Clean(path))
+	path = filepath.Clean(path)
+	// The file is looked at by its name under the root only. Unlike os.OpenRoot,
+	// this needs no permission to read the root itself, just to go through it.
+	dir := os.DirFS(root)
+
+	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
+		// Only a path that stays under the root without crossing a link says
+		// why it failed. Any other gets one answer whether or not something is
+		// there, so the error cannot be used to probe the server's files.
+		// The configured name goes first: it may itself be a link that lies
+		// under the resolved root, and that one is not crossing anything.
+		rel, ok := relWithin(configured, path)
+		if !ok {
+			rel, ok = relWithin(root, path)
+		}
+		if !ok || crossesLink(dir, rel) {
+			return "", ErrOutsideRoot
+		}
 		if errors.Is(err, os.ErrNotExist) {
 			return "", fmt.Errorf("%w: database file not found", connections.ErrNotFound)
 		}
 		return "", err
 	}
-	rel, err := filepath.Rel(root, real)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+	rel, ok := relWithin(root, resolved)
+	if !ok {
 		return "", ErrOutsideRoot
 	}
-	info, err := os.Stat(real)
+	info, err := fs.Stat(dir, filepath.ToSlash(rel))
 	if err != nil {
 		return "", err
 	}
 	if !info.Mode().IsRegular() {
 		return "", errors.New("database path is not a regular file")
 	}
-	return real, nil
+	return resolved, nil
+}
+
+// relWithin is path relative to dir, when path is dir or lies under it as
+// written: symlinks are the caller's concern.
+func relWithin(dir, path string) (string, bool) {
+	rel, err := filepath.Rel(dir, path)
+	if err != nil || !filepath.IsLocal(rel) {
+		return "", false
+	}
+	return rel, true
+}
+
+// crossesLink reports whether a symlink lies on the way to rel, as far as rel
+// exists.
+func crossesLink(dir fs.FS, rel string) bool {
+	walked := ""
+	for _, name := range strings.Split(rel, string(filepath.Separator)) {
+		walked = filepath.Join(walked, name)
+		info, err := fs.Lstat(dir, filepath.ToSlash(walked))
+		if err != nil {
+			return false
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *Provider) Validate(cfg connections.Config) (connections.Config, error) {

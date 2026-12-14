@@ -8,6 +8,8 @@ import (
 	"mime"
 	"net/http"
 	"os"
+	pathpkg "path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -459,7 +461,9 @@ func staticHandler(users staticUsers, dir string, opts ...staticOption) http.Han
 
 		// A route that is also a build directory (/connections holds the
 		// prerendered connections/new.html) is the app, never a listing.
-		fullPath := dir + path
+		// The path is cleaned as a rooted one, so ".." cannot make this look
+		// outside the build and answer differently for a file that exists.
+		fullPath := filepath.Join(dir, filepath.FromSlash(pathpkg.Clean("/"+path)))
 		if info, err := os.Stat(fullPath); os.IsNotExist(err) || (err == nil && info.IsDir()) {
 			shell(w, r)
 			return
