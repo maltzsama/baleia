@@ -52,7 +52,7 @@ digest="${cm_name##*-}"
 # The coordinator mounts the hashed ConfigMap and rolls with the same hash.
 printf '%s\n' "$manifest" | grep -A2 -- '- name: trino-config' | grep "name: ${cm_name}" >/dev/null \
   || fail "the coordinator does not mount ${cm_name}"
-printf '%s\n' "$manifest" | grep "checksum/trino-config: ${digest}" >/dev/null \
+printf '%s\n' "$manifest" | grep "checksum/trino-config: \"${digest}\"" >/dev/null \
   || fail "the coordinator is missing checksum/trino-config: ${digest}"
 
 echo "ok: ${cm_name} is immutable and mounted by the coordinator"

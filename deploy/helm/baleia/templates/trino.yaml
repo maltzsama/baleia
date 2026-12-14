@@ -150,11 +150,11 @@ spec:
       annotations:
         # The security ConfigMap's content hash (#992): a value that changes it
         # renders a new ConfigMap and rolls the coordinator with it.
-        checksum/trino-config: {{ $trinoConfigHash }}
+        checksum/trino-config: {{ $trinoConfigHash | quote }}
         {{- if and (include "baleia.trinoAuth" .) .Values.secrets.create }}
         # The password file is written at start: a new password restarts
         # Trino. With existingSecret, restart it yourself (docs/operations.md).
-        checksum/trino-password: {{ .Values.secrets.values.BALEIA_TRINO_PASSWORD | default "" | sha256sum }}
+        checksum/trino-password: {{ .Values.secrets.values.BALEIA_TRINO_PASSWORD | default "" | sha256sum | quote }}
         {{- end }}
     spec:
       {{- if include "baleia.dataPolicies" . }}
