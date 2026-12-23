@@ -62,6 +62,10 @@ Workspace grants and data policies belong to it, so they hold on both engines.
   its own.
 - SQE must run with `require_vended_credentials = true`, and with `distributed_credentials = "vended"`
   when it has workers. Otherwise it may read files with its own storage key.
+- SQE's file functions (`read_parquet`, `read_csv`, `read_json`) can read object storage with SQE's own
+  key, outside Polaris. SQE denies this by default, and it must stay that way: no
+  `allowed_object_store_prefixes`, `tvf_prefixes` or `object_store_admin_roles`, and
+  `allow_all_object_stores = false`. The installation guide says so.
 
 - Only a user signed in through an identity provider runs SQL on SQE, with their own access token.
 - Baleia refuses to open the session when there is no usable token, or when the token was not issued
@@ -83,10 +87,13 @@ Workspace grants and data policies belong to it, so they hold on both engines.
   the user's token:
   1. Without a scope, SQE must refuse the request. This fails when the token's client is not the scoped
      one or the scope is off.
-  2. With a valid scope that leaves out a catalog of the engine, SQE must not find that catalog. This
-     fails in SQE's `union` mode, which verifies the scope and then does not apply it.
-- If either check fails, or cannot run, the engine is marked unhealthy. No session opens, and sessions
+  2. With a valid scope, SQE must find a catalog that the user can read while the scope lists it, and
+     must not find the same catalog once the scope leaves it out. This fails in SQE's `union` mode,
+     which verifies the scope and then does not apply it.
+- **If SQE fails a check, the engine is marked unhealthy** for everyone. No session opens, and sessions
   that are already open cannot send another statement.
+- **If a check cannot run for one user**, because the token expired or the user can read no catalog,
+  only that user is refused, until it can run. It says nothing about the engine.
 
 ### Data policies
 
