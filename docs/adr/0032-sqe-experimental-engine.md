@@ -65,7 +65,8 @@ Workspace grants and data policies belong to it, so they hold on both engines.
 - SQE's file functions (`read_parquet`, `read_csv`, `read_json`) can read object storage with SQE's own
   key, outside Polaris. SQE denies this by default, and it must stay that way: no
   `allowed_object_store_prefixes`, `tvf_prefixes` or `object_store_admin_roles`, and
-  `allow_all_object_stores = false`. The installation guide says so.
+  `allow_all_object_stores = false`. By default it does accept keys written in the statement, so
+  `allow_inline_credentials = false` must be set. The installation guide covers all of them.
 
 - Only a user signed in through an identity provider runs SQL on SQE, with their own access token.
 - Baleia refuses to open the session when there is no usable token, or when the token was not issued
