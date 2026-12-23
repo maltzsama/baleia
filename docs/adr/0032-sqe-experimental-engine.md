@@ -49,10 +49,19 @@ everyone and assumes that the server reaches a single database. SQE reaches seve
   shows a catalog that SQE does not have as unavailable. The administrator configures the catalogs in
   SQE and may take one off the engine in Baleia.
 
+SQE does not depend on Trino: a deployment may have a Polaris connection and SQE, and no Trino at all.
+Registering catalogs is a step of its own, and any engine can use the result.
+
 A Polaris catalog is therefore **one** logical catalog in Baleia, used by Trino, by SQE or by both.
 Workspace grants and data policies belong to it, so they hold on both engines.
 
-### Identity
+### Identity and permissions
+
+- **Polaris controls permissions, not Baleia.** Its grants for the signed-in user decide what the user
+  reads and writes, and it vends the storage credentials for each table. Baleia adds no permission of
+  its own.
+- SQE must run with `require_vended_credentials = true`, and with `distributed_credentials = "vended"`
+  when it has workers. Otherwise it may read files with its own storage key.
 
 - Only a user signed in through an identity provider runs SQL on SQE, with their own access token.
 - Baleia refuses to open the session when there is no usable token, or when the token was not issued
@@ -64,8 +73,8 @@ Workspace grants and data policies belong to it, so they hold on both engines.
 
 - Every Flight call carries a scope signed by Baleia. It lists the catalogs that the workspace may
   use on that engine, from the same source as Trino's (`internal/execscope`).
-- In a read-only session, such as a viewer's, every catalog is `read_only`. In any other session they
-  are `read_write`, and Polaris decides what the user may write.
+- The scope says only which catalogs belong to the workspace, all as `read_write`. The exception is an
+  operation that Baleia itself opens as read-only, such as a preview, which sends `read_only`.
 - The scope is built again before each statement and is short-lived, so a revoked catalog stops at
   the next statement.
 - Baleia signs with a dedicated ES256 key, not the key of the data policy bundles, and serves the
@@ -76,9 +85,12 @@ Workspace grants and data policies belong to it, so they hold on both engines.
 
 ### Data policies
 
-- A catalog with any row filter or column mask is not bound to SQE, and the engine page shows why.
-- A policy cannot be published on a catalog that SQE uses until the administrator takes that catalog
-  off SQE. This is the existing rule of ADR 0028 for engines that do not enforce policies.
+- Row filters and column masks are out of scope until SQE supports OPA, proposed in
+  schubergphilis/sqe#24.
+- Until then a catalog with any published policy is **left out of the signed scope**, so it cannot be
+  reached through SQE, and the UI says why. It stays available on Trino.
+- Publishing a policy is never blocked because of SQE. The scope is built for each statement, so the
+  catalog leaves SQE at the next one.
 
 ### Session state
 
@@ -124,8 +136,8 @@ one user never affect each other, and Baleia does not use the state SQE keeps pe
   configuration maps the name to the warehouse of that name.
 - The operator must configure SQE's `[session.catalog_scope]` with Baleia's OAuth client, issuer and
   JWKS URL. SQE must reach that URL.
-- Users without an identity provider keep using Trino.
-- Trino is unchanged and stays the default.
+- Users without an identity provider cannot use SQE; where there is a Trino, they keep using it.
+- Deployments that use Trino see no change.
 - Other catalog managers (Unity, Lakekeeper, Nessie, Glue, Hive, generic Iceberg REST) are not offered.
 - The BI gateway, agents, retrievers, maintenance and monitoring do not use SQE.
 
@@ -138,8 +150,12 @@ gain, besides the engine itself:
 - Binding the catalogs of a connection to an engine that already has them. Today adoption records such
   a name as a new native catalog of the engine (`internal/bindings/lifecycle.go`), which would split
   one warehouse in two. SQE must not use that path.
-- Catalogs that do not depend on Trino: a source catalog must have a Trino cluster and catalog name
-  today (`catalogs_source_has_trino_columns`), so SQE can only use catalogs registered with Trino.
+- Iceberg catalogs without Trino. Execution, workspace grants and metadata already work from bindings and
+  connections, but creating a catalog still asks for a Trino cluster, and the `catalogs` table requires
+  Trino's columns (`catalogs_source_has_trino_columns`), left from when Trino was the only engine.
+- The data policy rule for SQE. Today an engine that does not enforce policies blocks publishing
+  (`requireEnforcingEngines`); for SQE the catalog leaves the scope instead.
+- A test with vended credentials. The rig of #1401 gave SQE a storage key of its own.
 - Per-user tokens and the signed scope in the Flight SQL client, which has one credential per
   connection, and `CancelQuery`, since it sends `CancelFlightInfo`.
 - Completing short table names. The prototype of #1401 is not production code, its queries were mostly
