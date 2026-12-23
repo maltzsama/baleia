@@ -56,17 +56,20 @@ workflow starts only after CI succeeds on `main`, and a failed nightly
 
 ## Pull requests
 
-One theme per PR: group sibling issues into one coherent PR and keep unrelated
-changes out. There is no limit on open PRs, so many people can work at the same
-time. A PR that depends on another one says so in its description and waits
-for that PR to merge. When two PRs touch the same files, whichever merges second
-resolves the conflicts (step 5).
+One issue per PR: each PR closes a single issue and keeps unrelated changes out,
+so every change can be traced from its issue to its PR and its changelog entry.
+Join issues in one PR only when one does not work without the other, and say why
+in the PR description. Split an issue that needs several PRs into sub-issues.
+There is no limit on open PRs, so many people can work at the same time. A PR
+that depends on another one says so in its description and waits for that PR to
+merge. When two PRs touch the same files, whichever merges second resolves the
+conflicts (step 5).
 
 Outside contributors work from a fork and open the PR against `main`;
 maintainers may push branches to this repository.
 
 1. **Write every PR, issue and comment in English.** This includes the PR title, body, review replies and commit messages. Code comments and docs are English too.
-2. Run the full DoD for what the PR touches (`DoD-standard`, `DoD-web`, or both) **before** opening it, and say in the PR description which checks you ran and which you could not run (the minikube e2e, for example). Write `Closes #<issue>` for every issue the PR closes.
+2. Run the full DoD for what the PR touches (`DoD-standard`, `DoD-web`, or both) **before** opening it, and say in the PR description which checks you ran and which you could not run (the minikube e2e, for example). Write `Closes #<issue>` for the issue the PR closes.
 3. **CodeRabbit reviews every PR.** If no review appears, comment `@coderabbitai review`.
    - Read **all** of its findings (the review body and every inline comment), fix the valid ones and push. Reply to a finding you don't fix with the reason.
    - After a finding is fixed, **resolve its review thread** (`resolveReviewThread` in the GitHub GraphQL API, or the button in the UI); do not leave a fixed finding open.
