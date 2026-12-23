@@ -41,6 +41,7 @@ Format: [MADR](https://adr.github.io/madr/), one decision per file, numbered in 
 | [0029](0029-connection-access-modes-determine-engine-and-catalog-lifecycle.md) | Connection access modes determine engine and catalog lifecycle | Accepted (implemented by #998); builds on 0002, 0006, 0021; amends 0002, 0021 |
 | [0030](0030-semantic-catalog-through-the-bi-gateway.md) | External catalogs read the semantic catalog through the BI gateway | Accepted; extends 0017 |
 | [0031](0031-data-policy-preview.md) | Data policy preview | Accepted; builds on 0028 |
+| [0032](0032-sqe-experimental-engine.md) | SQE as an experimental federated engine | Accepted; builds on 0002, 0006, 0015, 0018 and 0028 |
 
 ## Owner decisions
 
