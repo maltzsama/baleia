@@ -80,7 +80,7 @@ npm run build
 - **Commits follow [Conventional Commits](https://www.conventionalcommits.org/):** `type(scope): subject`, for example `fix(workbench): keep the cursor after formatting`. The type describes the outcome: `fix` for a bug fix (even if it adds code), `feat` only for a new capability a user can ask for, and `docs`, `test`, `refactor`, `chore` or `ci` for the rest. The changelog and the version number are built from these types.
 - **Keep commits atomic**, and don't give two commits in the same PR the same subject.
 - **The PR title is a plain sentence**, not a conventional commit, for example `Keep the cursor after formatting in the workbench`.
-- **Link the issue** in the PR description with `Closes #<number>`.
+- **One issue per pull request.** Link it in the PR description with `Closes #<number>`. Issues share a pull request only when one does not work without the other: link each of them and say why. An issue that needs several pull requests is split into sub-issues first.
 - An automated reviewer (CodeRabbit) and CI run on every pull request. Address their findings, or reply to explain why a finding doesn't apply.
 - A maintainer merges your pull request with a merge commit, so your commits stay in the history as you wrote them.
 
