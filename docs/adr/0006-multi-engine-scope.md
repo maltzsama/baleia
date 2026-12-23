@@ -33,7 +33,8 @@ broken later.
 ## Current compliance
 
 Not compliant yet: only Trino exists, as a concrete client (#20, #25). Direct engines are #81, #82
-and #83; Doris and StarRocks are #21 and #30.
+and #83; Doris and StarRocks are #21 and #30. SQE is an experimental federated engine, defined in
+[0032](0032-sqe-experimental-engine.md) (#1400).
 
 ## Alternatives considered
 

@@ -1,0 +1,170 @@
+# 0032. SQE as an experimental federated engine
+
+- Status: Accepted
+- Date: 2026-12-23
+- Issues: #1400 (epic), #1401 (validation), #1402 (this record)
+- Builds on: [0002](0002-connections-engines-catalogs-bindings.md),
+  [0006](0006-multi-engine-scope.md), [0015](0015-per-user-catalog-identity.md),
+  [0018](0018-workspace-catalog-scope.md), [0028](0028-data-policies-opa-trino.md)
+
+## Context
+
+[SQE](https://github.com/schubergphilis/sqe) is an Iceberg-first query engine that speaks Arrow
+Flight SQL. It passes each user's own bearer token on to the catalog manager, which is the premise
+of ADR 0015. We want to offer it next to Trino, as an experiment.
+
+The generic `flightsql` kind does not fit. It is a direct engine: it uses one stored credential for
+everyone and assumes that the server reaches a single database. SQE reaches several catalogs.
+
+#1401 tested SQE v0.59.1 with Polaris and Keycloak:
+
+- Polaris decides what each user reads and writes. Invalid and expired tokens are refused.
+- SQE's **signed catalog scope** limits a session to a list of catalogs, each `read_write` or
+  `read_only`. It is a JWS (ES256) bound to the user's token by `sub` and `jti`.
+- SQE requires the scope only for tokens of **one configured OAuth client**. For any other client's
+  token it ignores the scope and says nothing.
+- SQE keeps **one session per token**. `USE`, `SET` and an open transaction are shared by everything
+  that uses the token, such as two editor tabs of one user.
+- SQE does not read Baleia's data policies.
+- Baleia can complete short table names before it sends a statement. A prototype ran 114 statements in
+  two tabs on one token, with tables of the same name in two catalogs, and none reached the wrong one.
+- `BEGIN` and `ROLLBACK` are SQE's own addition on top of Iceberg, which commits each write on its own.
+  `CREATE`, `ALTER` and `DROP` are not undone by `ROLLBACK`.
+- SQE parses SQL with the DuckDB syntax and adds its own functions.
+- Cancelling a heavy query ends it for the client, but SQE goes on using CPU for it.
+- With separate workers, losing a worker fails the running query, and the next one works. On a loaded
+  machine a heavy query can also fail with the default connection keepalive.
+
+## Decision
+
+### Engine kind and catalogs
+
+- SQE is a **federated** engine of kind `sqe`, over the existing Flight SQL client.
+- The first version supports **Iceberg on Polaris only**. SQE speaks only Iceberg, and Polaris is the
+  catalog manager #1401 tested.
+- The catalogs are Polaris's. When registering SQE, the administrator picks the Polaris connection,
+  and Baleia binds the catalogs of that connection to the engine. Nothing is linked by hand and no
+  catalog is created or copied.
+- A catalog must have the **same name in SQE as in Polaris** (the warehouse). Baleia checks this and
+  shows a catalog that SQE does not have as unavailable. The administrator configures the catalogs in
+  SQE and may take one off the engine in Baleia.
+
+A Polaris catalog is therefore **one** logical catalog in Baleia, used by Trino, by SQE or by both.
+Workspace grants and data policies belong to it, so they hold on both engines.
+
+### Identity
+
+- Only a user signed in through an identity provider runs SQL on SQE, with their own access token.
+- Baleia refuses to open the session when there is no usable token, or when the token was not issued
+  to the OAuth client that SQE scopes (`azp`). An opaque token, or one without a `jti`, is refused too.
+- Local and LDAP users, and work without a user, are refused. This is narrower than ADR 0015, which
+  gives them the connection's account: SQE would not apply the workspace scope to that token.
+
+### Workspace scope
+
+- Every Flight call carries a scope signed by Baleia. It lists the catalogs that the workspace may
+  use on that engine, from the same source as Trino's (`internal/execscope`).
+- In a read-only session, such as a viewer's, every catalog is `read_only`. In any other session they
+  are `read_write`, and Polaris decides what the user may write.
+- The scope is built again before each statement and is short-lived, so a revoked catalog stops at
+  the next statement.
+- Baleia signs with a dedicated ES256 key, not the key of the data policy bundles, and serves the
+  public key as a JWKS over HTTPS. The JWKS can hold two keys, so that a key can be rotated.
+- **Baleia checks that SQE enforces the scope.** Before it uses an engine, and again periodically, it
+  sends the user's token without a scope. SQE must refuse it. If SQE accepts it, the engine is marked
+  unhealthy and no session opens.
+
+### Data policies
+
+- A catalog with any row filter or column mask is not bound to SQE, and the engine page shows why.
+- A policy cannot be published on a catalog that SQE uses until the administrator takes that catalog
+  off SQE. This is the existing rule of ADR 0028 for engines that do not enforce policies.
+
+### Session state
+
+Session state belongs to the client, as with Trino. Each Baleia session keeps its own, so two tabs of
+one user never affect each other, and Baleia does not use the state SQE keeps per token.
+
+- **`USE` and `SET CATALOG`** change the catalog and schema of the Baleia session, which start as the
+  target the user picked. They are not sent to SQE. Baleia checks first that the catalog is in the
+  workspace scope.
+- **Short table names work.** Flight SQL has no catalog or schema per request, so Baleia completes the
+  names with the session's catalog and schema before it sends the statement. It leaves CTEs, aliases
+  and full names alone, and never rewrites the rest of the text. If it cannot analyse a statement, it
+  says so; it never lets SQE guess with its own default. `SHOW` and `DESCRIBE` are completed too.
+- **Each statement commits on its own.** `BEGIN`, `COMMIT` and `ROLLBACK` are refused with a clear
+  message: in SQE an open transaction is shared by every tab of the token.
+- **`SET WRITE_BRANCH` and `SET SNAPSHOT_PROPERTIES`** are refused too. SQE keeps them per token, so one
+  tab would change where or how another one writes.
+- **Every other statement goes to SQE**, including `CALL`, `SHOW`, `DROP` and `SET SESSION`, with short
+  names completed. Known SQE problems are documented, not blocked, and SQE's errors reach the user.
+
+### Cancel and workers
+
+- Cancel uses Flight SQL's `CancelQuery`; SQE does not know `CancelFlightInfo`. The docs say that a
+  cancelled query may keep using the engine for a while.
+- The setup guide for SQE with workers covers the keepalive setting. Baleia does not retry a query
+  that lost its worker; it shows a clear error.
+
+### Dialect
+
+- SQE has a dialect of its own, `sqe`, for the editor and the SQL analysis: the DuckDB syntax that SQE
+  parses, with SQE's functions. It does not derive from the Trino dialect.
+
+### Experimental status
+
+- SQE is off by default behind a deployment setting, and labelled experimental in the UI and docs.
+- It leaves that status when the identity, scope and policy rules have automated tests against a real
+  SQE, with and without workers, and connection accounts can be scoped.
+
+## Consequences
+
+- The administrator configures the catalogs in SQE with the names they have in Polaris. Another name
+  makes the catalog unavailable; it never points at the wrong one silently, as long as SQE's own
+  configuration maps the name to the warehouse of that name.
+- The operator must configure SQE's `[session.catalog_scope]` with Baleia's OAuth client, issuer and
+  JWKS URL. SQE must reach that URL.
+- Users without an identity provider keep using Trino.
+- Trino is unchanged and stays the default.
+- Other catalog managers (Unity, Lakekeeper, Nessie, Glue, Hive, generic Iceberg REST) are not offered.
+- The BI gateway, agents, retrievers, maintenance and monitoring do not use SQE.
+
+## Current compliance
+
+Nothing is implemented. The steps of #1400 follow this record, one issue and one PR each, and the
+setting that enables SQE has no effect until the protections above are in place. What the code must
+gain, besides the engine itself:
+
+- Binding the catalogs of a connection to an engine that already has them. Today adoption records such
+  a name as a new native catalog of the engine (`internal/bindings/lifecycle.go`), which would split
+  one warehouse in two. SQE must not use that path.
+- Catalogs that do not depend on Trino: a source catalog must have a Trino cluster and catalog name
+  today (`catalogs_source_has_trino_columns`), so SQE can only use catalogs registered with Trino.
+- Per-user tokens and the signed scope in the Flight SQL client, which has one credential per
+  connection, and `CancelQuery`, since it sends `CancelFlightInfo`.
+- Completing short table names. The prototype of #1401 is not production code, its queries were mostly
+  benchmarks, and it parsed SQL as Trino. It must be written and tested again with the `sqe` dialect.
+
+## Alternatives considered
+
+- **The generic `flightsql` kind.** Rejected: one credential for everyone, and no scope.
+- **A direct engine with native catalogs.** Rejected: the same warehouse would become a second logical
+  catalog, and a data policy on the first one would not stop queries through the second.
+- **Linking each SQE catalog to a Baleia catalog by hand.** Rejected: the catalogs already exist in
+  Polaris, and a wrong link would apply one catalog's rules to another.
+- **Every catalog manager from the start.** Rejected for an experiment: each one needs its own tests of
+  identity and scope.
+- **The Trino dialect.** Rejected: SQE does not parse SQL as Trino does, and its roadmap moves clients
+  from Trino to Flight SQL.
+- **SQE's Trino-compatible HTTP endpoint with the Trino engine.** Rejected: that engine relies on
+  Baleia's Trino plugin and on impersonation, and Flight SQL returns Arrow without conversion.
+- **The connection's account for users without a token.** Rejected for now: SQE ignores the scope
+  for it, so the user could reach catalogs outside the workspace.
+- **Checking catalogs by parsing the SQL in Baleia.** Rejected as the control: a view or a missed
+  syntax would get past it. SQE enforces the scope where it resolves names.
+- **Refusing `USE` and requiring full names.** Rejected: Baleia can hold that state itself, as it does
+  for Trino.
+- **Transactions of several statements.** Rejected: Iceberg does not have them, and SQE's version leaves
+  a table dropped after a `ROLLBACK`.
+- **Several SQE sessions per token.** Rejected: SQE keeps one by design, and the client can hold the
+  state, as Trino clients do.
