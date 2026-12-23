@@ -69,7 +69,7 @@ Outside contributors work from a fork and open the PR against `main`;
 maintainers may push branches to this repository.
 
 1. **Write every PR, issue and comment in English.** This includes the PR title, body, review replies and commit messages. Code comments and docs are English too.
-2. Run the full DoD for what the PR touches (`DoD-standard`, `DoD-web`, or both) **before** opening it, and say in the PR description which checks you ran and which you could not run (the minikube e2e, for example). Write `Closes #<issue>` for the issue the PR closes.
+2. Run the full DoD for what the PR touches (`DoD-standard`, `DoD-web`, or both) **before** opening it, and say in the PR description which checks you ran and which you could not run (the minikube e2e, for example). Write `Closes #<issue>` for the issue the PR closes, or one for each when the PR joins issues.
 3. **CodeRabbit reviews every PR.** If no review appears, comment `@coderabbitai review`.
    - Read **all** of its findings (the review body and every inline comment), fix the valid ones and push. Reply to a finding you don't fix with the reason.
    - After a finding is fixed, **resolve its review thread** (`resolveReviewThread` in the GitHub GraphQL API, or the button in the UI); do not leave a fixed finding open.
