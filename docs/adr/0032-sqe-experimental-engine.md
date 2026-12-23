@@ -79,9 +79,14 @@ Workspace grants and data policies belong to it, so they hold on both engines.
   the next statement.
 - Baleia signs with a dedicated ES256 key, not the key of the data policy bundles, and serves the
   public key as a JWKS over HTTPS. The JWKS can hold two keys, so that a key can be rotated.
-- **Baleia checks that SQE enforces the scope.** Before it uses an engine, and again periodically, it
-  sends the user's token without a scope. SQE must refuse it. If SQE accepts it, the engine is marked
-  unhealthy and no session opens.
+- **Baleia checks that SQE enforces the scope**, before it uses an engine and again periodically, with
+  the user's token:
+  1. Without a scope, SQE must refuse the request. This fails when the token's client is not the scoped
+     one or the scope is off.
+  2. With a valid scope that leaves out a catalog of the engine, SQE must not find that catalog. This
+     fails in SQE's `union` mode, which verifies the scope and then does not apply it.
+- If either check fails, or cannot run, the engine is marked unhealthy. No session opens, and sessions
+  that are already open cannot send another statement.
 
 ### Data policies
 
@@ -108,8 +113,10 @@ one user never affect each other, and Baleia does not use the state SQE keeps pe
   message: in SQE an open transaction is shared by every tab of the token.
 - **`SET WRITE_BRANCH` and `SET SNAPSHOT_PROPERTIES`** are refused too. SQE keeps them per token, so one
   tab would change where or how another one writes.
-- **Every other statement goes to SQE**, including `CALL`, `SHOW`, `DROP` and `SET SESSION`, with short
-  names completed. Known SQE problems are documented, not blocked, and SQE's errors reach the user.
+- **`SET SESSION`** goes to SQE, which refuses it over Flight SQL because it has no session properties
+  there. It changes nothing for other tabs. If a later SQE accepts it per token, Baleia must refuse it.
+- **Every other statement goes to SQE**, including `CALL`, `SHOW` and `DROP`, with short names
+  completed. Known SQE problems are documented, not blocked, and SQE's errors reach the user.
 
 ### Cancel and workers
 
@@ -135,7 +142,7 @@ one user never affect each other, and Baleia does not use the state SQE keeps pe
   makes the catalog unavailable; it never points at the wrong one silently, as long as SQE's own
   configuration maps the name to the warehouse of that name.
 - The operator must configure SQE's `[session.catalog_scope]` with Baleia's OAuth client, issuer and
-  JWKS URL. SQE must reach that URL.
+  JWKS URL, and with `mode = "binding"`. SQE must reach that URL.
 - Users without an identity provider cannot use SQE; where there is a Trino, they keep using it.
 - Deployments that use Trino see no change.
 - Other catalog managers (Unity, Lakekeeper, Nessie, Glue, Hive, generic Iceberg REST) are not offered.
