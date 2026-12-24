@@ -44,6 +44,7 @@ const (
 	KindTrino     Kind = "trino"
 	KindDoris     Kind = "doris"
 	KindStarRocks Kind = "starrocks"
+	KindSQE       Kind = "sqe"
 
 	// Planned Trino catalog types (ADR 0021 D.9). Declared for the
 	// interoperability inventory; not creatable until implemented.
