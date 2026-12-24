@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/connections"
 	"github.com/maltzsama/baleia/internal/connections/providers"
+	"github.com/maltzsama/baleia/internal/connections/sqe"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/store/repo"
 	"github.com/maltzsama/baleia/internal/testdb"
@@ -148,6 +149,60 @@ func checksOf(t *testing.T, resp any, err error) string {
 		out = append(out, c.Name)
 	}
 	return strings.Join(out, " ")
+}
+
+// TestSQEPing_ErrorCodes: a Ping that fails on the network gets the code that
+// says how.
+func TestSQEPing_ErrorCodes(t *testing.T) {
+	t.Parallel()
+	_, dialer := loopbackRegistry(t)
+	provider := sqe.New(dialer)
+	listen := func(t *testing.T) net.Listener {
+		t.Helper()
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = l.Close() })
+		return l
+	}
+	tests := []struct {
+		name    string
+		addr    func(t *testing.T) string
+		timeout time.Duration
+		want    string
+	}{
+		// The kernel completes the handshake; nothing ever answers.
+		{"silent server", func(t *testing.T) string {
+			t.Helper()
+			return listen(t).Addr().String()
+		}, 300 * time.Millisecond, codeTimeout},
+		{"unknown host", func(*testing.T) string { return "sqe.invalid:50051" }, 2 * time.Second, codeUnreachable},
+		{"refused port", func(t *testing.T) string {
+			t.Helper()
+			l := listen(t)
+			_ = l.Close()
+			return l.Addr().String()
+		}, 2 * time.Second, codeUnreachable},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			host, port, err := net.SplitHostPort(tt.addr(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), tt.timeout)
+			defer cancel()
+			err = provider.Ping(ctx, connections.Config{Values: map[string]string{"host": host, "port": port, "tls": "false"}})
+			if err == nil {
+				t.Fatal("Ping succeeded")
+			}
+			if got := classifyTestError(err); got != tt.want {
+				t.Errorf("%v -> %s, want %s", err, got, tt.want)
+			}
+		})
+	}
 }
 
 func TestSQEEngine_RegisterTestAndRemove(t *testing.T) {

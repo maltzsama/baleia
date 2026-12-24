@@ -14,6 +14,8 @@ import (
 	"github.com/apache/arrow-go/v18/arrow/flight/flightsql/example"
 	"github.com/apache/arrow-go/v18/arrow/memory"
 	"github.com/maltzsama/baleia/internal/connections"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type validator struct{}
@@ -165,6 +167,27 @@ func TestValidate(t *testing.T) {
 	cfg, err := p.Validate(connections.Config{Values: map[string]string{"host": "h", "port": "1", "username": "u"}, Secrets: map[string]string{"token": "t"}})
 	if err != nil || cfg.Values["username"] != "" || cfg.Secrets["token"] != "" || cfg.Values["tls"] != "true" {
 		t.Errorf("auth none keeps credentials or TLS is off: %+v, %v", cfg, err)
+	}
+}
+
+func TestMapError_deadline(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		code codes.Code
+		want bool
+	}{
+		{"deadline", codes.DeadlineExceeded, true},
+		{"unavailable", codes.Unavailable, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := MapError(status.Error(tt.code, "waiting for a connection"))
+			if got := errors.Is(err, context.DeadlineExceeded); got != tt.want || !strings.Contains(err.Error(), "waiting for a connection") {
+				t.Errorf("MapError = %q, deadline %v, want %v", err, got, tt.want)
+			}
+		})
 	}
 }
 
