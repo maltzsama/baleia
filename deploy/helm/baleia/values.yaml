@@ -122,7 +122,7 @@ biGateway:
   # e.g. https://bi.example.com. It must be the address BI tools can reach: set
   # it when they connect from outside the cluster (with TLS terminating before
   # the Service it must be https). Empty means the gateway Service's in-cluster
-  # address, http://<release>-bi-gateway.<namespace>.svc.cluster.local:<port>.
+  # address, http://baleia-bi-gateway.<namespace>.svc.cluster.local:<port>.
   publicURL: ""
   service:
     type: ClusterIP

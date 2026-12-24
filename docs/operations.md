@@ -3,13 +3,17 @@
 How to monitor Baleia: what it exposes, how to scrape it, and what to do when an alert fires.
 The metrics catalog and its rules come from #87.
 
+This guide uses the chart's default resource names, such as `baleia-api` and
+`baleia-trino`. They come from the chart's name, not from the release's, and
+change only with `nameOverride` or `fullnameOverride`.
+
 ## Store migrations (ADR 0020)
 
 Baleia's own schema is defined by GORM models and evolved by versioned Go migrations in `internal/store`; there are no SQL migration files.
 
 - `make store-migrate` (or `/migrate -cmd=store-up` in the image) applies the pending migrations. The API also applies them on start; the worker does not wait for them, so its first jobs may fail against the old schema until the API is up, and Temporal retries them.
 - `make store-migrate-status` (`-cmd=store-status`) prints the applied and pending versions; `make store-migrate-down` rolls back the last safe migration.
-- The chart runs the migrations in a plain Job (`<release>-migrate-<revision>`), not a Helm hook, so `helm upgrade` alone reports `deployed` even when that Job keeps failing. In automation use `helm upgrade --wait --wait-for-jobs`, which fails the upgrade when the Job does.
+- The chart runs the migrations in a plain Job (`baleia-migrate-<revision>`), not a Helm hook, so `helm upgrade` alone reports `deployed` even when that Job keeps failing. In automation use `helm upgrade --wait --wait-for-jobs`, which fails the upgrade when the Job does.
 - A store created by the former goose migrations is adopted as the baseline on the first `store-up`: the existing schema is recorded and only newer Go migrations run.
 
 `DATABASE_URL` selects the backend: a `postgres://` URL or the MySQL/MariaDB go-sql-driver DSN; see [Store backend](configuration.md#store-backend) for the DSNs and caveats. The query-execution path (Trino and the direct engines) is unaffected.
@@ -118,7 +122,7 @@ now also opens the internal ranges. See [configuration.md](configuration.md).
 The files that make the in-chart Trino safe (#992) — `config.properties`, the
 base access-control file, `baleia-catalog-guard.properties`, `baleia-rules.json`
 and `password-authenticator.properties` — live in one **immutable** ConfigMap
-whose name carries a hash of its content (`<release>-trino-config-<hash>`).
+whose name carries a hash of its content (`baleia-trino-config-<hash>`).
 Editing it in place is impossible:
 
 - To change any of them, change the chart values or the files and run
@@ -143,14 +147,14 @@ Schedule the change, since requests fail between the restarts:
 
 1. Update the value: `secrets.values.BALEIA_TRINO_PASSWORD` (or that key in
    `existingSecret`), or the TLS Secret (`trino.auth.tls.existingSecret`, or
-   delete the chart's `<release>-trino-tls` Secret so the next upgrade
+   delete the chart's `baleia-trino-tls` Secret so the next upgrade
    generates a new CA and certificate).
 2. Apply it with `helm upgrade`. With `secrets.create`, a new password
    already restarts Trino.
 3. Restart the three Deployments in one go:
 
    ```bash
-   kubectl -n <ns> rollout restart deploy/<release>-trino deploy/<release>-api deploy/<release>-worker
+   kubectl -n <ns> rollout restart deploy/baleia-trino deploy/baleia-api deploy/baleia-worker
    ```
 
 The chart's TLS Secret is generated once and kept across upgrades
@@ -362,7 +366,7 @@ The **Monitoring → Cluster** tab reads the coordinator's web UI API (`/ui/api/
 - The input rows, bytes and CPU time are totals over the queries the coordinator still remembers. Baleia stores them as they are and shows the difference between two samples as a rate; a total that went down (old queries were forgotten) gives no rate for that sample.
 - If the web UI is disabled (`web-ui.enabled=false`) or uses another authentication, the monitor falls back to the REST API: the cards and the node table are empty ("The nodes are not reported") and nothing else changes. It tries the UI again every five minutes.
 - The service account must be allowed to read system information and to view every query. With the bundled access control it is; with the OPA data policies the `baleia_admin` identity is in `trusted_identities` and passes (`deploy/opa/baleia/trino`, covered by `opa test`). A custom access control must grant `ReadSystemInformation`, `ViewQueryOwnedBy` and `FilterViewQuery` to it.
-- The chart sets `web-ui.enabled=true` and, with Trino authentication on, signs the session cookie with `web-ui.shared-secret` taken from the `<release>-trino-internal` Secret, so a session survives a coordinator restart. The compose stack leaves Trino's random per-start key: its default shared secret is public and would let anyone forge a session.
+- The chart sets `web-ui.enabled=true` and, with Trino authentication on, signs the session cookie with `web-ui.shared-secret` taken from the `baleia-trino-internal` Secret, so a session survives a coordinator restart. The compose stack leaves Trino's random per-start key: its default shared secret is public and would let anyone forge a session.
 - Cluster samples are kept for seven days and pruned at most once an hour. The poll interval (**Settings → Monitoring**, 5 s to 10 min) sets how many samples that is.
 
 ## Endpoints
