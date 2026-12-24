@@ -57,6 +57,12 @@ func NewError(code ErrorCode, engine, native, msg string) *Error {
 	return &Error{Code: code, Message: msg, Engine: engine, Native: native}
 }
 
+// NewNoUserTokenError refuses a per-user engine to a principal without a
+// token of their own.
+func NewNoUserTokenError(engine string) *Error {
+	return NewError(CodePermission, engine, "", "sign in through the identity provider to run queries on this engine")
+}
+
 // WithPosition returns the error with the position the engine reported. A line
 // without a column, or either below 1, is no position and leaves it unset.
 func (e *Error) WithPosition(line, column int) *Error {

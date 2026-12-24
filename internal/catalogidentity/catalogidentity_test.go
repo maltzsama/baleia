@@ -122,6 +122,18 @@ func TestResolver(t *testing.T) {
 		}
 	}
 
+	// UserToken is the person's own token or nothing, whatever the catalog.
+	for _, tt := range []struct {
+		user db.UUID
+		want string
+	}{{oidcUser, "alice-idp-token"}, {expiredUser, ""}, {localUser, ""}, {db.UUID{}, ""}} {
+		reads := st.reads
+		got, err := r.UserToken(ctx, spec(tt.user, "per_user"))
+		if err != nil || got != tt.want || st.reads != reads {
+			t.Errorf("UserToken(%s) = %q, %v after %d connection lookups; want %q", tt.user, got, err, st.reads-reads, tt.want)
+		}
+	}
+
 	// A static token is read again on every use (an operator may rotate the
 	// secret it references); only "not per-user" is remembered.
 	before := st.reads

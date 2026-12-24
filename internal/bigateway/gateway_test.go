@@ -101,6 +101,10 @@ func (f fakeCreds) CatalogToken(context.Context, string, queryengine.SessionSpec
 	return f.token, nil
 }
 
+func (f fakeCreds) UserToken(context.Context, queryengine.SessionSpec) (string, error) {
+	return f.token, nil
+}
+
 type fakeSettings struct {
 	mu      sync.Mutex
 	enabled bool

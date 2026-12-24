@@ -358,6 +358,39 @@ func (f *fakeCreds) CatalogToken(_ context.Context, _ string, spec queryengine.S
 	return f.token, f.err
 }
 
+func (f *fakeCreds) UserToken(context.Context, queryengine.SessionSpec) (string, error) {
+	return "", f.err
+}
+
+// TestManager_PerUserRefusal: a refused open of a per-user engine is not
+// counted as a session, so the instance still closes.
+func TestManager_PerUserRefusal(t *testing.T) {
+	t.Parallel()
+	for name, creds := range map[string]queryengine.CatalogCredentials{
+		"no credentials configured": nil,
+		"no token of their own":     &fakeCreds{token: "the connection's"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			row := engineRow(fake.Kind, time.Unix(1, 0), false)
+			row.Engine.IdentityMode = queryengine.IdentityPerUser
+			m, _ := newManager(t, &store{row: row})
+			m.SetCatalogCredentials(creds)
+			e, err := m.Get(context.Background(), engineID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := e.OpenSession(context.Background(), queryengine.SessionSpec{}); queryengine.CodeOf(err) != queryengine.CodePermission {
+				t.Fatalf("OpenSession = %v, want permission_denied", err)
+			}
+			m.Close()
+			if !unwrap(t, e).Closed() {
+				t.Error("the refused session is still counted")
+			}
+		})
+	}
+}
+
 // TestManager_CatalogToken (#648): every session gets its CatalogToken from
 // the manager's credentials, never from the caller, and a failure to get one
 // fails the session.

@@ -45,7 +45,8 @@ type SessionSpec struct {
 	Tags     Tags
 	// CatalogToken is the bearer token catalog managers set to per-user
 	// identity receive (#648). The Manager fills it when the session opens,
-	// from CatalogCredentials; it is never serialized.
+	// from CatalogCredentials; it is never serialized. An engine of
+	// IdentityPerUser gets the principal's own token only (ADR 0032).
 	CatalogToken string `json:"-"`
 	// CatalogTokenSource renews CatalogToken before each statement, so a long
 	// script keeps a token its catalog accepts; nil keeps CatalogToken. Set by
@@ -74,7 +75,14 @@ type SessionSpec struct {
 // connection behind the session's catalog when the principal has none.
 type CatalogCredentials interface {
 	CatalogToken(ctx context.Context, engineID string, spec SessionSpec) (string, error)
+	// UserToken is the principal's own identity-provider token, "" when there
+	// is none. It never falls back to a connection's account.
+	UserToken(ctx context.Context, spec SessionSpec) (string, error)
 }
+
+// IdentityPerUser is the identity mode of an engine that every user reaches
+// with their own token (ADR 0032).
+const IdentityPerUser = "per_user"
 
 // TrinoProxy is implemented by the Trino engine for the BI gateway (ADR 0017):
 // the coordinator URL and the HTTP client authenticated as Baleia's admin

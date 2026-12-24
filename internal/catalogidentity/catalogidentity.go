@@ -10,6 +10,9 @@
 //     cannot be refreshed carries none: the catalog manager refuses, and the
 //     user signs in again. They never fall back to the connection's account,
 //     which may reach more than they do.
+//
+// An engine reached per user (ADR 0032) asks for UserToken instead, which
+// never answers with a connection's token.
 package catalogidentity
 
 import (
@@ -79,28 +82,46 @@ func New(store Store, keyring *crypto.Keyring, registry *connections.Registry, u
 // CatalogToken returns the session's bearer token for catalog managers set
 // to per-user identity; "" when the session needs none.
 func (r *Resolver) CatalogToken(ctx context.Context, engineID string, spec queryengine.SessionSpec) (string, error) {
-	if p := spec.Identity.Principal; p != "" {
-		uid, err := uuid.Parse(p)
-		if err != nil {
-			return "", fmt.Errorf("catalog identity: principal: %w", err)
-		}
-		id := db.UUID{Bytes: uid, Valid: true}
-		user, err := r.store.GetUserByID(ctx, id)
-		if err != nil {
-			return "", fmt.Errorf("catalog identity: principal: %w", err)
-		}
-		if user.AuthProvider == "oidc" {
-			tok, err := r.users.Access(ctx, id)
-			if err != nil {
-				return "", fmt.Errorf("catalog identity: user token: %w", err)
-			}
-			if tok == "" {
-				r.logger.InfoContext(ctx, "no identity-provider token: per-user catalogs will refuse the session until the user signs in again", "user_id", p)
-			}
-			return tok, nil
-		}
+	tok, fromIDP, err := r.principalToken(ctx, spec.Identity.Principal)
+	if err != nil || fromIDP {
+		return tok, err
 	}
 	return r.connectionToken(ctx, engineID, spec.Catalog)
+}
+
+// UserToken returns the principal's own identity-provider access token, "" when
+// they have none.
+func (r *Resolver) UserToken(ctx context.Context, spec queryengine.SessionSpec) (string, error) {
+	tok, _, err := r.principalToken(ctx, spec.Identity.Principal)
+	return tok, err
+}
+
+// principalToken is the token of a principal signed in through an identity
+// provider; fromIDP is false for any other account and for no principal.
+func (r *Resolver) principalToken(ctx context.Context, principal string) (token string, fromIDP bool, err error) {
+	if principal == "" {
+		return "", false, nil
+	}
+	uid, err := uuid.Parse(principal)
+	if err != nil {
+		return "", false, fmt.Errorf("catalog identity: principal: %w", err)
+	}
+	id := db.UUID{Bytes: uid, Valid: true}
+	user, err := r.store.GetUserByID(ctx, id)
+	if err != nil {
+		return "", false, fmt.Errorf("catalog identity: principal: %w", err)
+	}
+	if user.AuthProvider != "oidc" {
+		return "", false, nil
+	}
+	tok, err := r.users.Access(ctx, id)
+	if err != nil {
+		return "", true, fmt.Errorf("catalog identity: user token: %w", err)
+	}
+	if tok == "" {
+		r.logger.InfoContext(ctx, "no identity-provider token: per-user catalogs will refuse the session until the user signs in again", "user_id", principal)
+	}
+	return tok, true, nil
 }
 
 // connectionToken is the token of the per-user connection behind catalog.
