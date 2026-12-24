@@ -166,15 +166,23 @@ type NewFederatedEngine struct {
 	Kind         string
 	ConnectionID db.UUID
 	CreatedBy    db.UUID
+	// CatalogConnectionID is the connection whose catalogs the engine uses,
+	// if its provider takes them from one.
+	CatalogConnectionID db.UUID
 }
 
 // CreateFederatedIn writes a federated engine through q, which the caller has
 // already bound to a transaction. It opens no transaction, so an engine-family
 // connection created by the caller commits or rolls back with the engine.
 func CreateFederatedIn(ctx context.Context, q TxStore, n NewFederatedEngine) (db.Engine, error) {
+	identity := "connection"
+	if n.CatalogConnectionID.Valid {
+		// Every user brings their own token to such an engine (ADR 0032).
+		identity = "per_user"
+	}
 	return q.CreateEngine(ctx, db.CreateEngineParams{
 		Name: n.Name, Kind: n.Kind, Class: "federated", ConnectionID: n.ConnectionID,
-		IdentityMode: "connection", CreatedBy: n.CreatedBy,
+		IdentityMode: identity, CreatedBy: n.CreatedBy, CatalogConnectionID: n.CatalogConnectionID,
 	})
 }
 

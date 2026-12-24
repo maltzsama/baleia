@@ -341,7 +341,7 @@ func (h *CatalogHandlers) DeleteCatalogConnection(ctx context.Context, request D
 	}
 
 	err = h.conns.Delete(ctx, connID)
-	if errors.Is(err, conns.ErrBacksEngine) {
+	if errors.Is(err, conns.ErrBacksEngine) || errors.Is(err, conns.ErrFeedsEngine) {
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
 		return DeleteCatalogConnection409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeConnectionInUse, Message: err.Error()}}, nil
 	}

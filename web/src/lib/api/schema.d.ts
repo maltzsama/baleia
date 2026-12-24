@@ -2674,7 +2674,7 @@ export interface paths {
         put?: never;
         /**
          * Register a standalone federated engine
-         * @description Creates an engine-family connection and its federated engine resource in one backend-owned database transaction. The engine may initially have no user-defined catalog bindings. Trino is supported today; engine kinds remain extensible through the provider and engine registries.
+         * @description Creates an engine-family connection and its federated engine resource in one backend-owned database transaction. The engine may initially have no user-defined catalog bindings. Trino is supported today; engine kinds remain extensible through the provider and engine registries. SQE (connection type sqe) is experimental and not offered yet; it takes catalog_connection_id (ADR 0032).
          */
         post: operations["createEngine"];
         delete?: never;
@@ -6098,6 +6098,11 @@ export interface components {
             class: "federated" | "direct";
             /** Format: uuid */
             connection_id: string;
+            /**
+             * Format: uuid
+             * @description The connection whose catalogs the engine uses (ADR 0032); null for an engine that takes none
+             */
+            catalog_connection_id?: string | null;
             /** @enum {string} */
             identity_mode: "impersonation" | "connection" | "per_user";
             enabled: boolean;
@@ -6256,6 +6261,11 @@ export interface components {
             name: string;
             /** @description Configuration of the engine-family connection backing this engine. Its provider must have the federated_engine role and no data-source access mode. The connection and engine are persisted atomically. */
             connection: components["schemas"]["CreateCatalogConnectionRequest"];
+            /**
+             * Format: uuid
+             * @description The connection whose catalogs the engine uses (ADR 0032). Required for an sqe engine, which takes a polaris connection, and refused for every other type. The caller must be allowed to change it.
+             */
+            catalog_connection_id?: string;
         };
         UpdateEngineRequest: {
             enabled?: boolean;

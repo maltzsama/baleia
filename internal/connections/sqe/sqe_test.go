@@ -72,6 +72,9 @@ func TestMetadata(t *testing.T) {
 	if p.Kind() != "sqe" || p.EngineKind() != "sqe" || p.Label() != "SQE" || p.Family() != connections.FamilyEngine {
 		t.Errorf("identity = %q, %q, %q, %q", p.Kind(), p.EngineKind(), p.Label(), p.Family())
 	}
+	if got := connections.CatalogSourceKindsOf(p); !slices.Equal(got, []connections.Kind{connections.KindPolaris}) {
+		t.Errorf("catalog sources = %v", got)
+	}
 	if !slices.Equal(p.Roles(), []connections.Role{connections.RoleFederated}) {
 		t.Errorf("roles = %v", p.Roles())
 	}

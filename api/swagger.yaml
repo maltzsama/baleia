@@ -2269,6 +2269,11 @@ components:
         kind: { type: string, description: "Query-engine kind: trino, postgresql, mysql, …" }
         class: { type: string, enum: [federated, direct] }
         connection_id: { type: string, format: uuid }
+        catalog_connection_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: "The connection whose catalogs the engine uses (ADR 0032); null for an engine that takes none"
         identity_mode: { type: string, enum: [impersonation, connection, per_user] }
         enabled: { type: boolean }
         data_policies:
@@ -2483,6 +2488,13 @@ components:
             Configuration of the engine-family connection backing this engine.
             Its provider must have the federated_engine role and no data-source
             access mode. The connection and engine are persisted atomically.
+        catalog_connection_id:
+          type: string
+          format: uuid
+          description: >
+            The connection whose catalogs the engine uses (ADR 0032). Required
+            for an sqe engine, which takes a polaris connection, and refused for
+            every other type. The caller must be allowed to change it.
 
     UpdateEngineRequest:
       type: object
@@ -9327,6 +9339,8 @@ paths:
         in one backend-owned database transaction. The engine may initially
         have no user-defined catalog bindings. Trino is supported today; engine
         kinds remain extensible through the provider and engine registries.
+        SQE (connection type sqe) is experimental and not offered yet; it takes
+        catalog_connection_id (ADR 0032).
       requestBody:
         required: true
         content:

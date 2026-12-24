@@ -16,6 +16,7 @@ type fakeStore struct {
 	createErr, delErr error
 	updateErr         error
 	backsEngine       bool
+	feedsEngine       bool
 }
 
 func (f *fakeStore) ListVisibleCatalogConnections(context.Context, db.ListVisibleCatalogConnectionsParams) ([]db.CatalogConnection, error) {
@@ -34,6 +35,10 @@ func (f *fakeStore) DeleteCatalogConnection(context.Context, db.UUID) error { re
 
 func (f *fakeStore) CatalogConnectionBacksEngine(context.Context, db.UUID) (bool, error) {
 	return f.backsEngine, nil
+}
+
+func (f *fakeStore) CatalogConnectionFeedsEngine(context.Context, db.UUID) (bool, error) {
+	return f.feedsEngine, nil
 }
 
 func TestWrites_MapConflicts(t *testing.T) {
@@ -56,7 +61,11 @@ func TestWrites_MapConflicts(t *testing.T) {
 		t.Errorf("engine on it = %v, want ErrBacksEngine", err)
 	}
 	other := &db.PGError{Code: "23503", ConstraintName: "fk_migrations_target_catalog_connection"}
-	st.delErr, st.backsEngine = other, false
+	st.backsEngine, st.feedsEngine = false, true
+	if err := s.Delete(ctx, newID()); !errors.Is(err, ErrFeedsEngine) {
+		t.Errorf("delete a connection whose catalogs an engine uses = %v, want ErrFeedsEngine", err)
+	}
+	st.delErr, st.feedsEngine = other, false
 	if err := s.Delete(ctx, newID()); !errors.Is(err, other) {
 		t.Errorf("other FK = %v, want it unchanged", err)
 	}
