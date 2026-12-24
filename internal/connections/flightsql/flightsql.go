@@ -131,15 +131,11 @@ func (c *conn) ctx(ctx context.Context) (context.Context, context.CancelFunc) {
 
 func (p *Provider) open(ctx context.Context, cfg connections.Config) (*conn, error) {
 	host := cfg.Value("host")
-	creds := insecure.NewCredentials()
+	var tlsConfig *tls.Config
 	if cfg.Value("tls") != "false" {
-		creds = credentials.NewTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
+		tlsConfig = &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
 	}
-	client, err := flightsql.NewClientCtx(ctx, net.JoinHostPort(host, cfg.Value("port")), nil, nil,
-		grpc.WithTransportCredentials(creds),
-		grpc.WithContextDialer(func(ctx context.Context, addr string) (net.Conn, error) {
-			return p.dialer.DialContext(ctx, "tcp", addr)
-		}))
+	client, err := Dial(ctx, p.dialer, net.JoinHostPort(host, cfg.Value("port")), tlsConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -153,16 +149,30 @@ func (p *Provider) open(ctx context.Context, cfg connections.Config) (*conn, err
 		authed, err := client.Client.AuthenticateBasicToken(actx, cfg.Value("username"), cfg.Secret("password"))
 		if err != nil {
 			client.Close()
-			return nil, mapErr(err)
+			return nil, MapError(err)
 		}
 		c.auth, _ = metadata.FromOutgoingContext(authed)
 	}
 	return c, nil
 }
 
-// mapErr turns gRPC failures into the connections errors; a refused dial
+// Dial returns a client of the Flight SQL server at addr (host:port) that
+// dials through d and sends no credentials. A nil tlsConfig means plaintext.
+func Dial(ctx context.Context, d *connections.Dialer, addr string, tlsConfig *tls.Config) (*flightsql.Client, error) {
+	creds := insecure.NewCredentials()
+	if tlsConfig != nil {
+		creds = credentials.NewTLS(tlsConfig)
+	}
+	return flightsql.NewClientCtx(ctx, addr, nil, nil,
+		grpc.WithTransportCredentials(creds),
+		grpc.WithContextDialer(func(ctx context.Context, addr string) (net.Conn, error) {
+			return d.DialContext(ctx, "tcp", addr)
+		}))
+}
+
+// MapError turns gRPC failures into the connections errors; a refused dial
 // keeps its cause (ErrDeniedNetwork) so callers can tell it apart.
-func mapErr(err error) error {
+func MapError(err error) error {
 	if err == nil {
 		return nil
 	}
@@ -189,7 +199,7 @@ func mapErr(err error) error {
 func (p *Provider) Ping(ctx context.Context, cfg connections.Config) error {
 	c, err := p.open(ctx, cfg)
 	if err != nil {
-		return mapErr(err)
+		return MapError(err)
 	}
 	defer c.client.Close()
 	_, err = c.catalogs(ctx)
@@ -199,7 +209,7 @@ func (p *Provider) Ping(ctx context.Context, cfg connections.Config) error {
 func (p *Provider) OpenMetadata(ctx context.Context, cfg connections.Config) (connections.MetadataReader, error) {
 	c, err := p.open(ctx, cfg)
 	if err != nil {
-		return nil, mapErr(err)
+		return nil, MapError(err)
 	}
 	if _, err := c.catalogs(ctx); err != nil {
 		c.client.Close()
@@ -215,12 +225,12 @@ func (c *conn) fetch(ctx context.Context, info func(context.Context) (*flight.Fl
 	defer cancel()
 	fi, err := info(ctx)
 	if err != nil {
-		return mapErr(err)
+		return MapError(err)
 	}
 	for _, ep := range fi.Endpoint {
 		rdr, err := c.client.DoGet(ctx, ep.Ticket)
 		if err != nil {
-			return mapErr(err)
+			return MapError(err)
 		}
 		for rdr.Next() {
 			if err := each(rdr.RecordBatch()); err != nil {
@@ -231,7 +241,7 @@ func (c *conn) fetch(ctx context.Context, info func(context.Context) (*flight.Fl
 		err = rdr.Err()
 		rdr.Release()
 		if err != nil {
-			return mapErr(err)
+			return MapError(err)
 		}
 	}
 	return nil
