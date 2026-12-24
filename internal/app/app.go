@@ -276,7 +276,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *Core, err er
 	})
 	c.IDPTokens = idptoken.New(tokenStore, tokenTx, c.Keyring, c.OIDC, c.Logger)
 	c.OIDC.SetTokens(c.IDPTokens)
-	c.CatalogCredentials = catalogidentity.New(c.Queries, c.Keyring, c.Connections, c.IDPTokens, c.Logger)
+	c.CatalogCredentials = catalogidentity.New(c.Queries, c.Keyring, c.Connections, c.IDPTokens, c.OIDC, c.Logger)
 	c.Engines.SetCatalogCredentials(c.CatalogCredentials)
 
 	c.Storage, err = storage.New(storage.Options{

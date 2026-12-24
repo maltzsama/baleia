@@ -88,7 +88,7 @@ func (m *managed) tokenSource(spec SessionSpec) func(context.Context) (string, e
 				token, err = creds.UserToken(ctx, spec)
 			}
 			if err == nil && token == "" {
-				err = NewNoUserTokenError(kind)
+				err = NewUserTokenError(CodeUserSignInRequired, kind)
 			}
 			return token, err
 		}
