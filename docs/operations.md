@@ -158,6 +158,78 @@ The chart's TLS Secret is generated once and kept across upgrades
 such as `helm template`, generates a new one; apply such output only together
 with the restart above.
 
+## Rotating the SQE scope key
+
+SQE is experimental and Baleia does not offer it yet (ADR 0032). The keys are
+already loaded and published.
+
+Baleia signs the catalog scope with `BALEIA_SQE_SCOPE_KEY`. It publishes the
+public keys at `<Baleia URL>/api/v1/sqe/scope/jwks.json`. The second key,
+`BALEIA_SQE_SCOPE_KEY_SECONDARY`, is published and never signs.
+
+That address must be HTTPS. SQE refuses any other unless its own
+`allow_insecure_jwks` is on. Keep it off: with it, anyone on the network path
+could substitute the key.
+
+SQE only knows the published keys. During a rollout, pods of two steps run side
+by side. So every pod must publish a key before any pod signs with it. Finish
+each step before you start the next.
+
+In the commands, `<api>` and `<worker>` are the chart's Deployments:
+`baleia-api` and `baleia-worker`, unless you set `fullnameOverride` or
+`nameOverride`.
+
+Make the new key:
+
+```bash
+openssl ecparam -name prime256v1 -genkey -noout -out sqe-new.pem
+```
+
+1. Add the new key as the secondary and roll out:
+
+   ```bash
+   helm upgrade <release> <chart> -n <ns> -f values.yaml \
+     --set-file secrets.values.BALEIA_SQE_SCOPE_KEY=sqe-old.pem \
+     --set-file secrets.values.BALEIA_SQE_SCOPE_KEY_SECONDARY=sqe-new.pem
+   kubectl -n <ns> rollout status deploy/<api>
+   kubectl -n <ns> rollout status deploy/<worker>
+   ```
+
+   Run the two `rollout status` commands after each step.
+
+2. Swap the two and roll out:
+
+   ```bash
+   helm upgrade <release> <chart> -n <ns> -f values.yaml \
+     --set-file secrets.values.BALEIA_SQE_SCOPE_KEY=sqe-new.pem \
+     --set-file secrets.values.BALEIA_SQE_SCOPE_KEY_SECONDARY=sqe-old.pem
+   ```
+
+3. Remove the old key and roll out. The empty value also clears a secondary that
+   `values.yaml` sets:
+
+   ```bash
+   helm upgrade <release> <chart> -n <ns> -f values.yaml \
+     --set-file secrets.values.BALEIA_SQE_SCOPE_KEY=sqe-new.pem \
+     --set-string secrets.values.BALEIA_SQE_SCOPE_KEY_SECONDARY=
+   ```
+
+With `secrets.create`, a changed key restarts the API and worker by itself. With
+`existingSecret`, or an `@baleia-secret` reference in `config`, change the value
+where it is kept. Then restart the pods at each step:
+
+```bash
+kubectl -n <ns> rollout restart deploy/<api> deploy/<worker>
+```
+
+**A leaked key.** Skip the steps. Make the new key the primary, remove the old
+one at once, as in step 3. Some statements may be refused during the rollout. SQE
+caches the key set for 15 minutes. It fetches it again when it sees an unknown
+key id, at most every 30 seconds. It still accepts a key that left the set for
+up to 5 more minutes after its next successful fetch. So expect SQE to accept
+the old key until its cache expires, plus those minutes. To drop it at once,
+restart SQE after the rollout ends.
+
 ## Upgrading to 0.4.0
 
 Read this before `helm upgrade` from 0.3.x. Migrations 00060 and 00061 add

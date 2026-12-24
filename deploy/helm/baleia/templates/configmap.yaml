@@ -15,6 +15,18 @@ metadata:
 {{- fail (printf "%s belongs in secrets.values or existingSecret, not config" $key) }}
 {{- end }}
 {{- end }}
+{{- range $key := list "BALEIA_SQE_SCOPE_KEY" "BALEIA_SQE_SCOPE_KEY_SECONDARY" }}
+{{- if contains "-----BEGIN" (index $.Values.config $key | default "" | toString) }}
+{{- fail (printf "config.%s holds a PEM key, which would end up in the ConfigMap: set secrets.values.%s, or an @baleia-secret reference" $key $key) }}
+{{- end }}
+{{- end }}
+{{- /* config wins over secrets.values, even when empty. With existingSecret the
+primary may be in it. */}}
+{{- $sqePrimary := index (hasKey .Values.config "BALEIA_SQE_SCOPE_KEY" | ternary .Values.config .Values.secrets.values) "BALEIA_SQE_SCOPE_KEY" }}
+{{- $sqeSecondary := index (hasKey .Values.config "BALEIA_SQE_SCOPE_KEY_SECONDARY" | ternary .Values.config .Values.secrets.values) "BALEIA_SQE_SCOPE_KEY_SECONDARY" }}
+{{- if and .Values.secrets.create (not .Values.existingSecret) $sqeSecondary (not $sqePrimary) }}
+{{- fail "BALEIA_SQE_SCOPE_KEY_SECONDARY needs BALEIA_SQE_SCOPE_KEY: the API and worker refuse to start without it" }}
+{{- end }}
 {{- if and (include "baleia.dataPolicies" .) (hasKey .Values.config "BALEIA_DATA_POLICIES") (ne .Values.config.BALEIA_DATA_POLICIES "opa") }}
 {{- fail "trino.dataPolicies.enabled sets BALEIA_DATA_POLICIES=opa; remove config.BALEIA_DATA_POLICIES or set it to opa" }}
 {{- end }}

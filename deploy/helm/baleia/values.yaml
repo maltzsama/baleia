@@ -9,7 +9,8 @@
 #   the HMAC key that signs the gateway's rewritten Trino URIs, >= 32 chars, the
 #   same on every replica; with secrets.create it is generated once when unset),
 #   BALEIA_TRINO_PASSWORD (optional: the password of config.BALEIA_TRINO_ADMIN_USER
-#   on an authenticated Trino; needs an https TRINO_URL)
+#   on an authenticated Trino; needs an https TRINO_URL),
+#   BALEIA_SQE_SCOPE_KEY and BALEIA_SQE_SCOPE_KEY_SECONDARY (optional, see below)
 
 image:
   # Single image containing /api, /worker and /migrate (see Dockerfile).
@@ -23,6 +24,13 @@ existingSecret: ""
 
 secrets:
   create: false           # dev only: generate in-chart Secret from `values`
+  # Experimental, and without effect while SQE is not offered (ADR 0032):
+  #   BALEIA_SQE_SCOPE_KEY            PEM EC P-256 private key that signs the
+  #                                   SQE catalog scope
+  #   BALEIA_SQE_SCOPE_KEY_SECONDARY  second key, published for rotation only;
+  #                                   needs the first
+  # Set them with --set-file. config may name either with an @baleia-secret
+  # reference instead. Rotation: docs/operations.md.
   values: {}
 
 # Environment variables surfaced as a ConfigMap (env, not secrets).

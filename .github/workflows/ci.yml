@@ -504,3 +504,5 @@ jobs:
         run: ./scripts/verify-data-policies-chart.sh
       - name: Checksum annotations are quoted strings
         run: ./scripts/verify-chart-checksum-annotations.sh
+      - name: SQE scope key chart wiring
+        run: ./scripts/verify-sqe-scope-key-chart.sh
