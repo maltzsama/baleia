@@ -135,24 +135,31 @@ func (t *Tokens) Forget(ctx context.Context, userID db.UUID) error {
 // expire. It returns "" when the user has none, or it expired and cannot be
 // refreshed: the caller then acts without the user's identity.
 func (t *Tokens) Access(ctx context.Context, userID db.UUID) (string, error) {
+	token, _, err := t.AccessFromProvider(ctx, userID)
+	return token, err
+}
+
+// AccessFromProvider is Access, with the sign-in provider the token came from,
+// read from the same row.
+func (t *Tokens) AccessFromProvider(ctx context.Context, userID db.UUID) (token string, providerID db.UUID, err error) {
 	if !userID.Valid || t.keyring == nil {
-		return "", nil
+		return "", db.UUID{}, nil
 	}
 	row, err := t.store.GetUserIDPToken(ctx, userID)
 	if errors.Is(err, db.ErrNoRows) {
-		return "", nil
+		return "", db.UUID{}, nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("idp token: %w", err)
+		return "", db.UUID{}, fmt.Errorf("idp token: %w", err)
 	}
 	if t.fresh(row) {
-		return t.open(row.AccessTokenEnc, userID, "access")
+		token, err = t.open(row.AccessTokenEnc, userID, "access")
+		return token, row.AuthProviderID, err
 	}
 
 	lock := &t.locks[int(userID.Bytes[15])%stripes]
 	lock.Lock()
 	defer lock.Unlock()
-	var token string
 	err = t.tx(ctx, func(q Store) error {
 		row, err := q.GetUserIDPTokenForUpdate(ctx, userID)
 		if errors.Is(err, db.ErrNoRows) {
@@ -161,6 +168,7 @@ func (t *Tokens) Access(ctx context.Context, userID db.UUID) (string, error) {
 		if err != nil {
 			return fmt.Errorf("idp token: %w", err)
 		}
+		providerID = row.AuthProviderID
 		if t.fresh(row) { // another process refreshed it
 			token, err = t.open(row.AccessTokenEnc, userID, "access")
 			return err
@@ -168,7 +176,7 @@ func (t *Tokens) Access(ctx context.Context, userID db.UUID) (string, error) {
 		token, err = t.refresh(ctx, q, userID, row)
 		return err
 	})
-	return token, err
+	return token, providerID, err
 }
 
 func (t *Tokens) fresh(row db.UserIdpToken) bool {

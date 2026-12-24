@@ -1,8 +1,14 @@
 package catalogidentity
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,6 +48,30 @@ type fakeUserTokens map[string]string
 
 func (f fakeUserTokens) Access(_ context.Context, id db.UUID) (string, error) {
 	return f[id.String()], nil
+}
+
+// signInProvider is the provider every fake token came from.
+var signInProvider = newID()
+
+func (f fakeUserTokens) AccessFromProvider(ctx context.Context, id db.UUID) (string, db.UUID, error) {
+	tok, err := f.Access(ctx, id)
+	return tok, signInProvider, err
+}
+
+type fakeClients struct {
+	id  string
+	err error
+}
+
+func (f fakeClients) ClientID(_ context.Context, provider db.UUID) (string, error) {
+	if provider != signInProvider {
+		return "", errors.New("not the provider of the token")
+	}
+	return f.id, f.err
+}
+
+func jwt(claims string) string {
+	return "e30." + base64.RawURLEncoding.EncodeToString([]byte(claims)) + ".signature"
 }
 
 func newID() db.UUID { return db.UUID{Bytes: uuid.New(), Valid: true} }
@@ -92,7 +122,7 @@ func TestResolver(t *testing.T) {
 			"shared_svc": unityConn(t, kr, false),
 		},
 	}
-	r := New(st, kr, reg, fakeUserTokens{oidcUser.String(): "alice-idp-token"}, nil)
+	r := New(st, kr, reg, fakeUserTokens{oidcUser.String(): "alice-idp-token"}, nil, nil)
 	engine := uuid.NewString()
 	spec := func(user db.UUID, catalog string) queryengine.SessionSpec {
 		s := queryengine.SessionSpec{Catalog: catalog}
@@ -123,18 +153,6 @@ func TestResolver(t *testing.T) {
 		}
 	}
 
-	// UserToken is the person's own token or nothing, whatever the catalog.
-	for _, tt := range []struct {
-		user db.UUID
-		want string
-	}{{oidcUser, "alice-idp-token"}, {expiredUser, ""}, {localUser, ""}, {ldapUser, ""}, {db.UUID{}, ""}} {
-		reads := st.reads
-		got, err := r.UserToken(ctx, spec(tt.user, "per_user"))
-		if err != nil || got != tt.want || st.reads != reads {
-			t.Errorf("UserToken(%s) = %q, %v after %d connection lookups; want %q", tt.user, got, err, st.reads-reads, tt.want)
-		}
-	}
-
 	// A static token is read again on every use (an operator may rotate the
 	// secret it references); only "not per-user" is remembered.
 	before := st.reads
@@ -151,5 +169,61 @@ func TestResolver(t *testing.T) {
 	r.mu.Unlock()
 	if n != 1 {
 		t.Errorf("cached %d connections, want only the one that is not per-user", n)
+	}
+}
+
+func TestUserToken(t *testing.T) {
+	t.Parallel()
+	good, client := jwt(`{"azp":"baleia","jti":"1"}`), fakeClients{id: "baleia"}
+	noAZP := jwt(`{"jti":"1"}`)
+	tests := []struct {
+		name, account, token string // account "" is no principal
+		clients              fakeClients
+		want                 queryengine.ErrorCode
+	}{
+		{"accepted", "oidc", good, client, ""},
+		{"local user", "local", good, client, queryengine.CodeUserSignInRequired},
+		{"ldap user", "ldap", good, client, queryengine.CodeUserSignInRequired},
+		{"no principal", "", "", client, queryengine.CodeUserSignInRequired},
+		{"expired or none stored", "oidc", "", client, queryengine.CodeUserTokenExpired},
+		{"another client", "oidc", jwt(`{"azp":"service","jti":"1"}`), client, queryengine.CodeUserTokenClientMismatch},
+		{"no azp", "oidc", noAZP, client, queryengine.CodeUserTokenClientMismatch},
+		{"azp in another case", "oidc", jwt(`{"AZP":"baleia","jti":"1"}`), client, queryengine.CodeUserTokenClientMismatch},
+		{"provider without a client id", "oidc", noAZP, fakeClients{}, queryengine.CodeUserTokenClientMismatch},
+		{"provider unreadable", "oidc", good, fakeClients{id: "baleia", err: errors.New("sealed")}, queryengine.CodeInternal},
+		{"opaque", "oidc", "opaque-token", client, queryengine.CodeUserTokenUnsupported},
+		{"malformed JWT", "oidc", "head.%%%.signature", client, queryengine.CodeUserTokenUnsupported},
+		{"no jti", "oidc", jwt(`{"azp":"baleia"}`), client, queryengine.CodeUserTokenUnsupported},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			id := newID()
+			st := &fakeStore{users: map[string]db.User{id.String(): {ID: id, AuthProvider: tt.account}}}
+			var logs bytes.Buffer
+			r := New(st, nil, nil, fakeUserTokens{id.String(): tt.token}, tt.clients, slog.New(slog.NewTextHandler(&logs, nil)))
+			var spec queryengine.SessionSpec
+			if tt.account != "" {
+				spec.Identity.Principal = id.String()
+			}
+
+			got, err := r.UserToken(t.Context(), spec)
+			wantToken := ""
+			if tt.want == "" {
+				wantToken = tt.token
+			}
+			if got != wantToken || queryengine.CodeOf(err) != tt.want || st.reads != 0 {
+				t.Errorf("UserToken = %q, %v after %d connection lookups; want code %q", got, err, st.reads, tt.want)
+			}
+			if tt.token != "" && strings.Contains(fmt.Sprint(err, logs.String()), tt.token) {
+				t.Errorf("the token is in the error or the log: %v %s", err, logs.String())
+			}
+			// Trino's path takes the token as it is.
+			if tt.account == "oidc" {
+				if got, err := r.CatalogToken(t.Context(), "", spec); got != tt.token || err != nil {
+					t.Errorf("CatalogToken = %q, %v; want the stored token", got, err)
+				}
+			}
+		})
 	}
 }

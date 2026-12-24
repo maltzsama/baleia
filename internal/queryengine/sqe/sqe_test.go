@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -163,6 +164,32 @@ func (f *fakeStore) Access(ctx context.Context, id db.UUID) (string, error) {
 	return f.tokens[id], nil
 }
 
+var signInProvider = db.UUID{Bytes: uuid.New(), Valid: true}
+
+func (f *fakeStore) AccessFromProvider(ctx context.Context, id db.UUID) (string, db.UUID, error) {
+	if f.idp != nil {
+		return f.idp.AccessFromProvider(ctx, id)
+	}
+	tok, err := f.Access(ctx, id)
+	return tok, signInProvider, err
+}
+
+func (f *fakeStore) ClientID(_ context.Context, provider db.UUID) (string, error) {
+	if provider != signInProvider {
+		return "", errors.New("not the provider of the token")
+	}
+	return "baleia", nil
+}
+
+// clientToken is an unsigned JWT of a client, told apart by jti; userToken is
+// one of the sign-in client's.
+func clientToken(azp, jti string) string {
+	claims := `{"azp":"` + azp + `","jti":"` + jti + `"}`
+	return "e30." + base64.RawURLEncoding.EncodeToString([]byte(claims)) + ".signature-0123456789"
+}
+
+func userToken(jti string) string { return clientToken("baleia", jti) }
+
 func (f *fakeStore) user(provider, token string) queryengine.SessionSpec {
 	id := db.UUID{Bytes: uuid.New(), Valid: true}
 	f.users[id] = db.User{ID: id, AuthProvider: provider}
@@ -208,7 +235,7 @@ func managedEngine(t *testing.T) (queryengine.Engine, *stub, *fakeStore) {
 		t.Fatal(err)
 	}
 	m := queryengine.NewManager(st, nil, nil, dialer(t), kinds)
-	m.SetCatalogCredentials(catalogidentity.New(st, nil, nil, st, nil))
+	m.SetCatalogCredentials(catalogidentity.New(st, nil, nil, st, st, nil))
 	t.Cleanup(m.Close)
 	e, err := m.Get(context.Background(), id)
 	if err != nil {
@@ -256,8 +283,8 @@ func wantCalls(t *testing.T, server *stub, sql, token string) {
 func TestEachUserSendsTheirOwnToken(t *testing.T) {
 	t.Parallel()
 	e, server, st := managedEngine(t)
-	alice := open(t, e, st.user("oidc", "alice-token"))
-	bob := open(t, e, st.user("oidc", "bob-token"))
+	alice := open(t, e, st.user("oidc", userToken("alice")))
+	bob := open(t, e, st.user("oidc", userToken("bob")))
 
 	// Bob's whole statement runs between Alice's two DoGet calls.
 	if err := run(alice, "alice", sink{begin: func() {
@@ -267,8 +294,8 @@ func TestEachUserSendsTheirOwnToken(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	wantCalls(t, server, "alice", "alice-token")
-	wantCalls(t, server, "bob", "bob-token")
+	wantCalls(t, server, "alice", userToken("alice"))
+	wantCalls(t, server, "bob", userToken("bob"))
 
 	var wg sync.WaitGroup
 	for name, s := range map[string]queryengine.Session{"alice": alice, "bob": bob} {
@@ -279,7 +306,7 @@ func TestEachUserSendsTheirOwnToken(t *testing.T) {
 					t.Error(err)
 					return
 				}
-				wantCalls(t, server, sql, name+"-token")
+				wantCalls(t, server, sql, userToken(name))
 			}
 		})
 	}
@@ -289,40 +316,45 @@ func TestEachUserSendsTheirOwnToken(t *testing.T) {
 func TestTokenIsTakenForEachStatement(t *testing.T) {
 	t.Parallel()
 	e, server, st := managedEngine(t)
-	alice := st.user("oidc", "first")
+	alice := st.user("oidc", userToken("first"))
 	s := open(t, e, alice)
 	for _, token := range []string{"first", "renewed"} {
-		st.setToken(alice.Identity.Principal, token)
+		st.setToken(alice.Identity.Principal, userToken(token))
 		if err := run(s, token, sink{}); err != nil {
 			t.Fatal(err)
 		}
-		wantCalls(t, server, token, token)
+		wantCalls(t, server, token, userToken(token))
 	}
-	st.setToken(alice.Identity.Principal, "")
 	calls := server.total()
-	if err := run(s, "after", sink{}); queryengine.CodeOf(err) != queryengine.CodePermission {
-		t.Fatalf("Execute without a token = %v, want permission_denied", err)
+	for token, want := range map[string]queryengine.ErrorCode{
+		clientToken("another", "x"): queryengine.CodeUserTokenClientMismatch,
+		"":                          queryengine.CodeUserTokenExpired,
+	} {
+		st.setToken(alice.Identity.Principal, token)
+		if err := run(s, "after", sink{}); queryengine.CodeOf(err) != want {
+			t.Fatalf("Execute = %v, want %s", err, want)
+		}
 	}
 	if server.total() != calls {
-		t.Error("a statement without a token reached the server")
+		t.Error("a statement with a refused token reached the server")
 	}
 }
 
 func TestRefusedWithoutTheUsersOwnToken(t *testing.T) {
 	t.Parallel()
 	e, server, st := managedEngine(t)
-	for name, spec := range map[string]queryengine.SessionSpec{
-		"local user":   st.user("local", "unused"),
-		"ldap user":    st.user("ldap", "unused"),
-		"no principal": {Catalog: "lake"},
-		"expired":      st.user("oidc", ""),
+	for want, spec := range map[queryengine.ErrorCode][]queryengine.SessionSpec{
+		queryengine.CodeUserSignInRequired: {st.user("local", "unused"), st.user("ldap", "unused"), {Catalog: "lake"}},
+		queryengine.CodeUserTokenExpired:   {st.user("oidc", "")},
 	} {
-		if _, err := e.OpenSession(context.Background(), spec); queryengine.CodeOf(err) != queryengine.CodePermission {
-			t.Errorf("%s: OpenSession = %v, want permission_denied", name, err)
+		for _, spec := range spec {
+			if _, err := e.OpenSession(context.Background(), spec); queryengine.CodeOf(err) != want {
+				t.Errorf("OpenSession = %v, want %s", err, want)
+			}
 		}
 	}
 	// The connection asserts read-only credentials, which a user's token is not.
-	readOnly := st.user("oidc", "alice-token")
+	readOnly := st.user("oidc", userToken("alice"))
 	readOnly.ReadOnly = true
 	if _, err := e.OpenSession(context.Background(), readOnly); queryengine.CodeOf(err) != queryengine.CodeReadOnly {
 		t.Errorf("read-only: OpenSession = %v, want read_only_unsupported", err)
@@ -339,7 +371,7 @@ type tokenRow struct {
 }
 
 func (r *tokenRow) SaveUserIDPTokenOnSignIn(_ context.Context, a db.SaveUserIDPTokenOnSignInParams) (int64, error) {
-	r.row = &db.UserIdpToken{UserID: a.UserID, AccessTokenEnc: a.AccessTokenEnc, RefreshTokenEnc: a.RefreshTokenEnc, ExpiresAt: a.ExpiresAt}
+	r.row = &db.UserIdpToken{UserID: a.UserID, AuthProviderID: a.AuthProviderID, AccessTokenEnc: a.AccessTokenEnc, RefreshTokenEnc: a.RefreshTokenEnc, ExpiresAt: a.ExpiresAt}
 	return 1, nil
 }
 
@@ -382,24 +414,24 @@ func TestExpiredTokenStopsAnOpenSession(t *testing.T) {
 	}
 	stored, provider := &tokenRow{}, &endedSession{}
 	st.idp = idptoken.New(stored, func(_ context.Context, fn func(idptoken.Store) error) error { return fn(stored) }, keyring, provider, nil)
-	if err := st.idp.Save(ctx, id, id, auth.IDPTokens{AccessToken: "alice-token", RefreshToken: "refresh", Expiry: time.Now().Add(time.Hour)}); err != nil {
+	if err := st.idp.Save(ctx, id, signInProvider, auth.IDPTokens{AccessToken: userToken("alice"), RefreshToken: "refresh", Expiry: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	s := open(t, e, alice)
 	if err := run(s, "before", sink{}); err != nil {
 		t.Fatal(err)
 	}
-	wantCalls(t, server, "before", "alice-token")
+	wantCalls(t, server, "before", userToken("alice"))
 
 	stored.row.ExpiresAt.Time = time.Now().Add(-time.Second)
-	if err := run(s, "after", sink{}); queryengine.CodeOf(err) != queryengine.CodePermission {
-		t.Errorf("Execute with an expired token = %v, want permission_denied", err)
+	if err := run(s, "after", sink{}); queryengine.CodeOf(err) != queryengine.CodeUserTokenExpired {
+		t.Errorf("Execute with an expired token = %v, want user_token_expired", err)
 	}
 	if provider.calls != 1 || len(server.seen("after")) != 0 {
 		t.Errorf("%d renewals asked and %d server calls, want 1 and none", provider.calls, len(server.seen("after")))
 	}
-	if _, err := e.OpenSession(ctx, alice); queryengine.CodeOf(err) != queryengine.CodePermission {
-		t.Errorf("OpenSession after expiry = %v, want permission_denied", err)
+	if _, err := e.OpenSession(ctx, alice); queryengine.CodeOf(err) != queryengine.CodeUserTokenExpired {
+		t.Errorf("OpenSession after expiry = %v, want user_token_expired", err)
 	}
 }
 
@@ -407,7 +439,7 @@ func TestServerErrorsDoNotCarryTheToken(t *testing.T) {
 	t.Parallel()
 	e, _, st := managedEngine(t)
 	const signature = "signature-0123456789"
-	token := "header.payload." + signature
+	token := userToken("alice")
 	s := open(t, e, st.user("oidc", token))
 	for _, sql := range []string{"REFUSE", "BREAK"} {
 		err := run(s, sql, sink{})
@@ -450,12 +482,12 @@ func TestEngineAlone(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = e.Close() })
 
-	if _, err := e.OpenSession(ctx, queryengine.SessionSpec{}); queryengine.CodeOf(err) != queryengine.CodePermission {
-		t.Errorf("OpenSession without a token = %v, want permission_denied", err)
+	if _, err := e.OpenSession(ctx, queryengine.SessionSpec{}); queryengine.CodeOf(err) != queryengine.CodeUserSignInRequired {
+		t.Errorf("OpenSession without a token = %v, want user_sign_in_required", err)
 	}
 	empty := open(t, e, queryengine.SessionSpec{CatalogToken: "at-open", CatalogTokenSource: func(context.Context) (string, error) { return "", nil }})
-	if err := run(empty, "empty", sink{}); queryengine.CodeOf(err) != queryengine.CodePermission {
-		t.Errorf("Execute with an empty token = %v, want permission_denied", err)
+	if err := run(empty, "empty", sink{}); queryengine.CodeOf(err) != queryengine.CodeUserSignInRequired {
+		t.Errorf("Execute with an empty token = %v, want user_sign_in_required", err)
 	}
 	if _, err := e.Introspector().ListCatalogs(ctx); !errors.Is(err, connections.ErrUnsupported) {
 		t.Errorf("ListCatalogs = %v, want unsupported", err)

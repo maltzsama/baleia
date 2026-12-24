@@ -391,8 +391,8 @@ func TestManager_PerUserToken(t *testing.T) {
 		t.Errorf("renewal = %q, %v; want the renewed token", got, err)
 	}
 	creds.userToken = ""
-	if got, err := spec.CatalogTokenSource(ctx); got != "" || queryengine.CodeOf(err) != queryengine.CodePermission {
-		t.Errorf("renewal without a token = %q, %v; want permission_denied", got, err)
+	if got, err := spec.CatalogTokenSource(ctx); got != "" || queryengine.CodeOf(err) != queryengine.CodeUserSignInRequired {
+		t.Errorf("renewal without a token = %q, %v; want user_sign_in_required", got, err)
 	}
 }
 
@@ -414,8 +414,8 @@ func TestManager_PerUserRefusal(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := e.OpenSession(context.Background(), queryengine.SessionSpec{}); queryengine.CodeOf(err) != queryengine.CodePermission {
-				t.Fatalf("OpenSession = %v, want permission_denied", err)
+			if _, err := e.OpenSession(context.Background(), queryengine.SessionSpec{}); queryengine.CodeOf(err) != queryengine.CodeUserSignInRequired {
+				t.Fatalf("OpenSession = %v, want user_sign_in_required", err)
 			}
 			m.Close()
 			if !unwrap(t, e).Closed() {

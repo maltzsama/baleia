@@ -21,7 +21,7 @@ type session struct {
 // OpenSession refuses a spec without a token, whatever the caller checked.
 func (e *Engine) OpenSession(_ context.Context, spec queryengine.SessionSpec) (queryengine.Session, error) {
 	if spec.CatalogToken == "" {
-		return nil, queryengine.NewNoUserTokenError(Kind)
+		return nil, queryengine.NewUserTokenError(queryengine.CodeUserSignInRequired, Kind)
 	}
 	token := spec.CatalogTokenSource
 	if token == nil {
@@ -44,7 +44,7 @@ func (s *session) Execute(ctx context.Context, sql string, cb queryengine.Callba
 		return err
 	}
 	if token == "" {
-		return queryengine.NewNoUserTokenError(Kind)
+		return queryengine.NewUserTokenError(queryengine.CodeUserSignInRequired, Kind)
 	}
 	auth := metadata.Pairs("authorization", "Bearer "+token)
 	return flightengine.Statement{

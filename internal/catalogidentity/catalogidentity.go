@@ -12,7 +12,8 @@
 //     which may reach more than they do.
 //
 // An engine reached per user (ADR 0032) asks for UserToken instead, which
-// never answers with a connection's token.
+// never answers with a connection's token and refuses one that engine would
+// not hold to the workspace scope.
 package catalogidentity
 
 import (
@@ -25,6 +26,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/maltzsama/baleia/internal/auth"
 	"github.com/maltzsama/baleia/internal/catalogs"
 	"github.com/maltzsama/baleia/internal/connections"
 	"github.com/maltzsama/baleia/internal/connections/providers"
@@ -43,6 +45,14 @@ type Store interface {
 // is usable (idptoken.Tokens).
 type UserTokens interface {
 	Access(ctx context.Context, userID db.UUID) (string, error)
+	// AccessFromProvider also tells which sign-in provider issued it.
+	AccessFromProvider(ctx context.Context, userID db.UUID) (string, db.UUID, error)
+}
+
+// SignInClients returns the OAuth client id of a sign-in provider
+// (oidclogin.Service).
+type SignInClients interface {
+	ClientID(ctx context.Context, providerID db.UUID) (string, error)
 }
 
 // notPerUserTTL is how long a connection found not to be per-user is
@@ -56,6 +66,7 @@ type Resolver struct {
 	keyring   *crypto.Keyring
 	providers *connections.Registry
 	users     UserTokens
+	clients   SignInClients
 	logger    *slog.Logger
 	now       func() time.Time
 
@@ -71,9 +82,9 @@ type serviceToken struct {
 var _ queryengine.CatalogCredentials = (*Resolver)(nil)
 
 // New returns a resolver. logger nil discards.
-func New(store Store, keyring *crypto.Keyring, registry *connections.Registry, users UserTokens, logger *slog.Logger) *Resolver {
+func New(store Store, keyring *crypto.Keyring, registry *connections.Registry, users UserTokens, clients SignInClients, logger *slog.Logger) *Resolver {
 	return &Resolver{
-		store: store, keyring: keyring, providers: registry, users: users,
+		store: store, keyring: keyring, providers: registry, users: users, clients: clients,
 		logger: cmp.Or(logger, slog.New(slog.DiscardHandler)), now: time.Now,
 		cache: map[string]serviceToken{},
 	}
@@ -89,30 +100,51 @@ func (r *Resolver) CatalogToken(ctx context.Context, engineID string, spec query
 	return r.connectionToken(ctx, engineID, spec.Catalog)
 }
 
-// UserToken returns the principal's own identity-provider access token, "" when
-// they have none.
+// UserToken returns the principal's own identity-provider access token, or a
+// *queryengine.Error that says why an engine reached per user refuses them
+// (ADR 0032). Any other error also opens no session.
 func (r *Resolver) UserToken(ctx context.Context, spec queryengine.SessionSpec) (string, error) {
-	tok, _, err := r.principalToken(ctx, spec.Identity.Principal)
-	return tok, err
+	refuse := func(code queryengine.ErrorCode) (string, error) {
+		return "", queryengine.NewUserTokenError(code, "")
+	}
+	id, fromIDP, err := r.idpUser(ctx, spec.Identity.Principal)
+	if err != nil {
+		return "", err
+	}
+	if !fromIDP {
+		return refuse(queryengine.CodeUserSignInRequired)
+	}
+	tok, providerID, err := r.users.AccessFromProvider(ctx, id)
+	if err != nil {
+		return "", fmt.Errorf("catalog identity: user token: %w", err)
+	}
+	if tok == "" {
+		return refuse(queryengine.CodeUserTokenExpired)
+	}
+	azp, jti, ok := auth.AccessTokenClaims(tok)
+	if !ok {
+		return refuse(queryengine.CodeUserTokenUnsupported)
+	}
+	clientID, err := r.clients.ClientID(ctx, providerID)
+	if err != nil {
+		return "", fmt.Errorf("catalog identity: client of the sign-in provider: %w", err)
+	}
+	// SQE ignores the workspace scope for another client's token, and says nothing.
+	if clientID == "" || azp != clientID {
+		return refuse(queryengine.CodeUserTokenClientMismatch)
+	}
+	if jti == "" {
+		return refuse(queryengine.CodeUserTokenUnsupported)
+	}
+	return tok, nil
 }
 
 // principalToken is the token of a principal signed in through an identity
 // provider; fromIDP is false for any other account and for no principal.
 func (r *Resolver) principalToken(ctx context.Context, principal string) (token string, fromIDP bool, err error) {
-	if principal == "" {
-		return "", false, nil
-	}
-	uid, err := uuid.Parse(principal)
-	if err != nil {
-		return "", false, fmt.Errorf("catalog identity: principal: %w", err)
-	}
-	id := db.UUID{Bytes: uid, Valid: true}
-	user, err := r.store.GetUserByID(ctx, id)
-	if err != nil {
-		return "", false, fmt.Errorf("catalog identity: principal: %w", err)
-	}
-	if user.AuthProvider != "oidc" {
-		return "", false, nil
+	id, fromIDP, err := r.idpUser(ctx, principal)
+	if err != nil || !fromIDP {
+		return "", false, err
 	}
 	tok, err := r.users.Access(ctx, id)
 	if err != nil {
@@ -122,6 +154,23 @@ func (r *Resolver) principalToken(ctx context.Context, principal string) (token 
 		r.logger.InfoContext(ctx, "no identity-provider token: per-user catalogs will refuse the session until the user signs in again", "user_id", principal)
 	}
 	return tok, true, nil
+}
+
+// idpUser is the user behind principal; fromIDP as in principalToken.
+func (r *Resolver) idpUser(ctx context.Context, principal string) (id db.UUID, fromIDP bool, err error) {
+	if principal == "" {
+		return db.UUID{}, false, nil
+	}
+	uid, err := uuid.Parse(principal)
+	if err != nil {
+		return db.UUID{}, false, fmt.Errorf("catalog identity: principal: %w", err)
+	}
+	id = db.UUID{Bytes: uid, Valid: true}
+	user, err := r.store.GetUserByID(ctx, id)
+	if err != nil {
+		return db.UUID{}, false, fmt.Errorf("catalog identity: principal: %w", err)
+	}
+	return id, user.AuthProvider == "oidc", nil
 }
 
 // connectionToken is the token of the per-user connection behind catalog.

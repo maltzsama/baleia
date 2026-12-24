@@ -107,6 +107,13 @@ func (s *Service) Refresh(ctx context.Context, providerID db.UUID, refreshToken 
 	return provider.Refresh(ctx, refreshToken)
 }
 
+// ClientID is the OAuth client id Baleia signs in with at a provider. It comes
+// with the cached discovery, so a changed configuration is read again.
+func (s *Service) ClientID(ctx context.Context, providerID db.UUID) (string, error) {
+	_, cfg, err := s.Provider(ctx, providerID)
+	return cfg.ClientID, err
+}
+
 type cacheEntry struct {
 	provider Provider
 	cfg      auth.OIDCProviderConfig

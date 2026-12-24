@@ -353,12 +353,8 @@ func (p *OIDCProvider) ClientAccessToken(ctx context.Context, raw string) (strin
 // TokenIssuer reads a JWT's iss claim without verifying it, to pick the
 // provider that must verify it; "" for anything that is not a JWT.
 func TokenIssuer(raw string) string {
-	parts := strings.Split(raw, ".")
-	if len(parts) != 3 {
-		return ""
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
+	payload, ok := jwtPayload(raw)
+	if !ok {
 		return ""
 	}
 	var c struct {
@@ -368,4 +364,28 @@ func TokenIssuer(raw string) string {
 		return ""
 	}
 	return c.Iss
+}
+
+// AccessTokenClaims reads a JWT's azp and jti, "" when absent or not a string;
+// ok is false for anything that is not a JWT. The signature is not verified:
+// the token came from the provider, and the engine and the catalog manager
+// verify it.
+func AccessTokenClaims(raw string) (azp, jti string, ok bool) {
+	payload, ok := jwtPayload(raw)
+	// A map matches claim names exactly, as verifiers do; a struct ignores case.
+	var c map[string]any
+	if !ok || json.Unmarshal(payload, &c) != nil || c == nil {
+		return "", "", false
+	}
+	return claimString(c, "azp"), claimString(c, "jti"), true
+}
+
+// jwtPayload decodes the payload of a compact JWT.
+func jwtPayload(raw string) ([]byte, bool) {
+	parts := strings.Split(raw, ".")
+	if len(parts) != 3 {
+		return nil, false
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	return payload, err == nil
 }

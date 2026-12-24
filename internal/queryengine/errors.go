@@ -26,6 +26,23 @@ const (
 	CodeStorage      ErrorCode = "storage_error"
 )
 
+// Why an engine reached per user refuses a principal (ADR 0032).
+//
+//nolint:gosec // G101: names of refusals, not credentials.
+const (
+	CodeUserSignInRequired      ErrorCode = "user_sign_in_required"
+	CodeUserTokenExpired        ErrorCode = "user_token_expired"
+	CodeUserTokenClientMismatch ErrorCode = "user_token_client_mismatch"
+	CodeUserTokenUnsupported    ErrorCode = "user_token_unsupported"
+)
+
+var userTokenRefusals = map[ErrorCode]string{
+	CodeUserSignInRequired:      "sign in with an account of the identity provider to run queries on this engine",
+	CodeUserTokenExpired:        "there is no usable identity-provider token; sign in again",
+	CodeUserTokenClientMismatch: "the access token was not issued to the OAuth client of the sign-in provider",
+	CodeUserTokenUnsupported:    "the identity provider must issue access tokens that are JWTs with a jti claim",
+}
+
 // Error is a typed engine failure. Message is safe to log; Native is the
 // engine's own code (SQLSTATE, Trino errorName, …). Line and Column are the
 // 1-based position the engine reported inside the statement it was sent, both
@@ -57,10 +74,10 @@ func NewError(code ErrorCode, engine, native, msg string) *Error {
 	return &Error{Code: code, Message: msg, Engine: engine, Native: native}
 }
 
-// NewNoUserTokenError refuses a per-user engine to a principal without a
-// token of their own.
-func NewNoUserTokenError(engine string) *Error {
-	return NewError(CodePermission, engine, "", "sign in through the identity provider to run queries on this engine")
+// NewUserTokenError refuses a per-user engine; code is one of the CodeUser
+// reasons.
+func NewUserTokenError(code ErrorCode, engine string) *Error {
+	return NewError(code, engine, "", userTokenRefusals[code])
 }
 
 // WithPosition returns the error with the position the engine reported. A line

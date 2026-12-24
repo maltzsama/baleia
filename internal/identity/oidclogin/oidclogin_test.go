@@ -252,6 +252,22 @@ func TestProvider_FailsClosed(t *testing.T) {
 	}
 }
 
+// TestClientID: the client id is never kept past a change of the configuration.
+func TestClientID(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "active")
+	for _, want := range []string{"c", "changed"} {
+		enc, err := auth.SealOIDCConfig(f.s.keyring, f.id.String(), auth.OIDCProviderConfig{IssuerURL: "https://idp.example", ClientID: want, ClientSecret: "s"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.store.providers[f.id.Bytes] = db.AuthProvider{ID: f.id, Type: "oidc", ConfigEnc: enc, Enabled: true, UpdatedAt: db.Timestamptz{Time: time.Now(), Valid: true}}
+		if got, err := f.s.ClientID(t.Context(), f.id); got != want || err != nil {
+			t.Errorf("ClientID = %q, %v; want %q", got, err, want)
+		}
+	}
+}
+
 // TestProvider_OnlyEnabledOIDC: a disabled provider, or one of another type,
 // cannot start or finish a login.
 func TestProvider_OnlyEnabledOIDC(t *testing.T) {

@@ -75,8 +75,9 @@ type SessionSpec struct {
 // connection behind the session's catalog when the principal has none.
 type CatalogCredentials interface {
 	CatalogToken(ctx context.Context, engineID string, spec SessionSpec) (string, error)
-	// UserToken is the principal's own identity-provider token, "" when there
-	// is none. It never falls back to a connection's account.
+	// UserToken is the principal's own identity-provider token, or an *Error
+	// that says why an engine reached per user does not accept one (ADR 0032).
+	// It never falls back to a connection's account.
 	UserToken(ctx context.Context, spec SessionSpec) (string, error)
 }
 
