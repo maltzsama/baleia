@@ -510,6 +510,23 @@ components:
         name: { type: string, example: "Okta" }
         type: { type: string, enum: [oidc] }
 
+    SQEScopeKeySet:
+      type: object
+      required: [keys]
+      properties:
+        keys: { type: array, items: { $ref: "#/components/schemas/SQEScopeKey" } }
+    SQEScopeKey:
+      type: object
+      additionalProperties: false
+      required: [kty, crv, x, y, kid, alg, use]
+      properties:
+        kty: { type: string, enum: [EC] }
+        crv: { type: string, enum: [P-256] }
+        x: { type: string, description: "32 bytes, base64url without padding" }
+        y: { type: string }
+        kid: { type: string, description: "RFC 7638 thumbprint of the key" }
+        alg: { type: string, enum: [ES256] }
+        use: { type: string, enum: [sig] }
     AuthProvider:
       type: object
       description: "An enabled login provider. Configuration and secrets are never returned."
@@ -9322,6 +9339,22 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
 
   # ── Engines ───────────────────────────────────────────────────
+  /sqe/scope/jwks.json:
+    get:
+      tags: [Engines]
+      operationId: getSQEScopeKeys
+      summary: "Public keys of the SQE catalog scope (ADR 0032)"
+      security: []
+      responses:
+        "200":
+          description: "Key set"
+          headers:
+            Cache-Control: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SQEScopeKeySet" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /engines:
     get:
       tags: [Engines]

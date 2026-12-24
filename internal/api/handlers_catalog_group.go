@@ -12,6 +12,7 @@ import (
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/engines/manage"
 	"github.com/maltzsama/baleia/internal/queryengine"
+	"github.com/maltzsama/baleia/internal/sqescope"
 	"github.com/maltzsama/baleia/internal/store/repo"
 )
 
@@ -47,6 +48,9 @@ type CatalogHandlers struct {
 	// dataPolicies keeps catalogs with data policies off engines that do not
 	// enforce them (ADR 0028).
 	dataPolicies dataPolicyGuard
+	// sqeScopeKeys is the public set SQE verifies the catalog scope with
+	// (ADR 0032); nil publishes nothing.
+	sqeScopeKeys *sqescope.Keys
 }
 
 // catalogStores hands each binding package the store it declares.

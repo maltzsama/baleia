@@ -33,6 +33,7 @@ import (
 	"github.com/maltzsama/baleia/internal/monitoring/events"
 	"github.com/maltzsama/baleia/internal/queryengine"
 	"github.com/maltzsama/baleia/internal/realtime"
+	"github.com/maltzsama/baleia/internal/sqescope"
 	"github.com/maltzsama/baleia/internal/storage"
 	"github.com/maltzsama/baleia/internal/store/repo"
 	wsaccess "github.com/maltzsama/baleia/internal/workspaces/access"
@@ -202,6 +203,9 @@ type Deps struct {
 	// DataPolicySigningKey signs the data policy bundles (ADR 0028); nil
 	// while BALEIA_DATA_POLICIES is off.
 	DataPolicySigningKey *rsa.PrivateKey
+	// SQEScopeKeys are published as the SQE scope JWKS (ADR 0032); nil when no
+	// key is set.
+	SQEScopeKeys *sqescope.Keys
 }
 
 // ObservabilityDeps are optional: a nil Audit records nothing, a nil
@@ -313,6 +317,7 @@ func NewAPI(d Deps) (*API, error) {
 		AgentHandlers:     newAgentHandlers(c, assistantService, d.Assistant, d.Engines.Dialer),
 		OpsHandlers:       newOpsHandlers(c, storeSchema{db: d.Data.Store}),
 	}
+	h.sqeScopeKeys = d.SQEScopeKeys
 	h.contexts = contextReaderSet{h.CatalogHandlers, h.QueryHandlers, h.SemanticHandlers}
 	h.DataPolicyHandlers = newDataPolicyHandlers(c, d.DataPolicySigningKey)
 	if d.Observability.Metrics != nil {

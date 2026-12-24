@@ -2662,6 +2662,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sqe/scope/jwks.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Public keys of the SQE catalog scope (ADR 0032) */
+        get: operations["getSQEScopeKeys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/engines": {
         parameters: {
             query?: never;
@@ -4756,6 +4773,24 @@ export interface components {
             name: string;
             /** @enum {string} */
             type: "oidc";
+        };
+        SQEScopeKeySet: {
+            keys: components["schemas"]["SQEScopeKey"][];
+        };
+        SQEScopeKey: {
+            /** @enum {string} */
+            kty: "EC";
+            /** @enum {string} */
+            crv: "P-256";
+            /** @description 32 bytes, base64url without padding */
+            x: string;
+            y: string;
+            /** @description RFC 7638 thumbprint of the key */
+            kid: string;
+            /** @enum {string} */
+            alg: "ES256";
+            /** @enum {string} */
+            use: "sig";
         };
         /** @description An enabled login provider. Configuration and secrets are never returned. */
         AuthProvider: {
@@ -13724,6 +13759,28 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    getSQEScopeKeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Key set */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SQEScopeKeySet"];
+                };
+            };
+            404: components["responses"]["NotFound"];
         };
     };
     listEngines: {

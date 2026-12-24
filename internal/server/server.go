@@ -137,6 +137,7 @@ func New(ctx context.Context, core *app.Core) (*Server, error) {
 		Realtime:      core.Realtime,
 
 		DataPolicySigningKey: core.DataPolicySigningKey,
+		SQEScopeKeys:         core.SQEScopeKeys,
 	})
 	if err != nil {
 		return nil, err
@@ -579,6 +580,7 @@ func writeBearerFailure(w http.ResponseWriter, err error) {
 func authMiddlewareFunc(secret string, queries db.Querier, sa serviceAccountAuth) api.StrictMiddlewareFunc {
 	publicOps := map[string]bool{
 		"GetSetupStatus":       true,
+		"GetSQEScopeKeys":      true,
 		"CreateFirstAdmin":     true,
 		"Login":                true,
 		"ListAuthProviders":    true,
