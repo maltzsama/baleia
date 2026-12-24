@@ -1,12 +1,14 @@
 package sqe_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http/httptest"
 	"slices"
@@ -175,7 +177,7 @@ func (f *fakeStore) setToken(user, token string) {
 }
 
 func spec() queryengine.KindSpec {
-	return sqe.Spec(dialect.NewRegistry().MustGet(dialect.FlightSQL))
+	return sqe.Spec(dialect.NewRegistry().MustGet(dialect.FlightSQL), nil)
 }
 
 func dialer(t *testing.T) *connections.Dialer {
@@ -411,6 +413,24 @@ func TestServerErrorsDoNotCarryTheToken(t *testing.T) {
 		err := run(s, sql, sink{})
 		if queryengine.CodeOf(err) != queryengine.CodePermission || strings.Contains(err.Error(), signature) || !strings.Contains(err.Error(), "[redacted]") {
 			t.Errorf("%s: err = %v, want a permission error without the token", sql, err)
+		}
+	}
+}
+
+// TestWarnsWithoutTLS: TLS may be off, but never silently.
+func TestWarnsWithoutTLS(t *testing.T) {
+	t.Parallel()
+	for tlsValue, want := range map[string]bool{"": false, "true": false, "false": true} {
+		var log bytes.Buffer
+		factory := sqe.Spec(dialect.NewRegistry().MustGet(dialect.FlightSQL), slog.New(slog.NewTextHandler(&log, nil))).Factory
+		cfg := connections.Config{Values: map[string]string{"host": "127.0.0.1", "port": "1", "tls": tlsValue}}
+		e, err := factory(context.Background(), queryengine.EngineRow{ID: "engine-1", IdentityMode: queryengine.IdentityPerUser}, cfg, dialer(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = e.Close()
+		if got := strings.Contains(log.String(), "level=WARN") && strings.Contains(log.String(), "engine-1"); got != want {
+			t.Errorf("tls=%q: warned %v, want %v: %s", tlsValue, got, want, log.String())
 		}
 	}
 }

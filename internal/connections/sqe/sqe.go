@@ -59,7 +59,7 @@ func (*Provider) ConfigSchema() []connections.Field {
 	return []connections.Field{
 		{Key: "host", Label: "Host", Type: connections.FieldText, Required: true},
 		{Key: "port", Label: "Port", Type: connections.FieldInt, Required: true},
-		{Key: "tls", Label: "TLS", Type: connections.FieldBool, Default: "true"},
+		{Key: "tls", Label: "TLS", Type: connections.FieldBool, Default: "true", Help: "Without TLS, each user's access token crosses the network unencrypted: whoever can read the traffic can act as that user"},
 		{Key: "ca_cert", Label: "CA certificate", Type: connections.FieldTextarea, Help: "PEM bundle trusted for the server's certificate, besides the system roots"},
 	}
 }

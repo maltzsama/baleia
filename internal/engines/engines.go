@@ -52,7 +52,7 @@ func NewRegistry(o Options) (*queryengine.Registry, error) {
 	}
 	specs = append(specs, mysql.Specs(d.MustGet(dialect.MySQL), d.MustGet(dialect.MariaDB))...)
 	if o.IncludeSQE {
-		specs = append(specs, sqe.Spec(d.MustGet(dialect.FlightSQL)))
+		specs = append(specs, sqe.Spec(d.MustGet(dialect.FlightSQL), o.Logger))
 	}
 	return queryengine.NewRegistry(specs...)
 }

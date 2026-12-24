@@ -4,8 +4,10 @@
 package sqe
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
 	"net"
 	"time"
 
@@ -23,12 +25,12 @@ const Kind = "sqe"
 
 const pingTimeout = 30 * time.Second
 
-// Spec is the kind's entry for a queryengine.Registry.
-func Spec(dl queryengine.Dialect) queryengine.KindSpec {
-	return queryengine.KindSpec{Name: Kind, Class: queryengine.ClassFederated, Factory: newEngine(dl)}
+// Spec is the kind's entry for a queryengine.Registry. logger nil discards.
+func Spec(dl queryengine.Dialect, logger *slog.Logger) queryengine.KindSpec {
+	return queryengine.KindSpec{Name: Kind, Class: queryengine.ClassFederated, Factory: newEngine(dl, cmp.Or(logger, slog.New(slog.DiscardHandler)))}
 }
 
-func newEngine(dl queryengine.Dialect) queryengine.Factory {
+func newEngine(dl queryengine.Dialect, logger *slog.Logger) queryengine.Factory {
 	return func(ctx context.Context, row queryengine.EngineRow, cfg connections.Config, d *connections.Dialer) (queryengine.Engine, error) {
 		// Under any other mode the Manager may fill a session with the
 		// connection account's token.
@@ -38,7 +40,12 @@ func newEngine(dl queryengine.Dialect) queryengine.Factory {
 		if cfg.Value("host") == "" || cfg.Value("port") == "" {
 			return nil, queryengine.NewError(queryengine.CodeUnavailable, Kind, "", "connection needs a host and a port")
 		}
-		client, err := flightconn.Dial(ctx, d, net.JoinHostPort(cfg.Value("host"), cfg.Value("port")), sqeconn.TLSConfig(cfg))
+		tlsConfig := sqeconn.TLSConfig(cfg)
+		if tlsConfig == nil {
+			// The administrator may accept this risk (ADR 0032).
+			logger.WarnContext(ctx, "sqe engine without TLS: users' access tokens cross the network unencrypted", "engine_id", row.ID)
+		}
+		client, err := flightconn.Dial(ctx, d, net.JoinHostPort(cfg.Value("host"), cfg.Value("port")), tlsConfig)
 		if err != nil {
 			return nil, mapError(err)
 		}
