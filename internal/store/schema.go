@@ -118,26 +118,7 @@ func AllMigrations() (*Registry, error) {
 		Migration{
 			Version: 6,
 			Name:    "expand connection type check",
-			Up: func(db *gorm.DB) error {
-				// GORM owns the constraint: drop and recreate it from the
-				// portable model tag. The MySQL driver maps it to DROP CHECK.
-				// A transaction keeps the drop and create together where the
-				// backend has transactional DDL (PostgreSQL); MySQL/MariaDB
-				// commit DDL per statement, so a failed create leaves the ledger
-				// dirty and an operator reconciles it.
-				const name = "catalog_connections_type_check"
-				return db.Transaction(func(tx *gorm.DB) error {
-					if tx.Migrator().HasConstraint(&model.CatalogConnection{}, name) {
-						if err := tx.Migrator().DropConstraint(&model.CatalogConnection{}, name); err != nil {
-							return fmt.Errorf("drop connection type check: %w", err)
-						}
-					}
-					if err := tx.Migrator().CreateConstraint(&model.CatalogConnection{}, name); err != nil {
-						return fmt.Errorf("create connection type check: %w", err)
-					}
-					return nil
-				})
-			},
+			Up:      recreateConnectionTypeCheck,
 		},
 		Migration{
 			Version: 7,
@@ -370,7 +351,35 @@ func AllMigrations() (*Registry, error) {
 			Name:    "add cluster snapshot ui columns",
 			Up:      addClusterSnapshotUIColumns,
 		},
+		Migration{
+			// The sqe connection type (ADR 0032, #1428).
+			Version: 34,
+			Name:    "allow the sqe connection type",
+			Up:      recreateConnectionTypeCheck,
+		},
 	)
+}
+
+// recreateConnectionTypeCheck makes the check on catalog_connections.type list
+// the types of the current model. It is safe to run again.
+func recreateConnectionTypeCheck(db *gorm.DB) error {
+	// GORM owns the constraint: drop and recreate it from the portable model
+	// tag. The MySQL driver maps it to DROP CHECK. A transaction keeps the drop
+	// and create together where the backend has transactional DDL (PostgreSQL);
+	// MySQL/MariaDB commit DDL per statement, so a failed create leaves the
+	// ledger dirty and an operator reconciles it.
+	const name = "catalog_connections_type_check"
+	return db.Transaction(func(tx *gorm.DB) error {
+		if tx.Migrator().HasConstraint(&model.CatalogConnection{}, name) {
+			if err := tx.Migrator().DropConstraint(&model.CatalogConnection{}, name); err != nil {
+				return fmt.Errorf("drop connection type check: %w", err)
+			}
+		}
+		if err := tx.Migrator().CreateConstraint(&model.CatalogConnection{}, name); err != nil {
+			return fmt.Errorf("create connection type check: %w", err)
+		}
+		return nil
+	})
 }
 
 // usageTrackingBegan is when API keys started recording their last use: the
