@@ -602,6 +602,10 @@ type refuses the field. A missing, unusable or non-Polaris connection is a `422`
 connection cannot be deleted (`409 connection_in_use`) while the engine uses it. Testing an SQE
 engine only checks that the server answers, because a session needs a user's own token.
 
+Keep `tls` on for SQE, which is the default. With `"tls": "false"` each user's access token crosses the
+network unencrypted, and whoever can read the traffic can act as that user. Baleia accepts it and logs
+a warning. A private certificate needs its PEM bundle in `ca_cert`.
+
 A Trino that needs HTTPS and a login takes `username` and `password`, and a private or self-signed
 certificate needs its PEM bundle in `ca_cert`. There is no option to skip certificate verification.
 `BALEIA_TRINO_CA_FILE` trusts the CA of the bundled Trino only, not of the engines registered here.

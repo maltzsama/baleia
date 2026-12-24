@@ -2457,7 +2457,7 @@
 	"engines_guarantees_the_adapter_is_unavailable_disabled_engine": "O adaptador está indisponível (motor desativado ou tipo não suportado), então a Baleia não consegue informar suas garantias.",
 	"engines_guarantees_queries_run_as_each_baleia_user": "As consultas executam como cada usuário da Baleia (personificação).",
 	"engines_guarantees_queries_run_as_the_connection_s": "As consultas executam como o usuário da conexão para todos.",
-	"engines_guarantees_per_user_identity_is_not_available": "Identidade por usuário não está disponível na v1.",
+	"engines_guarantees_queries_run_with_each_user_s_token": "As consultas executam com o token de login do próprio usuário.",
 	"engines_guarantees_statements_of_one_run_share_a": "Os statements de uma execução compartilham uma sessão; BEGIN … COMMIT funciona dentro de uma execução. Uma execução não é uma transação a menos que você escreva uma.",
 	"engines_guarantees_no_transactions": "Sem transações.",
 	"engines_guarantees_cancel_works_even_if_the_worker": "O cancelamento funciona mesmo se o worker que executa a consulta reiniciar.",

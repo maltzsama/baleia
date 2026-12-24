@@ -101,6 +101,15 @@ describe('engine guarantees', () => {
 		expect(out).toContain('One catalog per query');
 	});
 
+	it("says a per-user engine runs queries with the user's own token", () => {
+		const engine = makeEngine({ kind: 'sqe', identity_mode: 'per_user', capabilities: caps() });
+		expect(describeGuarantees(engine)).toContainEqual({
+			title: 'Identity',
+			body: "Queries run with each user's own sign-in token.",
+			tone: 'success'
+		});
+	});
+
 	it('says capabilities are unavailable when the adapter is missing', () => {
 		const engine = makeEngine({ capabilities: null });
 		const out = text(engine);

@@ -37,8 +37,8 @@ export function describeGuarantees(e: Engine): Guarantee[] {
 	} else {
 		out.push({
 			title: m.engines_guarantees_identity(),
-			body: m.engines_guarantees_per_user_identity_is_not_available(),
-			tone: 'neutral'
+			body: m.engines_guarantees_queries_run_with_each_user_s_token(),
+			tone: 'success'
 		});
 	}
 	if (c.transactions) {

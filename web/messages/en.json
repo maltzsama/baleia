@@ -2457,7 +2457,7 @@
 	"engines_guarantees_the_adapter_is_unavailable_disabled_engine": "The adapter is unavailable (disabled engine or an unsupported kind), so Baleia cannot state its guarantees.",
 	"engines_guarantees_queries_run_as_each_baleia_user": "Queries run as each Baleia user (impersonation).",
 	"engines_guarantees_queries_run_as_the_connection_s": "Queries run as the connection's user for everyone.",
-	"engines_guarantees_per_user_identity_is_not_available": "Per-user identity is not available in v1.",
+	"engines_guarantees_queries_run_with_each_user_s_token": "Queries run with each user's own sign-in token.",
 	"engines_guarantees_statements_of_one_run_share_a": "Statements of one run share a session; BEGIN … COMMIT works inside a run. A run is not a transaction unless you write one.",
 	"engines_guarantees_no_transactions": "No transactions.",
 	"engines_guarantees_cancel_works_even_if_the_worker": "Cancel works even if the worker running the query restarts.",
