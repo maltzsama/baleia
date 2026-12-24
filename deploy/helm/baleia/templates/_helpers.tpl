@@ -145,6 +145,15 @@ in-chart Redis, else empty (no shared layer). */}}
 - name: BALEIA_METRICS_TOKEN
   valueFrom:
     secretKeyRef: { name: {{ $name }}, key: BALEIA_METRICS_TOKEN, optional: true }
+{{- /* SQE scope keys (ADR 0032), with or without a Trino. A created Secret holds
+only the keys that are set; the keys of existingSecret are unknown here. */}}
+{{- range $key := list "BALEIA_SQE_SCOPE_KEY" "BALEIA_SQE_SCOPE_KEY_SECONDARY" }}
+{{- if and (not (hasKey $.Values.config $key)) (or $.Values.existingSecret (index $.Values.secrets.values $key)) }}
+- name: {{ $key }}
+  valueFrom:
+    secretKeyRef: { name: {{ $name }}, key: {{ $key }}, optional: true }
+{{- end }}
+{{- end }}
 {{- /* Not even optional references without a Trino: a password left in
 existingSecret would stop the start, as it needs an https TRINO_URL. */}}
 {{- if $hasTrino }}
@@ -211,6 +220,16 @@ checking the old token. With existingSecret, restart them yourself. */}}
 {{- define "baleia.dataPolicySecretsChecksum" -}}
 {{- if and (include "baleia.dataPolicies" .) .Values.secrets.create }}
 checksum/data-policy-secrets: {{ printf "%s\n%s" (.Values.secrets.values.BALEIA_DATA_POLICY_SIGNING_KEY | default "") (.Values.secrets.values.BALEIA_OPA_TOKEN | default "") | sha256sum | quote }}
+{{- end }}
+{{- end }}
+
+{{/* Pod annotation that rolls the API and worker when an SQE scope key given in
+secrets.values changes: they read the keys once, at start. */}}
+{{- define "baleia.sqeScopeKeysChecksum" -}}
+{{- $primary := .Values.secrets.values.BALEIA_SQE_SCOPE_KEY | default "" }}
+{{- $secondary := .Values.secrets.values.BALEIA_SQE_SCOPE_KEY_SECONDARY | default "" }}
+{{- if and .Values.secrets.create (or $primary $secondary) -}}
+checksum/sqe-scope-keys: {{ printf "%s\n%s" $primary $secondary | sha256sum | quote }}
 {{- end }}
 {{- end }}
 

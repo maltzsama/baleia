@@ -21,6 +21,9 @@ spec:
         prometheus.io/port: {{ .Values.api.port | quote }}
         prometheus.io/path: /metrics
         {{- include "baleia.dataPolicySecretsChecksum" . | nindent 8 }}
+        {{- with include "baleia.sqeScopeKeysChecksum" . }}
+        {{- . | nindent 8 }}
+        {{- end }}
     spec:
       {{- include "baleia.podSecurityContext" . | nindent 6 }}
       containers:

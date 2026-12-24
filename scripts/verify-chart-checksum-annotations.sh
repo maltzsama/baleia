@@ -17,6 +17,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 openssl genrsa -out "$work/key.pem" 2048 2>/dev/null
 openssl rsa -in "$work/key.pem" -pubout -out "$work/key.pub" 2>/dev/null
+openssl ecparam -name prime256v1 -genkey -noout -out "$work/sqe.pem"
 
 secrets=(
   --set secrets.create=true
@@ -26,6 +27,7 @@ secrets=(
   --set secrets.values.BALEIA_TRINO_PASSWORD=trino-password
   --set-file secrets.values.BALEIA_DATA_POLICY_SIGNING_KEY="$work/key.pem"
   --set-file trino.dataPolicies.publicKey="$work/key.pub"
+  --set-file secrets.values.BALEIA_SQE_SCOPE_KEY="$work/sqe.pem"
 )
 
 seen=0
