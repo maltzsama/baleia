@@ -547,3 +547,39 @@ describe('workload rule pickers (#1257)', () => {
 		expect(tested).toHaveLength(0);
 	});
 });
+
+describe('workload settings without Trino (#1425)', () => {
+	function mount() {
+		const me = makeMe();
+		me.global_actions = [...(me.global_actions ?? []), 'manage_workload'];
+		renderPage(WorkloadPage, { me, url: '/settings/workload' });
+	}
+
+	it('shows an empty state with no engine and asks for no queues', async () => {
+		server.use(
+			http.get('/engines', ({ response }) => response(200).json([])),
+			http.get('/workload-rules', ({ response }) => response(200).json([]))
+		);
+		mount();
+
+		expect(await screen.findByText('No engines')).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Open engines' })).toBeTruthy();
+		expect(screen.queryByRole('status')).toBeNull();
+		expect(screen.queryByRole('alert')).toBeNull();
+	});
+
+	it('shows the queues of a direct engine without the Trino resource groups', async () => {
+		server.use(
+			http.get('/engines', ({ response }) =>
+				response(200).json([makeEngine({ id: ENGINE, kind: 'postgresql', class: 'direct' })])
+			),
+			http.get('/workload-rules', ({ response }) => response(200).json([])),
+			http.get('/engines/{id}/queues', ({ response }) => response(200).json(makeQueues()))
+		);
+		mount();
+
+		expect(await screen.findByLabelText('Max running Interactive')).toBeTruthy();
+		expect(screen.queryByRole('checkbox', { name: /resource groups/i })).toBeNull();
+		expect(screen.queryByRole('alert')).toBeNull();
+	});
+});

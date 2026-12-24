@@ -13,9 +13,36 @@ The chart does not install Baleia's dependencies:
 - S3-compatible object storage for query results (`config.S3_*`);
 - an Ingress or a load balancer in front of the `baleia-api` Service (`config.PUBLIC_URL`).
 
+## Choose the engine setup
+
+Trino in the chart:
+
+```yaml
+trino:
+  enabled: true
+  plugin:
+    version: "<plugin release>"
+```
+
+Your own Trino:
+
+```yaml
+config:
+  TRINO_URL: https://trino.example.com:8443
+```
+
+No Trino (this is what the default values give, so turn the BI gateway off):
+
+```yaml
+biGateway:
+  enabled: false
+```
+
+Without a Trino the BI gateway, data policies (`trino.dataPolicies`, `config.BALEIA_DATA_POLICIES=opa`) and query events are not available, and the render fails if one of them is on.
+
 ## Install
 
-Put the credentials in a Secret (`JWT_SECRET`, `BALEIA_ENCRYPTION_KEY`, `DATABASE_URL`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `BALEIA_BI_GATEWAY_SECRET`) and name it in `existingSecret`. `SMTP_PASSWORD` and `BALEIA_TRINO_DB_PASSWORD` are optional; add them when you use SMTP or the in-chart Trino:
+Put the credentials in a Secret (`JWT_SECRET`, `BALEIA_ENCRYPTION_KEY`, `DATABASE_URL`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `BALEIA_BI_GATEWAY_SECRET`) and name it in `existingSecret`. `SMTP_PASSWORD` and `BALEIA_TRINO_DB_PASSWORD` are optional; add them when you use SMTP or the in-chart Trino. `BALEIA_BI_GATEWAY_SECRET` is needed only while the BI gateway is on:
 
 ```bash
 kubectl create namespace baleia
@@ -28,13 +55,14 @@ kubectl -n baleia create secret generic baleia-secrets \
   --from-literal=BALEIA_BI_GATEWAY_SECRET="$(openssl rand -hex 32)"
 ```
 
-A minimal `values.yaml`:
+A minimal `values.yaml`, here with your own Trino:
 
 ```yaml
 existingSecret: baleia-secrets
 
 config:
   PUBLIC_URL: https://baleia.example.com
+  TRINO_URL: https://trino.example.com:8443
   TEMPORAL_HOST: temporal-frontend.temporal.svc:7233
   S3_ENDPOINT: s3.example.com
   S3_BUCKET: baleia-results

@@ -16,6 +16,15 @@ Baleia's own schema is defined by GORM models and evolved by versioned Go migrat
 
 The migration numbers in the upgrade notes below (`00060`, `00062`–`00077`, …) are historical: they describe the goose schema at those releases. Upgrades from a goose-managed version run through the baseline adoption above; no manual SQL step is needed.
 
+## Upgrading without Trino (#1425)
+
+Read this before `helm upgrade` if your release sets neither `trino.enabled` nor `config.TRINO_URL`. Before, Baleia looked for a Trino at `http://localhost:8088`. Now it runs without Trino.
+
+| Change | Effect | Action |
+|---|---|---|
+| The BI gateway needs a Trino (#1425) | The gateway is on by default, so without a Trino the chart refuses to render | Set `config.TRINO_URL`, or set `biGateway.enabled: false`. See [Choose the engine setup](install.md#choose-the-engine-setup) |
+| An empty `TRINO_URL` means no Trino (#1425) | The API removes the default engine it created itself if nothing uses it. The engine stays if it has catalogs, query history, BI keys or limits | None, or set `TRINO_URL` if you do have a Trino |
+
 ## Upgrading to 0.6.5
 
 Read this before `helm upgrade` from 0.6.x. The connections dialer no longer

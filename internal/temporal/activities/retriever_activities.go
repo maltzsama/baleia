@@ -136,6 +136,9 @@ func (a *Activities) retrieverRefresh(ctx context.Context, params RetrieverRefre
 		}
 	} else {
 		row, err := a.store.GetDefaultTrinoEngine(ctx)
+		if errors.Is(err, db.ErrNoRows) {
+			return a.failRefresh(ctx, retrieverID, history.ID, fmt.Errorf("retriever %s: %w", retriever.ID, errNoDefaultDestination))
+		}
 		if err != nil {
 			return a.failRefresh(ctx, retrieverID, history.ID, fmt.Errorf("retriever %s: default engine unavailable: %w", retriever.ID, err))
 		}
@@ -263,6 +266,11 @@ func (a *Activities) failRefresh(ctx context.Context, retrieverID, historyID db.
 	}
 	return fmt.Errorf("refresh failed: %s", msg)
 }
+
+// errNoDefaultDestination is what a retriever without a destination binding
+// fails with where no default Trino engine exists.
+var errNoDefaultDestination = queryengine.NewError(queryengine.CodeUnavailable, "trino", "",
+	"it has no destination binding and no default Trino engine exists: choose a destination catalog")
 
 // retrieverMaxResultRows bounds what a refresh statement may return: a CREATE
 // TABLE AS answers with one row.

@@ -275,18 +275,21 @@
 	{:else if error}
 		<ErrorState title={m.engines_could_not_load_engines()} message={error} onretry={load} />
 	{:else if engines.length === 0}
-		<EmptyState
-			title={m.engines_no_engines_yet()}
-			description={m.engines_a_trino_engine_is_usually_registered_by_the_deployment()}
-		>
+		<EmptyState title={m.engines_no_engines_yet()} description={m.engines_no_engines_description()}>
 			<!-- The next step (#476): register one, or first add a database connection. -->
-			{#if canRegister}
-				<Button variant="primary" onclick={openRegister}>{m.engines_register_engine()}</Button>
-			{:else if canGlobal(authStore.user, 'create_connection')}
-				<Button variant="primary" onclick={() => goto(resolve('connections/new'))}>
-					{m.connections_new_connection()}
-				</Button>
-			{/if}
+			<div class="flex flex-wrap justify-center gap-2">
+				{#if canRegister}
+					<Button variant="primary" onclick={openRegister}>{m.engines_register_engine()}</Button>
+				{/if}
+				{#if canGlobal(authStore.user, 'create_connection')}
+					<Button
+						variant={canRegister ? 'secondary' : 'primary'}
+						onclick={() => goto(resolve('connections/new'))}
+					>
+						{m.connections_new_connection()}
+					</Button>
+				{/if}
+			</div>
 		</EmptyState>
 	{:else}
 		<div

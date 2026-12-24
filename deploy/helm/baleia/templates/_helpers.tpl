@@ -30,7 +30,53 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- if .Values.config.TRINO_URL }}{{ .Values.config.TRINO_URL }}
 {{- else if and .Values.trino.enabled (include "baleia.trinoAuth" .) }}https://{{ include "baleia.trinoService" . }}:8443
 {{- else if .Values.trino.enabled }}http://{{ include "baleia.trinoService" . }}:8080
-{{- else }}{{ .Values.config.TRINO_URL }}{{ end }}
+{{- end }}
+{{- end }}
+
+{{/* Non-empty when the deployment has a Trino: the in-chart one or
+config.TRINO_URL. */}}
+{{- define "baleia.hasTrino" -}}
+{{- if include "baleia.trinoURL" . }}true{{ end }}
+{{- end }}
+
+{{/* Fail the render for settings that cannot work without a Trino, with every
+way out in the message. */}}
+{{- define "baleia.validateTrino" -}}
+{{- if not (include "baleia.hasTrino" .) -}}
+{{- $ways := "set trino.enabled=true, or config.TRINO_URL to your own Trino, or" -}}
+{{- if .Values.biGateway.enabled -}}
+{{- fail (printf "biGateway.enabled needs a Trino: %s biGateway.enabled=false to run without one" $ways) -}}
+{{- end -}}
+{{- if .Values.trino.dataPolicies.enabled -}}
+{{- fail (printf "trino.dataPolicies.enabled needs a Trino: %s trino.dataPolicies.enabled=false to run without one (data policies are enforced by the in-chart Trino only, so keeping them needs trino.enabled=true)" $ways) -}}
+{{- end -}}
+{{- if eq (toString .Values.config.BALEIA_DATA_POLICIES) "opa" -}}
+{{- fail (printf "config.BALEIA_DATA_POLICIES=opa needs a Trino: %s remove config.BALEIA_DATA_POLICIES to run without one" $ways) -}}
+{{- end -}}
+{{- if .Values.trino.queryEvents.enabled -}}
+{{- fail (printf "trino.queryEvents.enabled needs a Trino: %s trino.queryEvents.enabled=false to run without one (query events come from the in-chart Trino only, so keeping them needs trino.enabled=true)" $ways) -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/* The config keys the ConfigMap renders and the pods reference, as a sorted
+JSON list, so that no configMapKeyRef can point at a missing key.
+TRINO_URL is always one of them, even when null removed it from config: the
+binary reads an empty value as "no Trino" and an unset one as
+http://localhost:8088. Without a Trino the other Trino settings are dropped;
+BALEIA_TRINO_USER_IDENTITY and BALEIA_TRINO_RESOURCE_GROUPS_ENVIRONMENT stay,
+since they also apply to Trino engines registered in the UI. An empty CA file
+is never rendered: it would override the in-chart one. */}}
+{{- define "baleia.configKeys" -}}
+{{- $trinoOnly := list "BALEIA_TRINO_ADMIN_USER" "BALEIA_TRINO_SERVICE_USER" "BALEIA_TRINO_CA_FILE" "BALEIA_PLUGIN_VERSION" "BALEIA_TRINO_EVENTS_TOKEN" "BALEIA_TRINO_PASSWORD" "BALEIA_TRINO_DB_PASSWORD" -}}
+{{- $hasTrino := include "baleia.hasTrino" . -}}
+{{- $keys := list "TRINO_URL" -}}
+{{- range $key, $value := .Values.config -}}
+{{- if and (ne $key "TRINO_URL") (or $value (ne $key "BALEIA_TRINO_CA_FILE")) (or $hasTrino (not (has $key $trinoOnly))) -}}
+{{- $keys = append $keys $key -}}
+{{- end -}}
+{{- end -}}
+{{- $keys | sortAlpha | toJson -}}
 {{- end }}
 
 {{- define "baleia.polarisURL" -}}
@@ -63,6 +109,7 @@ in-chart Redis, else empty (no shared layer). */}}
 
 {{- define "baleia.secretEnv" -}}
 {{- $name := include "baleia.secretName" . -}}
+{{- $hasTrino := include "baleia.hasTrino" . -}}
 - name: JWT_SECRET
   valueFrom:
     secretKeyRef: { name: {{ $name }}, key: JWT_SECRET }
@@ -81,9 +128,11 @@ in-chart Redis, else empty (no shared layer). */}}
 - name: DATABASE_URL
   valueFrom:
     secretKeyRef: { name: {{ $name }}, key: DATABASE_URL }
+{{- if $hasTrino }}
 - name: BALEIA_TRINO_DB_PASSWORD
   valueFrom:
     secretKeyRef: { name: {{ $name }}, key: BALEIA_TRINO_DB_PASSWORD, optional: true }
+{{- end }}
 - name: S3_ACCESS_KEY
   valueFrom:
     secretKeyRef: { name: {{ $name }}, key: S3_ACCESS_KEY }
@@ -96,6 +145,9 @@ in-chart Redis, else empty (no shared layer). */}}
 - name: BALEIA_METRICS_TOKEN
   valueFrom:
     secretKeyRef: { name: {{ $name }}, key: BALEIA_METRICS_TOKEN, optional: true }
+{{- /* Not even optional references without a Trino: a password left in
+existingSecret would stop the start, as it needs an https TRINO_URL. */}}
+{{- if $hasTrino }}
 - name: BALEIA_TRINO_EVENTS_TOKEN
   valueFrom:
     secretKeyRef: { name: {{ $name }}, key: BALEIA_TRINO_EVENTS_TOKEN, optional: true }
@@ -116,6 +168,7 @@ and the key. config may name the key with an @baleia-secret reference instead. *
 - name: BALEIA_DEFAULT_ENGINE_ID
   valueFrom:
     secretKeyRef: { name: {{ $name }}, key: BALEIA_DEFAULT_ENGINE_ID, optional: true }
+{{- end }}
 {{- end }}
 
 {{- define "baleia.podSecurityContext" -}}

@@ -48,9 +48,7 @@ func run(ctx context.Context, cfg *config.Config, logger *slog.Logger) error {
 	stopMetrics := workerapp.ServeMetrics(ctx, logger, cfg.WorkerMetricsAddr, core.Metrics, cfg.MetricsToken)
 	defer stopMetrics()
 
-	// Lens reads the Trino coordinator's runtime state as the service identity.
-	lensMonitor := monitor.New(trino.NewWithHTTPClient(cfg.TrinoURL, cfg.TrinoServiceUser, core.TrinoHTTP)).WithUI(core.TrinoUI)
-	w, act, err := workerapp.New(core, cfg, logger, lensMonitor)
+	w, act, err := workerapp.New(core, cfg, logger, newLensMonitor(core, cfg))
 	if err != nil {
 		return err
 	}
@@ -83,4 +81,13 @@ func run(ctx context.Context, cfg *config.Config, logger *slog.Logger) error {
 	}()
 
 	return w.Run(worker.InterruptCh())
+}
+
+// newLensMonitor builds the reader of the default Trino coordinator's runtime
+// state, as the service identity; nil when no Trino is configured.
+func newLensMonitor(core *app.Core, cfg *config.Config) *monitor.Monitor {
+	if !cfg.HasTrino() {
+		return nil
+	}
+	return monitor.New(trino.NewWithHTTPClient(cfg.TrinoURL, cfg.TrinoServiceUser, core.TrinoHTTP)).WithUI(core.TrinoUI)
 }

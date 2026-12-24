@@ -318,6 +318,9 @@ func (c *Client) ensureSession(ctx context.Context) error {
 const maxBody = 8 << 20
 
 func (c *Client) do(ctx context.Context, method, path string, payload []byte) (int, []byte, error) {
+	if c.base == "" {
+		return 0, nil, &trino.TransportError{Err: trino.ErrNotConfigured}
+	}
 	var body io.Reader
 	if payload != nil {
 		body = bytes.NewReader(payload)

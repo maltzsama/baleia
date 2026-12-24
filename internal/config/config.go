@@ -84,7 +84,9 @@ type Config struct {
 	// created without any (POLARIS_CLIENT_ID, POLARIS_CLIENT_SECRET).
 	PolarisClientID     string
 	PolarisClientSecret string
-	TrinoURL            string
+	// TrinoURL is the default coordinator (TRINO_URL). Unset means the local
+	// development default; set but empty means there is no Trino, see HasTrino.
+	TrinoURL string
 	// TrinoDBPassword is the password for the dedicated baleia_trino role, from
 	// the same env var the Trino plugin reads. Empty means "leave it unchanged".
 	TrinoDBPassword string
@@ -404,7 +406,7 @@ func Load() *Config {
 		OracleLOBMaxBytes:                 getEnvInt("BALEIA_LOB_MAX_BYTES", 0),
 		SecretFileBaseDir:                 getEnv("BALEIA_SECRET_FILE_BASE_DIR", ""),
 		SecretEnvAllow:                    getEnv("BALEIA_SECRET_ENV_ALLOW", ""),
-		TrinoURL:                          getEnv("TRINO_URL", "http://localhost:8088"),
+		TrinoURL:                          trinoURL(),
 		TrinoDBPassword:                   getEnv("BALEIA_TRINO_DB_PASSWORD", ""),
 		TrinoAdminUser:                    getEnv("BALEIA_TRINO_ADMIN_USER", "baleia_admin"),
 		TrinoServiceUser:                  getEnv("BALEIA_TRINO_SERVICE_USER", "baleia"),
@@ -845,6 +847,22 @@ func (c *Config) SlogLevel() (slog.Level, error) {
 		return slog.LevelInfo, fmt.Errorf("BALEIA_LOG_LEVEL must be debug, info, warn or error (got %q)", c.LogLevel)
 	}
 	return level, nil
+}
+
+// HasTrino reports whether a default Trino coordinator is configured.
+func (c *Config) HasTrino() bool { return c.TrinoURL != "" }
+
+// trinoURL reads TRINO_URL. Unlike other variables, set but empty is not the
+// same as unset: it is how a deployment says it has no Trino.
+func trinoURL() string {
+	v, ok := os.LookupEnv("TRINO_URL")
+	switch {
+	case !ok:
+		return "http://localhost:8088"
+	case strings.TrimSpace(v) == "":
+		return ""
+	}
+	return v
 }
 
 func getEnv(key, fallback string) string {

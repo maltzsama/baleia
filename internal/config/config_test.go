@@ -2,6 +2,7 @@ package config
 
 import (
 	"log/slog"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -426,5 +427,47 @@ func TestConfig_DefaultEngineID(t *testing.T) {
 				t.Fatalf("Validate() = %v, want an error naming BALEIA_DEFAULT_ENGINE_ID", err)
 			}
 		})
+	}
+}
+
+// TestLoad_TrinoURL (#1425): set but empty is how a deployment says it has no
+// Trino; unset keeps the local development default.
+//
+//nolint:paralleltest // t.Setenv: the environment is process-wide.
+func TestLoad_TrinoURL(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		value *string
+		want  string
+	}{
+		{name: "unset", want: "http://localhost:8088"},
+		{name: "empty", value: new("")},
+		{name: "whitespace", value: new(" \t\n")},
+		{name: "set", value: new("http://trino:8080"), want: "http://trino:8080"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("TRINO_URL", "") // restores the variable after the case
+			if tc.value == nil {
+				if err := os.Unsetenv("TRINO_URL"); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				t.Setenv("TRINO_URL", *tc.value)
+			}
+			c := Load()
+			if c.TrinoURL != tc.want || c.HasTrino() != (tc.want != "") {
+				t.Fatalf("TrinoURL = %q (HasTrino %v), want %q", c.TrinoURL, c.HasTrino(), tc.want)
+			}
+		})
+	}
+}
+
+// TestConfig_TrinoPasswordWithoutTrino (#1425): a password with no coordinator
+// to send it to is a mistake, not a setting to ignore.
+func TestConfig_TrinoPasswordWithoutTrino(t *testing.T) {
+	t.Parallel()
+	c := Config{JWTSecret: strings.Repeat("s", MinJWTSecretLen), TrinoPassword: "pw", EncryptionKey: strings.Repeat("k", MinEncryptionKeyLen)}
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "TRINO_URL") {
+		t.Fatalf("Validate() = %v, want an error naming TRINO_URL", err)
 	}
 }

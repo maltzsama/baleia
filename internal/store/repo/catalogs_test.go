@@ -95,3 +95,112 @@ func TestCatalogConfig(t *testing.T) {
 		t.Errorf("after an update with config = %v, want %v", got, replaced)
 	}
 }
+
+// TestEngineUse: anything a delete would cascade to, or be refused by, keeps
+// the engine; Baleia's own background rows do not (#1425).
+func TestEngineUse(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	gdb := openTestGorm(t)
+	r := New(gdb)
+
+	def, err := r.GetDefaultTrinoEngine(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cluster, err := r.GetDefaultTrinoCluster(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	engineID := model.UUID(UUIDString(def.Engine.ID))
+	clusterID := model.UUID(UUIDString(cluster.ID))
+	connID := model.UUID(UUIDString(def.CatalogConnection.ID))
+
+	password := "x"
+	user := model.User{ID: model.UUID(NewUUID()), Name: "u", Email: "u@use.test", Role: "admin", PasswordHash: &password}
+	workspace := model.Workspace{ID: model.UUID(NewUUID()), Name: "w", Type: "personal", PolarisCatalogName: "w", OwnerUserID: &user.ID}
+	other := model.CatalogConnection{ID: model.UUID(NewUUID()), Name: "other", Type: "polaris", URL: "http://p.test"}
+	for _, row := range []any{&user, &workspace, &other} {
+		if err := gdb.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	catalog := func(conn model.UUID, clusterRef *model.UUID) *model.Catalog {
+		name := model.Text("c_" + NewUUID()[:8])
+		warehouse, connector := "wh", model.Text("iceberg")
+		c := &model.Catalog{ID: model.UUID(NewUUID()), ConnectionID: conn, Name: name, Origin: "native"}
+		if clusterRef != nil {
+			c.Origin, c.TrinoCatalogName, c.ClusterID, c.Warehouse, c.Connector = "source", &name, clusterRef, &warehouse, &connector
+		}
+		return c
+	}
+	bound := catalog(other.ID, nil)
+	if err := gdb.Create(bound).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	use := func() string {
+		t.Helper()
+		got, err := r.EngineUse(ctx, def.Engine.ID, cluster.ID, def.CatalogConnection.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	now := time.Now().UTC().Truncate(time.Millisecond) // MySQL keeps milliseconds, and deletes match on it
+	for _, row := range []any{
+		&model.ClusterSnapshot{ID: model.UUID(NewUUID()), EngineID: engineID, CapturedAt: now},
+		&model.EngineCatalogObservation{EngineID: engineID, CatalogName: "seen", Mode: "adopted", Present: true},
+		&model.CatalogReconcileRun{ID: model.UUID(NewUUID()), EngineID: engineID, StartedAt: now, FinishedAt: now},
+		&model.TrinoCatalogRegistry{ClusterID: clusterID, CatalogName: "gone", ConnectorName: "iceberg", Properties: model.JSON("{}"), Enabled: true},
+	} {
+		if err := gdb.Create(row).Error; err != nil {
+			t.Fatalf("%T: %v", row, err)
+		}
+	}
+	// A dropped catalog leaves its registry row disabled.
+	if err := r.SoftDeleteTrinoCatalogRegistry(ctx, db.SoftDeleteTrinoCatalogRegistryParams{ClusterID: cluster.ID, CatalogName: "gone"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := use(); got != "" {
+		t.Fatalf("background rows: use = %q, want none", got)
+	}
+
+	for _, tt := range []struct {
+		want string
+		row  any
+	}{
+		{"catalog bindings", &model.CatalogBinding{ID: model.UUID(NewUUID()), CatalogID: bound.ID, EngineID: engineID, EngineCatalogName: "b", Mode: "native"}},
+		{"catalogs", catalog(other.ID, &clusterID)},
+		{"catalogs", catalog(connID, nil)},
+		{"registry catalogs", &model.TrinoCatalogRegistry{ClusterID: clusterID, CatalogName: "live", ConnectorName: "iceberg", Properties: model.JSON("{}"), Enabled: true}},
+		{"BI keys", &model.APIKey{ID: model.UUID(NewUUID()), UserID: user.ID, Kind: "bi", WorkspaceID: &workspace.ID, EngineID: &engineID, Name: "k", KeyHash: "h"}},
+		{"query history", &model.QueryExecution{ID: model.UUID(NewUUID()), WorkspaceID: workspace.ID, UserID: user.ID, Status: "finished", SQL: "SELECT 1", StartedAt: now, EngineID: &engineID}},
+		{"query snapshots", &model.TrinoQuerySnapshot{ID: model.UUID(NewUUID()), TrinoQueryID: "q", EngineID: engineID, Origin: "trino_direct", User: "u", State: "finished", SQL: "SELECT 1", CreatedAt: now}},
+		{"queue capacities", &model.EngineQueueCapacity{EngineID: engineID, Class: "interactive", MaxRunning: 1, MaxQueued: 1, QueueTimeoutMs: 1000}},
+		{"data policy state", &model.DataPolicyEngineStatus{EngineID: engineID, ReportedAt: now}},
+		{"resource group revisions", &model.TrinoResourceGroupRevision{ID: model.UUID(NewUUID()), EngineID: engineID, Revision: 1, Config: model.JSON("{}")}},
+		{"migrations", &model.Migration{ID: model.UUID(NewUUID()), CreatedBy: user.ID, Name: "m", SourceType: "nessie", SourceURL: "http://n.test", TargetCatalogConnectionID: connID}},
+	} {
+		if err := gdb.Create(tt.row).Error; err != nil {
+			t.Fatalf("%s: create %T: %v", tt.want, tt.row, err)
+		}
+		if got := use(); got != tt.want {
+			t.Errorf("use = %q, want %q", got, tt.want)
+		}
+		if err := gdb.Delete(tt.row).Error; err != nil {
+			t.Fatalf("%s: delete %T: %v", tt.want, tt.row, err)
+		}
+		if got := use(); got != "" {
+			t.Fatalf("after deleting %T: use = %q", tt.row, got)
+		}
+	}
+
+	if _, err := r.SetEngineMaxRunningTotal(ctx, db.SetEngineMaxRunningTotalParams{ID: def.Engine.ID, MaxRunningTotal: new(int32(2))}); err != nil {
+		t.Fatal(err)
+	}
+	if got := use(); got != "a running ceiling" {
+		t.Errorf("use = %q, want a running ceiling", got)
+	}
+}

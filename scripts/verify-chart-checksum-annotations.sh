@@ -42,7 +42,7 @@ check() {
   fi
 }
 
-check "defaults" "${secrets[@]}"
+check "external Trino" "${secrets[@]}" --set config.TRINO_URL=http://trino.example.com:8080
 check "dev values" -f deploy/dev/values-dev.yaml "${secrets[@]}"
 check "trino" "${secrets[@]}" --set trino.enabled=true --set trino.plugin.version=0.11.0
 check "trino with data policies" "${secrets[@]}" \

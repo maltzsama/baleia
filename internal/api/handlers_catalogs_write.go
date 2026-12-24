@@ -136,7 +136,8 @@ func (h *CatalogHandlers) CreateCatalog(ctx context.Context, request CreateCatal
 		return nil, fmt.Errorf("get default cluster: %w", err)
 	}
 	if !cluster.EngineID.Valid {
-		return nil, errors.New("the default Trino cluster has no engine")
+		h.audited(ctx, ev.Failed(audit.ReasonValidation))
+		return CreateCatalog422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeEngineUnsupported, "this deployment has no Trino engine to create the catalog on")}, nil
 	}
 	eng, err := h.topology.Engine(ctx, cluster.EngineID)
 	if err != nil {

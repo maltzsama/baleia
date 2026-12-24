@@ -12,8 +12,10 @@ fail() {
   exit 1
 }
 
+# The gateway needs a Trino; an external one is the smallest setup.
 render() {
-  helm template "$release" "$chart" --set existingSecret=x "$@"
+  helm template "$release" "$chart" --set existingSecret=x \
+    --set config.TRINO_URL=http://trino.example.com:8080 "$@"
 }
 
 # grep reads the whole stream (no -q): with pipefail, an early exit would turn

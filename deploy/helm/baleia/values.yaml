@@ -31,7 +31,7 @@ config:
   BALEIA_LOG_LEVEL: info
   PUBLIC_URL: ""
   TEMPORAL_HOST: ""       # default: temporal.<namespace>.svc:7233
-  TRINO_URL: ""           # empty + trino.enabled -> in-chart service
+  TRINO_URL: ""           # empty: in-chart service if trino.enabled, else no Trino
   POLARIS_URL: ""         # default: http://baleia-polaris.<namespace>.svc:8181
   BALEIA_REDIS_URL: ""    # default: in-chart Redis when redis.enabled, else none
   S3_ENDPOINT: ""
@@ -101,9 +101,10 @@ api:
   port: 8080
 
 # BI gateway (ADR 0017): serves Trino's HTTP client protocol from the API pods,
-# so BI tools reach the engines only through Baleia. On by default; set
-# enabled: false to turn it off. It is a data path: gateway replicas scale with
-# BI concurrency (see docs/operations.md#bi-gateway-capacity).
+# so BI tools reach the engines only through Baleia. It needs a Trino (see
+# trino below): without one the render fails until this is false. On by
+# default; set enabled: false to turn it off. It is a data path: gateway
+# replicas scale with BI concurrency (see docs/operations.md#bi-gateway-capacity).
 biGateway:
   enabled: true
   # Listener port inside the API pods; becomes BALEIA_BI_GATEWAY_ADDR=:port and
@@ -157,6 +158,12 @@ redis:
   resources: {}
 
 # Trino (PR3): official image + plugin init container.
+# Three setups:
+#   in the chart:  trino.enabled: true
+#   your own:      trino.enabled: false and config.TRINO_URL: https://trino.example.com:8443
+#   none:          trino.enabled: false, config.TRINO_URL: "" and biGateway.enabled: false
+# Without a Trino, biGateway, trino.dataPolicies, trino.queryEvents and
+# config.BALEIA_DATA_POLICIES=opa are refused.
 trino:
   enabled: false
   image:

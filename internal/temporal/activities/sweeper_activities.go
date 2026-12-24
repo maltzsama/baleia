@@ -20,6 +20,9 @@ func (a *Activities) SetEphemeralSweeper(s ephemeralSweeper) { a.sweepEphemeral 
 func SweepEphemeralCatalogs(ctx context.Context) (int, error) {
 	a := defaultActivities
 	if a.sweepEphemeral == nil {
+		// Not wired without a Trino: the pass still counts, or its schedule
+		// would look stale.
+		a.passDone(schedules.EphemeralCatalogSweeper, nil)
 		return 0, nil
 	}
 	n, err := a.sweepEphemeral(ctx)

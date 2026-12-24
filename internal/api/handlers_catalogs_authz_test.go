@@ -79,6 +79,7 @@ type authzFake struct {
 	createdCatalogs []db.Catalog
 	createdConns    []db.CreateCatalogConnectionParams
 	secondary       []db.CreateManagedBindingParams
+	noTrinoEngine   bool
 }
 
 func (q *authzFake) GetCatalogSyncState(context.Context, db.UUID) (db.GetCatalogSyncStateRow, error) {
@@ -152,6 +153,9 @@ func (q *authzFake) GetTrinoClusterByEngine(_ context.Context, id db.UUID) (db.T
 }
 
 func (q *authzFake) GetDefaultTrinoCluster(context.Context) (db.TrinoCluster, error) {
+	if q.noTrinoEngine {
+		return db.TrinoCluster{ID: db.UUID{Bytes: [16]byte{0xCC}, Valid: true}, Name: "default"}, nil
+	}
 	return db.TrinoCluster{ID: db.UUID{Bytes: [16]byte{0xCC}, Valid: true}, Name: "default", EngineID: db.UUID{Bytes: [16]byte{0xE1}, Valid: true}}, nil
 }
 
@@ -850,6 +854,31 @@ func TestCreateCatalog_MultipleOutputsDrivenByType(t *testing.T) {
 	}
 	if !slices.Equal(order, []string{"iceberg", "delta_lake", "hive"}) {
 		t.Fatalf("connector order = %v, want [iceberg delta_lake hive]", order)
+	}
+}
+
+// TestCreateCatalog_NoTrinoEngine: a deployment without Trino refuses the
+// create instead of failing with a server error (#1425).
+func TestCreateCatalog_NoTrinoEngine(t *testing.T) {
+	t.Parallel()
+	h, q, ft := newAuthzHandlers(t)
+	q.noTrinoEngine = true
+	conn, _ := reqIDs(q)
+	body := catalogRequest("wh2", "wh2")
+	body.Warehouse = strp("wh2")
+	resp, err := h.CreateCatalog(ctxAs(ownerID, "member"), CreateCatalogRequestObject{ConnectionId: conn, Body: body})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused, ok := resp.(CreateCatalog422JSONResponse)
+	if !ok {
+		t.Fatalf("code = %d, want 422", visitCode(t, resp))
+	}
+	if refused.Code != ErrorCodeEngineUnsupported {
+		t.Fatalf("error code = %q, want %q", refused.Code, ErrorCodeEngineUnsupported)
+	}
+	if len(q.createdCatalogs) != 0 || len(ft.statements()) != 0 {
+		t.Fatal("a refused catalog changed state")
 	}
 }
 

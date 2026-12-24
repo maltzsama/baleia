@@ -457,11 +457,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: azure/setup-helm@v5
-      - name: Lint chart (dev values + defaults)
+      # The defaults have no Trino and the BI gateway on, which the chart
+      # refuses: every render here picks an engine setup.
+      - name: Lint chart (external Trino and no Trino)
         run: |
           helm lint deploy/helm/baleia --strict \
+            --set config.TRINO_URL=http://trino.example.com:8080 \
             --set secrets.create=true --set secrets.values.JWT_SECRET=abcdef0123456789abcdef --set secrets.values.BALEIA_ENCRYPTION_KEY=fedcba9876543210fedcba9876543210 --set secrets.values.DATABASE_URL=postgresql://b
-          helm lint deploy/helm/baleia --strict --set existingSecret=x
+          helm lint deploy/helm/baleia --strict --set existingSecret=x --set config.TRINO_URL=http://trino.example.com:8080
+          helm lint deploy/helm/baleia --strict --set existingSecret=x --set biGateway.enabled=false
       - name: Lint the chart's Artifact Hub metadata
         run: |
           docker run --rm -v "$PWD/deploy/helm:/charts:ro" artifacthub/ah:latest \
@@ -474,10 +478,15 @@ jobs:
       - name: Validate rendered manifests
         run: |
           helm template baleia deploy/helm/baleia \
+            --set config.TRINO_URL=http://trino.example.com:8080 \
             --set secrets.create=true --set secrets.values.JWT_SECRET=abcdef0123456789abcdef --set secrets.values.BALEIA_ENCRYPTION_KEY=fedcba9876543210fedcba9876543210 --set secrets.values.DATABASE_URL=postgresql://b \
             | kubeconform -strict -summary -ignore-missing-schemas
-          helm template baleia deploy/helm/baleia --set existingSecret=x | kubeconform -strict -summary -ignore-missing-schemas
+          helm template baleia deploy/helm/baleia --set existingSecret=x --set config.TRINO_URL=http://trino.example.com:8080 \
+            | kubeconform -strict -summary -ignore-missing-schemas
+          helm template baleia deploy/helm/baleia --set existingSecret=x --set biGateway.enabled=false \
+            | kubeconform -strict -summary -ignore-missing-schemas
           helm template baleia deploy/helm/baleia --set existingSecret=x \
+            --set config.TRINO_URL=http://trino.example.com:8080 \
             --set biGateway.enabled=true --set biGateway.publicURL=https://bi.example.com \
             --set biGateway.ingress.enabled=true --set biGateway.ingress.className=nginx \
             --set 'biGateway.ingress.hosts[0]=bi.example.com' \
@@ -485,6 +494,8 @@ jobs:
           kubectl kustomize deploy/dev | kubeconform -strict -summary -ignore-missing-schemas
       - name: BI gateway chart wiring
         run: ./scripts/verify-bi-gateway-chart.sh
+      - name: Engine setups (in-chart, external and no Trino)
+        run: ./scripts/verify-trino-setups-chart.sh
       - name: Verify tracked dev files are in sync
         run: ./scripts/verify-dev-sync.sh
       - name: Trino security ConfigMaps are immutable and mounted
