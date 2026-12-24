@@ -1,0 +1,40 @@
+meta {
+  name: Create Trino Engine With A Catalog Connection
+  type: http
+  seq: 18
+}
+
+post {
+  url: {{base_url}}/engines
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "name": "trino-refused",
+    "catalog_connection_id": "00000000-0000-0000-0000-000000000000",
+    "connection": {
+      "name": "Trino refused",
+      "type": "trino",
+      "config": {
+        "url": "{{trino_url}}"
+      }
+    }
+  }
+}
+
+assert {
+  res.status: eq 422
+  res.body.code: eq validation_error
+  res.body.errors[0].field: eq catalog_connection_id
+}
+
+docs {
+  Only an engine that uses another connection's catalogs takes
+  catalog_connection_id (ADR 0032). Nothing is pinged or written.
+}

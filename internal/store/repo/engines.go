@@ -27,6 +27,8 @@ func (r *Repo) CreateEngine(ctx context.Context, arg db.CreateEngineParams) (db.
 		CreatedBy:    modelUUIDPtr(arg.CreatedBy),
 		CreatedAt:    now,
 		UpdatedAt:    now,
+
+		CatalogConnectionID: modelUUIDPtr(arg.CatalogConnectionID),
 	}
 	if err := r.Users.db.WithContext(ctx).Create(&row).Error; err != nil {
 		return db.Engine{}, err
@@ -336,6 +338,7 @@ func toDBEngine(e model.Engine) db.Engine {
 		ExternalUrl:                e.ExternalURL,
 		TrinoResourceGroupsEnabled: e.TrinoResourceGroupsEnabled,
 		DataPolicies:               e.DataPolicies,
+		CatalogConnectionID:        uuidPtr(e.CatalogConnectionID),
 	}
 }
 

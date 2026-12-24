@@ -357,6 +357,16 @@ func AllMigrations() (*Registry, error) {
 			Name:    "allow the sqe connection type",
 			Up:      recreateConnectionTypeCheck,
 		},
+		Migration{
+			// The connection whose catalogs a federated engine uses (ADR
+			// 0032, #1429). Existing engines keep NULL.
+			Version: 35,
+			Name:    "add engine catalog connection",
+			Up: func(db *gorm.DB) error {
+				// AutoMigrate ends with createForeignKeys.
+				return AutoMigrate(db, &model.Engine{})
+			},
+		},
 	)
 }
 

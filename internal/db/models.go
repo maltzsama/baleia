@@ -278,6 +278,8 @@ type Engine struct {
 	ExternalUrl                *string     `json:"external_url"`
 	TrinoResourceGroupsEnabled bool        `json:"trino_resource_groups_enabled"`
 	DataPolicies               bool        `json:"data_policies"`
+	// CatalogConnectionID is the connection whose catalogs the engine uses.
+	CatalogConnectionID UUID `json:"catalog_connection_id"`
 }
 
 type EngineCatalogObservation struct {

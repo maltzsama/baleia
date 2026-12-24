@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -42,6 +43,10 @@ func engineToPublic(e db.Engine) Engine {
 	out.CostRoutingEnabled = &costRouting
 	out.CostThresholdBytes = e.CostThresholdBytes
 	out.UpdatedAt = pgTimestampToTimePtr(e.UpdatedAt)
+	if e.CatalogConnectionID.Valid {
+		id := openapi_types.UUID(e.CatalogConnectionID.Bytes)
+		out.CatalogConnectionId = &id
+	}
 	return out
 }
 
@@ -150,6 +155,15 @@ func (h *CatalogHandlers) CreateEngine(ctx context.Context, request CreateEngine
 		return invalid("validation_error", "connection", "engine-family connections take no engine_ids or catalog_registration"), nil
 	}
 
+	source, refusal, err := h.engineCatalogSource(ctx, p, reg.provider, body.CatalogConnectionId)
+	if err != nil {
+		return nil, err
+	}
+	if refusal != "" {
+		h.audited(ctx, ev.Failed(audit.ReasonValidation))
+		return invalid(ErrorCodeValidationError, "catalog_connection_id", refusal), nil
+	}
+
 	pingCtx, cancel := context.WithTimeout(ctx, enginePingTimeout)
 	defer cancel()
 	if err := reg.provider.Ping(pingCtx, reg.config); err != nil {
@@ -166,6 +180,7 @@ func (h *CatalogHandlers) CreateEngine(ctx context.Context, request CreateEngine
 		var err error
 		created, err = manage.CreateFederatedIn(ctx, q, manage.NewFederatedEngine{
 			Name: body.Name, Kind: reg.provider.EngineKind(), ConnectionID: connID, CreatedBy: p.UserID,
+			CatalogConnectionID: source,
 		})
 		return err
 	})
@@ -181,6 +196,34 @@ func (h *CatalogHandlers) CreateEngine(ctx context.Context, request CreateEngine
 	h.catalogCache.Clear()
 	h.audited(ctx, ev.Allowed())
 	return CreateEngine201JSONResponse(h.withEngineActions(ctx, created)), nil
+}
+
+// engineCatalogSource checks the connection a new engine of provider takes its
+// catalogs from (ADR 0032). It returns a zero id for an engine that takes none,
+// and a refusal to send as a 422. It makes no outbound call, and answers an
+// unknown connection and one the caller may not write alike.
+func (h *CatalogHandlers) engineCatalogSource(ctx context.Context, p authz.Principal, provider connections.Provider, id *openapi_types.UUID) (source db.UUID, refusal string, err error) {
+	kinds := connections.CatalogSourceKindsOf(provider)
+	switch {
+	case len(kinds) == 0 && id == nil:
+		return db.UUID{}, "", nil
+	case len(kinds) == 0:
+		return db.UUID{}, fmt.Sprintf("engines of type %q take no catalog connection", provider.Kind()), nil
+	case id == nil:
+		return db.UUID{}, fmt.Sprintf("engines of type %q need a catalog connection", provider.Kind()), nil
+	}
+	refusal = fmt.Sprintf("must be a connection you manage, of a type engines of type %q take catalogs from: %v", provider.Kind(), kinds)
+	source = db.UUID{Bytes: *id, Valid: true}
+	conn, err := h.authz().Connection(ctx, p, source, authz.ActWrite)
+	switch {
+	case errors.Is(err, authz.ErrNotFound), errors.Is(err, authz.ErrForbidden):
+		return db.UUID{}, refusal, nil
+	case err != nil:
+		return db.UUID{}, "", fmt.Errorf("check the catalog connection: %w", err)
+	case !slices.Contains(kinds, connections.Kind(conn.Type)):
+		return db.UUID{}, refusal, nil
+	}
+	return source, "", nil
 }
 
 func (h *CatalogHandlers) UpdateEngine(ctx context.Context, request UpdateEngineRequestObject) (UpdateEngineResponseObject, error) {

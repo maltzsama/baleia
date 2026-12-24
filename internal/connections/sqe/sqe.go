@@ -35,6 +35,12 @@ func (*Provider) Roles() []connections.Role {
 }
 func (*Provider) EngineKind() string { return "sqe" }
 
+// CatalogSourceKinds implements connections.CatalogSourced: SQE's catalogs are
+// Polaris's.
+func (*Provider) CatalogSourceKinds() []connections.Kind {
+	return []connections.Kind{connections.KindPolaris}
+}
+
 // Meta implements connections.Provider (ADR 0021). An engine-family resource
 // has no data access mode (D.2).
 func (*Provider) Meta() connections.TypeMeta {

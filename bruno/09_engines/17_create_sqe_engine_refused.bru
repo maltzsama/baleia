@@ -1,0 +1,40 @@
+meta {
+  name: Create SQE Engine Is Not Offered
+  type: http
+  seq: 17
+}
+
+post {
+  url: {{base_url}}/engines
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "name": "sqe-refused",
+    "catalog_connection_id": "00000000-0000-0000-0000-000000000000",
+    "connection": {
+      "name": "SQE refused",
+      "type": "sqe",
+      "config": {
+        "host": "sqe.example.test",
+        "port": "50051"
+      }
+    }
+  }
+}
+
+assert {
+  res.status: eq 422
+  res.body.code: eq provider_unsupported
+}
+
+docs {
+  SQE is experimental and not offered yet (ADR 0032), so registering it is
+  refused whatever the rest of the request says.
+}

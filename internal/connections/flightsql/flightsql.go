@@ -171,7 +171,8 @@ func Dial(ctx context.Context, d *connections.Dialer, addr string, tlsConfig *tl
 }
 
 // MapError turns gRPC failures into the connections errors; a refused dial
-// keeps its cause (ErrDeniedNetwork) so callers can tell it apart.
+// keeps its cause (ErrDeniedNetwork) and an expired deadline is
+// context.DeadlineExceeded, so callers can tell them apart.
 func MapError(err error) error {
 	if err == nil {
 		return nil
@@ -191,6 +192,8 @@ func MapError(err error) error {
 		return fmt.Errorf("%w: %s", connections.ErrNotFound, st.Message())
 	case codes.Unauthenticated, codes.PermissionDenied:
 		return fmt.Errorf("flight sql: %s", st.Code())
+	case codes.DeadlineExceeded:
+		return fmt.Errorf("flight sql: %s: %s: %w", st.Code(), st.Message(), context.DeadlineExceeded)
 	}
 	return fmt.Errorf("flight sql: %s: %s", st.Code(), st.Message())
 }

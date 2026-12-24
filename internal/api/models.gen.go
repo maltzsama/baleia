@@ -2945,6 +2945,9 @@ type CreateDataPolicyRequest struct {
 
 // CreateEngineRequest defines model for CreateEngineRequest.
 type CreateEngineRequest struct {
+	// CatalogConnectionId The connection whose catalogs the engine uses (ADR 0032). Required for an sqe engine, which takes a polaris connection, and refused for every other type. The caller must be allowed to change it.
+	CatalogConnectionId *openapi_types.UUID `json:"catalog_connection_id,omitempty"`
+
 	// Connection Configuration of the engine-family connection backing this engine. Its provider must have the federated_engine role and no data-source access mode. The connection and engine are persisted atomically.
 	Connection CreateCatalogConnectionRequest `json:"connection"`
 
@@ -3539,6 +3542,9 @@ type Engine struct {
 
 	// Capabilities What the engine can do; null when the engine is disabled or no adapter for its kind is available yet
 	Capabilities *EngineCapabilities `json:"capabilities"`
+
+	// CatalogConnectionId The connection whose catalogs the engine uses (ADR 0032); null for an engine that takes none
+	CatalogConnectionId *openapi_types.UUID `json:"catalog_connection_id"`
 
 	// CatalogCount Distinct logical catalogs bound to this engine
 	CatalogCount *int                 `json:"catalog_count,omitempty"`

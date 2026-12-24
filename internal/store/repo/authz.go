@@ -85,6 +85,7 @@ func (r *Repo) GetEngineByID(ctx context.Context, id db.UUID) (db.Engine, error)
 		ExternalUrl:                row.ExternalURL,
 		TrinoResourceGroupsEnabled: row.TrinoResourceGroupsEnabled,
 		DataPolicies:               row.DataPolicies,
+		CatalogConnectionID:        uuidPtr(row.CatalogConnectionID),
 	}, nil
 }
 

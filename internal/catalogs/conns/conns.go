@@ -19,6 +19,7 @@ type Store interface {
 	UpdateCatalogConnection(ctx context.Context, arg db.UpdateCatalogConnectionParams) (db.CatalogConnection, error)
 	DeleteCatalogConnection(ctx context.Context, id db.UUID) error
 	CatalogConnectionBacksEngine(ctx context.Context, id db.UUID) (bool, error)
+	CatalogConnectionFeedsEngine(ctx context.Context, id db.UUID) (bool, error)
 }
 
 var (
@@ -26,6 +27,8 @@ var (
 	ErrNameTaken = errors.New("a connection with this name already exists")
 	// ErrBacksEngine: an engine runs on the connection.
 	ErrBacksEngine = errors.New("an engine runs on this connection; delete the engine first")
+	// ErrFeedsEngine: an engine uses the connection's catalogs (ADR 0032).
+	ErrFeedsEngine = errors.New("an engine uses the catalogs of this connection; delete the engine first")
 )
 
 // Service manages connections.
@@ -67,7 +70,8 @@ func isUniqueViolation(err error) bool {
 }
 
 // Delete removes a connection and, by cascade, its catalogs. A connection
-// an engine runs on is ErrBacksEngine. The engine is looked up rather than
+// an engine runs on is ErrBacksEngine, and one whose catalogs an engine uses
+// is ErrFeedsEngine. The engine is looked up rather than
 // read from the violated constraint's name, which MySQL and MariaDB do not
 // report and other references to the connection share.
 func (s *Service) Delete(ctx context.Context, id db.UUID) error {
@@ -81,6 +85,13 @@ func (s *Service) Delete(ctx context.Context, id db.UUID) error {
 	}
 	if backs {
 		return ErrBacksEngine
+	}
+	feeds, lookupErr := s.store.CatalogConnectionFeedsEngine(ctx, id)
+	if lookupErr != nil {
+		return errors.Join(err, lookupErr)
+	}
+	if feeds {
+		return ErrFeedsEngine
 	}
 	return err
 }

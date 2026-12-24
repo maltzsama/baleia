@@ -217,12 +217,13 @@ type CreateCatalogParams struct {
 }
 
 type CreateEngineParams struct {
-	Name         string `json:"name"`
-	Kind         string `json:"kind"`
-	Class        string `json:"class"`
-	ConnectionID UUID   `json:"connection_id"`
-	IdentityMode string `json:"identity_mode"`
-	CreatedBy    UUID   `json:"created_by"`
+	Name                string `json:"name"`
+	Kind                string `json:"kind"`
+	Class               string `json:"class"`
+	ConnectionID        UUID   `json:"connection_id"`
+	IdentityMode        string `json:"identity_mode"`
+	CreatedBy           UUID   `json:"created_by"`
+	CatalogConnectionID UUID   `json:"catalog_connection_id"`
 }
 
 type CreateMaintenanceRunParams struct {

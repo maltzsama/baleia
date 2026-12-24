@@ -578,6 +578,23 @@ func (r *Registry) TableHealthKinds() []string {
 	return r.kindsWhere(HasTableHealth)
 }
 
+// CatalogSourced is implemented by federated engine providers whose engines use
+// the catalogs of another connection (ADR 0032). Such an engine passes each
+// user's own token on to that catalog.
+type CatalogSourced interface {
+	// CatalogSourceKinds lists the connection kinds the catalogs may come from.
+	CatalogSourceKinds() []Kind
+}
+
+// CatalogSourceKindsOf is nil for a provider whose engines take no catalogs
+// from another connection.
+func CatalogSourceKindsOf(p Provider) []Kind {
+	if s, ok := p.(CatalogSourced); ok {
+		return s.CatalogSourceKinds()
+	}
+	return nil
+}
+
 // EngineTableHealth is implemented by metastore providers whose catalogs
 // bound with the Iceberg connector get table health through the engine
 // (#997): the provider lists the tables and tells their format, and the

@@ -20,7 +20,7 @@ func (h *CatalogHandlers) TestEngine(ctx context.Context, request TestEngineRequ
 		return TestEngine401JSONResponse{UnauthorizedJSONResponse: UnauthorizedJSONResponse{Code: ErrorCodeUnauthorized, Message: "invalid user"}}, nil
 	}
 	id := db.UUID{Bytes: request.Id, Valid: true}
-	_, _, err = h.authz().Engine(ctx, p, id, authz.ActWrite)
+	eng, conn, err := h.authz().Engine(ctx, p, id, authz.ActWrite)
 	if errors.Is(err, authz.ErrNotFound) {
 		return TestEngine404JSONResponse{NotFoundJSONResponse: engineNotFound()}, nil
 	}
@@ -29,6 +29,9 @@ func (h *CatalogHandlers) TestEngine(ctx context.Context, request TestEngineRequ
 	}
 	if !h.connectionTests.allow(p.UserID.String(), time.Now()) {
 		return TestEngine429JSONResponse{Code: ErrorCodeRateLimited, Message: "too many tests; wait a minute"}, nil
+	}
+	if eng.IdentityMode == "per_user" {
+		return TestEngine200JSONResponse(h.testPerUserEngine(ctx, eng, conn)), nil
 	}
 	if h.engines == nil {
 		res := failedTest("engine_unavailable", "no adapter for this engine kind is available")
@@ -107,6 +110,38 @@ func (h *CatalogHandlers) TestEngine(ctx context.Context, request TestEngineRequ
 	res.LatencyMs = int(time.Since(start).Milliseconds())
 	res.Checks = &checks
 	return TestEngine200JSONResponse(res), nil
+}
+
+// testPerUserEngine tests an engine that opens a session only with a user's own
+// token, which a test does not have (ADR 0032): it checks that the server
+// answers and reports the other checks as skipped.
+func (h *CatalogHandlers) testPerUserEngine(ctx context.Context, eng db.Engine, conn db.CatalogConnection) TestCatalogConnectionResult {
+	if !eng.Enabled {
+		return failedTest(codeEngineUnavailable, "the engine is disabled")
+	}
+	provider, cfg, err := h.connectionConfig(conn)
+	if err != nil {
+		code := classifyTestError(err)
+		return failedTest(code, codeMessages[code])
+	}
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, enginePingTimeout)
+	defer cancel()
+	res := TestCatalogConnectionResult{Success: true}
+	checks := []ConnectionCheck{{Name: "reach", Ok: true}}
+	if err := provider.Ping(ctx, cfg); err != nil {
+		code := classifyTestError(err)
+		h.logger.InfoContext(ctx, "engine test check failed", "check", "reach", "code", code, "err", err)
+		res = failedTest(code, codeMessages[code])
+		checks[0].Ok, checks[0].ErrorCode = false, &code
+	} else {
+		for _, name := range []string{"auth", "version"} {
+			checks = append(checks, ConnectionCheck{Name: name, Ok: true, Skipped: ptr(true), Detail: ptr("needs a user's own token")})
+		}
+	}
+	res.Checks = &checks
+	res.LatencyMs = int(time.Since(start).Milliseconds())
+	return res
 }
 
 func failedTest(code, message string) TestCatalogConnectionResult {

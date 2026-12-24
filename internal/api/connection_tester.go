@@ -117,7 +117,8 @@ func classifyTestError(err error) string {
 	case errors.As(err, &netErr) && netErr.Timeout():
 		return codeTimeout
 	case errors.As(err, &netErr), strings.Contains(msg, "connection refused"), strings.Contains(msg, "no such host"),
-		strings.Contains(msg, "no route to host"), strings.Contains(msg, "connect:"):
+		strings.Contains(msg, "no route to host"), strings.Contains(msg, "connect:"),
+		strings.Contains(msg, "produced zero addresses"):
 		return codeUnreachable
 	}
 	return codeInternal
