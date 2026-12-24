@@ -79,12 +79,13 @@ func TestResolver(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	oidcUser, expiredUser, localUser := newID(), newID(), newID()
+	oidcUser, expiredUser, localUser, ldapUser := newID(), newID(), newID(), newID()
 	st := &fakeStore{
 		users: map[string]db.User{
 			oidcUser.String():    {ID: oidcUser, AuthProvider: "oidc"},
 			expiredUser.String(): {ID: expiredUser, AuthProvider: "oidc"},
 			localUser.String():   {ID: localUser, AuthProvider: "local"},
+			ldapUser.String():    {ID: ldapUser, AuthProvider: "ldap"},
 		},
 		conns: map[string]db.CatalogConnection{
 			"per_user":   unityConn(t, kr, true),
@@ -126,7 +127,7 @@ func TestResolver(t *testing.T) {
 	for _, tt := range []struct {
 		user db.UUID
 		want string
-	}{{oidcUser, "alice-idp-token"}, {expiredUser, ""}, {localUser, ""}, {db.UUID{}, ""}} {
+	}{{oidcUser, "alice-idp-token"}, {expiredUser, ""}, {localUser, ""}, {ldapUser, ""}, {db.UUID{}, ""}} {
 		reads := st.reads
 		got, err := r.UserToken(ctx, spec(tt.user, "per_user"))
 		if err != nil || got != tt.want || st.reads != reads {
