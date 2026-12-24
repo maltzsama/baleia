@@ -15,6 +15,7 @@ import (
 type managed struct {
 	Engine
 	version             time.Time
+	identityMode        string
 	credentialsReadOnly bool
 	// creds fills a session's CatalogToken; nil leaves it empty.
 	creds CatalogCredentials
@@ -38,7 +39,10 @@ func (m *managed) OpenSession(ctx context.Context, spec SessionSpec) (_ Session,
 		failSpan(span, err)
 		span.End()
 	}()
-	if spec.ReadOnly && m.Capabilities().ReadOnly != ReadOnlyEnforced && !m.credentialsReadOnly {
+	// The read-only assertion speaks of the connection's account, which a
+	// per-user engine does not use.
+	assertedReadOnly := m.credentialsReadOnly && m.identityMode != IdentityPerUser
+	if spec.ReadOnly && m.Capabilities().ReadOnly != ReadOnlyEnforced && !assertedReadOnly {
 		return nil, NewError(CodeReadOnly, m.Kind(), "",
 			"this engine cannot enforce a read-only session and its connection does not assert read-only credentials")
 	}
@@ -57,9 +61,7 @@ func (m *managed) OpenSession(ctx context.Context, spec SessionSpec) (_ Session,
 	m.mu.Unlock()
 
 	spec.CatalogToken, spec.CatalogTokenSource = "", nil
-	if m.creds != nil {
-		creds, engineID, base := m.creds, m.ID(), spec
-		source := func(ctx context.Context) (string, error) { return creds.CatalogToken(ctx, engineID, base) }
+	if source := m.tokenSource(spec); source != nil {
 		if spec.CatalogToken, err = source(ctx); err != nil {
 			m.sessionDone()
 			return nil, err
@@ -72,6 +74,28 @@ func (m *managed) OpenSession(ctx context.Context, spec SessionSpec) (_ Session,
 		return nil, err
 	}
 	return &managedSession{Session: s, owner: m}, nil
+}
+
+// tokenSource yields the session's CatalogToken, nil when it gets none. A
+// per-user engine takes the principal's own token or refuses: CatalogToken may
+// answer with the connection account's, which can reach more than the person.
+func (m *managed) tokenSource(spec SessionSpec) func(context.Context) (string, error) {
+	creds, engineID, kind := m.creds, m.ID(), m.Kind()
+	switch {
+	case m.identityMode == IdentityPerUser:
+		return func(ctx context.Context) (token string, err error) {
+			if creds != nil {
+				token, err = creds.UserToken(ctx, spec)
+			}
+			if err == nil && token == "" {
+				err = NewNoUserTokenError(kind)
+			}
+			return token, err
+		}
+	case creds != nil:
+		return func(ctx context.Context) (string, error) { return creds.CatalogToken(ctx, engineID, spec) }
+	}
+	return nil
 }
 
 // ProxyClient delegates to a Trino engine; other kinds report no proxy.

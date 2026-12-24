@@ -115,7 +115,7 @@ func (m *Manager) Get(ctx context.Context, engineID db.UUID) (Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	me := &managed{Engine: eng, version: version, credentialsReadOnly: er.CredentialsReadOnly, creds: m.creds}
+	me := &managed{Engine: eng, version: version, identityMode: er.IdentityMode, credentialsReadOnly: er.CredentialsReadOnly, creds: m.creds}
 	m.cache[engineID.Bytes] = me
 	return me, nil
 }

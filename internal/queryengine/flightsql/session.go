@@ -24,7 +24,6 @@ func (s *session) Close() error { return nil }
 
 // Execute runs one statement and streams its Arrow result into sink.
 func (s *session) Execute(ctx context.Context, sql string, cb queryengine.Callbacks, sink queryengine.RecordSink) error {
-	start := time.Now()
 	stmt := strings.TrimSpace(sql)
 	// Flight SQL servers have no session variables; Baleia owns SET/SHOW so a
 	// script's session state is consistent across the session.
@@ -35,55 +34,13 @@ func (s *session) Execute(ctx context.Context, sql string, cb queryengine.Callba
 	if name, ok := parseShow(stmt); ok {
 		return emitVar(sink, name, s.vars[name])
 	}
-
-	info, err := s.engine.c.client.Execute(s.engine.c.withAuth(ctx), sql)
-	if err != nil {
-		return mapError(err)
-	}
-	if cb.OnStart != nil {
-		cb.OnStart(queryengine.QueryHandle{EngineID: s.engine.ID()})
-	}
-	if len(info.Endpoint) == 0 {
-		if err := sink.Begin(arrow.NewSchema(nil, nil)); err != nil {
-			return err
-		}
-		return sink.End(queryengine.Stats{ElapsedMs: time.Since(start).Milliseconds()})
-	}
-	begun := false
-	var total int64
-	for _, ep := range info.Endpoint {
-		rdr, err := s.engine.c.client.DoGet(s.engine.c.withAuth(ctx), ep.Ticket)
-		if err != nil {
-			s.cancelOnContext(ctx, info)
-			return mapError(err)
-		}
-		if !begun {
-			if err := sink.Begin(rdr.Schema()); err != nil {
-				rdr.Release()
-				return err
-			}
-			begun = true
-		}
-		for rdr.Next() {
-			rec := rdr.RecordBatch()
-			// The sink owns the batch and releases it; retain so it survives
-			// the reader's release on the next Next().
-			rec.Retain()
-			if err := sink.Write(rec); err != nil {
-				rec.Release()
-				rdr.Release()
-				return err
-			}
-			total += rec.NumRows()
-		}
-		err = rdr.Err()
-		rdr.Release()
-		if err != nil {
-			s.cancelOnContext(ctx, info)
-			return mapError(err)
-		}
-	}
-	return sink.End(queryengine.Stats{RowCount: total, ElapsedMs: time.Since(start).Milliseconds()})
+	return Statement{
+		Client:   s.engine.c.client,
+		EngineID: s.engine.ID(),
+		Outgoing: s.engine.c.withAuth,
+		MapError: mapError,
+		Abandon:  s.cancelOnContext,
+	}.Stream(ctx, sql, cb, sink)
 }
 
 // cancelOnContext tells the server to cancel a statement whose context ended,

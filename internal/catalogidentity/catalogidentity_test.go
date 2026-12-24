@@ -79,12 +79,13 @@ func TestResolver(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	oidcUser, expiredUser, localUser := newID(), newID(), newID()
+	oidcUser, expiredUser, localUser, ldapUser := newID(), newID(), newID(), newID()
 	st := &fakeStore{
 		users: map[string]db.User{
 			oidcUser.String():    {ID: oidcUser, AuthProvider: "oidc"},
 			expiredUser.String(): {ID: expiredUser, AuthProvider: "oidc"},
 			localUser.String():   {ID: localUser, AuthProvider: "local"},
+			ldapUser.String():    {ID: ldapUser, AuthProvider: "ldap"},
 		},
 		conns: map[string]db.CatalogConnection{
 			"per_user":   unityConn(t, kr, true),
@@ -119,6 +120,18 @@ func TestResolver(t *testing.T) {
 		got, err := r.CatalogToken(ctx, engine, tt.spec)
 		if err != nil || got != tt.want {
 			t.Errorf("%s: CatalogToken = %q, %v; want %q", tt.name, got, err, tt.want)
+		}
+	}
+
+	// UserToken is the person's own token or nothing, whatever the catalog.
+	for _, tt := range []struct {
+		user db.UUID
+		want string
+	}{{oidcUser, "alice-idp-token"}, {expiredUser, ""}, {localUser, ""}, {ldapUser, ""}, {db.UUID{}, ""}} {
+		reads := st.reads
+		got, err := r.UserToken(ctx, spec(tt.user, "per_user"))
+		if err != nil || got != tt.want || st.reads != reads {
+			t.Errorf("UserToken(%s) = %q, %v after %d connection lookups; want %q", tt.user, got, err, st.reads-reads, tt.want)
 		}
 	}
 
