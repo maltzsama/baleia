@@ -4,3 +4,8 @@ The database migrations run in the Job {{ include "baleia.fullname" . }}-migrate
 `helm upgrade` alone reports "deployed" even if that Job keeps failing. In automation use
   helm upgrade --wait --wait-for-jobs ...
 so a failed migration fails the upgrade.
+{{- if not (include "baleia.hasTrino" .) }}
+
+Baleia runs without Trino: no default engine is registered, and the BI gateway and data policies are not available.
+To add one, set trino.enabled=true or config.TRINO_URL.
+{{- end }}

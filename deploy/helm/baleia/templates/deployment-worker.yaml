@@ -34,14 +34,12 @@ spec:
               value: {{ .Values.worker.healthPort | quote }}
             - name: BALEIA_WORKER_METRICS_ADDR
               value: {{ printf ":%v" .Values.worker.metricsPort | quote }}
-            {{- range $key, $value := .Values.config }}
-            {{- if or $value (ne $key "BALEIA_TRINO_CA_FILE") }}
+            {{- range $key := include "baleia.configKeys" . | fromJsonArray }}
             - name: {{ $key }}
               valueFrom:
                 configMapKeyRef:
                   name: {{ include "baleia.fullname" $ }}-config
                   key: {{ $key }}
-            {{- end }}
             {{- end }}
             {{- include "baleia.trinoCAEnv" . | nindent 12 }}
             {{- include "baleia.dataPoliciesEnv" . | nindent 12 }}
