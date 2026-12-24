@@ -32,6 +32,7 @@ Put the credentials in a Secret and name it in `existingSecret`. These keys are 
 | `BALEIA_BI_GATEWAY_SECRET` | Signs the BI gateway's Trino URIs (on by default); at least 32 characters, the same on every API replica. Not needed with `biGateway.enabled: false` |
 
 With the in-chart Trino, add `BALEIA_TRINO_DB_PASSWORD`, which the catalog-store plugin uses to read the catalog registry. See [Secrets](secrets.md) for key rotation and the optional keys.
+For SQE (experimental), the optional keys are `BALEIA_SQE_SCOPE_KEY` and `BALEIA_SQE_SCOPE_KEY_SECONDARY` ([rotation](operations.md#rotating-the-sqe-scope-key)).
 
 ```bash title="Create the secret"
 kubectl create namespace baleia
