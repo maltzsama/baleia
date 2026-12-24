@@ -39,6 +39,7 @@ import (
 	"github.com/maltzsama/baleia/internal/queryengine/oracle"
 	sqliteengine "github.com/maltzsama/baleia/internal/queryengine/sqlite"
 	"github.com/maltzsama/baleia/internal/realtime"
+	"github.com/maltzsama/baleia/internal/sqescope"
 	"github.com/maltzsama/baleia/internal/storage"
 	"github.com/maltzsama/baleia/internal/store"
 	"github.com/maltzsama/baleia/internal/store/repo"
@@ -125,6 +126,9 @@ type Core struct {
 	// DataPolicySigningKey signs the data policy bundles (ADR 0028); nil
 	// while BALEIA_DATA_POLICIES is off.
 	DataPolicySigningKey *rsa.PrivateKey
+	// SQEScopeKeys sign the SQE catalog scope and are published as a JWKS
+	// (ADR 0032); nil when no key is set.
+	SQEScopeKeys *sqescope.Keys
 
 	closers []func()
 }
@@ -140,6 +144,11 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *Core, err er
 			c.Close()
 		}
 	}()
+
+	// Before anything is dialed, so that a bad key stops the start at once.
+	if c.SQEScopeKeys, err = loadSQEScopeKeys(cfg); err != nil {
+		return nil, err
+	}
 
 	shutdownTracing, err := obs.Setup(ctx, c.Logger, cfg.TracingEnabled, opts.Service)
 	if err != nil {
@@ -364,4 +373,26 @@ func loadDataPolicySigningKey(cfg *config.Config) (*rsa.PrivateKey, error) {
 		return nil, fmt.Errorf("BALEIA_DATA_POLICY_SIGNING_KEY: %w", err)
 	}
 	return key, nil
+}
+
+// loadSQEScopeKeys resolves both settings like the data policy key.
+func loadSQEScopeKeys(cfg *config.Config) (*sqescope.Keys, error) {
+	operator := connections.SecretResolver{FileBaseDir: cfg.SecretFileBaseDir, EnvAllow: []string{"*"}}
+	settings := [2]string{sqescope.Setting, sqescope.SecondarySetting}
+	pems := [2]string{cfg.SQEScopeKey, cfg.SQEScopeKeySecondary}
+	for i, value := range pems {
+		if value == "" {
+			continue
+		}
+		text, err := operator.Resolve(value)
+		// An empty file or variable is a mistake, not an unset key.
+		if err == nil && text == "" {
+			err = errors.New("the reference resolves to nothing")
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", settings[i], err)
+		}
+		pems[i] = text
+	}
+	return sqescope.Load(pems[0], pems[1])
 }
