@@ -353,6 +353,9 @@ type Config struct {
 	// AgentsEnabled mounts the agent management API and /mcp (#59). Off by
 	// default: no agent token exists until an administrator enables it.
 	AgentsEnabled bool
+	// SQEEnabled is BALEIA_SQE_ENABLED, off by default (ADR 0032). Ask
+	// SQEOffered whether it has any effect.
+	SQEEnabled bool
 	// AgentTokenDefaultTTL / AgentTokenMaxTTL bound the `expires_in_days`
 	// accepted when a user mints an agent token (#59).
 	AgentTokenDefaultTTL time.Duration
@@ -474,6 +477,7 @@ func Load() *Config {
 		WorkerMetricsAddr:           getEnv("BALEIA_WORKER_METRICS_ADDR", ":9090"),
 		TracingEnabled:              getEnv("BALEIA_TRACING_ENABLED", "false") == "true",
 		AgentsEnabled:               getEnv("BALEIA_AGENTS_ENABLED", "false") == "true",
+		SQEEnabled:                  getEnv("BALEIA_SQE_ENABLED", "false") == "true",
 		AgentTokenDefaultTTL:        getEnvDuration("BALEIA_AGENT_TOKEN_DEFAULT_TTL", 30*24*time.Hour),
 		AgentTokenMaxTTL:            getEnvDuration("BALEIA_AGENT_TOKEN_MAX_TTL", 90*24*time.Hour),
 		AgentMaxRows:                getEnvInt("BALEIA_AGENT_MAX_ROWS", 5000),
@@ -587,6 +591,14 @@ func (c *Config) ValidateRegistryKey() error {
 	}
 	return nil
 }
+
+// isSQEReady stays false until the protections of ADR 0032 are in place;
+// #1448 turns it on.
+const isSQEReady = false
+
+// SQEOffered reports whether the SQE engine is offered: BALEIA_SQE_ENABLED is
+// set and this version is ready for it.
+func (c *Config) SQEOffered() bool { return c.SQEEnabled && isSQEReady }
 
 // Values of BALEIA_DATA_POLICIES.
 const (

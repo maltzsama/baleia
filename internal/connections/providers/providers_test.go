@@ -17,13 +17,13 @@ import (
 	"github.com/maltzsama/baleia/internal/db"
 )
 
-func registry(t *testing.T, o connections.DialerOptions) *connections.Registry {
+func registry(t *testing.T, o connections.DialerOptions, opts ...Options) *connections.Registry {
 	t.Helper()
 	d, err := connections.NewDialer(o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg, err := New(d)
+	reg, err := New(d, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func registry(t *testing.T, o connections.DialerOptions) *connections.Registry {
 var storedKinds = []connections.Kind{
 	"polaris", "nessie", "iceberg", "lakekeeper", "unity", "hive", "glue",
 	"postgresql", "mysql", "mariadb", "sqlserver", "oracle", "sqlite", "clickhouse",
-	"flightsql", "trino", "doris", "starrocks",
+	"flightsql", "trino", "sqe", "doris", "starrocks",
 	// Planned Trino catalog types (ADR 0021 D.9).
 	"bigquery", "snowflake", "redshift", "singlestore", "exasol",
 	"cassandra", "mongodb", "redis", "elasticsearch", "opensearch", "druid",
@@ -43,9 +43,19 @@ var storedKinds = []connections.Kind{
 	"system",
 }
 
+func TestSQEIsOptIn(t *testing.T) {
+	t.Parallel()
+	for name, include := range map[string]bool{"left out": false, "included": true} {
+		reg := registry(t, connections.DialerOptions{}, Options{IncludeSQE: include})
+		if _, err := reg.Get(connections.KindSQE); (err == nil) != include {
+			t.Errorf("%s: Get(sqe) = %v", name, err)
+		}
+	}
+}
+
 func TestEveryProviderIsComplete(t *testing.T) {
 	t.Parallel()
-	reg := registry(t, connections.DialerOptions{})
+	reg := registry(t, connections.DialerOptions{}, Options{IncludeSQE: true})
 	for _, p := range reg.All() {
 		t.Run(string(p.Kind()), func(t *testing.T) {
 			t.Parallel()

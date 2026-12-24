@@ -17,6 +17,7 @@ import (
 	"github.com/maltzsama/baleia/internal/connections/planned"
 	"github.com/maltzsama/baleia/internal/connections/polaris"
 	"github.com/maltzsama/baleia/internal/connections/postgresql"
+	"github.com/maltzsama/baleia/internal/connections/sqe"
 	"github.com/maltzsama/baleia/internal/connections/sqlite"
 	"github.com/maltzsama/baleia/internal/connections/sqlserver"
 	"github.com/maltzsama/baleia/internal/connections/synthetic"
@@ -35,6 +36,8 @@ type Options struct {
 	// Dialects quote SQL for providers that read through an engine (Trino);
 	// nil builds a registry of its own.
 	Dialects *dialect.Registry
+	// IncludeSQE adds the experimental SQE engine (ADR 0032).
+	IncludeSQE bool
 }
 
 // New returns the registry of every provider, all dialing through d.
@@ -64,6 +67,9 @@ func New(d *connections.Dialer, opts ...Options) (*connections.Registry, error) 
 		flightsql.New(d),
 		trino.New(d, o.Dialects.MustGet(dialect.Trino)),
 		kafka.New(d),
+	}
+	if o.IncludeSQE {
+		all = append(all, sqe.New(d))
 	}
 	all = append(all, planned.All()...)
 	all = append(all, synthetic.All()...)
