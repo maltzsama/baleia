@@ -483,7 +483,12 @@ func TestSQESetting(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("BALEIA_SQE_ENABLED", tc.value)
+			t.Setenv("BALEIA_SQE_SCOPE_KEY", "primary")
+			t.Setenv("BALEIA_SQE_SCOPE_KEY_SECONDARY", "secondary")
 			c := Load()
+			if c.SQEScopeKey != "primary" || c.SQEScopeKeySecondary != "secondary" {
+				t.Errorf("scope keys = %q, %q", c.SQEScopeKey, c.SQEScopeKeySecondary)
+			}
 			if c.SQEEnabled != tc.enabled {
 				t.Errorf("SQEEnabled = %v, want %v", c.SQEEnabled, tc.enabled)
 			}

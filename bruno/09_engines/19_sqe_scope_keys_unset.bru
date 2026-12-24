@@ -1,0 +1,16 @@
+meta {
+  name: SQE Scope Keys - Not configured
+  type: http
+  seq: 19
+}
+
+get {
+  url: {{base_url}}/sqe/scope/jwks.json
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 404
+  res.body.code: eq not_found
+}

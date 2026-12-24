@@ -346,6 +346,7 @@ func checkedBefore(calls ...string) access {
 var operationAccess = map[string]access{
 	// ── public (see publicOps in internal/server/server.go)
 	"GetSetupStatus":       {kind: kindPublic},
+	"GetSQEScopeKeys":      {kind: kindPublic},
 	"CreateFirstAdmin":     {kind: kindPublic},
 	"Login":                {kind: kindPublic},
 	"ListAuthProviders":    {kind: kindPublic},

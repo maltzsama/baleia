@@ -1190,6 +1190,26 @@ const (
 	RetrieverRefreshHistoryStatusRunning  RetrieverRefreshHistoryStatus = "running"
 )
 
+// Defines values for SQEScopeKeyAlg.
+const (
+	ES256 SQEScopeKeyAlg = "ES256"
+)
+
+// Defines values for SQEScopeKeyCrv.
+const (
+	P256 SQEScopeKeyCrv = "P-256"
+)
+
+// Defines values for SQEScopeKeyKty.
+const (
+	EC SQEScopeKeyKty = "EC"
+)
+
+// Defines values for SQEScopeKeyUse.
+const (
+	Sig SQEScopeKeyUse = "sig"
+)
+
 // Defines values for SearchGlossaryResourceMatchKind.
 const (
 	SearchGlossaryResourceMatchKindSemanticField  SearchGlossaryResourceMatchKind = "semantic_field"
@@ -5367,6 +5387,38 @@ type RetrieverRefreshHistoryStatus string
 type ReviewedDataPolicyChanges struct {
 	// Review The `review` of the changes that were read
 	Review string `json:"review"`
+}
+
+// SQEScopeKey defines model for SQEScopeKey.
+type SQEScopeKey struct {
+	Alg SQEScopeKeyAlg `json:"alg"`
+	Crv SQEScopeKeyCrv `json:"crv"`
+
+	// Kid RFC 7638 thumbprint of the key
+	Kid string         `json:"kid"`
+	Kty SQEScopeKeyKty `json:"kty"`
+	Use SQEScopeKeyUse `json:"use"`
+
+	// X 32 bytes, base64url without padding
+	X string `json:"x"`
+	Y string `json:"y"`
+}
+
+// SQEScopeKeyAlg defines model for SQEScopeKey.Alg.
+type SQEScopeKeyAlg string
+
+// SQEScopeKeyCrv defines model for SQEScopeKey.Crv.
+type SQEScopeKeyCrv string
+
+// SQEScopeKeyKty defines model for SQEScopeKey.Kty.
+type SQEScopeKeyKty string
+
+// SQEScopeKeyUse defines model for SQEScopeKey.Use.
+type SQEScopeKeyUse string
+
+// SQEScopeKeySet defines model for SQEScopeKeySet.
+type SQEScopeKeySet struct {
+	Keys []SQEScopeKey `json:"keys"`
 }
 
 // SavedQuery defines model for SavedQuery.

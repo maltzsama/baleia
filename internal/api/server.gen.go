@@ -525,6 +525,9 @@ type ServerInterface interface {
 	// System configuration status
 	// (GET /setup/status)
 	GetSetupStatus(w http.ResponseWriter, r *http.Request)
+	// Public keys of the SQE catalog scope (ADR 0032)
+	// (GET /sqe/scope/jwks.json)
+	GetSQEScopeKeys(w http.ResponseWriter, r *http.Request)
 	// List all teams
 	// (GET /teams)
 	ListTeams(w http.ResponseWriter, r *http.Request)
@@ -1947,6 +1950,12 @@ func (_ Unimplemented) CreateFirstAdmin(w http.ResponseWriter, r *http.Request) 
 // System configuration status
 // (GET /setup/status)
 func (_ Unimplemented) GetSetupStatus(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Public keys of the SQE catalog scope (ADR 0032)
+// (GET /sqe/scope/jwks.json)
+func (_ Unimplemented) GetSQEScopeKeys(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -8569,6 +8578,20 @@ func (siw *ServerInterfaceWrapper) GetSetupStatus(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetSetupStatus(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSQEScopeKeys operation middleware
+func (siw *ServerInterfaceWrapper) GetSQEScopeKeys(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSQEScopeKeys(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -15363,6 +15386,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/setup/status", wrapper.GetSetupStatus)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/sqe/scope/jwks.json", wrapper.GetSQEScopeKeys)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/teams", wrapper.ListTeams)
@@ -23192,6 +23218,39 @@ func (response GetSetupStatus200JSONResponse) VisitGetSetupStatusResponse(w http
 	return json.NewEncoder(w).Encode(response)
 }
 
+type GetSQEScopeKeysRequestObject struct {
+}
+
+type GetSQEScopeKeysResponseObject interface {
+	VisitGetSQEScopeKeysResponse(w http.ResponseWriter) error
+}
+
+type GetSQEScopeKeys200ResponseHeaders struct {
+	CacheControl string
+}
+
+type GetSQEScopeKeys200JSONResponse struct {
+	Body    SQEScopeKeySet
+	Headers GetSQEScopeKeys200ResponseHeaders
+}
+
+func (response GetSQEScopeKeys200JSONResponse) VisitGetSQEScopeKeysResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
+type GetSQEScopeKeys404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetSQEScopeKeys404JSONResponse) VisitGetSQEScopeKeysResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type ListTeamsRequestObject struct {
 }
 
@@ -29956,6 +30015,9 @@ type StrictServerInterface interface {
 	// System configuration status
 	// (GET /setup/status)
 	GetSetupStatus(ctx context.Context, request GetSetupStatusRequestObject) (GetSetupStatusResponseObject, error)
+	// Public keys of the SQE catalog scope (ADR 0032)
+	// (GET /sqe/scope/jwks.json)
+	GetSQEScopeKeys(ctx context.Context, request GetSQEScopeKeysRequestObject) (GetSQEScopeKeysResponseObject, error)
 	// List all teams
 	// (GET /teams)
 	ListTeams(ctx context.Context, request ListTeamsRequestObject) (ListTeamsResponseObject, error)
@@ -35102,6 +35164,30 @@ func (sh *strictHandler) GetSetupStatus(w http.ResponseWriter, r *http.Request) 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSetupStatusResponseObject); ok {
 		if err := validResponse.VisitGetSetupStatusResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSQEScopeKeys operation middleware
+func (sh *strictHandler) GetSQEScopeKeys(w http.ResponseWriter, r *http.Request) {
+	var request GetSQEScopeKeysRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetSQEScopeKeys(ctx, request.(GetSQEScopeKeysRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSQEScopeKeys")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSQEScopeKeysResponseObject); ok {
+		if err := validResponse.VisitGetSQEScopeKeysResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

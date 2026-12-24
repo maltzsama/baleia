@@ -356,6 +356,12 @@ type Config struct {
 	// SQEEnabled is BALEIA_SQE_ENABLED, off by default (ADR 0032). Ask
 	// SQEOffered whether it has any effect.
 	SQEEnabled bool
+	// SQEScopeKey is the PEM EC P-256 private key that signs the SQE catalog
+	// scope (BALEIA_SQE_SCOPE_KEY), and SQEScopeKeySecondary a key that is
+	// published beside it and never signs, for rotation. Both are normally
+	// @baleia-secret references (ADR 0032).
+	SQEScopeKey          string
+	SQEScopeKeySecondary string
 	// AgentTokenDefaultTTL / AgentTokenMaxTTL bound the `expires_in_days`
 	// accepted when a user mints an agent token (#59).
 	AgentTokenDefaultTTL time.Duration
@@ -478,6 +484,8 @@ func Load() *Config {
 		TracingEnabled:              getEnv("BALEIA_TRACING_ENABLED", "false") == "true",
 		AgentsEnabled:               getEnv("BALEIA_AGENTS_ENABLED", "false") == "true",
 		SQEEnabled:                  getEnv("BALEIA_SQE_ENABLED", "false") == "true",
+		SQEScopeKey:                 getEnv("BALEIA_SQE_SCOPE_KEY", ""),
+		SQEScopeKeySecondary:        getEnv("BALEIA_SQE_SCOPE_KEY_SECONDARY", ""),
 		AgentTokenDefaultTTL:        getEnvDuration("BALEIA_AGENT_TOKEN_DEFAULT_TTL", 30*24*time.Hour),
 		AgentTokenMaxTTL:            getEnvDuration("BALEIA_AGENT_TOKEN_MAX_TTL", 90*24*time.Hour),
 		AgentMaxRows:                getEnvInt("BALEIA_AGENT_MAX_ROWS", 5000),
