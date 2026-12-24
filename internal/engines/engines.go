@@ -15,6 +15,7 @@ import (
 	"github.com/maltzsama/baleia/internal/queryengine/mysql"
 	"github.com/maltzsama/baleia/internal/queryengine/oracle"
 	"github.com/maltzsama/baleia/internal/queryengine/postgresql"
+	"github.com/maltzsama/baleia/internal/queryengine/sqe"
 	"github.com/maltzsama/baleia/internal/queryengine/sqlite"
 	"github.com/maltzsama/baleia/internal/queryengine/sqlserver"
 	"github.com/maltzsama/baleia/internal/queryengine/trino"
@@ -30,6 +31,8 @@ type Options struct {
 	Dialects *dialect.Registry
 	// Logger receives the engines' logs; nil discards.
 	Logger *slog.Logger
+	// IncludeSQE adds the experimental SQE engine (ADR 0032).
+	IncludeSQE bool
 }
 
 // NewRegistry builds the registry of every engine kind Baleia ships.
@@ -48,5 +51,8 @@ func NewRegistry(o Options) (*queryengine.Registry, error) {
 		trino.Spec(d.MustGet(dialect.Trino), o.Logger),
 	}
 	specs = append(specs, mysql.Specs(d.MustGet(dialect.MySQL), d.MustGet(dialect.MariaDB))...)
+	if o.IncludeSQE {
+		specs = append(specs, sqe.Spec(d.MustGet(dialect.FlightSQL)))
+	}
 	return queryengine.NewRegistry(specs...)
 }

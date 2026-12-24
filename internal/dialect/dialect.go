@@ -206,6 +206,7 @@ var kindToName = map[string]string{
 	"trino": Trino, "postgresql": PostgreSQL, "mysql": MySQL, "mariadb": MariaDB,
 	"sqlserver": TSQL, "oracle": Oracle, "sqlite": SQLite, "clickhouse": ClickHouse,
 	"flightsql": FlightSQL, "fake": FlightSQL,
+	"sqe": FlightSQL, // generic until SQE has a dialect of its own (#1442)
 }
 
 // Registry holds every dialect by name (#364 follow-up): built once by

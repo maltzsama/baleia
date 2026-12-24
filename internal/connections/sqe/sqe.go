@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	arrowflightsql "github.com/apache/arrow-go/v18/arrow/flight/flightsql"
 	"github.com/maltzsama/baleia/internal/connections"
 	"github.com/maltzsama/baleia/internal/connections/flightsql"
 	"google.golang.org/grpc/codes"
@@ -88,8 +89,8 @@ func (p *Provider) Validate(cfg connections.Config) (connections.Config, error) 
 	return out, nil
 }
 
-// tlsConfig is nil when the connection has TLS off.
-func tlsConfig(cfg connections.Config) *tls.Config {
+// TLSConfig is nil when the connection has TLS off.
+func TLSConfig(cfg connections.Config) *tls.Config {
 	if cfg.Value("tls") == "false" {
 		return nil
 	}
@@ -107,23 +108,28 @@ func tlsConfig(cfg connections.Config) *tls.Config {
 	return out
 }
 
-// Ping checks that the server answers, without credentials. SQE refuses a call
-// that has no token, so a refusal proves it is there.
+// Ping checks that the server answers, without credentials.
 func (p *Provider) Ping(ctx context.Context, cfg connections.Config) error {
 	ctx, cancel := context.WithTimeout(ctx, pingTimeout)
 	defer cancel()
 	addr := net.JoinHostPort(cfg.Value("host"), cfg.Value("port"))
-	client, err := flightsql.Dial(ctx, p.dialer, addr, tlsConfig(cfg))
+	client, err := flightsql.Dial(ctx, p.dialer, addr, TLSConfig(cfg))
 	if err != nil {
 		return flightsql.MapError(err)
 	}
 	defer func() { _ = client.Close() }()
-	_, err = client.GetCatalogs(ctx)
+	return flightsql.MapError(Probe(ctx, client))
+}
+
+// Probe asks for the catalogs over a client that sends no credentials. SQE
+// refuses a call that has no token, so a refusal proves it is there.
+func Probe(ctx context.Context, client *arrowflightsql.Client) error {
+	_, err := client.GetCatalogs(ctx)
 	switch status.Code(err) {
 	case codes.OK, codes.Unauthenticated, codes.PermissionDenied:
 		return nil
 	}
-	return flightsql.MapError(err)
+	return err
 }
 
 // OpenMetadata needs a user's token, which a connection does not have (#1415).

@@ -254,10 +254,11 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *Core, err er
 	// The SQLite engine confines files to the same root the provider uses
 	// (docs/adr/0011).
 	kinds, err := engines.NewRegistry(engines.Options{
-		Dialects: c.Dialects,
-		SQLite:   sqliteengine.Options{Root: cfg.SQLiteRoot, AllowWrite: cfg.SQLiteAllowWrite},
-		Oracle:   oracle.Options{LOBMaxBytes: cfg.OracleLOBMaxBytes},
-		Logger:   c.Logger,
+		IncludeSQE: cfg.SQEOffered(),
+		Dialects:   c.Dialects,
+		SQLite:     sqliteengine.Options{Root: cfg.SQLiteRoot, AllowWrite: cfg.SQLiteAllowWrite},
+		Oracle:     oracle.Options{LOBMaxBytes: cfg.OracleLOBMaxBytes},
+		Logger:     c.Logger,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("engine kinds: %w", err)

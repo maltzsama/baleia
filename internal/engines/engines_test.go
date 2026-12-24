@@ -19,6 +19,19 @@ func TestNewRegistry_ListsEveryKind(t *testing.T) {
 	}
 }
 
+func TestNewRegistry_SQE(t *testing.T) {
+	t.Parallel()
+	for _, include := range []bool{false, true} {
+		r, err := NewRegistry(Options{Dialects: dialect.NewRegistry(), IncludeSQE: include})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := r.Has("sqe"); got != include {
+			t.Errorf("IncludeSQE %v: Has(sqe) = %v", include, got)
+		}
+	}
+}
+
 func TestNewRegistry_RequiresDialects(t *testing.T) {
 	t.Parallel()
 	if _, err := NewRegistry(Options{}); err == nil {
