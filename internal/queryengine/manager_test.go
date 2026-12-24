@@ -348,9 +348,10 @@ func TestManager_DefaultTrinoAndCollectStrings(t *testing.T) {
 }
 
 type fakeCreds struct {
-	token string
-	err   error
-	seen  queryengine.SessionSpec
+	token     string
+	userToken string
+	err       error
+	seen      queryengine.SessionSpec
 }
 
 func (f *fakeCreds) CatalogToken(_ context.Context, _ string, spec queryengine.SessionSpec) (string, error) {
@@ -359,7 +360,40 @@ func (f *fakeCreds) CatalogToken(_ context.Context, _ string, spec queryengine.S
 }
 
 func (f *fakeCreds) UserToken(context.Context, queryengine.SessionSpec) (string, error) {
-	return "", f.err
+	return f.userToken, f.err
+}
+
+// TestManager_PerUserToken: a per-user engine gets the user's token, not the
+// connection's, and renews it; once there is none, the renewal refuses.
+func TestManager_PerUserToken(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	row := engineRow(fake.Kind, time.Unix(1, 0), false)
+	row.Engine.IdentityMode = queryengine.IdentityPerUser
+	m, _ := newManager(t, &store{row: row})
+	creds := &fakeCreds{token: "the connection's", userToken: "the user's"}
+	m.SetCatalogCredentials(creds)
+	e, err := m.Get(ctx, engineID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := e.OpenSession(ctx, queryengine.SessionSpec{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	spec := unwrap(t, e).LastSpec()
+	if spec.CatalogToken != "the user's" {
+		t.Errorf("CatalogToken = %q, want the user's", spec.CatalogToken)
+	}
+	creds.userToken = "renewed"
+	if got, err := spec.CatalogTokenSource(ctx); err != nil || got != "renewed" {
+		t.Errorf("renewal = %q, %v; want the renewed token", got, err)
+	}
+	creds.userToken = ""
+	if got, err := spec.CatalogTokenSource(ctx); got != "" || queryengine.CodeOf(err) != queryengine.CodePermission {
+		t.Errorf("renewal without a token = %q, %v; want permission_denied", got, err)
+	}
 }
 
 // TestManager_PerUserRefusal: a refused open of a per-user engine is not
