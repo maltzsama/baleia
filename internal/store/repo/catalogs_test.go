@@ -152,7 +152,7 @@ func TestEngineUse(t *testing.T) {
 	for _, row := range []any{
 		&model.ClusterSnapshot{ID: model.UUID(NewUUID()), EngineID: engineID, CapturedAt: now},
 		&model.EngineCatalogObservation{EngineID: engineID, CatalogName: "seen", Mode: "adopted", Present: true},
-		&model.CatalogReconcileRun{ID: model.UUID(NewUUID()), EngineID: engineID, StartedAt: now},
+		&model.CatalogReconcileRun{ID: model.UUID(NewUUID()), EngineID: engineID, StartedAt: now, FinishedAt: now},
 		&model.TrinoCatalogRegistry{ClusterID: clusterID, CatalogName: "gone", ConnectorName: "iceberg", Properties: model.JSON("{}"), Enabled: true},
 	} {
 		if err := gdb.Create(row).Error; err != nil {
