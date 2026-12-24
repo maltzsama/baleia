@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -53,13 +54,15 @@ func PrepareAPI(ctx context.Context, logger *slog.Logger, cfg *config.Config, st
 	}
 
 	// Engine endpoints live in the database; TRINO_URL only seeds and updates
-	// the default Trino engine Baleia created itself.
+	// the default Trino engine Baleia created itself. Read committed, so the
+	// in-use check sees what committed before it got the engine lock; MySQL and
+	// MariaDB default to repeatable read.
 	if err := st.Store.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return EnsureDefaultTrinoEngine(ctx, logger, repo.New(tx), DefaultTrinoEngine{
 			URL: cfg.TrinoURL, ServiceUser: cfg.TrinoServiceUser, AdminUser: cfg.TrinoAdminUser,
 			Password: cfg.TrinoPassword != "", CA: st.TrinoCA, Seal: sealCredentials(st.Keyring),
 		})
-	}); err != nil {
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted}); err != nil {
 		return fmt.Errorf("default trino engine: %w", err)
 	}
 	if err := CheckDefaultEngineAlias(ctx, repo.New(st.Store), cfg.DefaultEngineID); err != nil {

@@ -767,8 +767,9 @@ func (r *Repo) CountEngineBlockers(ctx context.Context, engineID db.UUID) (db.Co
 // most of these, so the check errs on the side of use; what Baleia's own
 // background work writes (cluster samples, catalog observations, reconcile
 // runs) does not count. It locks the engine row: run it in the transaction that
-// deletes the engine, so nothing can start depending on it in between. An
-// engine already gone is db.ErrNoRows.
+// deletes the engine, at read committed so it sees what committed before the
+// lock, so nothing can start depending on it in between. An engine already gone
+// is db.ErrNoRows.
 func (r *Repo) EngineUse(ctx context.Context, engineID, clusterID, connectionID db.UUID) (string, error) {
 	q := r.Users.db.WithContext(ctx)
 	engine, cluster, conn := UUIDString(engineID), UUIDString(clusterID), UUIDString(connectionID)
