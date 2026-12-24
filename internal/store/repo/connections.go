@@ -117,6 +117,16 @@ func (r *Repo) CatalogConnectionBacksEngine(ctx context.Context, id db.UUID) (bo
 	return count > 0, err
 }
 
+// CatalogConnectionFeedsEngine reports whether an engine uses the catalogs of
+// the connection, which also keeps the connection from being deleted.
+func (r *Repo) CatalogConnectionFeedsEngine(ctx context.Context, id db.UUID) (bool, error) {
+	var count int64
+	err := r.Users.db.WithContext(ctx).Model(&model.Engine{}).
+		Where("catalog_connection_id = ?", UUIDString(id)).
+		Count(&count).Error
+	return count > 0, err
+}
+
 // CatalogConnectionNameExists reports whether another connection has the name.
 func (r *Repo) CatalogConnectionNameExists(ctx context.Context, name string) (bool, error) {
 	var count int64

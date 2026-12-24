@@ -41,9 +41,13 @@ type Engine struct {
 	TrinoResourceGroupsEnabled bool      `gorm:"column:trino_resource_groups_enabled;not null;default:false"`
 	// DataPolicies states that the engine runs the OPA access control with
 	// Baleia's Rego (ADR 0028), so its catalogs may carry data policies.
-	DataPolicies bool               `gorm:"column:data_policies;not null;default:false"`
-	Connection   *CatalogConnection `gorm:"foreignKey:ConnectionID;references:ID;constraint:OnDelete:RESTRICT"`
-	CreatedByRef *User              `gorm:"foreignKey:CreatedBy;references:ID;constraint:OnDelete:SET NULL"`
+	DataPolicies bool `gorm:"column:data_policies;not null;default:false"`
+	// CatalogConnectionID is the connection whose catalogs a federated engine
+	// uses (ADR 0032); NULL for every other engine.
+	CatalogConnectionID *UUID              `gorm:"column:catalog_connection_id"`
+	CatalogConnection   *CatalogConnection `gorm:"foreignKey:CatalogConnectionID;references:ID;constraint:OnDelete:RESTRICT"`
+	Connection          *CatalogConnection `gorm:"foreignKey:ConnectionID;references:ID;constraint:OnDelete:RESTRICT"`
+	CreatedByRef        *User              `gorm:"foreignKey:CreatedBy;references:ID;constraint:OnDelete:SET NULL"`
 }
 
 func (Engine) TableName() string { return "engines" }

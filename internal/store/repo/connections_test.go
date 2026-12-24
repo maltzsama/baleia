@@ -3,6 +3,7 @@ package repo
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -575,3 +576,40 @@ func TestCatalogConnectionUniqueName(t *testing.T) {
 }
 
 func timePtr(t time.Time) *time.Time { return &t }
+
+// TestEngineCatalogConnection: an engine keeps the connection whose catalogs it
+// uses through every read, and that connection is told apart from its own.
+func TestEngineCatalogConnection(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	r := New(testdb.New(t))
+	connection := func(name, kind string) db.UUID {
+		c, err := r.CreateCatalogConnection(ctx, db.CreateCatalogConnectionParams{ID: PGUUID(NewUUID()), Name: name, Type: kind, Url: "http://x", Config: []byte(`{}`)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.ID
+	}
+	own, source := connection("sqe-own", "sqe"), connection("sqe-source", "polaris")
+	created, err := r.CreateEngine(ctx, db.CreateEngineParams{Name: "sqe-engine", Kind: "sqe", Class: "federated", ConnectionID: own, IdentityMode: "per_user", CatalogConnectionID: source})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read, err := r.GetEngineByID(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := r.ListEngines(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed = slices.DeleteFunc(listed, func(e db.Engine) bool { return e.ID != created.ID })
+	if len(listed) != 1 || created.CatalogConnectionID != source || read.CatalogConnectionID != source || listed[0].CatalogConnectionID != source {
+		t.Errorf("catalog connection = %v, %v, %v; want %v", created.CatalogConnectionID, read.CatalogConnectionID, listed, source)
+	}
+	for id, want := range map[db.UUID]bool{source: true, own: false} {
+		if feeds, err := r.CatalogConnectionFeedsEngine(ctx, id); err != nil || feeds != want {
+			t.Errorf("CatalogConnectionFeedsEngine(%v) = %v, %v; want %v", id, feeds, err, want)
+		}
+	}
+}

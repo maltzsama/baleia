@@ -382,6 +382,9 @@ type Querier interface {
 	// CatalogConnectionBacksEngine reports whether an engine runs on the
 	// connection.
 	CatalogConnectionBacksEngine(ctx context.Context, id UUID) (bool, error)
+	// CatalogConnectionFeedsEngine reports whether an engine uses the catalogs
+	// of the connection, which also keeps it from being deleted.
+	CatalogConnectionFeedsEngine(ctx context.Context, id UUID) (bool, error)
 	// ReplaceUserIDPGroups stores the identity-provider groups of a user's
 	// latest sign-in, replacing the previous ones.
 	ReplaceUserIDPGroups(ctx context.Context, userID UUID, groups []string) error
