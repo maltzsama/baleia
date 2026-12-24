@@ -2,6 +2,8 @@
 	import { apiErrorMessage } from '#lib/api/errors.js';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import ChevronUpIcon from '@lucide/svelte/icons/chevron-up';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { m } from '#lib/paraglide/messages.js';
 	import { onDestroy, onMount } from 'svelte';
 	import { listEngines, type Engine } from '#lib/engines/admin.js';
@@ -713,7 +715,11 @@
 		{:else if error}
 			<ErrorState title={m.workload_could_not_load()} message={error} onretry={load} />
 		{:else if engines.length === 0}
-			<EmptyState title={m.workload_no_engines()} description={m.workload_choose_engine()} />
+			<EmptyState title={m.workload_no_engines()} description={m.workload_no_engines_description()}>
+				<Button variant="primary" onclick={() => goto(resolve('engines'))}>
+					{m.workload_open_engines()}
+				</Button>
+			</EmptyState>
 		{:else}
 			<div class="mb-5 flex flex-wrap items-end gap-3">
 				<label class="flex min-w-[220px] flex-col gap-1 text-[11px] font-medium text-text-muted">

@@ -185,4 +185,37 @@ describe('engines list', () => {
 		expect(await screen.findByText('No engines yet')).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'New connection' })).toBeTruthy();
 	});
+
+	// #1425: a deployment without Trino has no engine registered by itself.
+	it('shows an empty state with next steps when there is no Trino', async () => {
+		authStore.set(makeMe());
+		server.use(
+			http.get('/engines', ({ response }) => response(200).json([])),
+			http.get('/connection-providers', ({ response }) =>
+				response(200).json([makeProvider({ kind: 'trino', label: 'Trino' })])
+			)
+		);
+		render(EnginesPage);
+
+		expect(await screen.findByText('No engines yet')).toBeTruthy();
+		expect(screen.getByText(/Without Trino, add a database connection/)).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Register engine' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'New connection' })).toBeTruthy();
+		expect(screen.queryByRole('alert')).toBeNull();
+	});
+
+	it('lists a direct engine alone without an error', async () => {
+		server.use(
+			http.get('/engines', ({ response }) =>
+				response(200).json([
+					makeEngine({ name: 'analytics_pg', kind: 'postgresql', class: 'direct' })
+				])
+			),
+			http.get('/connection-providers', ({ response }) => response(200).json([]))
+		);
+		render(EnginesPage);
+
+		expect(await screen.findByText('analytics_pg')).toBeTruthy();
+		expect(screen.queryByRole('alert')).toBeNull();
+	});
 });

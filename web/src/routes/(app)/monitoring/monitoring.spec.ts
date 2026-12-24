@@ -2222,3 +2222,34 @@ describe('monitoring filters by keyboard', () => {
 		expect(screen.getByText('sales.fresh_table')).toBeTruthy();
 	});
 });
+
+// #1425: GET /monitoring/engines lists only engines that report monitoring, so
+// without Trino it is empty, with or without direct engines.
+describe('monitoring page without Trino', () => {
+	beforeEach(() => {
+		clearMetadataCache();
+		authStore.set(makeMe());
+		workspaceStore.select(makeWorkspace({ id: WORKSPACE }));
+		server.use(
+			http.get('/workspaces', ({ response }) =>
+				response(200).json([makeWorkspace({ id: WORKSPACE })])
+			),
+			http.get('/monitoring/engines', ({ response }) => response(200).json([]))
+		);
+	});
+
+	// A request for an engine would be unmocked and fail the test.
+	it.each(['/monitoring', `/monitoring?engine=${ENGINE}&tab=queries`])(
+		'shows an empty state at %s',
+		async (url) => {
+			setTestUrl(url);
+			render(MonitoringPage);
+
+			expect(await screen.findByText('No engine with monitoring support')).toBeTruthy();
+			expect(screen.getByText(/Only Trino engines report monitoring data/)).toBeTruthy();
+			expect(screen.queryByRole('tablist')).toBeNull();
+			expect(screen.queryByRole('status')).toBeNull();
+			expect(screen.queryByRole('alert')).toBeNull();
+		}
+	);
+});

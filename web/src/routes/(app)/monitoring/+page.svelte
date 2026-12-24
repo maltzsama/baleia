@@ -1260,7 +1260,7 @@
 	{:else if engines.length === 0}
 		<EmptyState
 			title={m.monitoring_no_engine_with_monitoring_support()}
-			description={m.monitoring_monitoring_is_available_for_federated_engines()}
+			description={m.monitoring_only_trino_engines_report_data()}
 		/>
 	{:else}
 		<div class="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-border">
