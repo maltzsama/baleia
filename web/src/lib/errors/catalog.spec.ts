@@ -21,7 +21,12 @@ const apiCodes = [
 	'invalid_time_range',
 	'not_supported',
 	'snapshot_expired',
-	'version_conflict'
+	'version_conflict',
+	// Refusals of a per-user engine, for API answers and statements alike.
+	'user_sign_in_required',
+	'user_token_expired',
+	'user_token_client_mismatch',
+	'user_token_unsupported'
 ];
 
 describe('error catalog', () => {
@@ -51,6 +56,10 @@ describe('error catalog', () => {
 		]) {
 			expect(errorCatalog[`statement.${code}`], code).toBeDefined();
 			expect(describeError({ code }, 'statement').code, code).toBe(code);
+		}
+		// The per-user refusals read the same on a statement, so they have no scoped entry.
+		for (const code of apiCodes.filter((c) => c.startsWith('user_'))) {
+			expect(describeError({ code }, 'statement').title, code).toBe(errorCatalog[code].title);
 		}
 		// A statement's not_found is a missing name, not a deleted resource.
 		expect(describeError({ code: 'not_found' }, 'statement').title).toBe('Name not found');

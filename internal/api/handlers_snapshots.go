@@ -182,6 +182,10 @@ func (r *snapshotRead) read(ctx context.Context, h *CatalogHandlers, sql string,
 		return nil, &snapshotFailure{code: ErrorCodeTimeout, message: "reading the snapshots took too long"}
 	case queryengine.CodeUnavailable:
 		return nil, &snapshotFailure{code: ErrorCodeEngineUnavailable, message: "the engine is not available"}
+	case queryengine.CodeUserSignInRequired, queryengine.CodeUserTokenExpired,
+		queryengine.CodeUserTokenClientMismatch, queryengine.CodeUserTokenUnsupported:
+		// Not a 401: the person's Baleia session is fine.
+		return nil, &snapshotFailure{code: ErrorCode(queryengine.CodeOf(err)), message: "the engine does not accept your sign-in"}
 	}
 	return nil, &snapshotFailure{code: ErrorCodeEngineError, message: "the engine could not read the snapshots"}
 }

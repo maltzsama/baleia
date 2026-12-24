@@ -733,6 +733,10 @@ const (
 	ErrorCodeUnsupportedSyntax         ErrorCode = "unsupported_syntax"
 	ErrorCodeUserInUse                 ErrorCode = "user_in_use"
 	ErrorCodeUserOwnsWorkspace         ErrorCode = "user_owns_workspace"
+	ErrorCodeUserSignInRequired        ErrorCode = "user_sign_in_required"
+	ErrorCodeUserTokenClientMismatch   ErrorCode = "user_token_client_mismatch"
+	ErrorCodeUserTokenExpired          ErrorCode = "user_token_expired"
+	ErrorCodeUserTokenUnsupported      ErrorCode = "user_token_unsupported"
 	ErrorCodeValidationError           ErrorCode = "validation_error"
 	ErrorCodeVersionConflict           ErrorCode = "version_conflict"
 	ErrorCodeWorkspaceMemberNotInTeam  ErrorCode = "workspace_member_not_in_team"
@@ -5163,7 +5167,7 @@ type QueryStatement struct {
 	// EngineQueryId The statement's id on its engine. Was trino_query_id
 	EngineQueryId *string `json:"engine_query_id"`
 
-	// ErrorCode Typed reason of a failed or cancelled statement: an engine code (syntax, not_found, permission_denied, timeout, cancelled, resource_exhausted, engine_unavailable, read_only_unsupported, conflict, storage_error, internal), `editor_rejected`, or `interrupted` when the worker stopped mid-statement (its outcome on the engine is unknown).
+	// ErrorCode Typed reason of a failed or cancelled statement: an engine code (syntax, not_found, permission_denied, timeout, cancelled, resource_exhausted, engine_unavailable, read_only_unsupported, conflict, storage_error, internal, user_sign_in_required, user_token_expired, user_token_client_mismatch, user_token_unsupported), `editor_rejected`, or `interrupted` when the worker stopped mid-statement (its outcome on the engine is unknown).
 	ErrorCode *string `json:"error_code"`
 
 	// ErrorColumn The 1-based column on `error_line`, in characters; null when the engine reported no position

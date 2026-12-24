@@ -24,6 +24,7 @@ import (
 	"github.com/maltzsama/baleia/internal/connections/icebergrest"
 	"github.com/maltzsama/baleia/internal/connections/providers"
 	"github.com/maltzsama/baleia/internal/db"
+	"github.com/maltzsama/baleia/internal/queryengine"
 	"github.com/maltzsama/baleia/internal/store/model"
 	"github.com/maltzsama/baleia/internal/store/repo"
 	"github.com/maltzsama/baleia/internal/testdb"
@@ -154,6 +155,9 @@ func TestTransient_ErrorCodes(t *testing.T) {
 		if got := classifyTestError(err); got != want {
 			t.Errorf("%v -> %s, want %s", err, got, want)
 		}
+	}
+	if got := classifyTestError(queryengine.NewUserTokenError(queryengine.CodeUserSignInRequired, "sqe")); got != codeForbidden {
+		t.Errorf("a refused account -> %s, want %s", got, codeForbidden)
 	}
 }
 

@@ -308,6 +308,50 @@ export const errorCatalog: Record<string, ErrorEntry> = {
 			return m.errors_catalog_check_the_network_and_retry();
 		}
 	},
+	user_sign_in_required: {
+		get title() {
+			return m.errors_catalog_user_sign_in_required_title();
+		},
+		get explanation() {
+			return m.errors_catalog_user_sign_in_required_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_user_sign_in_required_remediation();
+		}
+	},
+	user_token_expired: {
+		get title() {
+			return m.errors_catalog_user_token_expired_title();
+		},
+		get explanation() {
+			return m.errors_catalog_user_token_expired_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_user_token_expired_remediation();
+		}
+	},
+	user_token_client_mismatch: {
+		get title() {
+			return m.errors_catalog_user_token_client_mismatch_title();
+		},
+		get explanation() {
+			return m.errors_catalog_user_token_client_mismatch_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_user_token_client_mismatch_remediation();
+		}
+	},
+	user_token_unsupported: {
+		get title() {
+			return m.errors_catalog_user_token_unsupported_title();
+		},
+		get explanation() {
+			return m.errors_catalog_user_token_unsupported_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_user_token_unsupported_remediation();
+		}
+	},
 	engine_unavailable: {
 		get title() {
 			return m.errors_catalog_engine_unavailable();

@@ -97,7 +97,8 @@ func classifyTestError(err error) string {
 		return codeNotFound
 	case errors.As(err, &qe):
 		switch qe.Code {
-		case queryengine.CodePermission:
+		case queryengine.CodePermission, queryengine.CodeUserSignInRequired, queryengine.CodeUserTokenExpired,
+			queryengine.CodeUserTokenClientMismatch, queryengine.CodeUserTokenUnsupported:
 			return codeForbidden
 		case queryengine.CodeNotFound:
 			return codeNotFound

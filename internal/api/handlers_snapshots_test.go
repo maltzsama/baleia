@@ -233,6 +233,10 @@ func TestListTableSnapshots_Denied(t *testing.T) {
 	if _, ok := f.query(t, f.owner, "30").(GetTableSnapshotQuery422JSONResponse); !ok {
 		t.Error("a denied lookup opened a query")
 	}
+	f.reads.err = queryengine.NewUserTokenError(queryengine.CodeUserTokenExpired, "sqe")
+	if res, ok := f.list(t, f.owner, ListTableSnapshotsParams{}).(ListTableSnapshots422JSONResponse); !ok || res.Code != ErrorCodeUserTokenExpired {
+		t.Errorf("a refused token answered %+v, want 422 user_token_expired", res)
+	}
 }
 
 func TestListTableSnapshots_Unsupported(t *testing.T) {
