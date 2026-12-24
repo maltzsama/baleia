@@ -3,6 +3,7 @@ package repo
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/maltzsama/baleia/internal/db"
@@ -759,6 +760,54 @@ func (r *Repo) CountEngineBlockers(ctx context.Context, engineID db.UUID) (db.Co
 		return db.CountEngineBlockersRow{}, err
 	}
 	return out, nil
+}
+
+// EngineUse names what still depends on a Trino engine, its cluster or its
+// connection, and returns "" when nothing does. Deleting an engine cascades to
+// most of these, so the check errs on the side of use; what Baleia's own
+// background work writes (cluster samples, catalog observations, reconcile
+// runs) does not count. It locks the engine row: run it in the transaction that
+// deletes the engine, so nothing can start depending on it in between. An
+// engine already gone is db.ErrNoRows.
+func (r *Repo) EngineUse(ctx context.Context, engineID, clusterID, connectionID db.UUID) (string, error) {
+	q := r.Users.db.WithContext(ctx)
+	engine, cluster, conn := UUIDString(engineID), UUIDString(clusterID), UUIDString(connectionID)
+	var row model.Engine
+	if err := q.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).Where("id = ?", engine).First(&row).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", db.ErrNoRows
+		}
+		return "", err
+	}
+	if row.MaxRunningTotal != nil {
+		return "a running ceiling", nil
+	}
+	for _, c := range []struct {
+		use   string
+		model any
+		cond  string
+		args  []any
+	}{
+		{"catalog bindings", &model.CatalogBinding{}, "engine_id = ?", []any{engine}},
+		{"catalogs", &model.Catalog{}, "cluster_id = ? OR connection_id = ?", []any{cluster, conn}},
+		{"registry catalogs", &model.TrinoCatalogRegistry{}, "cluster_id = ? AND enabled = ?", []any{cluster, true}},
+		{"BI keys", &model.APIKey{}, "engine_id = ?", []any{engine}},
+		{"query history", &model.QueryExecution{}, "engine_id = ?", []any{engine}},
+		{"query snapshots", &model.TrinoQuerySnapshot{}, "engine_id = ?", []any{engine}},
+		{"queue capacities", &model.EngineQueueCapacity{}, "engine_id = ?", []any{engine}},
+		{"data policy state", &model.DataPolicyEngineStatus{}, "engine_id = ?", []any{engine}},
+		{"resource group revisions", &model.TrinoResourceGroupRevision{}, "engine_id = ?", []any{engine}},
+		{"migrations", &model.Migration{}, "target_catalog_connection_id = ?", []any{conn}},
+	} {
+		var found []int
+		if err := q.Model(c.model).Select("1").Where(c.cond, c.args...).Limit(1).Find(&found).Error; err != nil {
+			return "", fmt.Errorf("look for %s: %w", c.use, err)
+		}
+		if len(found) > 0 {
+			return c.use, nil
+		}
+	}
+	return "", nil
 }
 
 // CountEngineImpact counts what depends on an engine before it is disabled or

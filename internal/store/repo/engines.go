@@ -181,11 +181,24 @@ func (r *Repo) GetTrinoClusterByEngine(ctx context.Context, engineID db.UUID) (d
 	return toDBTrinoCluster(row), nil
 }
 
-// LinkTrinoClusterEngine attaches a cluster to an engine.
+// LinkTrinoClusterEngine attaches a cluster to an engine; an invalid engine id
+// detaches it.
 func (r *Repo) LinkTrinoClusterEngine(ctx context.Context, arg db.LinkTrinoClusterEngineParams) error {
 	return r.Users.db.WithContext(ctx).Model(&model.TrinoCluster{}).
 		Where("id = ?", UUIDString(arg.ID)).
-		Updates(map[string]any{"engine_id": model.UUID(UUIDString(arg.EngineID)), "updated_at": time.Now().UTC()}).Error
+		Updates(map[string]any{"engine_id": modelUUIDPtr(arg.EngineID), "updated_at": time.Now().UTC()}).Error
+}
+
+// LockDefaultTrinoCluster holds the default cluster row until the transaction
+// ends; without a default cluster there is nothing to hold.
+func (r *Repo) LockDefaultTrinoCluster(ctx context.Context) error {
+	var row model.TrinoCluster
+	err := r.Users.db.WithContext(ctx).Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).
+		Where("name = ?", "default").First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	return err
 }
 
 // ── queue capacities ──────────────────────────────────────────────────────────

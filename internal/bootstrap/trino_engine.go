@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/db"
@@ -16,11 +18,16 @@ import (
 type DefaultEngineStore interface {
 	GetDefaultTrinoEngine(ctx context.Context) (db.GetDefaultTrinoEngineRow, error)
 	GetDefaultTrinoCluster(ctx context.Context) (db.TrinoCluster, error)
+	LockDefaultTrinoCluster(ctx context.Context) error
 	CatalogConnectionNameExists(ctx context.Context, name string) (bool, error)
 	CreateCatalogConnection(ctx context.Context, arg db.CreateCatalogConnectionParams) (db.CatalogConnection, error)
 	UpdateCatalogConnection(ctx context.Context, arg db.UpdateCatalogConnectionParams) (db.CatalogConnection, error)
 	CreateEngine(ctx context.Context, arg db.CreateEngineParams) (db.Engine, error)
 	LinkTrinoClusterEngine(ctx context.Context, arg db.LinkTrinoClusterEngineParams) error
+	ListEngines(ctx context.Context) ([]db.Engine, error)
+	EngineUse(ctx context.Context, engineID, clusterID, connectionID db.UUID) (string, error)
+	DeleteEngine(ctx context.Context, id db.UUID) error
+	DeleteCatalogConnection(ctx context.Context, id db.UUID) error
 }
 
 // DefaultTrinoEngine is the environment's view of the default Trino engine:
@@ -99,13 +106,20 @@ func (d DefaultTrinoEngine) credentials(id db.UUID) (*string, error) {
 //   - no engine on the default cluster: create a system-owned trino connection
 //     (created_by NULL) with url = trinoURL and a federated engine on it;
 //   - a system-owned connection with another url: update it to trinoURL;
-//   - a connection someone owns: leave it, TRINO_URL no longer applies.
+//   - a connection someone owns: leave it, TRINO_URL no longer applies;
+//   - an empty url (no Trino): remove the system-owned engine while nothing
+//     uses it.
 //
 // Run it in one transaction.
 func EnsureDefaultTrinoEngine(ctx context.Context, logger *slog.Logger, q DefaultEngineStore, env DefaultTrinoEngine) error {
+	// API replicas start together: each waits here, so that it reads what the
+	// one before it committed instead of creating or deleting the engine twice.
+	if err := q.LockDefaultTrinoCluster(ctx); err != nil {
+		return fmt.Errorf("lock default trino cluster: %w", err)
+	}
 	trinoURL := env.URL
 	if trinoURL == "" {
-		return nil
+		return removeUnusedDefaultTrinoEngine(ctx, logger, q)
 	}
 	row, err := q.GetDefaultTrinoEngine(ctx)
 	switch {
@@ -168,6 +182,63 @@ func EnsureDefaultTrinoEngine(ctx context.Context, logger *slog.Logger, q Defaul
 	return nil
 }
 
+// removeUnusedDefaultTrinoEngine drops the engine Baleia created itself, and
+// its connection, where there is no Trino. The default cluster row stays, so a
+// later TRINO_URL creates the engine again.
+func removeUnusedDefaultTrinoEngine(ctx context.Context, logger *slog.Logger, q DefaultEngineStore) error {
+	row, err := q.GetDefaultTrinoEngine(ctx)
+	if errors.Is(err, db.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("default trino engine: %w", err)
+	}
+	if row.Engine.CreatedBy.Valid || row.CatalogConnection.CreatedBy.Valid {
+		return nil
+	}
+	cluster, err := q.GetDefaultTrinoCluster(ctx)
+	if err != nil {
+		return fmt.Errorf("default trino cluster: %w", err)
+	}
+	use, err := q.EngineUse(ctx, row.Engine.ID, cluster.ID, row.CatalogConnection.ID)
+	if errors.Is(err, db.ErrNoRows) {
+		return nil // already removed
+	}
+	if err != nil {
+		return fmt.Errorf("default trino engine use: %w", err)
+	}
+	if use != "" {
+		logger.InfoContext(ctx, "default trino engine kept although TRINO_URL is empty: it is in use", "engine", row.Engine.Name, "used_by", use)
+		return nil
+	}
+	// The cluster and the engine restrict deletion, so this order matters.
+	if err := q.LinkTrinoClusterEngine(ctx, db.LinkTrinoClusterEngineParams{ID: cluster.ID}); err != nil {
+		return fmt.Errorf("unlink default trino cluster: %w", err)
+	}
+	if err := q.DeleteEngine(ctx, row.Engine.ID); err != nil {
+		return fmt.Errorf("delete default trino engine: %w", err)
+	}
+	if err := q.DeleteCatalogConnection(ctx, row.CatalogConnection.ID); err != nil {
+		return fmt.Errorf("delete default trino connection: %w", err)
+	}
+	logger.InfoContext(ctx, "default trino engine removed: TRINO_URL is empty and nothing used it", "engine", row.Engine.Name)
+	return nil
+}
+
+// freeEngineName is "default", or the first "default-N" no engine has: once the
+// default engine is removed, someone may have taken its name.
+func freeEngineName(ctx context.Context, q DefaultEngineStore) (string, error) {
+	engines, err := q.ListEngines(ctx)
+	if err != nil {
+		return "", fmt.Errorf("default trino engine name: %w", err)
+	}
+	name := "default"
+	for n := 2; slices.ContainsFunc(engines, func(e db.Engine) bool { return strings.EqualFold(e.Name, name) }); n++ {
+		name = fmt.Sprintf("default-%d", n)
+	}
+	return name, nil
+}
+
 func createDefaultTrinoEngine(ctx context.Context, logger *slog.Logger, q DefaultEngineStore, env DefaultTrinoEngine) error {
 	trinoURL := env.URL
 	cluster, err := q.GetDefaultTrinoCluster(ctx)
@@ -212,8 +283,12 @@ func createDefaultTrinoEngine(ctx context.Context, logger *slog.Logger, q Defaul
 		return fmt.Errorf("create default trino connection: %w", err)
 	}
 
+	engineName, err := freeEngineName(ctx, q)
+	if err != nil {
+		return err
+	}
 	eng, err := q.CreateEngine(ctx, db.CreateEngineParams{
-		Name:         "default",
+		Name:         engineName,
 		Kind:         "trino",
 		Class:        "federated",
 		ConnectionID: conn.ID,

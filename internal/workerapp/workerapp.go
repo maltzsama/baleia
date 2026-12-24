@@ -48,7 +48,8 @@ func New(core *app.Core, cfg *config.Config, logger *slog.Logger, lens *monitor.
 // wireActivities builds and configures the worker's activities.
 func wireActivities(core *app.Core, cfg *config.Config, logger *slog.Logger, lens *monitor.Monitor) (*activities.Activities, error) {
 	reg := core.Metrics
-	act := activities.New(logger, core.Notifier, core.StoreRepo, cfg, core.Keyring, core.Connections, core.Engines, lens, core.Storage, core.Dialects)
+	act := activities.New(logger, core.Notifier, core.StoreRepo, cfg, core.Keyring, core.Connections, core.Engines, nil, core.Storage, core.Dialects)
+	act.SetLensMonitor(lens)
 	act.SetStore(core.StoreRepo)
 	act.SetDirectoryDialer(core.Dialer)
 	act.SetMetrics(reg)
@@ -64,34 +65,11 @@ func wireActivities(core *app.Core, cfg *config.Config, logger *slog.Logger, len
 	act.SetMetadataSyncer(metadata.NewSyncer(r, func(ctx context.Context, runID db.UUID, fn func(metadata.Store) error) error {
 		return r.TxMetadata(ctx, runID, func(tx *repo.Repo) error { return fn(tx) })
 	}, metadata.NewSources(r, core.Keyring, core.Connections, core.Engines)))
-	// The dispatcher observes federated engines' catalogs (adopting the ones
-	// Baleia did not create) with the binder, as the catalog DDL identity.
-	binder := core.Binder
-	act.SetEngineObserver(func(ctx context.Context, eng db.Engine, clusterID db.UUID) error {
-		q := core.StoreRepo
-		l := bindings.Lifecycle{Store: q, Binder: binder.WithStore(q), Engine: bindings.EngineRef{ID: eng.ID, ClusterID: clusterID}, ConnectionID: eng.ConnectionID}
-		if _, err := l.Observe(ctx); err != nil {
-			return err
-		}
-		_, err := q.DisableMissingAdoptedBindings(ctx, eng.ID)
-		return err
-	})
 	reg.WatchMetadataStaleness(logger, core.Queries.MaxMetadataStalenessSeconds)
-	// Binding reconciliation (#37): managed drift only; adopted catalogs are
-	// reported, never changed.
-	act.SetEphemeralSweeper(func(ctx context.Context) (int, error) { return binder.SweepEphemeral(ctx, core.Queries) })
-	projector := stored.Projector{Store: core.Queries, Keyring: core.Keyring, Providers: core.Connections, Binder: binder}
-	act.SetEngineReconciler(func(ctx context.Context, eng db.Engine, clusterID db.UUID, dryRun bool, onAction func(context.Context, bindings.Action)) (bindings.Report, error) {
-		q := core.StoreRepo
-		r := bindings.Reconciler{
-			Lifecycle:  bindings.Lifecycle{Store: q, Binder: binder.WithStore(q), Engine: bindings.EngineRef{ID: eng.ID, ClusterID: clusterID}, ConnectionID: eng.ConnectionID},
-			Store:      q,
-			Project:    projector.Project,
-			MaxActions: cfg.ReconcileMaxActions,
-			OnAction:   onAction,
-		}
-		return r.Run(ctx, dryRun)
-	})
+	// Without a Trino there is no coordinator for the binder to talk to.
+	if cfg.HasTrino() {
+		wireBinder(act, core, cfg)
+	}
 	act.SetAudit(core.Audit)
 	if cfg.WebhooksEnabled && core.Realtime.Enabled() {
 		act.SetWebhook(func(ctx context.Context, ev webhooks.Event) {
@@ -124,6 +102,39 @@ func wireActivities(core *app.Core, cfg *config.Config, logger *slog.Logger, len
 		return nil, err
 	}
 	return act, nil
+}
+
+// wireBinder wires the activities that go through core.Binder, which always
+// talks to TRINO_URL's coordinator: catalog observation, binding
+// reconciliation and the sweep of connection-test catalogs.
+func wireBinder(act *activities.Activities, core *app.Core, cfg *config.Config) {
+	// The dispatcher observes federated engines' catalogs (adopting the ones
+	// Baleia did not create) with the binder, as the catalog DDL identity.
+	binder := core.Binder
+	act.SetEngineObserver(func(ctx context.Context, eng db.Engine, clusterID db.UUID) error {
+		q := core.StoreRepo
+		l := bindings.Lifecycle{Store: q, Binder: binder.WithStore(q), Engine: bindings.EngineRef{ID: eng.ID, ClusterID: clusterID}, ConnectionID: eng.ConnectionID}
+		if _, err := l.Observe(ctx); err != nil {
+			return err
+		}
+		_, err := q.DisableMissingAdoptedBindings(ctx, eng.ID)
+		return err
+	})
+	// Binding reconciliation (#37): managed drift only; adopted catalogs are
+	// reported, never changed.
+	act.SetEphemeralSweeper(func(ctx context.Context) (int, error) { return binder.SweepEphemeral(ctx, core.Queries) })
+	projector := stored.Projector{Store: core.Queries, Keyring: core.Keyring, Providers: core.Connections, Binder: binder}
+	act.SetEngineReconciler(func(ctx context.Context, eng db.Engine, clusterID db.UUID, dryRun bool, onAction func(context.Context, bindings.Action)) (bindings.Report, error) {
+		q := core.StoreRepo
+		r := bindings.Reconciler{
+			Lifecycle:  bindings.Lifecycle{Store: q, Binder: binder.WithStore(q), Engine: bindings.EngineRef{ID: eng.ID, ClusterID: clusterID}, ConnectionID: eng.ConnectionID},
+			Store:      q,
+			Project:    projector.Project,
+			MaxActions: cfg.ReconcileMaxActions,
+			OnAction:   onAction,
+		}
+		return r.Run(ctx, dryRun)
+	})
 }
 
 // registerWorkflows registers every workflow the task queue runs.

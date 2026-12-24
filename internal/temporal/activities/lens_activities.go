@@ -49,7 +49,18 @@ func LensPollTrinoQueries(ctx context.Context, params LensPollTrinoQueriesParams
 	return err
 }
 
+// SetLensMonitor wires the reader of the default coordinator's runtime state.
+// A nil m (no Trino) stays a nil interface, which the pollers test.
+func (a *Activities) SetLensMonitor(m *monitor.Monitor) {
+	if m != nil {
+		a.monitor = m
+	}
+}
+
 func (a *Activities) lensPollTrinoQueries(ctx context.Context) error {
+	if a.monitor == nil {
+		return nil // no Trino to poll
+	}
 	logger := activity.GetLogger(ctx)
 
 	eng, err := a.engines.DefaultTrino(ctx)
@@ -160,6 +171,11 @@ func LensPollTrinoCluster(ctx context.Context, params LensPollTrinoClusterParams
 }
 
 func (a *Activities) lensPollTrinoCluster(ctx context.Context) error {
+	if a.monitor == nil {
+		// No Trino to poll; the samples of one that is gone still expire.
+		a.pruneClusterSnapshots(ctx)
+		return nil
+	}
 	eng, err := a.engines.DefaultTrino(ctx)
 	if err != nil {
 		return err

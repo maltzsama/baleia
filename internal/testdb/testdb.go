@@ -83,19 +83,27 @@ func acquire(t *testing.T) {
 // nothing to migrate here. Parallel tests wait for a free slot; see acquire.
 func New(t *testing.T) *gorm.DB {
 	t.Helper()
-	dsn, cloned := createDatabase(t)
+	dsn := DSN(t)
 	ctx := context.Background()
-	if !cloned {
-		if err := migrate(ctx, dsn); err != nil {
-			t.Fatal(err)
-		}
-	}
 	db, err := openTestStore(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = closeDB(db) })
 	return db
+}
+
+// DSN is New for a test that opens the database itself, as a process does: it
+// returns the address of a migrated throwaway database.
+func DSN(t *testing.T) string {
+	t.Helper()
+	dsn, cloned := createDatabase(t)
+	if !cloned {
+		if err := migrate(context.Background(), dsn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dsn
 }
 
 // createDatabase makes a test database on the test server and registers its

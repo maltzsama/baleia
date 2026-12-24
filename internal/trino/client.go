@@ -15,6 +15,10 @@ import (
 	"time"
 )
 
+// ErrNotConfigured is returned by a client built without a coordinator URL,
+// which is how a deployment without a Trino builds the default one.
+var ErrNotConfigured = errors.New("no trino is configured: TRINO_URL is empty")
+
 type Client struct {
 	baseURL string
 	user    string
@@ -29,6 +33,15 @@ func New(baseURL, user string) *Client {
 // through connections.Dialer (docs/adr/0011).
 func NewWithHTTPClient(baseURL, user string, hc *http.Client) *Client {
 	return &Client{baseURL: strings.TrimRight(baseURL, "/"), user: user, http: hc}
+}
+
+// do sends every request, so that a client without a coordinator fails with
+// ErrNotConfigured rather than on a URL with no scheme.
+func (c *Client) do(req *http.Request) (*http.Response, error) {
+	if c.baseURL == "" {
+		return nil, ErrNotConfigured
+	}
+	return c.http.Do(req)
 }
 
 // QueryError is a failure Trino reported for a statement. ErrorName and
@@ -105,7 +118,7 @@ func (c *Client) Info(ctx context.Context) (*ServerInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return nil, &TransportError{Err: err}
 	}
@@ -422,7 +435,7 @@ func (c *Client) pumpStatement(ctx context.Context, sql string, opts ExecuteOpti
 	}
 	c.setStatementHeaders(req, opts)
 
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
@@ -623,7 +636,7 @@ func (c *Client) deleteURI(ctx context.Context, nextURI, user string) error {
 	}
 	req.Header.Set("X-Trino-User", user)
 
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return err
 	}
@@ -643,7 +656,7 @@ func (c *Client) next(ctx context.Context, uri, user string, onHeaders func(http
 	}
 	req.Header.Set("X-Trino-User", user)
 
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return StatementResponse{}, &TransportError{Err: fmt.Errorf("trino next: %w", err)}
 	}
@@ -671,7 +684,7 @@ func (c *Client) ListQueries(ctx context.Context) ([]QueryInfo, error) {
 	}
 	req.Header.Set("X-Trino-User", c.user)
 
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return nil, fmt.Errorf("trino list queries: %w", err)
 	}
@@ -702,7 +715,7 @@ func (c *Client) GetQuery(ctx context.Context, queryID string) (*QueryInfo, erro
 	}
 	req.Header.Set("X-Trino-User", c.user)
 
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return nil, fmt.Errorf("trino get query: %w", err)
 	}

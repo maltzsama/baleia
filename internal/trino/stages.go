@@ -127,7 +127,7 @@ func (c *Client) GetQueryStages(ctx context.Context, queryID string) (*StageTree
 		return nil, err
 	}
 	req.Header.Set("X-Trino-User", c.user)
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return nil, fmt.Errorf("trino get query stages: %w", err)
 	}
