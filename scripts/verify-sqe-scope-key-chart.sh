@@ -125,9 +125,17 @@ for key in "$primary" "$secondary"; do
   [[ "$out" != *"$body"* ]] || fail "the failure for config.$key repeats the key"
 done
 
-if out="$(render "${created[@]}" --set-file "secrets.values.$secondary=$work/two.pem" 2>&1)"; then
-  fail "a secondary without a primary was accepted"
-fi
-[ "$(count "$out" "$secondary needs $primary")" -eq 1 ] || fail "unclear failure for a secondary alone: $out"
+refuses_secondary() {
+  local name="$1" out
+  shift
+  if out="$(render "${created[@]}" "$@" 2>&1)"; then
+    fail "$name: a secondary without a primary was accepted"
+  fi
+  [ "$(count "$out" "$secondary needs $primary")" -eq 1 ] || fail "$name: unclear failure: $out"
+}
+refuses_secondary "secondary alone" --set-file "secrets.values.$secondary=$work/two.pem"
+refuses_secondary "secondary named in config" --set "config.$secondary=@baleia-secret[file:sqe]"
+# config wins over secrets.values, so an empty value there unsets the primary.
+refuses_secondary "primary emptied in config" "${two[@]}" --set-string "config.$primary="
 
 echo "ok: the SQE scope keys reach the API and worker through the Secret only"
