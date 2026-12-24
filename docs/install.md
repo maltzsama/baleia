@@ -46,6 +46,59 @@ kubectl -n baleia create secret generic baleia-secrets \
 
 Keep `BALEIA_ENCRYPTION_KEY` safe: without it, stored connection credentials cannot be read.
 
+## Choose the engine setup
+
+A deployment uses one of three setups.
+
+Trino in the chart:
+
+```yaml title="values.yaml"
+trino:
+  enabled: true
+  plugin:
+    version: 0.11.0
+```
+
+A Trino you run yourself. Set `trino.enabled` to false and set `config.TRINO_URL`. That Trino needs the [catalog-store plugin](https://github.com/maltzsama/baleia-trino-catalog-store) installed for Baleia to manage its catalogs.
+
+```yaml title="values.yaml"
+trino:
+  enabled: false
+config:
+  TRINO_URL: https://trino.example.com:8443
+```
+
+No Trino. Set `trino.enabled` to false, leave `config.TRINO_URL` empty and set `biGateway.enabled` to false.
+
+```yaml title="values.yaml"
+trino:
+  enabled: false
+config:
+  TRINO_URL: ""
+biGateway:
+  enabled: false
+```
+
+The BI gateway is on by default. An existing release with neither `trino.enabled` nor `config.TRINO_URL` must choose on upgrade: set `config.TRINO_URL`, or set `biGateway.enabled: false`. See [Upgrading without Trino](operations.md#upgrading-without-trino-1425).
+
+### Without Trino
+
+These are not available:
+
+- the BI gateway;
+- data policies;
+- Trino query events;
+- Trino monitoring (the pollers do nothing);
+- creating or binding catalogs through Trino.
+
+Other behavior:
+
+- At API start, no default engine is registered. A `trino-default` engine that Baleia created itself is removed if nothing uses it (no catalogs, no query history, no BI keys, no workload limits, no data policy state). An engine that has catalogs or that a user manages is never touched. Setting `TRINO_URL` again creates the engine again.
+- A retriever that has no destination catalog of its own fails once, with a clear message.
+- SQL on direct engines (PostgreSQL, MySQL and the others registered in the UI) works.
+
+The chart refuses to render without a Trino while `biGateway.enabled`, `trino.dataPolicies.enabled`, `trino.queryEvents.enabled` or `config.BALEIA_DATA_POLICIES=opa` is set.
+
 ## Values
 
 A minimal `values.yaml`, here with the in-chart Trino:
@@ -66,8 +119,6 @@ trino:
   plugin:
     version: 0.11.0   # the catalog-store plugin built for the chart's Trino (484); 0.11.0 or later for data policies
 ```
-
-To use a Trino you run yourself instead, leave `trino.enabled` false and set `config.TRINO_URL`. That Trino needs the [catalog-store plugin](https://github.com/maltzsama/baleia-trino-catalog-store) installed for Baleia to manage its catalogs.
 
 **Memory of the in-chart Trino.** Set `trino.resources` to size the pod. The JVM's heap defaults to 80% of the memory limit (of the node's memory when there is no limit), and the code cache, metaspace, direct buffers and Parquet readers need room above the heap, so a limit that is too small gets the pod OOMKilled while it reads a table. To fix the heap, set `trino.jvmHeap` (for example `4G`), which becomes `-Xmx`; keep it at most about 75% of the limit. Empty, the default, keeps the image's percentage.
 
@@ -117,6 +168,7 @@ Enable it in this order; each step relies on the one before it.
 | The gateway returns 403 "BI is disabled for this workspace" | The workspace switch is off | Step 5 |
 | A BI tool cannot follow a query | `publicURL` is the in-cluster address but the tool runs outside the cluster | Step 2 |
 | A Trino target returns 422 for the file | The target is not Trino, or the catalog is outside the workspace scope | Only Trino targets are served |
+| `helm template` fails because there is no Trino | `biGateway.enabled` is on (the default), but neither `trino.enabled` nor `config.TRINO_URL` is set | Set `config.TRINO_URL`, or set `biGateway.enabled: false` (see [Choose the engine setup](#choose-the-engine-setup)) |
 
 The API pod's `/healthz` and `/readyz` probes cover the process and therefore the in-process gateway listener. The gateway has no separate unauthenticated health endpoint because it serves only the Trino protocol; a `POST /v1/statement` with a workspace key is the end-to-end check.
 
