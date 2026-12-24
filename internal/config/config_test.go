@@ -471,3 +471,25 @@ func TestConfig_TrinoPasswordWithoutTrino(t *testing.T) {
 		t.Fatalf("Validate() = %v, want an error naming TRINO_URL", err)
 	}
 }
+
+//nolint:paralleltest // t.Setenv: the environment is process-wide.
+func TestSQESetting(t *testing.T) {
+	for _, tc := range []struct {
+		name, value string
+		enabled     bool
+	}{
+		{name: "default", value: "", enabled: false},
+		{name: "on", value: "true", enabled: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("BALEIA_SQE_ENABLED", tc.value)
+			c := Load()
+			if c.SQEEnabled != tc.enabled {
+				t.Errorf("SQEEnabled = %v, want %v", c.SQEEnabled, tc.enabled)
+			}
+			if c.SQEOffered() {
+				t.Error("sqe is offered before this version is ready for it")
+			}
+		})
+	}
+}

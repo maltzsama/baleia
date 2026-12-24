@@ -232,9 +232,13 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *Core, err er
 	if err != nil {
 		return nil, err
 	}
+	if cfg.SQEEnabled && !cfg.SQEOffered() {
+		c.Logger.InfoContext(ctx, "BALEIA_SQE_ENABLED has no effect in this version")
+	}
 	c.Dialects = dialect.NewRegistry()
 	pOpts := providers.Options{
-		Dialects: c.Dialects,
+		Dialects:   c.Dialects,
+		IncludeSQE: cfg.SQEOffered(),
 		Secrets: connections.SecretResolver{
 			FileBaseDir: cfg.SecretFileBaseDir,
 			EnvAllow:    envAllow,
