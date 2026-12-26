@@ -18,6 +18,10 @@ func TestStatementRules_SQE(t *testing.T) {
 		{"viewer", "TRUNCATE TABLE t", false},
 		{"editor", "CALL system.expire_snapshots(table => 'ns.t')", true},
 		{"editor", "DROP CATALOG x", false},
+		{"viewer", "USE s", false},
+		{"viewer", "SET CATALOG c", false},
+		{"viewer", "EXPLAIN USE s", false},
+		{"editor", "SET CATALOG c", true},
 	} {
 		f := newFixture()
 		f.store.engine.Kind = "sqe"

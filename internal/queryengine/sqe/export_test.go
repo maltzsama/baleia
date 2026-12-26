@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/maltzsama/baleia/internal/queryengine"
+	"github.com/maltzsama/baleia/internal/sqesql"
 )
 
 // AgeScopeResults makes every stored result of e older by d.
@@ -18,7 +19,7 @@ func AgeScopeResults(e *Engine, d time.Duration) {
 
 // Complete is what a session with this target sends for sql.
 func Complete(d queryengine.Dialect, catalog string, schema, scope []string, sql string) (string, error) {
-	return (&session{engine: &Engine{dialect: d}, catalog: catalog, schema: schema}).complete(sql, scope)
+	return (&session{engine: &Engine{dialect: d}, catalog: catalog, schema: schema}).complete(sql, sqesql.Analyze(sql), scope)
 }
 
 // SetCancelTimeout shortens how long e waits for the server to take a cancel.

@@ -32,12 +32,11 @@ type insertion struct {
 // outside scope is refused, and so is a statement whose catalogs cannot all be
 // told: SQE would take its own default, or for some statements write to another
 // catalog than the one named (ADR 0032).
-func (s *session) complete(sql string, scope []string) (string, error) {
+func (s *session) complete(sql string, a sqesql.Analysis, scope []string) (string, error) {
 	// SQE refuses GRANT and REVOKE in a scoped session with its own message.
 	if c, err := sqesql.NewCursor(sql); err == nil && c.Take("GRANT", "REVOKE") {
 		return sql, nil
 	}
-	a := sqesql.Analyze(sql)
 	if !a.Complete || isCut(sql, a) {
 		return "", refusedName(unread)
 	}

@@ -21,6 +21,10 @@ func TestForbiddenInEditor_SQE(t *testing.T) {
 		"CALL system.expire_snapshots(table => 'ns.t')", "TRUNCATE TABLE t",
 		"ALTER TABLE t EXECUTE optimize", "ANALYZE TABLE t", "COMMENT ON TABLE t IS 'x'",
 		"REVOKE SELECT ON sales FROM ROLE r", "DROP TABLE t",
+		"USE s", `USE "L"."S q"`, "USE CATALOG c", `use catalog "My Cat";`, "SET CATALOG c",
+		`SET CATALOG "My Cat"`, "set /* x */ catalog c;", "/* x */ USE s",
+		// Refused by the session, which says how to write it.
+		"USE a.b.c", "SET CATALOG 'c'",
 	}
 	for line := range strings.Lines(string(corpus)) {
 		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "--") {
