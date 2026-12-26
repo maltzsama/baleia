@@ -53,7 +53,7 @@ type stub struct {
 	mu     sync.Mutex
 	calls  map[string][]string
 	scopes map[string][]string
-	// answer, when set, may refuse a statement.
+	// answer may refuse a statement.
 	answer func(query, authorization, scope string) error
 	// read, when set, may fail the reading of a planned statement.
 	read func(query, scope string) error
@@ -97,11 +97,9 @@ func (s *stub) GetFlightInfoCatalogs(ctx context.Context, _ *flight.FlightDescri
 
 func (s *stub) GetFlightInfoStatement(ctx context.Context, q flightsql.StatementQuery, desc *flight.FlightDescriptor) (*flight.FlightInfo, error) {
 	auth := s.record(ctx, q.GetQuery())
-	if s.answer != nil {
-		sent := s.sent(q.GetQuery())
-		if err := s.answer(q.GetQuery(), auth, sent[len(sent)-1]); err != nil {
-			return nil, err
-		}
+	sent := s.sent(q.GetQuery())
+	if err := s.answer(q.GetQuery(), auth, sent[len(sent)-1]); err != nil {
+		return nil, err
 	}
 	switch q.GetQuery() {
 	case "REFUSE":
@@ -146,7 +144,8 @@ func serve(t *testing.T) (*stub, connections.Config) {
 	t.Helper()
 	ts := httptest.NewTLSServer(nil)
 	t.Cleanup(ts.Close)
-	s := &stub{calls: map[string][]string{}, scopes: map[string][]string{}}
+	// A server that applies the scope, so every session passes the gate.
+	s := &stub{calls: map[string][]string{}, scopes: map[string][]string{}, answer: (&scopeServer{mode: "binding"}).answer}
 	server := flight.NewServerWithMiddleware(nil, grpc.Creds(credentials.NewTLS(&tls.Config{Certificates: ts.TLS.Certificates, MinVersion: tls.VersionTLS12})))
 	server.RegisterFlightService(flightsql.NewFlightServer(s))
 	if err := server.Init("127.0.0.1:0"); err != nil {
@@ -229,7 +228,7 @@ func jwtOf(claims string) string {
 // clientToken is a JWT of a client, told apart by jti, of the user
 // "user-<jti>"; userToken is one of the sign-in client's.
 func clientToken(azp, jti string) string {
-	return jwtOf(`{"azp":"` + azp + `","jti":"` + jti + `","sub":"user-` + jti + `"}`)
+	return jwtOf(`{"iss":"https://idp.example.test","azp":"` + azp + `","jti":"` + jti + `","sub":"user-` + jti + `"}`)
 }
 
 func userToken(jti string) string { return clientToken("baleia", jti) }
@@ -449,15 +448,15 @@ func TestRefusedWithoutTheUsersOwnToken(t *testing.T) {
 			}
 		}
 	}
-	// The connection asserts read-only credentials, which a user's token is not.
-	readOnly := st.user("oidc", userToken("alice"))
-	readOnly.ReadOnly = true
-	if _, err := e.OpenSession(context.Background(), readOnly); queryengine.CodeOf(err) != queryengine.CodeReadOnly {
-		t.Errorf("read-only: OpenSession = %v, want read_only_unsupported", err)
-	}
 	if server.total() != 0 || st.connectionReads != 0 {
 		t.Errorf("%d server calls and %d connection token lookups, want none", server.total(), st.connectionReads)
 	}
+	readOnly := st.user("oidc", userToken("alice"))
+	readOnly.ReadOnly = true
+	if err := run(open(t, e, readOnly), "preview", sink{}); err != nil {
+		t.Fatal(err)
+	}
+	wantScopes(t, server, "preview", "alice", "read_only", "lake")
 }
 
 func TestScopeIsReadForEachStatement(t *testing.T) {
@@ -480,8 +479,8 @@ func TestScopeIsReadForEachStatement(t *testing.T) {
 	}
 	wantScopes(t, server, "before", "alice", "read_write", "lake", "sales")
 	wantScopes(t, server, "after", "alice", "read_write", "lake")
-	if reads != 2 {
-		t.Errorf("%d reads of the scope, want one for each statement", reads)
+	if reads != 3 {
+		t.Errorf("%d reads of the scope, want one to open and one for each statement", reads)
 	}
 }
 
@@ -489,26 +488,41 @@ func TestNothingIsSentWithoutAScope(t *testing.T) {
 	t.Parallel()
 	e, server, st := managedEngine(t)
 	down := errors.New("database is down")
+	var fail func() error
 	broken := st.user("oidc", userToken("alice"))
-	broken.AllowedCatalogsSource = func(context.Context) ([]string, error) { return nil, down }
-	// Not catalog_scope_missing: the workspace has lost no catalog.
-	if err := run(open(t, e, broken), "unscoped", sink{}); queryengine.CodeOf(err) != queryengine.CodeInternal || !errors.Is(err, down) {
-		t.Errorf("Execute with a broken source = %v, want internal with its cause", err)
+	broken.AllowedCatalogsSource = func(context.Context) ([]string, error) {
+		if fail != nil {
+			return nil, fail()
+		}
+		return []string{"lake"}, nil
 	}
-	noSubject := st.user("oidc", jwtOf(`{"azp":"baleia","jti":"alice"}`))
-	if err := run(open(t, e, noSubject), "unscoped", sink{}); queryengine.CodeOf(err) != queryengine.CodeUserTokenUnsupported {
+	s := open(t, e, broken)
+	noSubject := st.user("oidc", userToken("bob"))
+	bob := open(t, e, noSubject)
+	calls := server.total()
+
+	// Not catalog_scope_missing: the workspace has lost no catalog.
+	fail = func() error { return down }
+	_, errOpen := e.OpenSession(context.Background(), broken)
+	for _, err := range []error{errOpen, run(s, "unscoped", sink{})} {
+		if queryengine.CodeOf(err) != queryengine.CodeInternal || !errors.Is(err, down) {
+			t.Errorf("a broken source = %v, want internal with its cause", err)
+		}
+	}
+	st.setToken(noSubject.Identity.Principal, jwtOf(`{"iss":"https://idp.example.test","azp":"baleia","jti":"bob"}`))
+	if err := run(bob, "unscoped", sink{}); queryengine.CodeOf(err) != queryengine.CodeUserTokenUnsupported {
 		t.Errorf("Execute with a token without sub = %v, want user_token_unsupported", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	broken.AllowedCatalogsSource = func(context.Context) ([]string, error) {
+	fail = func() error {
 		cancel()
-		return nil, ctx.Err()
+		return ctx.Err()
 	}
-	if err := open(t, e, broken).Execute(ctx, "unscoped", queryengine.Callbacks{}, sink{}); queryengine.CodeOf(err) != queryengine.CodeCancelled {
+	if err := s.Execute(ctx, "unscoped", queryengine.Callbacks{}, sink{}); queryengine.CodeOf(err) != queryengine.CodeCancelled {
 		t.Errorf("Execute cancelled while reading the scope = %v, want cancelled", err)
 	}
-	if server.total() != 0 {
-		t.Errorf("%d server calls, want none", server.total())
+	if server.total() != calls {
+		t.Errorf("%d server calls, want none", server.total()-calls)
 	}
 }
 
@@ -675,9 +689,9 @@ func TestEngineAlone(t *testing.T) {
 	if _, err := e.OpenSession(ctx, queryengine.SessionSpec{CatalogToken: "t"}); queryengine.CodeOf(err) != queryengine.CodeScopeMissing {
 		t.Errorf("OpenSession without a scope = %v, want catalog_scope_missing", err)
 	}
-	empty := open(t, e, queryengine.SessionSpec{AllowedCatalogs: []string{}, CatalogToken: "at-open", CatalogTokenSource: func(context.Context) (string, error) { return "", nil }})
-	if err := run(empty, "empty", sink{}); queryengine.CodeOf(err) != queryengine.CodeUserSignInRequired {
-		t.Errorf("Execute with an empty token = %v, want user_sign_in_required", err)
+	noToken := queryengine.SessionSpec{AllowedCatalogs: []string{}, CatalogToken: "at-open", CatalogTokenSource: func(context.Context) (string, error) { return "", nil }}
+	if _, err := e.OpenSession(ctx, noToken); queryengine.CodeOf(err) != queryengine.CodeUserSignInRequired {
+		t.Errorf("OpenSession with an empty token = %v, want user_sign_in_required", err)
 	}
 	if _, err := e.Introspector().ListCatalogs(ctx); !errors.Is(err, connections.ErrUnsupported) {
 		t.Errorf("ListCatalogs = %v, want unsupported", err)
@@ -695,12 +709,17 @@ func TestEngineAlone(t *testing.T) {
 	}
 	// An empty scope reaches nothing but is valid; a read-only session says so
 	// for each catalog.
-	for sql, catalogs := range map[string][]string{"nothing": {}, "preview": {"lake"}} {
-		s := open(t, e, queryengine.SessionSpec{CatalogToken: userToken(sql), AllowedCatalogs: catalogs, ReadOnly: true})
-		if err := run(s, sql, sink{}); err != nil {
+	// "preview" goes first: with no catalog there is nothing to check the server
+	// with, so an empty scope needs a pass that already stands.
+	for _, tt := range []struct {
+		sql      string
+		catalogs []string
+	}{{"preview", []string{"lake"}}, {"nothing", []string{}}} {
+		s := open(t, e, queryengine.SessionSpec{CatalogToken: userToken(tt.sql), AllowedCatalogs: tt.catalogs, ReadOnly: true})
+		if err := run(s, tt.sql, sink{}); err != nil {
 			t.Fatal(err)
 		}
-		wantScopes(t, server, sql, sql, "read_only", catalogs...)
+		wantScopes(t, server, tt.sql, tt.sql, "read_only", tt.catalogs...)
 	}
 	slow := open(t, e, queryengine.SessionSpec{AllowedCatalogs: []string{}, CatalogToken: userToken("slow"), Timeout: 200 * time.Millisecond})
 	if err := run(slow, "BLOCK", sink{}); queryengine.CodeOf(err) != queryengine.CodeTimeout {
