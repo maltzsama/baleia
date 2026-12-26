@@ -268,7 +268,7 @@ func signer(t *testing.T) *sqescope.Signer {
 
 func spec(t *testing.T) queryengine.KindSpec {
 	t.Helper()
-	return sqe.Spec(dialect.NewRegistry().MustGet(dialect.FlightSQL), signer(t), nil)
+	return sqe.Spec(dialect.NewRegistry().MustGet(dialect.SQE), signer(t), nil)
 }
 
 func dialer(t *testing.T) *connections.Dialer {
@@ -651,7 +651,7 @@ func TestWarnsWithoutTLS(t *testing.T) {
 	t.Parallel()
 	for tlsValue, want := range map[string]bool{"": false, "true": false, "false": true} {
 		var log bytes.Buffer
-		factory := sqe.Spec(dialect.NewRegistry().MustGet(dialect.FlightSQL), signer(t), slog.New(slog.NewTextHandler(&log, nil))).Factory
+		factory := sqe.Spec(dialect.NewRegistry().MustGet(dialect.SQE), signer(t), slog.New(slog.NewTextHandler(&log, nil))).Factory
 		cfg := connections.Config{Values: map[string]string{"host": "127.0.0.1", "port": "1", "tls": tlsValue}}
 		e, err := factory(context.Background(), queryengine.EngineRow{ID: "engine-1", IdentityMode: queryengine.IdentityPerUser}, cfg, dialer(t))
 		if err != nil {
@@ -673,7 +673,7 @@ func TestEngineAlone(t *testing.T) {
 	if _, err := factory(ctx, queryengine.EngineRow{IdentityMode: "connection"}, cfg, dialer(t)); queryengine.CodeOf(err) != queryengine.CodeUnavailable {
 		t.Errorf("factory with connection identity = %v, want engine_unavailable", err)
 	}
-	unsigned := sqe.Spec(dialect.NewRegistry().MustGet(dialect.FlightSQL), nil, nil).Factory
+	unsigned := sqe.Spec(dialect.NewRegistry().MustGet(dialect.SQE), nil, nil).Factory
 	if _, err := unsigned(ctx, queryengine.EngineRow{IdentityMode: queryengine.IdentityPerUser}, cfg, dialer(t)); queryengine.CodeOf(err) != queryengine.CodeUnavailable || !strings.Contains(err.Error(), sqescope.Setting) {
 		t.Errorf("factory without a signer = %v, want engine_unavailable naming the setting", err)
 	}
@@ -682,6 +682,9 @@ func TestEngineAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = e.Close() })
+	if c := e.Capabilities(); c.Dialect != dialect.SQE || !c.SupportsExplain {
+		t.Errorf("capabilities: dialect %q, explain %v", c.Dialect, c.SupportsExplain)
+	}
 
 	if _, err := e.OpenSession(ctx, queryengine.SessionSpec{}); queryengine.CodeOf(err) != queryengine.CodeUserSignInRequired {
 		t.Errorf("OpenSession without a token = %v, want user_sign_in_required", err)

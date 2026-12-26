@@ -91,7 +91,7 @@ func (e *Engine) Close() error                 { return e.client.Close() }
 // Capabilities declares only what this adapter does today.
 func (e *Engine) Capabilities() queryengine.Capabilities {
 	return queryengine.Capabilities{
-		Dialect:       dialect.FlightSQL,
+		Dialect:       dialect.SQE,
 		IdentityModes: []string{queryengine.IdentityPerUser},
 		// The scope says read_only, and every session passes the check that
 		// the server applies it.
@@ -100,6 +100,7 @@ func (e *Engine) Capabilities() queryengine.Capabilities {
 		SupportsCancel:   true,
 		MultipleCatalogs: true,
 		NamespaceDepth:   1,
+		SupportsExplain:  true,
 		ArrowNative:      true,
 		IdentifierCase:   "preserve",
 	}

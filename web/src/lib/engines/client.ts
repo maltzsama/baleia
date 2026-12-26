@@ -9,6 +9,7 @@ import {
 	ClickHouse,
 	Doris,
 	Dremio,
+	DuckDB,
 	MariaSQL,
 	MSSQL,
 	MySQL,
@@ -161,7 +162,8 @@ const CODEMIRROR_DIALECTS: Record<string, SQLDialect> = {
 	Presto,
 	StarRocks,
 	Doris,
-	Dremio
+	Dremio,
+	DuckDB
 };
 
 export function codemirrorDialect(name: string | undefined | null): SQLDialect {

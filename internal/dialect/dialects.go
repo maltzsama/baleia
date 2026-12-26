@@ -428,3 +428,46 @@ func newFlightSQL() *spec {
 		formatter:  "sql", codemirror: "StandardSQL",
 	}
 }
+
+// newSQE is the dialect of SQE: DataFusion 55 planning with sqlparser's DuckDB
+// dialect. Its function query is #1443.
+func newSQE() *spec {
+	return &spec{
+		name: SQE,
+		// The DuckDB parser of sqlglot refuses text SQE accepts and the generic
+		// one reads, such as SHOW TABLES IN cat.ns (#1442).
+		genericFallback: true,
+		identOpen:       `"`, identClose: `"`,
+		// No maxIdent: SQE reports 1024 in SqlInfo but does not enforce it.
+		catalogs:     true,
+		schemaDepth:  -1,
+		dottedSchema: true,     // SQE lists the namespace a.b as the schema "a.b"
+		placeholder:  question, // Flight SQL prepared statements number them
+		explain:      explainPrefix("EXPLAIN "),
+		view:         ansiView,
+		types: map[LogicalType]string{
+			// BYTEA: DataFusion refuses a VARBINARY or BINARY cast. No JSON type:
+			// SQE keeps JSON as text or variant.
+			TypeBoolean: "BOOLEAN", TypeInt64: "BIGINT", TypeFloat64: "DOUBLE", TypeString: "VARCHAR",
+			TypeDate: "DATE", TypeTimestamp: "TIMESTAMP(6)", TypeTimestampTZ: "TIMESTAMP(6) WITH TIME ZONE",
+			TypeBinary: "BYTEA",
+		},
+		decimalTyp: func(p, s int) string { return fmt.Sprintf("DECIMAL(%d,%d)", p, s) },
+		// SQE parses a bare 1.5 or 1e300 as DECIMAL, which cannot hold every double.
+		floatLit: func(digits, target string) string { return "CAST('" + digits + "' AS " + target + ")" },
+		boolLit:  trueFalse,
+		dateLit:  prefixed("DATE "),
+		tsLit:    prefixed("TIMESTAMP "),
+		// A TIMESTAMP literal is zoneless in DataFusion; only the cast keeps the zone.
+		tsTZLit: func(s string) string {
+			return "CAST('" + s + "+00:00' AS TIMESTAMP(6) WITH TIME ZONE)"
+		},
+		// Not X'..': the SQL analysis cannot read it.
+		binaryLit:   func(h string) string { return "decode('" + h + "', 'hex')" },
+		timeTrunc:   dateTrunc,
+		approxCount: func(e string) string { return "approx_distinct(" + e + ")" },
+		floatCast:   "DOUBLE",
+		metadata:    ansiInformationSchema,
+		formatter:   "sql", codemirror: "DuckDB",
+	}
+}

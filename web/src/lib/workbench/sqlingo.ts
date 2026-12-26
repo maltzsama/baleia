@@ -19,7 +19,8 @@ export type Token = {
 
 // Baleia dialect name -> sqlingo dialect export. Dialects without a dedicated
 // grammar (mariadb runs as mysql, flightsql-generic is generic) fall through to
-// sqlingo's base Dialect.
+// sqlingo's base Dialect. So does sqe: sqlingo's DuckDB writer drops
+// PARTITIONED BY and the second argument of decode.
 const DIALECTS: Record<string, () => Promise<DialectClass>> = {
 	trino: async () => (await import('sqlingo/trino')).Trino,
 	presto: async () => (await import('sqlingo/presto')).Presto,
