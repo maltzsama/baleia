@@ -131,6 +131,10 @@ func (h *CatalogHandlers) CreateCatalog(ctx context.Context, request CreateCatal
 		return CreateCatalog422JSONResponse{UnprocessableEntityJSONResponse: *invalid422}, nil
 	}
 
+	if ordered[0].engineName == "" {
+		return h.createWithoutTrino(ctx, p, conn, body, ordered, rawConfig, ev)
+	}
+
 	cluster, err := h.topology.DefaultCluster(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("get default cluster: %w", err)
@@ -151,15 +155,12 @@ func (h *CatalogHandlers) CreateCatalog(ctx context.Context, request CreateCatal
 	}()
 
 	// Share with: an active grant to the chosen workspace (ADR 0018 §3).
-	var shareWith db.UUID
-	if body.ShareWithWorkspaceId != nil {
-		if err := requireWorkspaceAccess(ctx, h.access, *body.ShareWithWorkspaceId); err != nil {
-			if errors.Is(err, ErrWorkspaceNotFound) {
-				return CreateCatalog404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "workspace not found"}}, nil
-			}
-			return nil, err
-		}
-		shareWith = db.UUID{Bytes: *body.ShareWithWorkspaceId, Valid: true}
+	shareWith, err := h.sharedWorkspace(ctx, body.ShareWithWorkspaceId)
+	if errors.Is(err, ErrWorkspaceNotFound) {
+		return CreateCatalog404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "workspace not found"}}, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 
 	l := h.lifecycleOn(cluster, eng)

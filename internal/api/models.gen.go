@@ -2895,7 +2895,7 @@ type CreateCatalogConnectionRequest struct {
 	// AccessMode Data access mode (ADR 0029). `direct` runs SQL through a native query-engine adapter owned by this connection; `federated` runs it through the registered federated engines in `engine_ids`. Required when the type declares both, auto-selected when it declares one, and omitted for engine-family types. Immutable after creation.
 	AccessMode *CreateCatalogConnectionRequestAccessMode `json:"access_mode,omitempty"`
 
-	// CatalogRegistration Registers the connection's logical catalog outputs. Each entry names one of the connection type's Trino catalog types, in the order GET /connection-providers lists them; the backend derives the connector.
+	// CatalogRegistration Registers the connection's logical catalog outputs. Each entry names one of the connection type's Trino catalog types, in the order GET /connection-providers lists them; the backend derives the connector. Without `trino_catalog_name` (Iceberg catalogs only) the catalog is registered on its connection alone: no Trino engine, binding or DDL, and `warehouse` is required. Either every entry has the name or none does.
 	CatalogRegistration *CreateCatalogRequest `json:"catalog_registration,omitempty"`
 
 	// Config Non-secret fields of the provider's config schema
@@ -2907,7 +2907,7 @@ type CreateCatalogConnectionRequest struct {
 	// CredentialsReadOnly The administrator asserts these credentials cannot modify data. Required for agents and semantic custom SQL on engines that cannot enforce read-only sessions (#11/#59, #651)
 	CredentialsReadOnly *bool `json:"credentials_read_only,omitempty"`
 
-	// EngineIds Federated engines that expose the connection's catalogs. Required when `access_mode` is `federated` (the first one is the catalogs' primary engine) and refused for `direct`. Each engine must be one the caller may write to and one whose binder supports the type.
+	// EngineIds Federated engines that expose the connection's catalogs. Required when `access_mode` is `federated` (the first one is the catalogs' primary engine) and refused for `direct`. Each engine must be one the caller may write to and one whose binder supports the type. Left out only when the catalogs have no `trino_catalog_name`; the two go together.
 	EngineIds             *[]openapi_types.UUID `json:"engine_ids,omitempty"`
 	GlueCredentials       *GlueCredentials      `json:"glue_credentials,omitempty"`
 	HiveCredentials       *HiveCredentials      `json:"hive_credentials,omitempty"`
@@ -2927,11 +2927,13 @@ type CreateCatalogConnectionRequest struct {
 // CreateCatalogConnectionRequestAccessMode Data access mode (ADR 0029). `direct` runs SQL through a native query-engine adapter owned by this connection; `federated` runs it through the registered federated engines in `engine_ids`. Required when the type declares both, auto-selected when it declares one, and omitted for engine-family types. Immutable after creation.
 type CreateCatalogConnectionRequestAccessMode string
 
-// CreateCatalogRequest Registers the connection's logical catalog outputs. Each entry names one of the connection type's Trino catalog types, in the order GET /connection-providers lists them; the backend derives the connector.
+// CreateCatalogRequest Registers the connection's logical catalog outputs. Each entry names one of the connection type's Trino catalog types, in the order GET /connection-providers lists them; the backend derives the connector. Without `trino_catalog_name` (Iceberg catalogs only) the catalog is registered on its connection alone: no Trino engine, binding or DDL, and `warehouse` is required. Either every entry has the name or none does.
 type CreateCatalogRequest struct {
 	Catalogs []struct {
-		Name             string `json:"name"`
-		TrinoCatalogName string `json:"trino_catalog_name"`
+		Name string `json:"name"`
+
+		// TrinoCatalogName Name of the catalog on Trino. Leave it out to register an Iceberg catalog without Trino.
+		TrinoCatalogName *string `json:"trino_catalog_name,omitempty"`
 	} `json:"catalogs"`
 
 	// Config The catalog's own configuration, validated against the connection type's catalog_schema (GET /connection-providers); every catalog of the request gets it. Refused for types whose catalogs take none.
@@ -2939,7 +2941,7 @@ type CreateCatalogRequest struct {
 	Description *string            `json:"description,omitempty"`
 	Enabled     *bool              `json:"enabled,omitempty"`
 
-	// ExtraProps Connector-specific overrides (flat string→string map) merged on top of the auto-generated properties.
+	// ExtraProps Connector-specific overrides (flat string→string map) merged on top of the auto-generated properties. Trino properties: refused without `trino_catalog_name`.
 	ExtraProps *map[string]string `json:"extra_props,omitempty"`
 
 	// ShareWithWorkspaceId Workspace to grant the new catalogs to as active grants (the connection wizard's "Share with", preselected to the current workspace). Omitted, the catalogs are created unshared; the owner shares them later from each catalog's Access screen.
@@ -6146,7 +6148,7 @@ type TestConnectionRequest struct {
 	// CatalogConfig The catalog configuration a bind check binds with, for types that declare a catalog_schema (the topic set of a Kafka catalog), validated like a catalog's config. Without it, their bind check is skipped.
 	CatalogConfig *map[string]string `json:"catalog_config,omitempty"`
 
-	// CatalogRegistration Registers the connection's logical catalog outputs. Each entry names one of the connection type's Trino catalog types, in the order GET /connection-providers lists them; the backend derives the connector.
+	// CatalogRegistration Registers the connection's logical catalog outputs. Each entry names one of the connection type's Trino catalog types, in the order GET /connection-providers lists them; the backend derives the connector. Without `trino_catalog_name` (Iceberg catalogs only) the catalog is registered on its connection alone: no Trino engine, binding or DDL, and `warehouse` is required. Either every entry has the name or none does.
 	CatalogRegistration *CreateCatalogRequest `json:"catalog_registration,omitempty"`
 
 	// Config Non-secret fields of the provider's config schema
@@ -6158,7 +6160,7 @@ type TestConnectionRequest struct {
 	// CredentialsReadOnly The administrator asserts these credentials cannot modify data. Required for agents and semantic custom SQL on engines that cannot enforce read-only sessions (#11/#59, #651)
 	CredentialsReadOnly *bool `json:"credentials_read_only,omitempty"`
 
-	// EngineIds Federated engines that expose the connection's catalogs. Required when `access_mode` is `federated` (the first one is the catalogs' primary engine) and refused for `direct`. Each engine must be one the caller may write to and one whose binder supports the type.
+	// EngineIds Federated engines that expose the connection's catalogs. Required when `access_mode` is `federated` (the first one is the catalogs' primary engine) and refused for `direct`. Each engine must be one the caller may write to and one whose binder supports the type. Left out only when the catalogs have no `trino_catalog_name`; the two go together.
 	EngineIds          *[]openapi_types.UUID `json:"engine_ids,omitempty"`
 	GlueCredentials    *GlueCredentials      `json:"glue_credentials,omitempty"`
 	HiveCredentials    *HiveCredentials      `json:"hive_credentials,omitempty"`

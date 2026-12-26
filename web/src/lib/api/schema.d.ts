@@ -5962,11 +5962,12 @@ export interface components {
             name?: string;
             description?: string | null;
         };
-        /** @description Registers the connection's logical catalog outputs. Each entry names one of the connection type's Trino catalog types, in the order GET /connection-providers lists them; the backend derives the connector. */
+        /** @description Registers the connection's logical catalog outputs. Each entry names one of the connection type's Trino catalog types, in the order GET /connection-providers lists them; the backend derives the connector. Without `trino_catalog_name` (Iceberg catalogs only) the catalog is registered on its connection alone: no Trino engine, binding or DDL, and `warehouse` is required. Either every entry has the name or none does. */
         CreateCatalogRequest: {
             catalogs: {
                 name: string;
-                trino_catalog_name: string;
+                /** @description Name of the catalog on Trino. Leave it out to register an Iceberg catalog without Trino. */
+                trino_catalog_name?: string;
             }[];
             /** @description Warehouse or logical source the connector addresses. Required for catalog managers and Iceberg REST catalogs; omitted for databases (their catalog falls back to the connection's database) and for endpointless catalogs (memory, blackhole, faker, jmx, tpch, tpcds). */
             warehouse?: string;
@@ -5975,7 +5976,7 @@ export interface components {
             config?: {
                 [key: string]: string;
             };
-            /** @description Connector-specific overrides (flat string→string map) merged on top of the auto-generated properties. */
+            /** @description Connector-specific overrides (flat string→string map) merged on top of the auto-generated properties. Trino properties: refused without `trino_catalog_name`. */
             extra_props?: {
                 [key: string]: string;
             };
@@ -6063,7 +6064,7 @@ export interface components {
             iceberg_credentials?: components["schemas"]["IcebergCredentials"];
             postgresql_credentials?: components["schemas"]["SqlCredentials"];
             mysql_credentials?: components["schemas"]["SqlCredentials"];
-            /** @description Federated engines that expose the connection's catalogs. Required when `access_mode` is `federated` (the first one is the catalogs' primary engine) and refused for `direct`. Each engine must be one the caller may write to and one whose binder supports the type. */
+            /** @description Federated engines that expose the connection's catalogs. Required when `access_mode` is `federated` (the first one is the catalogs' primary engine) and refused for `direct`. Each engine must be one the caller may write to and one whose binder supports the type. Left out only when the catalogs have no `trino_catalog_name`; the two go together. */
             engine_ids?: string[];
             /** @description The logical catalogs to register, as in POST /connections/{connection_id}/catalogs. Required when `access_mode` is `federated` and refused for `direct`, whose native catalogs are discovered from the source. */
             catalog_registration?: components["schemas"]["CreateCatalogRequest"];

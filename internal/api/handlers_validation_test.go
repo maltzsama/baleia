@@ -11,12 +11,12 @@ import (
 // trino_catalog_name) pair.
 func catalogRequest(pairs ...string) *CreateCatalogRequest {
 	type item = struct {
-		Name             string `json:"name"`
-		TrinoCatalogName string `json:"trino_catalog_name"`
+		Name             string  `json:"name"`
+		TrinoCatalogName *string `json:"trino_catalog_name,omitempty"`
 	}
 	outs := make([]item, 0, len(pairs)/2)
 	for i := 0; i+1 < len(pairs); i += 2 {
-		outs = append(outs, item{pairs[i], pairs[i+1]})
+		outs = append(outs, item{pairs[i], &pairs[i+1]})
 	}
 	return &CreateCatalogRequest{Catalogs: outs}
 }
