@@ -2336,7 +2336,7 @@ type CatalogBinding struct {
 	ExtraProps        *map[string]string `json:"extra_props,omitempty"`
 	Id                openapi_types.UUID `json:"id"`
 
-	// LastErrorCode e.g. plugin_not_confirmed, engine_unavailable, engine_load_failed (the engine refused to load the catalog; sync the binding to apply it again), the engine's error name
+	// LastErrorCode e.g. plugin_not_confirmed, engine_unavailable, engine_load_failed (the engine refused to load the catalog; sync the binding to apply it again), catalog_not_on_engine (the engine that follows a connection has no catalog of this name), the engine's error name
 	LastErrorCode    *string `json:"last_error_code"`
 	LastErrorMessage *string `json:"last_error_message"`
 
@@ -2344,7 +2344,7 @@ type CatalogBinding struct {
 	LifecycleState *CatalogBindingLifecycleState `json:"lifecycle_state,omitempty"`
 	Mode           CatalogBindingMode            `json:"mode"`
 
-	// SyncStatus Derived: synced when the binding is active, the engine confirmed the desired version (Trino: the plugin rewrote the registry row) and the engine does not report it missing; pending while provisioning or updating or not yet confirmed; error (also when the engine could not load the active binding's catalog at boot, last_error_code engine_load_failed); disabled while deprovisioning or disabled.
+	// SyncStatus Derived: synced when the binding is active, the engine confirmed the desired version (Trino: the plugin rewrote the registry row) and the engine does not report it missing; pending while provisioning or updating or not yet confirmed; error (also when the engine could not load the active binding's catalog at boot, last_error_code engine_load_failed); disabled while deprovisioning or disabled. For a binding of an engine that follows a connection, it is what the last sync found: pending when never checked under this name, synced when the engine has the catalog, error (catalog_not_on_engine) when it does not. It does not change what a query may reach.
 	SyncStatus *CatalogBindingSyncStatus `json:"sync_status"`
 
 	// Version Version of the projection applied (write responses, when synced)
@@ -2357,7 +2357,7 @@ type CatalogBindingLifecycleState string
 // CatalogBindingMode defines model for CatalogBinding.Mode.
 type CatalogBindingMode string
 
-// CatalogBindingSyncStatus Derived: synced when the binding is active, the engine confirmed the desired version (Trino: the plugin rewrote the registry row) and the engine does not report it missing; pending while provisioning or updating or not yet confirmed; error (also when the engine could not load the active binding's catalog at boot, last_error_code engine_load_failed); disabled while deprovisioning or disabled.
+// CatalogBindingSyncStatus Derived: synced when the binding is active, the engine confirmed the desired version (Trino: the plugin rewrote the registry row) and the engine does not report it missing; pending while provisioning or updating or not yet confirmed; error (also when the engine could not load the active binding's catalog at boot, last_error_code engine_load_failed); disabled while deprovisioning or disabled. For a binding of an engine that follows a connection, it is what the last sync found: pending when never checked under this name, synced when the engine has the catalog, error (catalog_not_on_engine) when it does not. It does not change what a query may reach.
 type CatalogBindingSyncStatus string
 
 // CatalogBindingAllowedAction defines model for CatalogBindingAllowedAction.

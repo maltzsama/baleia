@@ -215,6 +215,8 @@ export function bindingRemediation(code: string | null | undefined): string {
 			return m.catalog_remediation_engine_unavailable();
 		case 'engine_catalog_exists':
 			return m.catalog_remediation_engine_catalog_exists();
+		case 'catalog_not_on_engine':
+			return m.catalog_remediation_catalog_not_on_engine();
 		default:
 			return m.catalog_remediation_default();
 	}

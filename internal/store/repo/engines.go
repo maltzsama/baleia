@@ -268,13 +268,13 @@ func (r *Repo) ListEngineObservations(ctx context.Context, engineID db.UUID) ([]
 	return out, nil
 }
 
-// UpsertEngineCatalogObservation records a catalog the engine reported.
+// UpsertEngineCatalogObservation records whether an engine has a catalog.
 func (r *Repo) UpsertEngineCatalogObservation(ctx context.Context, arg db.UpsertEngineCatalogObservationParams) error {
 	now := time.Now().UTC()
 	row := model.EngineCatalogObservation{
 		EngineID:    model.UUID(UUIDString(arg.EngineID)),
 		CatalogName: model.Text(arg.CatalogName),
-		Present:     true,
+		Present:     !arg.Absent,
 		Mode:        arg.Mode,
 		Connector:   arg.Connector,
 		FirstSeenAt: now,
@@ -283,10 +283,12 @@ func (r *Repo) UpsertEngineCatalogObservation(ctx context.Context, arg db.Upsert
 	return r.Users.db.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "engine_id"}, {Name: "catalog_name"}},
 		DoUpdates: clause.Assignments(map[string]any{
-			"present":     true,
-			"mode":        arg.Mode,
-			"connector":   arg.Connector,
-			"observed_at": now,
+			// MySQL and MariaDB match the key ignoring case.
+			"catalog_name": arg.CatalogName,
+			"present":      !arg.Absent,
+			"mode":         arg.Mode,
+			"connector":    arg.Connector,
+			"observed_at":  now,
 		}),
 	}).Create(&row).Error
 }

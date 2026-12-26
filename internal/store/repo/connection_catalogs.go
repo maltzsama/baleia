@@ -91,8 +91,8 @@ func bindConnectionCatalogs(tx *gorm.DB, connectionID string) error {
 	return nil
 }
 
-// writeBindings applies one engine's changes. A disabled binding of an enabled
-// catalog was taken off by an administrator: only its name changes.
+// writeBindings applies one engine's changes. A disabled binding was taken off
+// by an administrator: it stays off, and only its name may change.
 func writeBindings(tx *gorm.DB, engineID string, catalogs []model.Catalog, rows []model.CatalogBinding) error {
 	names := bindingNames(catalogs, rows)
 	now := time.Now().UTC()
@@ -150,7 +150,8 @@ func writeBindings(tx *gorm.DB, engineID string, catalogs []model.Catalog, rows 
 }
 
 // bindingNames says which catalogs have a binding and under which name. A
-// name goes to the catalog that already has it, else to the oldest.
+// name goes to the enabled catalog that already has it, else to the oldest. A
+// disabled catalog keeps only a binding that is off and whose name is free.
 func bindingNames(catalogs []model.Catalog, rows []model.CatalogBinding) map[model.UUID]string {
 	warehouses := map[model.UUID]string{}
 	for _, c := range catalogs {
@@ -197,6 +198,12 @@ func bindingNames(catalogs []model.Catalog, rows []model.CatalogBinding) map[mod
 	for _, c := range catalogs {
 		if _, done := names[c.ID]; !done {
 			claim(c.ID, warehouses[c.ID])
+		}
+	}
+	// Last: an enabled catalog that wants the name takes it.
+	for _, row := range rows {
+		if _, done := names[row.CatalogID]; !done && !row.Enabled {
+			claim(row.CatalogID, string(row.EngineCatalogName))
 		}
 	}
 	return names

@@ -52,6 +52,10 @@ type bindingTarget struct {
 	cluster db.TrinoCluster
 }
 
+// follows reports whether the engine takes its bindings from a connection
+// (ADR 0032). Such a binding is checked, taken off or put back, never applied.
+func (t bindingTarget) follows() bool { return t.engine.CatalogConnectionID.Valid }
+
 // primary reports whether b is the binding the catalog's Trino columns
 // describe.
 func (t bindingTarget) primary() bool { return t.catalog.ClusterID == t.cluster.ID }
@@ -59,6 +63,17 @@ func (t bindingTarget) primary() bool { return t.catalog.ClusterID == t.cluster.
 // bindingAccess resolves a catalog and an engine for a binding write: write
 // access to both, a source catalog and an engine with a binder.
 func (h *CatalogHandlers) bindingAccess(ctx context.Context, p authz.Principal, catalogID, engineID db.UUID) (bindingTarget, *notFoundOrForbidden, *UnprocessableEntityJSONResponse, error) {
+	t, denied, invalid, err := h.bindingEnds(ctx, p, catalogID, engineID)
+	if err != nil || denied != nil || invalid != nil {
+		return bindingTarget{}, denied, invalid, err
+	}
+	t, invalid, err = h.withCluster(ctx, t)
+	return t, nil, invalid, err
+}
+
+// bindingEnds is the catalog and engine of a binding write: write access to
+// both and a source catalog.
+func (h *CatalogHandlers) bindingEnds(ctx context.Context, p authz.Principal, catalogID, engineID db.UUID) (bindingTarget, *notFoundOrForbidden, *UnprocessableEntityJSONResponse, error) {
 	cat, conn, err := h.authz().Catalog(ctx, p, catalogID, authz.ActWrite)
 	if nf, fb := catalogAccessError(err); nf || fb {
 		return bindingTarget{}, &notFoundOrForbidden{notFound: nf, what: "catalog"}, nil, nil
@@ -75,19 +90,25 @@ func (h *CatalogHandlers) bindingAccess(ctx context.Context, p authz.Principal, 
 		u := unprocessable(ErrorCodeBindingUnsupported, "native catalogs belong to their engine and are not bound")
 		return bindingTarget{}, nil, &u, nil
 	}
-	if eng.Kind != h.binder.EngineKind() {
-		u := unprocessable(ErrorCodeBindingUnsupported, "engine kind "+eng.Kind+" has no binder")
-		return bindingTarget{}, nil, &u, nil
+	return bindingTarget{catalog: cat, conn: conn, engine: eng}, nil, nil, nil
+}
+
+// withCluster adds what applying a binding to its engine needs.
+func (h *CatalogHandlers) withCluster(ctx context.Context, t bindingTarget) (bindingTarget, *UnprocessableEntityJSONResponse, error) {
+	if t.engine.Kind != h.binder.EngineKind() {
+		u := unprocessable(ErrorCodeBindingUnsupported, "engine kind "+t.engine.Kind+" has no binder")
+		return bindingTarget{}, &u, nil
 	}
-	cluster, err := h.topology.ClusterOfEngine(ctx, eng.ID)
+	cluster, err := h.topology.ClusterOfEngine(ctx, t.engine.ID)
 	if errors.Is(err, db.ErrNoRows) {
 		u := unprocessable(ErrorCodeBindingUnsupported, "the engine has no Trino cluster")
-		return bindingTarget{}, nil, &u, nil
+		return bindingTarget{}, &u, nil
 	}
 	if err != nil {
-		return bindingTarget{}, nil, nil, err
+		return bindingTarget{}, nil, err
 	}
-	return bindingTarget{catalog: cat, conn: conn, engine: eng, cluster: cluster}, nil, nil, nil
+	t.cluster = cluster
+	return t, nil, nil
 }
 
 type notFoundOrForbidden struct {
@@ -288,8 +309,9 @@ func (h *CatalogHandlers) CreateCatalogBinding(ctx context.Context, request Crea
 	return CreateCatalogBinding201JSONResponse(h.bindingResponse(ctx, created, proj.Version)), nil
 }
 
-// managedBinding loads a binding for a write: it must exist, be managed and
-// the caller must be allowed to write its catalog and engine.
+// managedBinding loads a binding for a write: it must exist and the caller
+// must be allowed to write its catalog and engine. It must also be managed,
+// unless its engine follows a connection: the callers handle that case.
 func (h *CatalogHandlers) managedBinding(ctx context.Context, p authz.Principal, id db.UUID) (db.CatalogBinding, bindingTarget, *notFoundOrForbidden, *UnprocessableEntityJSONResponse, error) {
 	b, err := h.topology.Binding(ctx, id)
 	if errors.Is(err, db.ErrNoRows) {
@@ -298,12 +320,15 @@ func (h *CatalogHandlers) managedBinding(ctx context.Context, p authz.Principal,
 	if err != nil {
 		return db.CatalogBinding{}, bindingTarget{}, nil, nil, err
 	}
-	t, denied, invalid, err := h.bindingAccess(ctx, p, b.CatalogID, b.EngineID)
+	t, denied, invalid, err := h.bindingEnds(ctx, p, b.CatalogID, b.EngineID)
 	if denied != nil && denied.notFound {
 		denied.what = "binding" // never reveal which half was hidden
 	}
-	if err != nil || denied != nil || invalid != nil {
+	if err != nil || denied != nil || invalid != nil || t.follows() {
 		return b, t, denied, invalid, err
+	}
+	if t, invalid, err = h.withCluster(ctx, t); err != nil || invalid != nil {
+		return b, t, nil, invalid, err
 	}
 	if b.Mode != "managed" {
 		u := unprocessable(ErrorCodeBindingNotManaged, "only managed bindings are changed through Baleia; this one is "+b.Mode)
@@ -336,6 +361,9 @@ func (h *CatalogHandlers) UpdateCatalogBinding(ctx context.Context, request Upda
 		return UpdateCatalogBinding422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "missing body")}, nil
 	}
 	body := *request.Body
+	if t.follows() {
+		return h.setFollowingBinding(ctx, ev, cur, t, body)
+	}
 	name, extra, enabled := cur.EngineCatalogName, extraPropsOf(h.logger, cur.ExtraProps), cur.Enabled
 	if body.EngineCatalogName != nil {
 		if !validEngineCatalogName(*body.EngineCatalogName) {
@@ -451,6 +479,11 @@ func (h *CatalogHandlers) DeleteCatalogBinding(ctx context.Context, request Dele
 		h.audited(ctx, ev.Failed(audit.ReasonValidation))
 		return DeleteCatalogBinding422JSONResponse{UnprocessableEntityJSONResponse: *invalid}, nil
 	}
+	if t.follows() {
+		h.audited(ctx, ev.Failed(audit.ReasonValidation))
+		return DeleteCatalogBinding422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeBindingNotManaged,
+			"the engine keeps a binding for each catalog of its connection; disable this one to take the catalog off the engine")}, nil
+	}
 	if t.primary() {
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
 		return DeleteCatalogBinding409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{
@@ -508,6 +541,9 @@ func (h *CatalogHandlers) SyncCatalogBinding(ctx context.Context, request SyncCa
 	if !cur.Enabled {
 		h.audited(ctx, ev.Failed(audit.ReasonValidation))
 		return SyncCatalogBinding422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeBindingDisabled, "enable the binding to apply it")}, nil
+	}
+	if t.follows() {
+		return h.checkFollowingBinding(ctx, ev, cur)
 	}
 	connector := ""
 	if cur.Connector != nil {

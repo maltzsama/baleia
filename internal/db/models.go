@@ -139,6 +139,7 @@ type BindingStatusV struct {
 	LifecycleState string `json:"lifecycle_state"`
 	SyncStatus     string `json:"sync_status"`
 	EngineError    string `json:"engine_error"`
+	NotOnEngine    bool   `json:"not_on_engine"`
 }
 
 type Catalog struct {

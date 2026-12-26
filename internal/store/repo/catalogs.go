@@ -950,13 +950,20 @@ func (r *Repo) bindingStatus(ctx context.Context, b model.CatalogBinding) (db.Bi
 	if err != nil {
 		return db.BindingStatusV{}, err
 	}
-	return bindingStatusFrom(b, registry, registryFound, observation, observationFound), nil
+	var engine model.Engine
+	if err := r.Users.db.WithContext(ctx).Select("catalog_connection_id").
+		Where("id = ?", string(b.EngineID)).Find(&engine).Error; err != nil {
+		return db.BindingStatusV{}, err
+	}
+	follows := engine.CatalogConnectionID != nil
+	return bindingStatusFrom(b, follows, registry, registryFound, observation, observationFound), nil
 }
 
 // bindingStatusFrom derives the sync status the API shows for a binding from
 // already-loaded registry and observation state. It is shared by the
 // single-binding path and the batched list path so the logic has one source.
-func bindingStatusFrom(b model.CatalogBinding, registry model.TrinoCatalogRegistry, registryFound bool, observation model.EngineCatalogObservation, observationFound bool) db.BindingStatusV {
+// follows says that the binding's engine follows a connection.
+func bindingStatusFrom(b model.CatalogBinding, follows bool, registry model.TrinoCatalogRegistry, registryFound bool, observation model.EngineCatalogObservation, observationFound bool) db.BindingStatusV {
 	status := db.BindingStatusV{BindingID: PGUUID(string(b.ID)), LifecycleState: string(b.LifecycleState)}
 	switch {
 	case b.LifecycleState == "error":
@@ -965,6 +972,16 @@ func bindingStatusFrom(b model.CatalogBinding, registry model.TrinoCatalogRegist
 		status.SyncStatus = "disabled"
 	case b.LifecycleState == "provisioning" || b.LifecycleState == "updating":
 		status.SyncStatus = "pending"
+	case follows && b.Mode == "adopted" && b.Enabled:
+		// Only a check made under this very name counts.
+		switch {
+		case !observationFound || observation.CatalogName != b.EngineCatalogName:
+			status.SyncStatus = "pending"
+		case !observation.Present:
+			status.SyncStatus, status.NotOnEngine = "error", true
+		default:
+			status.SyncStatus = "synced"
+		}
 	case b.Mode != "managed":
 		status.SyncStatus = "synced"
 	case registryFound && registry.Enabled && registry.SyncStatus == "error":
@@ -1094,7 +1111,8 @@ func (s *bindingStatusSet) registryFor(b model.CatalogBinding) (model.TrinoCatal
 func (s *bindingStatusSet) status(b model.CatalogBinding) db.BindingStatusV {
 	registry, registryFound := s.registryFor(b)
 	observation, observationFound := s.observations[observationKey(b.EngineID, string(b.EngineCatalogName))]
-	return bindingStatusFrom(b, registry, registryFound, observation, observationFound)
+	follows := s.engines[b.EngineID].CatalogConnectionID != nil
+	return bindingStatusFrom(b, follows, registry, registryFound, observation, observationFound)
 }
 
 func toDBCatalogs(rows []model.Catalog) []db.Catalog {

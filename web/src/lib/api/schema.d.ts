@@ -2983,14 +2983,14 @@ export interface paths {
         post?: never;
         /**
          * Remove a managed binding from its engine
-         * @description 409 binding_is_primary for the binding a catalog was created with on the default Trino engine: delete the catalog instead (until #22).
+         * @description 409 binding_is_primary for the binding a catalog was created with on the default Trino engine: delete the catalog instead (until #22). A binding of an engine that follows a connection answers 422 binding_not_managed: disable it instead.
          */
         delete: operations["deleteCatalogBinding"];
         options?: never;
         head?: never;
         /**
          * Rename, reconfigure, enable or disable a managed binding
-         * @description A new engine_catalog_name creates the catalog under the new name, then drops the old one. Disabling drops it from the engine; enabling creates it again. Native and adopted bindings answer 422 binding_not_managed.
+         * @description A new engine_catalog_name creates the catalog under the new name, then drops the old one. Disabling drops it from the engine; enabling creates it again. Native and adopted bindings answer 422 binding_not_managed, except those of an engine that follows a connection. Of these only enabled can change: false takes the catalog off the engine until true puts it back, without a call to the engine. 409 name_in_use when the binding's name is no longer the catalog's to take.
          */
         patch: operations["updateCatalogBinding"];
         trace?: never;
@@ -3006,7 +3006,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Re-apply a managed binding's current projection to its engine */
+        /**
+         * Re-apply a managed binding's current projection to its engine
+         * @description For a binding of an engine that follows a connection, asks the engine, with the caller's own sign-in, whether it has the catalog: 200 when it does; 409 when it does not, or when the answer is not known, in which case last_error_code says why and nothing is recorded.
+         */
         post: operations["syncCatalogBinding"];
         delete?: never;
         options?: never;
@@ -7021,11 +7024,11 @@ export interface components {
              */
             lifecycle_state?: "provisioning" | "active" | "updating" | "error" | "deprovisioning" | "disabled";
             /**
-             * @description Derived: synced when the binding is active, the engine confirmed the desired version (Trino: the plugin rewrote the registry row) and the engine does not report it missing; pending while provisioning or updating or not yet confirmed; error (also when the engine could not load the active binding's catalog at boot, last_error_code engine_load_failed); disabled while deprovisioning or disabled.
+             * @description Derived: synced when the binding is active, the engine confirmed the desired version (Trino: the plugin rewrote the registry row) and the engine does not report it missing; pending while provisioning or updating or not yet confirmed; error (also when the engine could not load the active binding's catalog at boot, last_error_code engine_load_failed); disabled while deprovisioning or disabled. For a binding of an engine that follows a connection, it is what the last sync found: pending when never checked under this name, synced when the engine has the catalog, error (catalog_not_on_engine) when it does not. It does not change what a query may reach.
              * @enum {string|null}
              */
             sync_status?: "synced" | "pending" | "error" | "disabled" | null;
-            /** @description e.g. plugin_not_confirmed, engine_unavailable, engine_load_failed (the engine refused to load the catalog; sync the binding to apply it again), the engine's error name */
+            /** @description e.g. plugin_not_confirmed, engine_unavailable, engine_load_failed (the engine refused to load the catalog; sync the binding to apply it again), catalog_not_on_engine (the engine that follows a connection has no catalog of this name), the engine's error name */
             last_error_code?: string | null;
             last_error_message?: string | null;
         };

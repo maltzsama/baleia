@@ -528,7 +528,7 @@ func (h *core) catalogSummary(ctx context.Context, cat db.Catalog, p authz.Princ
 					Id: openapi_types.UUID(eng.ID.Bytes), Name: eng.Name, Kind: eng.Kind, Class: eng.Class,
 				}
 			}
-			status, _ := h.bindingSyncStatus(ctx, b)
+			status, _, _ := h.bindingSyncStatus(ctx, b)
 			ref.SyncStatus = &status
 			if b.LifecycleState == "error" || b.LifecycleState == "provisioning" || b.LifecycleState == "updating" || b.LifecycleState == "deprovisioning" {
 				out.NeedsAttention = true

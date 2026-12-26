@@ -1646,6 +1646,7 @@
 	"catalog_remediation_engine_load_failed": "The engine refused to load the catalog; sync the binding to apply it again.",
 	"catalog_remediation_engine_unavailable": "The engine is unreachable; bring it back and sync the binding.",
 	"catalog_remediation_engine_catalog_exists": "The engine already has a catalog with this name.",
+	"catalog_remediation_catalog_not_on_engine": "SQE has no catalog with this name: add it to SQE's catalog configuration, case included, and sync the binding.",
 	"catalog_remediation_default": "The engine did not apply this binding; check the engine and sync again.",
 	"errors_catalog_credentials_unreadable": "Credentials unreadable",
 	"errors_catalog_baleia_cannot_decrypt_the_stored_credentials": "Baleia cannot decrypt the stored credentials.",

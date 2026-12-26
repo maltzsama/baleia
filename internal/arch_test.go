@@ -554,11 +554,14 @@ func isExecscopeFor(e ast.Expr, alias string) bool {
 func TestSessionScopeFromExecscope(t *testing.T) {
 	t.Parallel()
 	const execscopePkg = "github.com/maltzsama/baleia/internal/execscope"
-	// fixedScopeAllowed lists the files that may set a fixed AllowedCatalogs:
-	// the legacy explorer sends the single catalog it authorized (#704 removes
-	// the route). Nothing else may spell a fixed allowlist.
+	// fixedScopeAllowed lists the files that may set a fixed AllowedCatalogs,
+	// each with the single catalog it authorized: the legacy explorer (#704
+	// removes the route) and the engine catalog check. Nothing else may spell a fixed allowlist.
 	fixedScopeAllowed := map[string]bool{
 		"internal/api/handlers_catalog_connections.go": true,
+		// Asks an engine for one catalog, for a caller who may write its
+		// binding; there is no workspace to take a scope from.
+		"internal/api/handlers_engine_catalogs.go": true,
 	}
 	goSources(t, func(rel string, f *ast.File) {
 		if strings.HasPrefix(rel, "internal/queryengine/") {

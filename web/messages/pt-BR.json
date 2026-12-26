@@ -1644,6 +1644,7 @@
 	"catalog_remediation_engine_load_failed": "O motor recusou carregar o catálogo; sincronize o vínculo para aplicá-lo novamente.",
 	"catalog_remediation_engine_unavailable": "O motor está inacessível; reative-o e sincronize o vínculo.",
 	"catalog_remediation_engine_catalog_exists": "O motor já possui um catálogo com este nome.",
+	"catalog_remediation_catalog_not_on_engine": "O SQE não tem um catálogo com esse nome: adicione-o à configuração de catálogos do SQE, respeitando maiúsculas e minúsculas, e sincronize o vínculo.",
 	"catalog_remediation_default": "O motor não aplicou este vínculo; verifique o motor e sincronize novamente.",
 	"errors_catalog_credentials_unreadable": "Credenciais ilegíveis",
 	"errors_catalog_baleia_cannot_decrypt_the_stored_credentials": "A Baleia não consegue descriptografar as credenciais salvas.",

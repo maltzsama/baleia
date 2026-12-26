@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -264,8 +265,74 @@ func TestFollowingEngine_TakenOffByAnAdministrator(t *testing.T) {
 	f.want("old name stays held", engine, map[string]string{"other": "wh_other", "off": "off wh2"})
 	f.update(other, "other", "elsewhere")
 	f.want("new name freed", engine, map[string]string{"other": "elsewhere", "off": "off wh_other", "wants": "wh2"})
+	// A disabled catalog keeps what was taken off, while nothing wants the name.
 	f.enable(off, false)
-	f.want("catalog disabled", engine, map[string]string{"other": "elsewhere", "wants": "wh2"})
+	f.want("catalog disabled", engine, map[string]string{"other": "elsewhere", "off": "off wh_other", "wants": "wh2"})
+	f.enable(off, true)
+	f.want("catalog enabled again", engine, map[string]string{"other": "elsewhere", "off": "off wh_other", "wants": "wh2"})
+	f.enable(off, false)
+	f.update(other, "other", "wh_other")
+	f.want("name wanted", engine, map[string]string{"other": "wh_other", "wants": "wh2"})
+}
+
+// TestFollowingEngine_CheckedStatus: only an engine that follows a connection
+// takes the status of an adopted binding from what was observed of it.
+func TestFollowingEngine_CheckedStatus(t *testing.T) {
+	t.Parallel()
+	f := newFollowFixture(t)
+	ctx := context.Background()
+	sqe := f.engine("sqe")
+	sales := f.catalog(f.source, "sales", "wh")
+	trino, err := f.r.CreateEngine(ctx, db.CreateEngineParams{
+		Name: "trino", Kind: "trino", Class: "federated", IdentityMode: "impersonation", ConnectionID: f.connection("trino"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.r.UpsertAdoptedBinding(ctx, db.UpsertAdoptedBindingParams{CatalogID: sales.ID, EngineID: trino.ID, EngineCatalogName: "wh"}); err != nil {
+		t.Fatal(err)
+	}
+	want := func(step, followed string) {
+		t.Helper()
+		rows, err := f.r.ListBindingsByCatalog(ctx, sales.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		batched, err := f.r.ListBindingStatusByCatalog(ctx, sales.ID)
+		if err != nil || len(batched) != 2 || len(rows) != 2 {
+			t.Fatalf("%s: statuses = %+v, %v", step, batched, err)
+		}
+		for _, b := range rows {
+			expect := "synced" // Trino, whatever was observed
+			if b.EngineID == sqe.ID {
+				expect = followed
+			}
+			one, err := f.r.GetBindingStatus(ctx, b.ID)
+			if err != nil || one.SyncStatus != expect || one.NotOnEngine != (expect == "error") {
+				t.Errorf("%s: single = %+v, %v; want %s", step, one, err, expect)
+			}
+			if !slices.Contains(batched, one) {
+				t.Errorf("%s: batched = %+v, want %+v in it", step, batched, one)
+			}
+		}
+	}
+	observe := func(name string, absent bool) {
+		t.Helper()
+		for _, e := range []db.Engine{sqe, trino} {
+			if err := f.r.UpsertEngineCatalogObservation(ctx, db.UpsertEngineCatalogObservationParams{
+				EngineID: e.ID, CatalogName: name, Mode: "adopted", Absent: absent,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	want("never checked", "pending")
+	observe("wh", true)
+	want("absent", "error")
+	observe("wh", false)
+	want("present", "synced")
+	observe("wh", true)
+	want("gone", "error")
 }
 
 // takeOff disables a catalog's only binding and gives it an id, which decides

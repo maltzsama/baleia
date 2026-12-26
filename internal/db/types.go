@@ -2624,6 +2624,8 @@ type UpsertEngineCatalogObservationParams struct {
 	CatalogName string  `json:"catalog_name"`
 	Mode        string  `json:"mode"`
 	Connector   *string `json:"connector"`
+	// Absent records that the engine does not have the catalog.
+	Absent bool `json:"absent"`
 }
 
 type UpsertEngineQueueCapacityParams struct {
