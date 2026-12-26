@@ -577,6 +577,14 @@ func TestExecuteScript_RetriesOnlyBeforeHandle(t *testing.T) {
 	if fake.callCount != 1 {
 		t.Fatalf("a statement with a handle must not be retried: %d attempts", fake.callCount)
 	}
+
+	fake = &fakeEngine{Engine: testTrino, assignID: true, noID: true, err: queryengine.NewError(queryengine.CodeUnavailable, "flightsql", "", "connection reset")}
+	if _, err := runScript(t, &Activities{dialects: dialect.NewRegistry(), store: newStatementStore(1), engines: fake, cfg: testActivitiesConfig()}, scriptParams("INSERT INTO t VALUES (1)")); err != nil {
+		t.Fatal(err)
+	}
+	if fake.callCount != 1 {
+		t.Fatalf("a started statement without a query id must not be retried: %d attempts", fake.callCount)
+	}
 }
 
 // TestExecuteScript_Truncates: crossing the row cap stops the stream, cancels

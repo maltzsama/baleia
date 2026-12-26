@@ -50,6 +50,7 @@ type fakeEngine struct {
 	block     time.Duration
 	err       error
 	assignID  bool
+	noID      bool // with assignID: it starts and has no query id to give
 	deliver   int
 	noColumns bool
 	killCalls int
@@ -142,7 +143,11 @@ func (s *fakeSession) Execute(ctx context.Context, sql string, cb queryengine.Ca
 		return emitBigints(sink, []string{v})
 	}
 	if f.assignID && cb.OnStart != nil {
-		cb.OnStart(queryengine.QueryHandle{QueryID: testQueryID})
+		h := queryengine.QueryHandle{QueryID: testQueryID}
+		if f.noID {
+			h.QueryID = ""
+		}
+		cb.OnStart(h)
 	}
 	if f.err != nil {
 		return f.err
