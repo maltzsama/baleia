@@ -2,6 +2,7 @@ package sqlref
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/maltzsama/baleia/internal/dialect"
@@ -432,5 +433,15 @@ func TestExtractUnparsableIsEmpty(t *testing.T) {
 	t.Parallel()
 	for _, sql := range []string{"", "SELECT FROM (((", "'''", "/* open"} {
 		_ = Extract(sql) // must not panic
+	}
+}
+
+// SQE keeps the case of a quoted name and lower-cases the rest.
+func TestExtractResolved_sqeKeepsQuotedCase(t *testing.T) {
+	t.Parallel()
+	d := dialect.NewRegistry().MustGet(dialect.SQE)
+	got := ExtractResolved(d, "", `SELECT * FROM Cat."Ns"."MyTable"`).Tables
+	if len(got) != 1 || !slices.Equal(got[0].Path, []string{"cat", "Ns", "MyTable"}) {
+		t.Errorf("tables = %+v", got)
 	}
 }

@@ -26,6 +26,7 @@ const (
 	SQLite     = "sqlite"
 	ClickHouse = "clickhouse"
 	FlightSQL  = "flightsql-generic"
+	SQE        = "sqe"
 )
 
 var (
@@ -206,7 +207,7 @@ var kindToName = map[string]string{
 	"trino": Trino, "postgresql": PostgreSQL, "mysql": MySQL, "mariadb": MariaDB,
 	"sqlserver": TSQL, "oracle": Oracle, "sqlite": SQLite, "clickhouse": ClickHouse,
 	"flightsql": FlightSQL, "fake": FlightSQL,
-	"sqe": FlightSQL, // generic until SQE has a dialect of its own (#1442)
+	"sqe": SQE,
 }
 
 // Registry holds every dialect by name (#364 follow-up): built once by
@@ -220,7 +221,7 @@ func NewRegistry() *Registry {
 	r := &Registry{byName: map[string]Dialect{}}
 	for _, d := range []Dialect{
 		newTrino(), newPostgreSQL(), newMySQL(), newMariaDB(), newTSQL(),
-		newOracle(), newSQLite(), newClickHouse(), newFlightSQL(),
+		newOracle(), newSQLite(), newClickHouse(), newFlightSQL(), newSQE(),
 	} {
 		r.byName[d.Name()] = d
 	}

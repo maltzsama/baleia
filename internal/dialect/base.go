@@ -16,6 +16,8 @@ import (
 // differ in shape. Every v1 dialect is a spec.
 type spec struct {
 	name string
+	// genericFallback: text the dialect's parser refuses goes to the generic one.
+	genericFallback bool
 
 	// Identifiers.
 	identOpen, identClose string // `"`, "`" or "[" "]"
@@ -31,6 +33,8 @@ type spec struct {
 	// schemaDepth is the schema path depth (0: no schemas, SQLite; -1: any).
 	catalogs    bool
 	schemaDepth int
+	// dottedSchema: a nested schema path is one schema named "a.b" (SQE).
+	dottedSchema bool
 
 	placeholder func(n int) string
 	preview     func(obj string, n int) string // nil: SELECT * FROM obj LIMIT n
@@ -47,7 +51,8 @@ type spec struct {
 	tsLit         func(s string) string // s: YYYY-MM-DD HH:MM:SS[.ffffff]
 	tsTZLit       func(s string) string // s in UTC; nil: unsupported
 	binaryLit     func(hex string) string
-	jsonLit       func(quoted string) string // nil: the quoted string
+	jsonLit       func(quoted string) string         // nil: the quoted string
+	floatLit      func(digits, target string) string // nil: CAST(digits AS target)
 	decimalLit    func(digits, target string) string
 	timeTrunc     func(expr string, g TimeGrain) (string, error)
 	approxCount   func(expr string) string // nil: exact COUNT(DISTINCT expr)
@@ -120,7 +125,11 @@ func (d *spec) Qualify(catalog string, schema []string, object string) (string, 
 	if d.catalogs && catalog != "" {
 		parts = append(parts, catalog)
 	}
-	parts = append(parts, schema...)
+	if d.dottedSchema && len(schema) > 0 {
+		parts = append(parts, strings.Join(schema, "."))
+	} else {
+		parts = append(parts, schema...)
+	}
 	return d.QualifiedName(append(parts, object)...)
 }
 
@@ -200,6 +209,9 @@ func (d *spec) Literal(v any, t LogicalType) (string, error) {
 			s += ".0"
 		}
 		if t, ok := d.types[TypeFloat64]; ok {
+			if d.floatLit != nil {
+				return d.floatLit(s, t), nil
+			}
 			return "CAST(" + s + " AS " + t + ")", nil
 		}
 		return s, nil

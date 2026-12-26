@@ -10,7 +10,7 @@ import (
 
 func TestRegistry(t *testing.T) {
 	t.Parallel()
-	if got := strings.Join(testRegistry.Names(), ","); got != "clickhouse,flightsql-generic,mariadb,mysql,oracle,postgresql,sqlite,trino,tsql" {
+	if got := strings.Join(testRegistry.Names(), ","); got != "clickhouse,flightsql-generic,mariadb,mysql,oracle,postgresql,sqe,sqlite,trino,tsql" {
 		t.Errorf("names = %s", got)
 	}
 	for _, n := range testRegistry.Names() {
@@ -67,6 +67,7 @@ func TestForEngineKind(t *testing.T) {
 		"trino": Trino, "postgresql": PostgreSQL, "mysql": MySQL, "mariadb": MariaDB,
 		"sqlserver": TSQL, "oracle": Oracle, "sqlite": SQLite, "clickhouse": ClickHouse,
 		"flightsql": FlightSQL, "fake": FlightSQL, // the test fake shares the ANSI subset
+		"sqe": SQE,
 	} {
 		d, ok := testRegistry.ForEngineKind(kind)
 		if !ok || d == nil || d.Name() != want {
@@ -83,7 +84,7 @@ func TestForEngineKind(t *testing.T) {
 func TestQuoteIdent(t *testing.T) {
 	t.Parallel()
 	want := map[string]string{
-		Trino: `"a""b"`, PostgreSQL: `"a""b"`, SQLite: `"a""b"`, FlightSQL: `"a""b"`,
+		Trino: `"a""b"`, PostgreSQL: `"a""b"`, SQLite: `"a""b"`, FlightSQL: `"a""b"`, SQE: `"a""b"`,
 		MySQL: "`a\"b`", MariaDB: "`a\"b`", ClickHouse: "`a\"b`", TSQL: `[a"b]`,
 	}
 	for _, n := range testRegistry.Names() {
@@ -134,6 +135,7 @@ func TestQualify(t *testing.T) {
 		SQLite:     `"t"`,
 		ClickHouse: "`s`.`t`",
 		FlightSQL:  `"c"."s"."t"`,
+		SQE:        `"c"."s"."t"`,
 	}
 	for n, want := range cases {
 		got, err := testRegistry.MustGet(n).Qualify("c", []string{"s"}, "t")
@@ -157,7 +159,7 @@ func TestQuoteString(t *testing.T) {
 	in := `it's a \ test`
 	want := map[string]string{
 		Trino: `'it''s a \ test'`, PostgreSQL: `'it''s a \ test'`, Oracle: `'it''s a \ test'`,
-		SQLite: `'it''s a \ test'`, FlightSQL: `'it''s a \ test'`,
+		SQLite: `'it''s a \ test'`, FlightSQL: `'it''s a \ test'`, SQE: `'it''s a \ test'`,
 		MySQL: `'it''s a \\ test'`, MariaDB: `'it''s a \\ test'`, ClickHouse: `'it''s a \\ test'`,
 		TSQL: `N'it''s a \ test'`,
 	}
@@ -460,6 +462,8 @@ func TestGenerationGolden(t *testing.T) {
 			"CAST(x AS Decimal(18, 2))", "(a) / NULLIF(b, 0)"},
 		FlightSQL: {"COUNT(DISTINCT x)", "date_trunc('month', ts)", "date_trunc('week', ts)",
 			"CAST(x AS DECIMAL(18,2))", "(CAST(a AS DOUBLE PRECISION)) / NULLIF(b, 0)"},
+		SQE: {"approx_distinct(x)", "date_trunc('month', ts)", "date_trunc('week', ts)",
+			"CAST(x AS DECIMAL(18,2))", "(CAST(a AS DOUBLE)) / NULLIF(b, 0)"},
 	}
 	for _, n := range testRegistry.Names() {
 		d, w := testRegistry.MustGet(n), want[n]

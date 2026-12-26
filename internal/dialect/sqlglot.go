@@ -25,6 +25,9 @@ var sqlglotDialects = map[string]string{
 	SQLite:     "sqlite",
 	ClickHouse: "clickhouse",
 	FlightSQL:  "",
+	// SQE plans with sqlparser's DuckDB dialect, but DataFusion keeps the case
+	// of a quoted name, which DuckDB folds.
+	SQE: "duckdb, normalization_strategy=lowercase",
 }
 
 func (d *spec) sqlglotDialect() (dialects.DialectType, error) {
@@ -46,6 +49,19 @@ func SqlglotDialect(d Dialect) (dialects.DialectType, error) {
 	return specDialect.sqlglotDialect()
 }
 
+// parse runs f with the dialect's parser and, with genericFallback, again with
+// the generic one if that refuses the text. The error is the first one.
+func (d *spec) parse(f func(dialects.DialectType) error) error {
+	name, err := d.sqlglotDialect()
+	if err != nil {
+		return err
+	}
+	if err = f(name); err != nil && d.genericFallback && f(sqlglotDialects[FlightSQL]) == nil {
+		return nil
+	}
+	return err
+}
+
 // Statements parses sql with sqlglot and converts its rune spans to Baleia's
 // byte-offset spans. The parser owns lexical details such as strings,
 // comments, dialect-specific batch separators (T-SQL GO, Oracle "/") and
@@ -54,20 +70,22 @@ func (d *spec) Statements(sql string) ([]Span, error) {
 	if strings.TrimSpace(sql) == "" {
 		return nil, nil
 	}
-	dialectName, err := d.sqlglotDialect()
+	var lexemes []tokens.Token
+	var exprs []expressions.Expression
+	err := d.parse(func(name dialects.DialectType) (err error) {
+		if lexemes, err = sqlglot.Tokenize(sql, name); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalid, err)
+		}
+		if err := rejectDelimiter(d.name, sql, lexemes); err != nil {
+			return err
+		}
+		if exprs, err = sqlglot.Parse(sql, name); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalid, err)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	lexemes, err := sqlglot.Tokenize(sql, dialectName)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
-	}
-	if err := rejectDelimiter(d.name, sql, lexemes); err != nil {
-		return nil, err
-	}
-	exprs, err := sqlglot.Parse(sql, dialectName)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 
 	runes := []rune(sql)
@@ -121,13 +139,15 @@ func (d *spec) ParseStatement(sql string) (expressions.Expression, error) {
 	if strings.TrimSpace(sql) == "" {
 		return nil, fmt.Errorf("%w: empty statement", ErrInvalid)
 	}
-	dialectName, err := d.sqlglotDialect()
+	var expr expressions.Expression
+	err := d.parse(func(name dialects.DialectType) (err error) {
+		if expr, err = sqlglot.ParseOne(sql, name); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalid, err)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	expr, err := sqlglot.ParseOne(sql, dialectName)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	return expr, nil
 }
