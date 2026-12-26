@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -79,7 +80,7 @@ func newSQEFixture(t *testing.T) *sqeFixture {
 	return &sqeFixture{
 		h: testAPI(handlerFields{
 			store: pool, tx: storeTx{db: pool}, keyring: testKeyring(t), connections: reg,
-			catalogCache: NewTTLStore[[]workspaceCatalogEntry](time.Minute),
+			catalogCache: NewTTLStore[[]workspaceCatalogEntry](time.Minute), temporalClient: &fakeTemporalClient{},
 		}),
 		q: q, admin: ctxAs(user.ID.String(), "admin"), owner: user.ID, stub: stub,
 		config: strMap("host", host, "port", port, "tls", "false"),
@@ -294,4 +295,91 @@ func TestSQEEngine_RefusesTheCatalogConnectionBeforeAnyOutboundCall(t *testing.T
 	if f.stub.calls.Load() != 0 || trinoCalls.Load() != 0 {
 		t.Errorf("outbound calls = sqe %d, trino %d; want none", f.stub.calls.Load(), trinoCalls.Load())
 	}
+}
+
+func TestSQEEngine_FollowsTheConnectionCatalogs(t *testing.T) {
+	t.Parallel()
+	f := newSQEFixture(t)
+	ctx := context.Background()
+	polaris := f.connection(t, "polaris")
+
+	add := func(name string) openapi_types.UUID {
+		t.Helper()
+		resp, err := f.h.CreateCatalog(f.admin, CreateCatalogRequestObject{ConnectionId: polaris, Body: request[CreateCatalogRequest](t,
+			`{"catalogs":[{"name":"`+name+`"}],"warehouse":"wh_`+name+`","extra_props":{}}`)})
+		got, ok := resp.(CreateCatalog201JSONResponse)
+		if err != nil || !ok {
+			t.Fatalf("create %s = %#v, %v", name, resp, err)
+		}
+		return *got[0].Id
+	}
+	sales := add("sales")
+	code, body := f.register(f.admin, t, "sqe", f.config, &polaris)
+	var engine Engine
+	if err := json.Unmarshal([]byte(body), &engine); err != nil || code != http.StatusCreated {
+		t.Fatalf("register = %d %s", code, body)
+	}
+	bound := func(step string, want ...string) {
+		t.Helper()
+		rows, err := f.q.ListBindingsByEngine(ctx, db.UUID{Bytes: engine.Id, Valid: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := []string{}
+		for _, b := range rows {
+			got = append(got, b.EngineCatalogName)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: bound = %v, want %v", step, got, want)
+		}
+	}
+	bound("registered", "wh_sales")
+	ops := add("ops")
+	bound("added", "wh_ops", "wh_sales")
+
+	updated, err := f.h.UpdateCatalog(f.admin, UpdateCatalogRequestObject{ConnectionId: polaris, CatalogId: ops,
+		Body: request[UpdateCatalogRequest](t, `{"warehouse":"wh_moved"}`)})
+	if _, ok := updated.(UpdateCatalog200JSONResponse); err != nil || !ok {
+		t.Fatalf("update = %#v, %v", updated, err)
+	}
+	bound("warehouse changed", "wh_moved", "wh_sales")
+
+	// The same catalog on Trino too: a choice that names no engine stays there.
+	ws, err := f.q.CreateWorkspace(ctx, db.CreateWorkspaceParams{Name: "w", Type: "personal", OwnerUserID: f.owner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog := db.UUID{Bytes: sales, Valid: true}
+	if _, err := f.q.UpsertWorkspaceCatalogGrant(ctx, db.UpsertWorkspaceCatalogGrantParams{WorkspaceID: ws.ID, CatalogID: catalog, GrantedBy: f.owner}); err != nil {
+		t.Fatal(err)
+	}
+	onSQE, err := f.h.ResolveTarget(ctx, ws, nil)
+	if err != nil || onSQE.EngineKind != "sqe" {
+		t.Errorf("only SQE serves it: target = %+v, %v", onSQE, err)
+	}
+	trino, err := f.q.CreateEngine(ctx, db.CreateEngineParams{
+		Name: "z-trino", Kind: "trino", Class: "federated", IdentityMode: "impersonation", ConnectionID: db.UUID{Bytes: f.connection(t, "trino"), Valid: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.q.CreateManagedBinding(ctx, db.CreateManagedBindingParams{CatalogID: catalog, EngineID: trino.ID, EngineCatalogName: "sales"}); err != nil {
+		t.Fatal(err)
+	}
+	for name, req := range map[string]*TargetRequest{"no target": nil, "catalog only": {CatalogId: &sales}} {
+		got, err := f.h.ResolveTarget(ctx, ws, req)
+		if err != nil || got.EngineID != trino.ID {
+			t.Errorf("%s = %+v, %v; want Trino", name, got, err)
+		}
+	}
+	named, err := f.h.ResolveTarget(ctx, ws, &TargetRequest{CatalogId: &sales, EngineId: &engine.Id})
+	if err != nil || named.EngineKind != "sqe" {
+		t.Errorf("engine named = %+v, %v", named, err)
+	}
+
+	deleted, err := f.h.DeleteCatalog(f.admin, DeleteCatalogRequestObject{ConnectionId: polaris, CatalogId: ops})
+	if _, ok := deleted.(DeleteCatalog204Response); err != nil || !ok {
+		t.Fatalf("delete = %#v, %v", deleted, err)
+	}
+	bound("deleted", "wh_sales")
 }

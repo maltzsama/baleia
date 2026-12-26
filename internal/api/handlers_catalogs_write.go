@@ -612,6 +612,9 @@ func (h *CatalogHandlers) updateStoredCatalog(ctx context.Context, conn db.Catal
 	var updated db.Catalog
 	var edit catalogEdit
 	err := h.inTx(ctx, func(q db.Querier) error {
+		if err := q.LockCatalogConnection(ctx, cat.ConnectionID); err != nil {
+			return err
+		}
 		// A new binding takes the same lock before it is written.
 		if err := q.LockCatalogForUpdate(ctx, cat.ID); err != nil {
 			return err

@@ -34,7 +34,16 @@ func (r *Repo) CreateCatalog(ctx context.Context, arg db.CreateCatalogParams) (d
 		Origin:           model.Text("source"),
 		SourceRef:        arg.Warehouse,
 	}
-	if err := r.Users.db.WithContext(ctx).Create(&row).Error; err != nil {
+	err := r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockConnection(tx, string(row.ConnectionID)); err != nil {
+			return err
+		}
+		if err := tx.Create(&row).Error; err != nil {
+			return err
+		}
+		return bindConnectionCatalogs(tx, string(row.ConnectionID))
+	})
+	if err != nil {
 		return db.Catalog{}, err
 	}
 	return toDBCatalog(row), nil
@@ -104,8 +113,9 @@ func (r *Repo) UpdateCatalog(ctx context.Context, arg db.UpdateCatalogParams) (d
 	if arg.Config != nil {
 		changes["config"] = jsonOrDefault(arg.Config)
 	}
-	if err := r.Users.db.WithContext(ctx).Model(&model.Catalog{}).
-		Where("id = ?", UUIDString(arg.ID)).Updates(changes).Error; err != nil {
+	if err := r.writeCatalog(ctx, UUIDString(arg.ID), func(tx *gorm.DB) error {
+		return tx.Model(&model.Catalog{}).Where("id = ?", UUIDString(arg.ID)).Updates(changes).Error
+	}); err != nil {
 		return db.Catalog{}, err
 	}
 	return r.GetCatalogByID(ctx, arg.ID)
@@ -127,9 +137,10 @@ func (r *Repo) UpdateCatalogMeta(ctx context.Context, arg db.UpdateCatalogMetaPa
 
 // SetCatalogEnabled enables or disables a catalog.
 func (r *Repo) SetCatalogEnabled(ctx context.Context, arg db.SetCatalogEnabledParams) error {
-	return r.Users.db.WithContext(ctx).Model(&model.Catalog{}).
-		Where("id = ?", UUIDString(arg.ID)).
-		Updates(map[string]any{"enabled": arg.Enabled, "updated_at": time.Now().UTC()}).Error
+	return r.writeCatalog(ctx, UUIDString(arg.ID), func(tx *gorm.DB) error {
+		return tx.Model(&model.Catalog{}).Where("id = ?", UUIDString(arg.ID)).
+			Updates(map[string]any{"enabled": arg.Enabled, "updated_at": time.Now().UTC()}).Error
+	})
 }
 
 // LockCatalogForUpdate locks a catalog's row until the surrounding
@@ -148,7 +159,9 @@ func (r *Repo) LockCatalogForUpdate(ctx context.Context, id db.UUID) error {
 
 // DeleteCatalog removes a catalog; its bindings cascade.
 func (r *Repo) DeleteCatalog(ctx context.Context, id db.UUID) error {
-	return r.Users.db.WithContext(ctx).Where("id = ?", UUIDString(id)).Delete(&model.Catalog{}).Error
+	return r.writeCatalog(ctx, UUIDString(id), func(tx *gorm.DB) error {
+		return tx.Where("id = ?", UUIDString(id)).Delete(&model.Catalog{}).Error
+	})
 }
 
 // SetCatalogDiscoverable marks a catalog findable by workspace admins.
@@ -1026,7 +1039,7 @@ func (r *Repo) loadBindingStatusSet(scope *gorm.DB, bindings []model.CatalogBind
 	}
 
 	var engines []model.Engine
-	if err := scope.Select("id", "name", "kind", "enabled").Where("id IN ?", engineIDs).Find(&engines).Error; err != nil {
+	if err := scope.Select("id", "name", "kind", "enabled", "catalog_connection_id").Where("id IN ?", engineIDs).Find(&engines).Error; err != nil {
 		return nil, err
 	}
 	for _, e := range engines {

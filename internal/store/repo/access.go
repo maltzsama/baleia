@@ -60,17 +60,20 @@ func (r *Repo) ListWorkspaceTargets(ctx context.Context, workspaceID db.UUID) ([
 		CatalogID         model.UUID
 		CatalogName       string
 		CatalogEnabled    bool
+
+		EngineFollowsConnection bool
 	}
 	err := r.Users.db.WithContext(ctx).
 		Table("workspace_catalog_grants AS g").
 		Select(`b.id AS binding_id, b.engine_catalog_name, b.mode, b.enabled AS binding_enabled,
 			e.id AS engine_id, e.name AS engine_name, e.kind AS engine_kind, e.enabled AS engine_enabled,
-			c.id AS catalog_id, c.name AS catalog_name, c.enabled AS catalog_enabled`).
+			c.id AS catalog_id, c.name AS catalog_name, c.enabled AS catalog_enabled,
+			e.catalog_connection_id IS NOT NULL AS engine_follows_connection`).
 		Joins("JOIN catalogs c ON c.id = g.catalog_id").
 		Joins("JOIN catalog_bindings b ON b.catalog_id = c.id").
 		Joins("JOIN engines e ON e.id = b.engine_id").
 		Where("g.workspace_id = ?", UUIDString(workspaceID)).
-		Order("c.name, e.name").
+		Order("c.name, e.catalog_connection_id IS NOT NULL, e.name").
 		Scan(&rows).Error
 	if err != nil {
 		return nil, err
@@ -89,6 +92,8 @@ func (r *Repo) ListWorkspaceTargets(ctx context.Context, workspaceID db.UUID) ([
 			CatalogID:         PGUUID(string(row.CatalogID)),
 			CatalogName:       row.CatalogName,
 			CatalogEnabled:    row.CatalogEnabled,
+
+			EngineFollowsConnection: row.EngineFollowsConnection,
 		}
 	}
 	return out, nil

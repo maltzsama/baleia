@@ -30,7 +30,20 @@ func (r *Repo) CreateEngine(ctx context.Context, arg db.CreateEngineParams) (db.
 
 		CatalogConnectionID: modelUUIDPtr(arg.CatalogConnectionID),
 	}
-	if err := r.Users.db.WithContext(ctx).Create(&row).Error; err != nil {
+	err := r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if row.CatalogConnectionID == nil {
+			return tx.Create(&row).Error
+		}
+		source := string(*row.CatalogConnectionID)
+		if err := lockConnection(tx, source); err != nil {
+			return err
+		}
+		if err := tx.Create(&row).Error; err != nil {
+			return err
+		}
+		return bindConnectionCatalogs(tx, source)
+	})
+	if err != nil {
 		return db.Engine{}, err
 	}
 	return toDBEngine(row), nil

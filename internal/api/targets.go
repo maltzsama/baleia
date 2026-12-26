@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/queryengine"
@@ -35,6 +36,20 @@ var errTargetNotFound = &targetError{notFound: true, code: ErrorCodeNotFound, me
 
 func usable(r db.ListWorkspaceTargetsRow) bool {
 	return r.BindingEnabled && r.EngineEnabled && r.CatalogEnabled
+}
+
+// preferred leaves out of an implicit choice an engine that follows a
+// connection, when another engine serves the same catalog.
+func preferred(rows []db.ListWorkspaceTargetsRow) []db.ListWorkspaceTargetsRow {
+	other := map[[16]byte]bool{}
+	for _, r := range rows {
+		if !r.EngineFollowsConnection {
+			other[r.CatalogID.Bytes] = true
+		}
+	}
+	return slices.DeleteFunc(rows, func(r db.ListWorkspaceTargetsRow) bool {
+		return r.EngineFollowsConnection && other[r.CatalogID.Bytes]
+	})
 }
 
 func rowTarget(r db.ListWorkspaceTargetsRow, schema string) queryengine.Target {
@@ -100,6 +115,7 @@ func (h *core) ResolveTarget(ctx context.Context, ws db.Workspace, req *TargetRe
 				live = append(live, r)
 			}
 		}
+		live = preferred(live)
 		switch {
 		case len(bound) == 0:
 			return queryengine.Target{}, errTargetNotFound
@@ -131,7 +147,7 @@ func (h *core) ResolveTarget(ctx context.Context, ws db.Workspace, req *TargetRe
 			catalogs[r.CatalogID.Bytes] = true
 		}
 	}
-	if len(live) == 1 && len(catalogs) == 1 {
+	if live = preferred(live); len(live) == 1 && len(catalogs) == 1 {
 		return rowTarget(live[0], schema), nil
 	}
 	return queryengine.Target{}, &targetError{code: ErrorCodeTargetRequired, message: "choose a target: the workspace has no default and more than one, or no, target"}
