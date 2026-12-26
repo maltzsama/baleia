@@ -472,6 +472,9 @@ var (
 	// cannot read it (a plain Delta table behind Unity's Iceberg endpoint). A
 	// walk skips it instead of failing the whole catalog.
 	ErrTableUnsupported = errors.New("table_unsupported")
+	// ErrViewsUnlisted means the views of a namespace cannot be listed, which
+	// is not the same as there being none.
+	ErrViewsUnlisted = errors.New("views_unlisted")
 )
 
 // Registry maps kinds to providers. It is built once at the wiring sites

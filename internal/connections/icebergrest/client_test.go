@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -182,6 +183,21 @@ func TestViews(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(view("baleia_admin"))
 		case "/v1/namespaces/sales/views/v_invoker":
 			_ = json.NewEncoder(w).Encode(view(""))
+		case "/v1/namespaces/sales/views/v_spark":
+			_, _ = w.Write([]byte(`{"metadata-location":"s3://v/2.json","metadata":{"current-version-id":2,"properties":{"comment":"by day"},
+				"schemas":[{"schema-id":0,"fields":[{"name":"old","type":"long"}]},
+				{"schema-id":1,"fields":[{"name":"day","type":"date","required":true,"doc":"d"},{"name":"tags","type":{"type":"list","element":"string"}}]}],
+				"versions":[{"version-id":1,"schema-id":0},{"version-id":2,"schema-id":1,"representations":[{"type":"sql","sql":"SELECT 1","dialect":"spark"}]}]}}`))
+		case "/v1/namespaces/sales/views/v_noschema":
+			_, _ = w.Write([]byte(`{"metadata":{"current-version-id":1,"versions":[{"version-id":1,"schema-id":7}]}}`))
+		case "/v1/namespaces/sales/views/v_garbled":
+			_, _ = w.Write([]byte(`{"metadata": x`))
+		case "/v1/namespaces/sales/views/v_broken":
+			w.WriteHeader(http.StatusInternalServerError)
+		case "/v1/namespaces/sales/views/v_busy":
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case "/v1/namespaces/closed/views":
+			w.WriteHeader(http.StatusForbidden)
 		case "/v1/namespaces/legacy/views":
 			w.WriteHeader(http.StatusNotImplemented)
 		case "/v1/namespaces/flaky/views":
@@ -221,6 +237,29 @@ func TestViews(t *testing.T) {
 	}
 	if names, err := vr.ListViews(ctx, "c", connections.Namespace{"gone"}); err != nil || len(names) != 0 {
 		t.Fatalf("ListViews of a missing namespace = %v, %v", names, err)
+	}
+	ref := func(name string) connections.TableRef {
+		return connections.TableRef{Catalog: "c", Namespace: connections.Namespace{"sales"}, Name: name, Type: "VIEW"}
+	}
+	meta, err := vr.LoadViewMeta(ctx, ref("v_spark"))
+	want := []connections.Column{
+		{Name: "day", NativeType: "date", Comment: "d", Position: 1},
+		{Name: "tags", NativeType: "list<string>", Nullable: true, Position: 2},
+	}
+	if err != nil || !slices.Equal(meta.Columns, want) || meta.Comment != "by day" ||
+		meta.Ref.Type != "VIEW" || meta.Properties["metadata_location"] != "s3://v/2.json" {
+		t.Fatalf("LoadViewMeta = %+v, %v", meta, err)
+	}
+	for name, unsupported := range map[string]bool{"v_noschema": true, "v_garbled": true, "v_broken": true, "v_busy": false} {
+		if _, err := vr.LoadViewMeta(ctx, ref(name)); err == nil || errors.Is(err, connections.ErrTableUnsupported) != unsupported {
+			t.Errorf("LoadViewMeta(%s) = %v, unsupported want %v", name, err, unsupported)
+		}
+	}
+	if _, err := vr.LoadViewMeta(ctx, ref("v_gone")); !errors.Is(err, connections.ErrNotFound) || errors.Is(err, connections.ErrTableUnsupported) {
+		t.Errorf("LoadViewMeta of a dropped view = %v, want not found", err)
+	}
+	if _, err := vr.ListViews(ctx, "c", connections.Namespace{"closed"}); !errors.Is(err, connections.ErrViewsUnlisted) {
+		t.Errorf("ListViews refused = %v, want views unlisted", err)
 	}
 	// A later page that fails is an error: the views on it would go unchecked.
 	if names, err := vr.ListViews(ctx, "c", connections.Namespace{"flaky"}); err == nil {

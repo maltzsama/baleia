@@ -890,6 +890,7 @@ type SnapshotTable struct {
 type GetTableFingerprintsRow struct {
 	Namespace   []string `json:"namespace"`
 	Name        string   `json:"name"`
+	Kind        string   `json:"kind"`
 	Fingerprint string   `json:"fingerprint"`
 	Properties  []byte   `json:"properties"`
 }
