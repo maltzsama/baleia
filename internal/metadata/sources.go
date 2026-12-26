@@ -285,6 +285,13 @@ func (s *icebergSource) walkViews(ctx context.Context, ns connections.Namespace,
 		switch {
 		case errors.Is(err, connections.ErrNotFound):
 			continue // dropped between the listing and the load
+		case errors.Is(err, connections.ErrViewFailed):
+			// What the last sync stored stays; the other views still sync.
+			s.logger.WarnContext(ctx, "metadata sync: view not read", "namespace", ns, "view", name, "err", err)
+			t = unsupportedSnapshot(ref, connections.Unsupported{Code: connections.UnsupportedRefused})
+			if k, ok := known(ns, name); ok {
+				t = TableSnapshot{Namespace: ns, Name: name, Fingerprint: k.Fingerprint, Unchanged: true}
+			}
 		case errors.Is(err, connections.ErrTableUnsupported):
 			t = unsupportedSnapshot(ref, connections.Unsupported{Code: connections.UnsupportedRefused})
 		case err != nil:

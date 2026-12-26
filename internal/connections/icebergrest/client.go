@@ -479,10 +479,14 @@ func (r *reader) LoadView(ctx context.Context, catalog string, ns connections.Na
 func (r *reader) LoadViewMeta(ctx context.Context, t connections.TableRef) (*connections.TableMeta, error) {
 	out, err := r.loadView(ctx, t.Catalog, t.Namespace, t.Name)
 	if err != nil {
-		if badAnswer(err) {
-			err = fmt.Errorf("%w: %w", connections.ErrTableUnsupported, err)
+		var status *StatusError
+		switch {
+		case !badAnswer(err):
+			return nil, err
+		case errors.As(err, &status) && status.Status == http.StatusInternalServerError:
+			return nil, fmt.Errorf("%w: %w", connections.ErrViewFailed, err)
 		}
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", connections.ErrTableUnsupported, err)
 	}
 	m := out.Metadata
 	for _, v := range m.Versions {

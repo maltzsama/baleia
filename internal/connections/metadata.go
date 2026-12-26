@@ -128,6 +128,7 @@ type ViewReader interface {
 	LoadView(ctx context.Context, catalog string, ns Namespace, name string) (View, error)
 	// LoadViewMeta returns the columns and comment of a view of any SQL
 	// dialect; its metadata_location property changes with the view. A view
-	// the server cannot serve wraps ErrTableUnsupported.
+	// the server cannot serve wraps ErrTableUnsupported, or ErrViewFailed when
+	// it may be able to later.
 	LoadViewMeta(ctx context.Context, view TableRef) (*TableMeta, error)
 }

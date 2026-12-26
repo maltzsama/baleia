@@ -251,8 +251,9 @@ func TestViews(t *testing.T) {
 		meta.Ref.Type != "VIEW" || meta.Properties["metadata_location"] != "s3://v/2.json" {
 		t.Fatalf("LoadViewMeta = %+v, %v", meta, err)
 	}
-	for name, unsupported := range map[string]bool{"v_noschema": true, "v_garbled": true, "v_broken": true, "v_busy": false} {
-		if _, err := vr.LoadViewMeta(ctx, ref(name)); err == nil || errors.Is(err, connections.ErrTableUnsupported) != unsupported {
+	for name, unsupported := range map[string]bool{"v_noschema": true, "v_garbled": true, "v_broken": false, "v_busy": false} {
+		_, err := vr.LoadViewMeta(ctx, ref(name))
+		if err == nil || errors.Is(err, connections.ErrTableUnsupported) != unsupported || errors.Is(err, connections.ErrViewFailed) != (name == "v_broken") {
 			t.Errorf("LoadViewMeta(%s) = %v, unsupported want %v", name, err, unsupported)
 		}
 	}

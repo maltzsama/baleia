@@ -475,6 +475,8 @@ var (
 	// ErrViewsUnlisted means the views of a namespace cannot be listed, which
 	// is not the same as there being none.
 	ErrViewsUnlisted = errors.New("views_unlisted")
+	// ErrViewFailed means the server failed on one view, now or always.
+	ErrViewFailed = errors.New("view_failed")
 )
 
 // Registry maps kinds to providers. It is built once at the wiring sites

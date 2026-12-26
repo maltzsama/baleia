@@ -20,6 +20,7 @@ type viewCatalog struct {
 	tables  []string
 	views   map[string]string
 	broken  string // a view the server cannot serve
+	failing string // a view the server fails on
 	listErr error
 }
 
@@ -60,6 +61,8 @@ func (r *viewCatalog) LoadViewMeta(_ context.Context, t connections.TableRef) (*
 	switch {
 	case t.Name == r.broken:
 		return nil, fmt.Errorf("%w: load view", connections.ErrTableUnsupported)
+	case t.Name == r.failing:
+		return nil, fmt.Errorf("%w: load view", connections.ErrViewFailed)
 	case column == "":
 		return nil, connections.ErrNotFound
 	}
@@ -150,6 +153,17 @@ func TestSync_Views(t *testing.T) {
 	r.tables = []string{"orders", "items"}
 	check("views not listed", "daily view date", "items table", "orders table")
 
-	r.listErr, r.tables = nil, []string{"daily"}
+	// A view the server fails on keeps its columns; one never read has none.
+	r.listErr, r.failing = nil, "daily"
+	r.views["hourly"] = "hour"
+	check("a view fails", "daily view date", "hourly view hour", "items table", "orders table")
+	r.views = map[string]string{"daily": "date", "new": "n"}
+	r.failing = "new"
+	check("a new view fails", "daily view date", "items table", "new view", "orders table")
+	r.failing = ""
+	check("it recovers", "daily view date", "items table", "new view n", "orders table")
+	delete(r.views, "new")
+
+	r.tables = []string{"daily"}
 	check("a table takes the name of a view", "daily table")
 }
