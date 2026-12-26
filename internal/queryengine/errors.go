@@ -40,7 +40,7 @@ var userTokenRefusals = map[ErrorCode]string{
 	CodeUserSignInRequired:      "sign in with an account of the identity provider to run queries on this engine",
 	CodeUserTokenExpired:        "there is no usable identity-provider token; sign in again",
 	CodeUserTokenClientMismatch: "the access token was not issued to the OAuth client of the sign-in provider",
-	CodeUserTokenUnsupported:    "the identity provider must issue access tokens that are JWTs with a jti claim",
+	CodeUserTokenUnsupported:    "the identity provider must issue access tokens that are JWTs with sub and jti claims",
 }
 
 // Error is a typed engine failure. Message is safe to log; Native is the

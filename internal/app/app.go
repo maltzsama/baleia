@@ -260,10 +260,17 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *Core, err er
 	if err != nil {
 		return nil, fmt.Errorf("connection providers: %w", err)
 	}
+	var sqeSigner *sqescope.Signer
+	if cfg.SQEOffered() && c.SQEScopeKeys != nil {
+		if sqeSigner, err = sqescope.NewSigner(c.SQEScopeKeys, cfg.PublicURL); err != nil {
+			return nil, err
+		}
+	}
 	// The SQLite engine confines files to the same root the provider uses
 	// (docs/adr/0011).
 	kinds, err := engines.NewRegistry(engines.Options{
 		IncludeSQE: cfg.SQEOffered(),
+		SQESigner:  sqeSigner,
 		Dialects:   c.Dialects,
 		SQLite:     sqliteengine.Options{Root: cfg.SQLiteRoot, AllowWrite: cfg.SQLiteAllowWrite},
 		Oracle:     oracle.Options{LOBMaxBytes: cfg.OracleLOBMaxBytes},

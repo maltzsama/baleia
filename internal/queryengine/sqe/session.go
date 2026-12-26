@@ -3,36 +3,55 @@ package sqe
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/maltzsama/baleia/internal/queryengine"
 	flightengine "github.com/maltzsama/baleia/internal/queryengine/flightsql"
+	"github.com/maltzsama/baleia/internal/sqescope"
 	"google.golang.org/grpc/metadata"
 )
 
-// session sends statements as they are, each with the user's current token.
+// scopeHeader carries the signed catalog scope; SQE wants one on every call.
+const scopeHeader = "x-sqe-catalog-scope"
+
+// session sends statements as they are, each with the user's current token and
+// the workspace's current catalog scope.
 type session struct {
 	engine  *Engine
 	token   func(context.Context) (string, error)
 	timeout time.Duration
+	// source, when set, replaces allowed before each statement.
+	allowed  []string
+	source   func(context.Context) ([]string, error)
+	readOnly bool
 }
 
-// OpenSession refuses a spec without a token, whatever the caller checked.
+// OpenSession refuses a spec without a token or a catalog scope, whatever the
+// caller checked. An empty scope is valid and reaches nothing.
 func (e *Engine) OpenSession(_ context.Context, spec queryengine.SessionSpec) (queryengine.Session, error) {
 	if spec.CatalogToken == "" {
 		return nil, queryengine.NewUserTokenError(queryengine.CodeUserSignInRequired, Kind)
+	}
+	if spec.AllowedCatalogs == nil && spec.AllowedCatalogsSource == nil {
+		return nil, queryengine.NewError(queryengine.CodeScopeMissing, Kind, "", "an sqe session needs a catalog scope")
 	}
 	token := spec.CatalogTokenSource
 	if token == nil {
 		token = func(context.Context) (string, error) { return spec.CatalogToken, nil }
 	}
-	return &session{engine: e, token: token, timeout: spec.Timeout}, nil
+	return &session{
+		engine: e, token: token, timeout: spec.Timeout,
+		allowed: spec.AllowedCatalogs, source: spec.AllowedCatalogsSource, readOnly: spec.ReadOnly,
+	}, nil
 }
 
 func (s *session) Close() error { return nil }
 
-// Execute runs one statement; all of its calls carry the same token.
+// Execute runs one statement; all of its calls carry the same token and list of
+// catalogs, each in a scope of its own because a scope expires before a large
+// result is read.
 func (s *session) Execute(ctx context.Context, sql string, cb queryengine.Callbacks, sink queryengine.RecordSink) error {
 	if s.timeout > 0 {
 		var cancel context.CancelFunc
@@ -46,27 +65,55 @@ func (s *session) Execute(ctx context.Context, sql string, cb queryengine.Callba
 	if token == "" {
 		return queryengine.NewUserTokenError(queryengine.CodeUserSignInRequired, Kind)
 	}
-	auth := metadata.Pairs("authorization", "Bearer "+token)
+	catalogs, err := s.catalogs(ctx)
+	if err != nil {
+		return err
+	}
+	secrets := []string{token}
 	return flightengine.Statement{
 		Client:   s.engine.client,
 		EngineID: s.engine.id,
-		Outgoing: func(ctx context.Context) context.Context { return metadata.NewOutgoingContext(ctx, auth) },
-		MapError: func(err error) error { return redact(mapError(err), token) },
+		Outgoing: func(ctx context.Context) (context.Context, error) {
+			scope, err := s.engine.signer.Sign(token, catalogs, s.readOnly)
+			switch {
+			case errors.Is(err, sqescope.ErrUserToken):
+				return nil, queryengine.NewUserTokenError(queryengine.CodeUserTokenUnsupported, Kind)
+			case err != nil:
+				return nil, err
+			}
+			secrets = append(secrets, scope)
+			return metadata.NewOutgoingContext(ctx, metadata.Pairs("authorization", "Bearer "+token, scopeHeader, scope)), nil
+		},
+		MapError: func(err error) error { return redact(mapError(err), secrets...) },
 	}.Stream(ctx, sql, cb, sink)
 }
 
-// redact takes the token out of an engine error: a server may echo the header,
-// or a part of the token, in what it says.
-func redact(err error, token string) error {
+// catalogs is the scope of one statement.
+func (s *session) catalogs(ctx context.Context) ([]string, error) {
+	if s.source == nil {
+		return s.allowed, nil
+	}
+	catalogs, err := s.source(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read the catalog scope: %w", err)
+	}
+	return catalogs, nil
+}
+
+// redact takes the token and the scopes out of an engine error: a server may
+// echo a header, or a part of one, in what it says.
+func redact(err error, secrets ...string) error {
 	var e *queryengine.Error
 	if !errors.As(err, &e) {
 		return err
 	}
-	e.Message = strings.ReplaceAll(e.Message, token, "[redacted]")
-	for part := range strings.SplitSeq(token, ".") {
-		// Shorter pieces are not secrets and would blank ordinary words.
-		if len(part) >= 16 {
-			e.Message = strings.ReplaceAll(e.Message, part, "[redacted]")
+	for _, secret := range secrets {
+		e.Message = strings.ReplaceAll(e.Message, secret, "[redacted]")
+		for part := range strings.SplitSeq(secret, ".") {
+			// Shorter pieces are not secrets and would blank ordinary words.
+			if len(part) >= 16 {
+				e.Message = strings.ReplaceAll(e.Message, part, "[redacted]")
+			}
 		}
 	}
 	return err

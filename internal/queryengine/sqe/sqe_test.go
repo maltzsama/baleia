@@ -3,7 +3,11 @@ package sqe_test
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
@@ -12,6 +16,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -21,6 +26,7 @@ import (
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/apache/arrow-go/v18/arrow/flight"
 	"github.com/apache/arrow-go/v18/arrow/flight/flightsql"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/auth"
 	"github.com/maltzsama/baleia/internal/catalogidentity"
@@ -30,7 +36,9 @@ import (
 	"github.com/maltzsama/baleia/internal/dialect"
 	"github.com/maltzsama/baleia/internal/identity/idptoken"
 	"github.com/maltzsama/baleia/internal/queryengine"
+	flightengine "github.com/maltzsama/baleia/internal/queryengine/flightsql"
 	"github.com/maltzsama/baleia/internal/queryengine/sqe"
+	"github.com/maltzsama/baleia/internal/sqescope"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -38,12 +46,13 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// stub records the authorization of every call, by statement. A statement
-// answers with two endpoints, so it reads with two DoGet calls.
+// stub records the authorization and the scope of every call, by statement. A
+// statement answers with two endpoints, so it reads with two DoGet calls.
 type stub struct {
 	flightsql.BaseServer
-	mu    sync.Mutex
-	calls map[string][]string
+	mu     sync.Mutex
+	calls  map[string][]string
+	scopes map[string][]string
 }
 
 func (s *stub) record(ctx context.Context, call string) string {
@@ -52,6 +61,7 @@ func (s *stub) record(ctx context.Context, call string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls[call] = append(s.calls[call], auth)
+	s.scopes[call] = append(s.scopes[call], strings.Join(md.Get("x-sqe-catalog-scope"), ","))
 	return auth
 }
 
@@ -59,6 +69,12 @@ func (s *stub) seen(call string) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.calls[call])
+}
+
+func (s *stub) sent(call string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.scopes[call])
 }
 
 func (s *stub) total() (n int) {
@@ -79,7 +95,7 @@ func (s *stub) GetFlightInfoStatement(ctx context.Context, q flightsql.Statement
 	auth := s.record(ctx, q.GetQuery())
 	switch q.GetQuery() {
 	case "REFUSE":
-		return nil, status.Error(codes.Unauthenticated, "refused "+auth)
+		return nil, status.Error(codes.Unauthenticated, "refused "+auth+" scope "+s.sent("REFUSE")[0])
 	case "BLOCK":
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -94,12 +110,19 @@ func (s *stub) DoGetStatement(ctx context.Context, t flightsql.StatementQueryTic
 	auth := s.record(ctx, query)
 	ch := make(chan flight.StreamChunk, 1)
 	if query == "BREAK" {
-		// Only the signature of the token, after the stream began.
-		ch <- flight.StreamChunk{Err: status.Error(codes.PermissionDenied, "bad signature "+auth[strings.LastIndex(auth, ".")+1:])}
+		// Only signatures, of the token and of every scope so far, after the
+		// stream began.
+		msg := "bad signature " + signature(auth)
+		for _, scope := range s.sent(query) {
+			msg += " " + signature(scope)
+		}
+		ch <- flight.StreamChunk{Err: status.Error(codes.PermissionDenied, msg)}
 	}
 	close(ch)
 	return arrow.NewSchema([]arrow.Field{{Name: "n", Type: arrow.PrimitiveTypes.Int64}}, nil), ch, nil
 }
+
+func signature(jws string) string { return jws[strings.LastIndex(jws, ".")+1:] }
 
 // serve starts the stub over TLS and returns the connection config that
 // trusts it.
@@ -107,7 +130,7 @@ func serve(t *testing.T) (*stub, connections.Config) {
 	t.Helper()
 	ts := httptest.NewTLSServer(nil)
 	t.Cleanup(ts.Close)
-	s := &stub{calls: map[string][]string{}}
+	s := &stub{calls: map[string][]string{}, scopes: map[string][]string{}}
 	server := flight.NewServerWithMiddleware(nil, grpc.Creds(credentials.NewTLS(&tls.Config{Certificates: ts.TLS.Certificates, MinVersion: tls.VersionTLS12})))
 	server.RegisterFlightService(flightsql.NewFlightServer(s))
 	if err := server.Init("127.0.0.1:0"); err != nil {
@@ -181,11 +204,16 @@ func (f *fakeStore) ClientID(_ context.Context, provider db.UUID) (string, error
 	return "baleia", nil
 }
 
-// clientToken is an unsigned JWT of a client, told apart by jti; userToken is
-// one of the sign-in client's.
+// jwtOf is a JWT of claims whose signature nobody checks here.
+func jwtOf(claims string) string {
+	encode := base64.RawURLEncoding.EncodeToString
+	return encode([]byte(`{"alg":"RS256"}`)) + "." + encode([]byte(claims)) + ".signature-0123456789"
+}
+
+// clientToken is a JWT of a client, told apart by jti, of the user
+// "user-<jti>"; userToken is one of the sign-in client's.
 func clientToken(azp, jti string) string {
-	claims := `{"azp":"` + azp + `","jti":"` + jti + `"}`
-	return "e30." + base64.RawURLEncoding.EncodeToString([]byte(claims)) + ".signature-0123456789"
+	return jwtOf(`{"azp":"` + azp + `","jti":"` + jti + `","sub":"user-` + jti + `"}`)
 }
 
 func userToken(jti string) string { return clientToken("baleia", jti) }
@@ -194,7 +222,7 @@ func (f *fakeStore) user(provider, token string) queryengine.SessionSpec {
 	id := db.UUID{Bytes: uuid.New(), Valid: true}
 	f.users[id] = db.User{ID: id, AuthProvider: provider}
 	f.setToken(id.String(), token)
-	return queryengine.SessionSpec{Catalog: "lake", Identity: queryengine.Identity{Principal: id.String()}}
+	return queryengine.SessionSpec{Catalog: "lake", AllowedCatalogs: []string{"lake"}, Identity: queryengine.Identity{Principal: id.String()}}
 }
 
 func (f *fakeStore) setToken(user, token string) {
@@ -203,8 +231,29 @@ func (f *fakeStore) setToken(user, token string) {
 	f.tokens[db.UUID{Bytes: uuid.MustParse(user), Valid: true}] = token
 }
 
-func spec() queryengine.KindSpec {
-	return sqe.Spec(dialect.NewRegistry().MustGet(dialect.FlightSQL), nil)
+// scopeKeys is the key pair of every test engine's signer.
+var scopeKeys = sync.OnceValue(func() *sqescope.Keys {
+	key, errKey := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	der, errDER := x509.MarshalECPrivateKey(key)
+	keys, errLoad := sqescope.Load(string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der})), "")
+	if err := errors.Join(errKey, errDER, errLoad); err != nil {
+		panic(err)
+	}
+	return keys
+})
+
+func signer(t *testing.T) *sqescope.Signer {
+	t.Helper()
+	s, err := sqescope.NewSigner(scopeKeys(), "https://baleia.example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func spec(t *testing.T) queryengine.KindSpec {
+	t.Helper()
+	return sqe.Spec(dialect.NewRegistry().MustGet(dialect.FlightSQL), signer(t), nil)
 }
 
 func dialer(t *testing.T) *connections.Dialer {
@@ -230,7 +279,7 @@ func managedEngine(t *testing.T) (queryengine.Engine, *stub, *fakeStore) {
 		Engine:            db.Engine{ID: id, Kind: sqe.Kind, Class: "federated", IdentityMode: queryengine.IdentityPerUser, Enabled: true},
 		CatalogConnection: db.CatalogConnection{Type: sqe.Kind, Config: values, CredentialsReadOnly: true},
 	}
-	kinds, err := queryengine.NewRegistry(spec())
+	kinds, err := queryengine.NewRegistry(spec(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,11 +329,39 @@ func wantCalls(t *testing.T, server *stub, sql, token string) {
 	}
 }
 
+// wantScopes asserts each of the statement's three calls carried a scope of its
+// own, signed with the published key, for the token called jti.
+func wantScopes(t *testing.T, server *stub, sql, jti, mode string, catalogs ...string) {
+	t.Helper()
+	want := map[string]any{}
+	for _, name := range catalogs {
+		want[name] = mode
+	}
+	scopes := server.sent(sql)
+	// A scope signed once for the statement would expire during a long read.
+	if len(scopes) != 3 || len(slices.Compact(slices.Sorted(slices.Values(scopes)))) != 3 {
+		t.Fatalf("%s sent scopes %q, want three different ones", sql, scopes)
+	}
+	_, key := scopeKeys().SigningKey()
+	for _, scope := range scopes {
+		claims := jwt.MapClaims{}
+		token, err := jwt.ParseWithClaims(scope, claims, func(*jwt.Token) (any, error) { return &key.PublicKey, nil },
+			jwt.WithValidMethods([]string{"ES256"}), jwt.WithExpirationRequired())
+		if err != nil {
+			t.Fatalf("%s: scope does not verify: %v", sql, err)
+		}
+		if token.Header["kid"] != scopeKeys().Public()[0].Kid || claims["sub"] != "user-"+jti || claims["jti"] != jti || !reflect.DeepEqual(claims["catalogs"], want) {
+			t.Errorf("%s: scope %v %v, want token %s and catalogs %v", sql, token.Header, claims, jti, want)
+		}
+	}
+}
+
 func TestEachUserSendsTheirOwnToken(t *testing.T) {
 	t.Parallel()
 	e, server, st := managedEngine(t)
-	alice := open(t, e, st.user("oidc", userToken("alice")))
-	bob := open(t, e, st.user("oidc", userToken("bob")))
+	aliceSpec, bobSpec := st.user("oidc", userToken("alice")), st.user("oidc", userToken("bob"))
+	bobSpec.AllowedCatalogs = []string{"lake", "sales"}
+	alice, bob := open(t, e, aliceSpec), open(t, e, bobSpec)
 
 	// Bob's whole statement runs between Alice's two DoGet calls.
 	if err := run(alice, "alice", sink{begin: func() {
@@ -296,6 +373,8 @@ func TestEachUserSendsTheirOwnToken(t *testing.T) {
 	}
 	wantCalls(t, server, "alice", userToken("alice"))
 	wantCalls(t, server, "bob", userToken("bob"))
+	wantScopes(t, server, "alice", "alice", "read_write", "lake")
+	wantScopes(t, server, "bob", "bob", "read_write", "lake", "sales")
 
 	var wg sync.WaitGroup
 	for name, s := range map[string]queryengine.Session{"alice": alice, "bob": bob} {
@@ -324,6 +403,7 @@ func TestTokenIsTakenForEachStatement(t *testing.T) {
 			t.Fatal(err)
 		}
 		wantCalls(t, server, token, userToken(token))
+		wantScopes(t, server, token, token, "read_write", "lake")
 	}
 	calls := server.total()
 	for token, want := range map[string]queryengine.ErrorCode{
@@ -361,6 +441,88 @@ func TestRefusedWithoutTheUsersOwnToken(t *testing.T) {
 	}
 	if server.total() != 0 || st.connectionReads != 0 {
 		t.Errorf("%d server calls and %d connection token lookups, want none", server.total(), st.connectionReads)
+	}
+}
+
+func TestScopeIsReadForEachStatement(t *testing.T) {
+	t.Parallel()
+	e, server, st := managedEngine(t)
+	workspace, reads := []string{"lake", "sales"}, 0
+	alice := st.user("oidc", userToken("alice"))
+	alice.AllowedCatalogs = nil
+	alice.AllowedCatalogsSource = func(context.Context) ([]string, error) {
+		reads++
+		return workspace, nil
+	}
+	s := open(t, e, alice)
+	// The workspace loses a catalog between the statement's two DoGet calls.
+	if err := run(s, "before", sink{begin: func() { workspace = []string{"lake"} }}); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(s, "after", sink{}); err != nil {
+		t.Fatal(err)
+	}
+	wantScopes(t, server, "before", "alice", "read_write", "lake", "sales")
+	wantScopes(t, server, "after", "alice", "read_write", "lake")
+	if reads != 2 {
+		t.Errorf("%d reads of the scope, want one for each statement", reads)
+	}
+}
+
+func TestNothingIsSentWithoutAScope(t *testing.T) {
+	t.Parallel()
+	e, server, st := managedEngine(t)
+	down := errors.New("database is down")
+	broken := st.user("oidc", userToken("alice"))
+	broken.AllowedCatalogsSource = func(context.Context) ([]string, error) { return nil, down }
+	// Not catalog_scope_missing: the workspace has lost no catalog.
+	if err := run(open(t, e, broken), "unscoped", sink{}); queryengine.CodeOf(err) != queryengine.CodeInternal || !errors.Is(err, down) {
+		t.Errorf("Execute with a broken source = %v, want internal with its cause", err)
+	}
+	noSubject := st.user("oidc", jwtOf(`{"azp":"baleia","jti":"alice"}`))
+	if err := run(open(t, e, noSubject), "unscoped", sink{}); queryengine.CodeOf(err) != queryengine.CodeUserTokenUnsupported {
+		t.Errorf("Execute with a token without sub = %v, want user_token_unsupported", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	broken.AllowedCatalogsSource = func(context.Context) ([]string, error) {
+		cancel()
+		return nil, ctx.Err()
+	}
+	if err := open(t, e, broken).Execute(ctx, "unscoped", queryengine.Callbacks{}, sink{}); queryengine.CodeOf(err) != queryengine.CodeCancelled {
+		t.Errorf("Execute cancelled while reading the scope = %v, want cancelled", err)
+	}
+	if server.total() != 0 {
+		t.Errorf("%d server calls, want none", server.total())
+	}
+}
+
+// TestLaterCallIsNotSentWithoutCredentials: a DoGet whose credentials cannot be
+// made is not sent, and the server hears that its statement is abandoned.
+func TestLaterCallIsNotSentWithoutCredentials(t *testing.T) {
+	t.Parallel()
+	server, cfg := serve(t)
+	client, err := flightsql.NewClient(net.JoinHostPort(cfg.Value("host"), cfg.Value("port")), nil, nil,
+		grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{InsecureSkipVerify: true}))) //nolint:gosec // the test server's own certificate
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	failure := errors.New("cannot sign")
+	calls, abandoned := 0, 0
+	err = flightengine.Statement{
+		Client: client,
+		// The third call is the second DoGet.
+		Outgoing: func(ctx context.Context) (context.Context, error) {
+			if calls++; calls == 3 {
+				return nil, failure
+			}
+			return ctx, nil
+		},
+		MapError: func(error) error { return errors.New("mapped as the server's answer") },
+		Abandon:  func(context.Context, *flight.FlightInfo) { abandoned++ },
+	}.Stream(context.Background(), "later", queryengine.Callbacks{}, sink{})
+	if !errors.Is(err, failure) || abandoned != 1 || len(server.seen("later")) != 2 {
+		t.Errorf("Stream = %v after %d calls, %d abandoned; want %v after 2 and 1", err, len(server.seen("later")), abandoned, failure)
 	}
 }
 
@@ -435,16 +597,21 @@ func TestExpiredTokenStopsAnOpenSession(t *testing.T) {
 	}
 }
 
-func TestServerErrorsDoNotCarryTheToken(t *testing.T) {
+func TestServerErrorsDoNotCarryTheTokenOrTheScope(t *testing.T) {
 	t.Parallel()
-	e, _, st := managedEngine(t)
-	const signature = "signature-0123456789"
+	e, server, st := managedEngine(t)
 	token := userToken("alice")
 	s := open(t, e, st.user("oidc", token))
 	for _, sql := range []string{"REFUSE", "BREAK"} {
 		err := run(s, sql, sink{})
-		if queryengine.CodeOf(err) != queryengine.CodePermission || strings.Contains(err.Error(), signature) || !strings.Contains(err.Error(), "[redacted]") {
-			t.Errorf("%s: err = %v, want a permission error without the token", sql, err)
+		if queryengine.CodeOf(err) != queryengine.CodePermission || !strings.Contains(err.Error(), "[redacted]") {
+			t.Errorf("%s: err = %v, want a redacted permission error", sql, err)
+			continue
+		}
+		for _, secret := range append(server.sent(sql), token) {
+			if strings.Contains(err.Error(), signature(secret)) {
+				t.Errorf("%s: err = %v, carries a part of the token or a scope", sql, err)
+			}
 		}
 	}
 }
@@ -454,7 +621,7 @@ func TestWarnsWithoutTLS(t *testing.T) {
 	t.Parallel()
 	for tlsValue, want := range map[string]bool{"": false, "true": false, "false": true} {
 		var log bytes.Buffer
-		factory := sqe.Spec(dialect.NewRegistry().MustGet(dialect.FlightSQL), slog.New(slog.NewTextHandler(&log, nil))).Factory
+		factory := sqe.Spec(dialect.NewRegistry().MustGet(dialect.FlightSQL), signer(t), slog.New(slog.NewTextHandler(&log, nil))).Factory
 		cfg := connections.Config{Values: map[string]string{"host": "127.0.0.1", "port": "1", "tls": tlsValue}}
 		e, err := factory(context.Background(), queryengine.EngineRow{ID: "engine-1", IdentityMode: queryengine.IdentityPerUser}, cfg, dialer(t))
 		if err != nil {
@@ -472,9 +639,13 @@ func TestEngineAlone(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	server, cfg := serve(t)
-	factory := spec().Factory
+	factory := spec(t).Factory
 	if _, err := factory(ctx, queryengine.EngineRow{IdentityMode: "connection"}, cfg, dialer(t)); queryengine.CodeOf(err) != queryengine.CodeUnavailable {
 		t.Errorf("factory with connection identity = %v, want engine_unavailable", err)
+	}
+	unsigned := sqe.Spec(dialect.NewRegistry().MustGet(dialect.FlightSQL), nil, nil).Factory
+	if _, err := unsigned(ctx, queryengine.EngineRow{IdentityMode: queryengine.IdentityPerUser}, cfg, dialer(t)); queryengine.CodeOf(err) != queryengine.CodeUnavailable || !strings.Contains(err.Error(), sqescope.Setting) {
+		t.Errorf("factory without a signer = %v, want engine_unavailable naming the setting", err)
 	}
 	e, err := factory(ctx, queryengine.EngineRow{IdentityMode: queryengine.IdentityPerUser}, cfg, dialer(t))
 	if err != nil {
@@ -485,7 +656,10 @@ func TestEngineAlone(t *testing.T) {
 	if _, err := e.OpenSession(ctx, queryengine.SessionSpec{}); queryengine.CodeOf(err) != queryengine.CodeUserSignInRequired {
 		t.Errorf("OpenSession without a token = %v, want user_sign_in_required", err)
 	}
-	empty := open(t, e, queryengine.SessionSpec{CatalogToken: "at-open", CatalogTokenSource: func(context.Context) (string, error) { return "", nil }})
+	if _, err := e.OpenSession(ctx, queryengine.SessionSpec{CatalogToken: "t"}); queryengine.CodeOf(err) != queryengine.CodeScopeMissing {
+		t.Errorf("OpenSession without a scope = %v, want catalog_scope_missing", err)
+	}
+	empty := open(t, e, queryengine.SessionSpec{AllowedCatalogs: []string{}, CatalogToken: "at-open", CatalogTokenSource: func(context.Context) (string, error) { return "", nil }})
 	if err := run(empty, "empty", sink{}); queryengine.CodeOf(err) != queryengine.CodeUserSignInRequired {
 		t.Errorf("Execute with an empty token = %v, want user_sign_in_required", err)
 	}
@@ -503,7 +677,16 @@ func TestEngineAlone(t *testing.T) {
 	if got := server.seen("catalogs"); !slices.Equal(got, []string{""}) {
 		t.Errorf("Ping sent %q, want no credentials", got)
 	}
-	slow := open(t, e, queryengine.SessionSpec{CatalogToken: "t", Timeout: 200 * time.Millisecond})
+	// An empty scope reaches nothing but is valid; a read-only session says so
+	// for each catalog.
+	for sql, catalogs := range map[string][]string{"nothing": {}, "preview": {"lake"}} {
+		s := open(t, e, queryengine.SessionSpec{CatalogToken: userToken(sql), AllowedCatalogs: catalogs, ReadOnly: true})
+		if err := run(s, sql, sink{}); err != nil {
+			t.Fatal(err)
+		}
+		wantScopes(t, server, sql, sql, "read_only", catalogs...)
+	}
+	slow := open(t, e, queryengine.SessionSpec{AllowedCatalogs: []string{}, CatalogToken: userToken("slow"), Timeout: 200 * time.Millisecond})
 	if err := run(slow, "BLOCK", sink{}); queryengine.CodeOf(err) != queryengine.CodeTimeout {
 		t.Errorf("Execute past the timeout = %v, want timeout", err)
 	}

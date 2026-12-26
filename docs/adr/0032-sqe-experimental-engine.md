@@ -70,7 +70,8 @@ Workspace grants and data policies belong to it, so they hold on both engines.
 
 - Only a user signed in through an identity provider runs SQL on SQE, with their own access token.
 - Baleia refuses to open the session when there is no usable token, or when the token was not issued
-  to the OAuth client that SQE scopes (`azp`). An opaque token, or one without a `jti`, is refused too.
+  to the OAuth client that SQE scopes (`azp`). An opaque token, or one without a `sub` or a `jti`, is
+  refused too.
 - The connection to SQE uses **TLS by default**, because it carries each user's token. The administrator
   may turn TLS off and accept the risk: whoever can read that traffic can act as the user. Baleia then
   warns, in the registration form, on the engine's page, in the log and in the docs.
