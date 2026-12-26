@@ -346,9 +346,10 @@ func (s *script) run(sess queryengine.Session, st StatementRef) (stop bool, err 
 
 	start := time.Now()
 	var handle queryengine.QueryHandle
+	accepted := false
 	cb := queryengine.Callbacks{
 		OnStart: func(h queryengine.QueryHandle) {
-			handle = h
+			handle, accepted = h, true
 			s.beat(st.Position, h)
 			s.persistHandle(st.Position, h)
 		},
@@ -361,12 +362,13 @@ func (s *script) run(sess queryengine.Session, st StatementRef) (stop bool, err 
 
 	// A statement is never retried once the engine has accepted it: retrying
 	// an INSERT/CREATE could write twice. Only an unavailable engine before
-	// the statement got a handle is retried, on the same session.
+	// OnStart is retried, on the same session; some engines (Flight SQL) have
+	// no query id to give there.
 	sink := &resultSink{a: s.a, ctx: s.ctx, executionID: s.p.ExecutionID, position: st.Position}
 	for attempt := 0; ; attempt++ {
 		handle = queryengine.QueryHandle{}
 		err = sess.Execute(stmtCtx, st.SQL, cb, sink)
-		if err == nil || handle.QueryID != "" || sink.began || !s.retryable(err, attempt) {
+		if err == nil || accepted || sink.began || !s.retryable(err, attempt) {
 			break
 		}
 	}
