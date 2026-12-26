@@ -146,7 +146,7 @@ func (c *Client) Get(ctx context.Context, op, path string, query url.Values, out
 func (c *Client) get(ctx context.Context, op, path string, query url.Values, extra http.Header, out any) (int, http.Header, error) {
 	tok, err := c.bearer(ctx)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, beforeRequest{err}
 	}
 	u := c.base + path
 	if len(query) > 0 {
@@ -443,7 +443,7 @@ func (r *reader) loadView(ctx context.Context, catalog string, ns connections.Na
 	var out viewResult
 	root, err := r.c.root(ctx, r.warehouseOf(catalog))
 	if err != nil {
-		return out, err
+		return out, beforeRequest{err}
 	}
 	path := root + "/namespaces/" + encodeNamespace(ns) + "/views/" + url.PathEscape(name)
 	err = r.c.Get(ctx, "load view", path, nil, &out)
@@ -501,10 +501,19 @@ func (r *reader) LoadViewMeta(ctx context.Context, t connections.TableRef) (*con
 	return nil, fmt.Errorf("%w: view %s has no schema of its current version", connections.ErrTableUnsupported, t.Name)
 }
 
+// beforeRequest is a failure to get what a request needs, such as a token. It
+// says nothing about the object the request would have asked for.
+type beforeRequest struct{ error }
+
+func (e beforeRequest) Unwrap() error { return e.error }
+
 // badAnswer reports an answer that is about the object asked for. A server that
 // is unreachable, overloaded or refusing the credentials is not one, and a
 // missing object is connections.ErrNotFound already.
 func badAnswer(err error) bool {
+	if errors.As(err, new(beforeRequest)) {
+		return false
+	}
 	var status *StatusError
 	if errors.As(err, &status) {
 		return !slices.Contains([]int{

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -264,5 +265,40 @@ func TestViews(t *testing.T) {
 	// A later page that fails is an error: the views on it would go unchecked.
 	if names, err := vr.ListViews(ctx, "c", connections.Namespace{"flaky"}); err == nil {
 		t.Fatalf("ListViews with a failing later page = %v, want an error", names)
+	}
+}
+
+func TestLoadViewMeta_TokenFailure(t *testing.T) {
+	t.Parallel()
+	for name, refuse := range map[string]func(http.ResponseWriter){
+		"refused": func(w http.ResponseWriter) { w.WriteHeader(http.StatusForbidden) },
+		"garbled": func(w http.ResponseWriter) { _, _ = w.Write([]byte("{x")) },
+	} {
+		var expired atomic.Bool
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.URL.Path == "/token" && expired.Load():
+				refuse(w)
+			case r.URL.Path == "/token":
+				_, _ = w.Write([]byte(`{"access_token":"t","expires_in":3600}`))
+			default:
+				_, _ = w.Write([]byte(`{}`))
+			}
+		}))
+		defer srv.Close()
+		c := New(srv.URL, Auth{ClientID: "id", ClientSecret: "s", TokenURI: srv.URL + "/token"}, nil, srv.Client())
+		vr, ok := c.Reader(nil, func(string) string { return "" }).(connections.ViewReader)
+		if !ok {
+			t.Fatal("the Iceberg REST reader does not read views")
+		}
+		if _, err := vr.ListViews(t.Context(), "c", connections.Namespace{"s"}); err != nil {
+			t.Fatal(err)
+		}
+		expired.Store(true)
+		c.expiry = time.Time{}
+		_, err := vr.LoadViewMeta(t.Context(), connections.TableRef{Catalog: "c", Namespace: connections.Namespace{"s"}, Name: "v"})
+		if err == nil || errors.Is(err, connections.ErrTableUnsupported) {
+			t.Errorf("%s token: LoadViewMeta = %v, want the failure to sign in", name, err)
+		}
 	}
 }
