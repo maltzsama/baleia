@@ -173,8 +173,8 @@ gain, besides the engine itself:
   a name as a new native catalog of the engine (`internal/bindings/lifecycle.go`), which would split
   one warehouse in two. SQE must not use that path.
 - Iceberg catalogs without Trino. Execution, workspace grants and metadata already work from bindings and
-  connections, but creating a catalog still asks for a Trino cluster, and the `catalogs` table requires
-  Trino's columns (`catalogs_source_has_trino_columns`), left from when Trino was the only engine.
+  connections, and a catalog can be registered from its connection alone. Updating, syncing and deleting
+  it on the connection's routes still expects Trino.
 - The data policy rule for SQE. Today an engine that does not enforce policies blocks publishing
   (`requireEnforcingEngines`); for SQE the catalog leaves the scope instead.
 - A test with vended credentials. The rig of #1401 gave SQE a storage key of its own.

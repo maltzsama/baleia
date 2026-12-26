@@ -63,6 +63,7 @@ type registration struct {
 
 // catalogOutput is one logical catalog a connection exposes: its name, the
 // name it has on the engine, and the connector the registry assigns it.
+// engineName is empty when the request asks for no engine binding.
 type catalogOutput struct{ name, engineName, connector string }
 
 // planCatalogOutputs checks the requested catalogs against the connectors the
@@ -82,32 +83,47 @@ func planCatalogOutputs(connectors []string, body CreateCatalogRequest) ([]catal
 	}
 	seenName := map[string]bool{}
 	seenEngine := map[string]bool{}
-	for _, c := range body.Catalogs {
+	engineNames := make([]string, len(body.Catalogs))
+	named := 0
+	for i, c := range body.Catalogs {
+		onTrino := c.TrinoCatalogName != nil
+		if onTrino {
+			engineNames[i] = *c.TrinoCatalogName
+			named++
+		}
 		switch {
 		case c.Name == "":
 			return refuse(unprocessableFields("name is required", FieldError{Field: "name", Code: FieldCodeRequired}))
 		case seenName[c.Name]:
 			return refuse(unprocessableFields("catalog names must be unique", FieldError{Field: "name", Code: FieldCodeInvalidFormat}))
-		case !validEngineCatalogName(c.TrinoCatalogName):
+		case onTrino && !validEngineCatalogName(engineNames[i]):
 			return refuse(unprocessableFields(
 				"trino_catalog_name must match ^[a-z][a-z0-9_]{0,62}$",
 				FieldError{Field: "trino_catalog_name", Code: FieldCodeInvalidFormat},
 			))
-		case seenEngine[c.TrinoCatalogName]:
+		case onTrino && seenEngine[engineNames[i]]:
 			return refuse(unprocessableFields("trino catalog names must be unique", FieldError{Field: "trino_catalog_name", Code: FieldCodeInvalidFormat}))
 		}
 		seenName[c.Name] = true
-		seenEngine[c.TrinoCatalogName] = true
+		seenEngine[engineNames[i]] = true
+	}
+	if named != 0 && named != len(body.Catalogs) {
+		return refuse(trinoNameRequired("give every catalog a trino_catalog_name, or none"))
 	}
 	ordered := make([]catalogOutput, 0, len(connectors))
 	for _, hive := range []bool{false, true} {
 		for i, connector := range connectors {
 			if (connector == "hive") == hive {
-				ordered = append(ordered, catalogOutput{body.Catalogs[i].Name, body.Catalogs[i].TrinoCatalogName, connector})
+				ordered = append(ordered, catalogOutput{body.Catalogs[i].Name, engineNames[i], connector})
 			}
 		}
 	}
 	return ordered, nil
+}
+
+// trinoNameRequired is the 422 for a missing trino_catalog_name.
+func trinoNameRequired(msg string) UnprocessableEntityJSONResponse {
+	return unprocessableFields(msg, FieldError{Field: "trino_catalog_name", Code: FieldCodeRequired})
 }
 
 // registrationFieldError is a 422 on one field of the create request.
@@ -345,6 +361,14 @@ func (h *CatalogHandlers) registerFederated(ctx context.Context, r registration)
 			"a catalog registered with its connection is enabled; disable it afterwards"))
 	}
 
+	if r.body.EngineIds == nil {
+		for _, c := range reg.Catalogs {
+			if c.TrinoCatalogName == nil {
+				return h.registerWithCatalogs(ctx, r, reg)
+			}
+		}
+	}
+
 	targets, resp, err := h.federatedEngines(ctx, r)
 	if err != nil {
 		return nil, err
@@ -355,6 +379,11 @@ func (h *CatalogHandlers) registerFederated(ctx context.Context, r registration)
 	ordered, invalid := planCatalogOutputs(h.connections.CatalogTypes(r.config.Kind), reg)
 	if invalid != nil {
 		return fail(audit.ReasonValidation, CreateCatalogConnection422JSONResponse{UnprocessableEntityJSONResponse: *invalid})
+	}
+	if ordered[0].engineName == "" {
+		return fail(audit.ReasonValidation, CreateCatalogConnection422JSONResponse{
+			UnprocessableEntityJSONResponse: trinoNameRequired("trino_catalog_name is required with engine_ids"),
+		})
 	}
 	warehouse := ""
 	if reg.Warehouse != nil {
@@ -378,15 +407,12 @@ func (h *CatalogHandlers) registerFederated(ctx context.Context, r registration)
 		return nil, fmt.Errorf("encode catalog config: %w", err)
 	}
 
-	var shareWith db.UUID
-	if reg.ShareWithWorkspaceId != nil {
-		if err := requireWorkspaceAccess(ctx, h.access, *reg.ShareWithWorkspaceId); err != nil {
-			if errors.Is(err, ErrWorkspaceNotFound) {
-				return fail(audit.ReasonValidation, CreateCatalogConnection404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "workspace not found"}})
-			}
-			return nil, err
-		}
-		shareWith = db.UUID{Bytes: *reg.ShareWithWorkspaceId, Valid: true}
+	shareWith, err := h.sharedWorkspace(ctx, reg.ShareWithWorkspaceId)
+	if errors.Is(err, ErrWorkspaceNotFound) {
+		return fail(audit.ReasonValidation, CreateCatalogConnection404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "workspace not found"}})
+	}
+	if err != nil {
+		return nil, err
 	}
 
 	// Project every output before anything is written, so a configuration the

@@ -58,7 +58,7 @@ type Catalog struct {
 	ConnectionID     UUID               `gorm:"column:connection_id;not null;uniqueIndex:catalogs_connection_id_name_key,priority:1;check:catalogs_trino_name_not_reserved,((trino_catalog_name NOT IN ('system', 'jmx', 'tpch', 'tpcds', 'memory', 'env', 'file')))"`
 	Name             Text               `gorm:"column:name;not null;size:128;uniqueIndex:catalogs_connection_id_name_key,priority:2"`
 	Description      *string            `gorm:"column:description;check:catalogs_origin_check,((origin IN ('source', 'native')))"`
-	TrinoCatalogName *Text              `gorm:"column:trino_catalog_name;size:128;uniqueIndex:catalogs_cluster_id_trino_catalog_name_key,priority:2;check:catalogs_source_has_trino_columns,(((origin = 'native') OR ((trino_catalog_name IS NOT NULL) AND (cluster_id IS NOT NULL) AND (warehouse IS NOT NULL) AND (connector IS NOT NULL))))"`
+	TrinoCatalogName *Text              `gorm:"column:trino_catalog_name;size:128;uniqueIndex:catalogs_cluster_id_trino_catalog_name_key,priority:2;check:catalogs_source_has_trino_columns,(((origin = 'native') OR ((warehouse IS NOT NULL) AND (connector IS NOT NULL) AND (((trino_catalog_name IS NULL) AND (cluster_id IS NULL)) OR ((trino_catalog_name IS NOT NULL) AND (cluster_id IS NOT NULL))))))"`
 	ClusterID        *UUID              `gorm:"column:cluster_id;uniqueIndex:catalogs_cluster_id_trino_catalog_name_key,priority:1"`
 	Warehouse        *string            `gorm:"column:warehouse"`
 	Connector        *Text              `gorm:"column:connector;size:255;default:'iceberg'"`

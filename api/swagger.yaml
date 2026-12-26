@@ -2031,18 +2031,24 @@ components:
         Registers the connection's logical catalog outputs. Each entry names one
         of the connection type's Trino catalog types, in the order
         GET /connection-providers lists them; the backend derives the connector.
+        Without `trino_catalog_name` (Iceberg catalogs only) the catalog is
+        registered on its connection alone: no Trino engine, binding or DDL, and
+        `warehouse` is required. Either every entry has the name or none does.
       properties:
         catalogs:
           type: array
           minItems: 1
           items:
             type: object
-            required: [name, trino_catalog_name]
+            required: [name]
             properties:
               name: { type: string }
               trino_catalog_name:
                 type: string
                 pattern: '^[a-z][a-z0-9_]{0,62}$'
+                description: >-
+                  Name of the catalog on Trino. Leave it out to register an
+                  Iceberg catalog without Trino.
         warehouse:
           type: string
           description: >-
@@ -2061,7 +2067,10 @@ components:
         extra_props:
           type: object
           additionalProperties: { type: string }
-          description: Connector-specific overrides (flat string→string map) merged on top of the auto-generated properties.
+          description: >-
+            Connector-specific overrides (flat string→string map) merged on top
+            of the auto-generated properties. Trino properties: refused without
+            `trino_catalog_name`.
         enabled:            { type: boolean, default: true }
         share_with_workspace_id:
           type: string
@@ -2181,6 +2190,8 @@ components:
             when `access_mode` is `federated` (the first one is the catalogs'
             primary engine) and refused for `direct`. Each engine must be one
             the caller may write to and one whose binder supports the type.
+            Left out only when the catalogs have no `trino_catalog_name`; the
+            two go together.
         catalog_registration:
           $ref: "#/components/schemas/CreateCatalogRequest"
           description: >
