@@ -19,8 +19,10 @@ type Statement struct {
 	Outgoing func(context.Context) (context.Context, error)
 	// MapError types what a call returned.
 	MapError func(error) error
-	// Abandon, when set, hears of a result stream that failed.
-	Abandon func(context.Context, *flight.FlightInfo)
+	// Abandon, when set, hears of a result that will not be read to its end:
+	// a stream that failed or, with refused, a sink that took no more of it.
+	// The context is the one Stream was called with.
+	Abandon func(ctx context.Context, info *flight.FlightInfo, refused bool)
 }
 
 // Stream sends sql to the server and streams its Arrow result into sink.
@@ -43,22 +45,26 @@ func (st Statement) Stream(ctx context.Context, sql string, cb queryengine.Callb
 		}
 		return sink.End(queryengine.Stats{ElapsedMs: time.Since(start).Milliseconds()})
 	}
-	abandon := func() {
+	abandon := func(refused bool) {
 		if st.Abandon != nil {
-			st.Abandon(ctx, info)
+			st.Abandon(ctx, info, refused)
 		}
 	}
 	failed := func(err error) error {
-		abandon()
+		abandon(false)
 		return st.MapError(err)
 	}
+	// A reader's Release leaves its gRPC stream open, so the streams get a
+	// context that ends with this call, however it returns.
+	streams, closeStreams := context.WithCancel(ctx)
+	defer closeStreams()
 	begun := false
 	var total int64
 	for _, ep := range info.Endpoint {
-		out, err := st.Outgoing(ctx)
+		out, err := st.Outgoing(streams)
 		if err != nil {
 			// The server runs the statement, but this is not its answer.
-			abandon()
+			abandon(false)
 			return err
 		}
 		rdr, err := st.Client.DoGet(out, ep.Ticket)
@@ -67,6 +73,7 @@ func (st Statement) Stream(ctx context.Context, sql string, cb queryengine.Callb
 		}
 		if !begun {
 			if err := sink.Begin(rdr.Schema()); err != nil {
+				abandon(true)
 				rdr.Release()
 				return err
 			}
@@ -79,6 +86,7 @@ func (st Statement) Stream(ctx context.Context, sql string, cb queryengine.Callb
 			rec.Retain()
 			if err := sink.Write(rec); err != nil {
 				rec.Release()
+				abandon(true)
 				rdr.Release()
 				return err
 			}
