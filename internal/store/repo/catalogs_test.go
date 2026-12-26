@@ -204,3 +204,60 @@ func TestEngineUse(t *testing.T) {
 		t.Errorf("use = %q, want a running ceiling", got)
 	}
 }
+
+// TestCatalogWithoutTrino: in a store with no Trino engine, Iceberg catalogs are
+// stored and granted with neither a Trino name nor a cluster (#1438). It runs on
+// every engine the test database can be.
+func TestCatalogWithoutTrino(t *testing.T) {
+	t.Parallel()
+	gdb := testdb.New(t)
+	ctx := context.Background()
+	r := New(gdb)
+	// The store is seeded with a default Trino cluster and engine.
+	for _, seeded := range []any{&model.TrinoCluster{}, &model.Engine{}} {
+		if err := gdb.Where("1 = 1").Delete(seeded).Error; err != nil {
+			t.Fatalf("delete %T: %v", seeded, err)
+		}
+	}
+	password := "x"
+	owner, err := r.CreateUser(ctx, db.CreateUserParams{Name: "a", Email: "a@lake.test", PasswordHash: &password, Role: "admin", AuthProvider: "local"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, err := r.CreateWorkspace(ctx, db.CreateWorkspaceParams{Name: "lake", Type: "personal", OwnerUserID: owner.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	connID := db.UUID{Bytes: uuid.New(), Valid: true}
+	if _, err := r.CreateCatalogConnection(ctx, db.CreateCatalogConnectionParams{
+		ID: connID, Name: "lake", Type: "polaris", Url: "http://polaris.test", Config: []byte(`{}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Two of them: absent Trino names must not collide in the unique key.
+	for _, name := range []string{"sales", "ops"} {
+		err := r.TxCatalogWrite(ctx, func(tx *Repo) error {
+			c, err := tx.CreateCatalog(ctx, db.CreateCatalogParams{
+				ConnectionID: connID, Name: name, Warehouse: strPtr("wh"), Connector: strPtr("iceberg"),
+			})
+			if err != nil {
+				return err
+			}
+			_, err = tx.UpsertWorkspaceCatalogGrant(ctx, db.UpsertWorkspaceCatalogGrantParams{WorkspaceID: ws.ID, CatalogID: c.ID, GrantedBy: owner.ID})
+			return err
+		})
+		if err != nil {
+			t.Fatalf("create %s: %v", name, err)
+		}
+	}
+	got, err := r.ListCatalogsByConnection(ctx, connID)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("catalogs = %+v, %v", got, err)
+	}
+	for _, c := range got {
+		if c.TrinoCatalogName != nil || c.ClusterID.Valid || c.Origin != "source" || c.WarehouseName() != "wh" {
+			t.Errorf("catalog = %+v", c)
+		}
+	}
+}

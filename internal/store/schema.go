@@ -367,26 +367,40 @@ func AllMigrations() (*Registry, error) {
 				return AutoMigrate(db, &model.Engine{})
 			},
 		},
+		Migration{
+			// An Iceberg catalog registered without Trino has neither of
+			// Trino's columns (ADR 0032, #1438). No row is changed.
+			Version: 36,
+			Name:    "allow catalogs without trino",
+			Up: func(db *gorm.DB) error {
+				return recreateCheck(db, &model.Catalog{}, "catalogs_source_has_trino_columns")
+			},
+		},
 	)
 }
 
 // recreateConnectionTypeCheck makes the check on catalog_connections.type list
 // the types of the current model. It is safe to run again.
 func recreateConnectionTypeCheck(db *gorm.DB) error {
+	return recreateCheck(db, &model.CatalogConnection{}, "catalog_connections_type_check")
+}
+
+// recreateCheck makes the check constraint name match the tag of m. It is safe
+// to run again.
+func recreateCheck(db *gorm.DB, m any, name string) error {
 	// GORM owns the constraint: drop and recreate it from the portable model
 	// tag. The MySQL driver maps it to DROP CHECK. A transaction keeps the drop
 	// and create together where the backend has transactional DDL (PostgreSQL);
 	// MySQL/MariaDB commit DDL per statement, so a failed create leaves the
 	// ledger dirty and an operator reconciles it.
-	const name = "catalog_connections_type_check"
 	return db.Transaction(func(tx *gorm.DB) error {
-		if tx.Migrator().HasConstraint(&model.CatalogConnection{}, name) {
-			if err := tx.Migrator().DropConstraint(&model.CatalogConnection{}, name); err != nil {
-				return fmt.Errorf("drop connection type check: %w", err)
+		if tx.Migrator().HasConstraint(m, name) {
+			if err := tx.Migrator().DropConstraint(m, name); err != nil {
+				return fmt.Errorf("drop %s: %w", name, err)
 			}
 		}
-		if err := tx.Migrator().CreateConstraint(&model.CatalogConnection{}, name); err != nil {
-			return fmt.Errorf("create connection type check: %w", err)
+		if err := tx.Migrator().CreateConstraint(m, name); err != nil {
+			return fmt.Errorf("create %s: %w", name, err)
 		}
 		return nil
 	})
