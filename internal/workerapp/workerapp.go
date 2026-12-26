@@ -64,7 +64,7 @@ func wireActivities(core *app.Core, cfg *config.Config, logger *slog.Logger, len
 	r := core.StoreRepo
 	act.SetMetadataSyncer(metadata.NewSyncer(r, func(ctx context.Context, runID db.UUID, fn func(metadata.Store) error) error {
 		return r.TxMetadata(ctx, runID, func(tx *repo.Repo) error { return fn(tx) })
-	}, metadata.NewSources(r, core.Keyring, core.Connections, core.Engines)))
+	}, metadata.NewSources(r, core.Keyring, core.Connections, core.Engines, logger)))
 	reg.WatchMetadataStaleness(logger, core.Queries.MaxMetadataStalenessSeconds)
 	// Without a Trino there is no coordinator for the binder to talk to.
 	if cfg.HasTrino() {

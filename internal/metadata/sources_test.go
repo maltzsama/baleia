@@ -117,10 +117,12 @@ func (r *fakeReader) Close() error { return nil }
 type recorder struct {
 	namespaces [][]string
 	tables     []TableSnapshot
+	kept       [][]string
 }
 
 func (r *recorder) Namespace(ns []string) error { r.namespaces = append(r.namespaces, ns); return nil }
 func (r *recorder) Table(t TableSnapshot) error { r.tables = append(r.tables, t); return nil }
+func (r *recorder) KeepViews(ns []string) error { r.kept = append(r.kept, ns); return nil }
 
 // TestIcebergSource_ConditionalLoads: nested namespaces and table pages are
 // walked; a table whose stored ETag still matches is reported unchanged

@@ -63,6 +63,7 @@ type ForeignKeySnapshot struct {
 // Known is what earlier passes stored about a table that is still present.
 type Known struct {
 	Fingerprint string
+	Kind        string
 	// ETag is the source's version tag of the stored table (Iceberg REST),
 	// "" when it has none.
 	ETag string
@@ -72,6 +73,9 @@ type Known struct {
 type Visitor interface {
 	Namespace(ns []string) error
 	Table(t TableSnapshot) error
+	// KeepViews keeps the stored views of a namespace whose views the source
+	// could not list.
+	KeepViews(ns []string) error
 }
 
 // Source walks one catalog. Implementations stream: they never load the

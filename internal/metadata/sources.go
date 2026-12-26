@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -66,11 +67,12 @@ type Sources struct {
 	keyring   *crypto.Keyring
 	providers *connections.Registry
 	engines   EngineSource
+	logger    *slog.Logger
 }
 
 // NewSources returns the opener of catalog sources.
-func NewSources(store SourceStore, keyring *crypto.Keyring, reg *connections.Registry, engines EngineSource) *Sources {
-	return &Sources{store: store, keyring: keyring, providers: reg, engines: engines}
+func NewSources(store SourceStore, keyring *crypto.Keyring, reg *connections.Registry, engines EngineSource, logger *slog.Logger) *Sources {
+	return &Sources{store: store, keyring: keyring, providers: reg, engines: engines, logger: logger}
 }
 
 // Open picks the catalog's source (PathFor) and opens it.
@@ -120,7 +122,7 @@ func (s *Sources) openProvider(ctx context.Context, p connections.Provider, c db
 	}
 	ref := sourceRef(c)
 	if p.Family() == connections.FamilyIceberg {
-		return &icebergSource{r: r, catalog: ref}, nil
+		return &icebergSource{r: r, catalog: ref, logger: s.logger}, nil
 	}
 	w, ok := r.(connections.CatalogWalker)
 	if !ok {
@@ -157,6 +159,7 @@ func (s *Sources) openEngine(ctx context.Context, c db.GetCatalogForSyncRow) (So
 type icebergSource struct {
 	r       connections.MetadataReader
 	catalog string
+	logger  *slog.Logger
 }
 
 func (s *icebergSource) TypeSystem() string { return "iceberg" }
@@ -190,6 +193,7 @@ func (s *icebergSource) walkNamespace(ctx context.Context, parent connections.Na
 
 func (s *icebergSource) walkTables(ctx context.Context, ns connections.Namespace, known func([]string, string) (Known, bool), v Visitor) error {
 	cl, conditional := s.r.(connections.ConditionalLoader)
+	tables := map[string]bool{}
 	token := ""
 	for {
 		page, next, err := s.r.ListTables(ctx, s.catalog, ns, token)
@@ -197,6 +201,7 @@ func (s *icebergSource) walkTables(ctx context.Context, ns connections.Namespace
 			return err
 		}
 		for _, ref := range page {
+			tables[ref.Name] = true
 			if ref.Unsupported.Is() {
 				// Listed but unreadable: record it with the reason instead of
 				// loading it, so the catalog shows it disabled.
@@ -248,10 +253,61 @@ func (s *icebergSource) walkTables(ctx context.Context, ns connections.Namespace
 			}
 		}
 		if next == "" || next == token {
-			return nil
+			return s.walkViews(ctx, ns, tables, known, v)
 		}
 		token = next
 	}
+}
+
+// walkViews visits the views of ns, which the table listing does not return.
+// tables are the names it did return: a table wins over a view of its name.
+func (s *icebergSource) walkViews(ctx context.Context, ns connections.Namespace, tables map[string]bool, known func([]string, string) (Known, bool), v Visitor) error {
+	vr, ok := s.r.(connections.ViewReader)
+	if !ok {
+		return nil
+	}
+	names, err := vr.ListViews(ctx, s.catalog, ns)
+	if errors.Is(err, connections.ErrViewsUnlisted) {
+		// Tables still sync; the views stored before stay as they are.
+		s.logger.WarnContext(ctx, "metadata sync: views not listed", "namespace", ns, "err", err)
+		return v.KeepViews(ns)
+	}
+	if err != nil {
+		return fmt.Errorf("list views of %v: %w", ns, err)
+	}
+	for _, name := range names {
+		if tables[name] {
+			continue
+		}
+		ref := connections.TableRef{Catalog: s.catalog, Namespace: ns, Name: name, Type: "VIEW"}
+		meta, err := vr.LoadViewMeta(ctx, ref)
+		var t TableSnapshot
+		switch {
+		case errors.Is(err, connections.ErrNotFound):
+			continue // dropped between the listing and the load
+		case errors.Is(err, connections.ErrViewFailed):
+			// What the last sync stored stays; the other views still sync.
+			s.logger.WarnContext(ctx, "metadata sync: view not read", "namespace", ns, "view", name, "err", err)
+			t = unsupportedSnapshot(ref, connections.Unsupported{Code: connections.UnsupportedRefused})
+			if k, ok := known(ns, name); ok && k.Kind == KindView {
+				t = TableSnapshot{Namespace: ns, Name: name, Fingerprint: k.Fingerprint, Unchanged: true}
+			}
+		case errors.Is(err, connections.ErrTableUnsupported):
+			t = unsupportedSnapshot(ref, connections.Unsupported{Code: connections.UnsupportedRefused})
+		case err != nil:
+			return fmt.Errorf("load view %v.%s: %w", ns, name, err)
+		default:
+			fingerprint := meta.Properties["metadata_location"]
+			if fingerprint == "" {
+				fingerprint = columnsFingerprint(*meta)
+			}
+			t = diffed(snapshotOf(*meta), fingerprint, known)
+		}
+		if err := v.Table(t); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // walkerSource reads a database catalog in one query (connections.CatalogWalker).

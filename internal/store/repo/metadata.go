@@ -735,6 +735,7 @@ func (r *Repo) GetTableFingerprints(ctx context.Context, catalogID db.UUID) ([]d
 		out[i] = db.GetTableFingerprintsRow{
 			Namespace:   []string(row.Namespace),
 			Name:        string(row.Name),
+			Kind:        row.Kind,
 			Fingerprint: row.Fingerprint,
 			Properties:  []byte(row.Properties),
 		}

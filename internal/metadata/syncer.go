@@ -198,8 +198,13 @@ func (s *Syncer) Sync(ctx context.Context, catalogID db.UUID, progress func(seen
 		return finish(err)
 	}
 	known := make(map[string]Known, len(stored))
+	views := map[string][]TableSnapshot{}
 	for _, r := range stored {
-		k := Known{Fingerprint: r.Fingerprint}
+		if r.Kind == KindView {
+			key := strings.Join(r.Namespace, "\x1f")
+			views[key] = append(views[key], TableSnapshot{Namespace: r.Namespace, Name: r.Name, Fingerprint: r.Fingerprint, Unchanged: true})
+		}
+		k := Known{Fingerprint: r.Fingerprint, Kind: r.Kind}
 		var props map[string]string
 		if json.Unmarshal(r.Properties, &props) == nil {
 			k.ETag = props["etag"]
@@ -208,7 +213,7 @@ func (s *Syncer) Sync(ctx context.Context, catalogID db.UUID, progress func(seen
 	}
 
 	w := &writer{ctx: ctx, tx: s.tx, runID: run.ID, catalogID: catalogID, typeSystem: src.TypeSystem(),
-		stats: &stats, progress: progress, namespaces: map[string]bool{}}
+		stats: &stats, progress: progress, namespaces: map[string]bool{}, views: views}
 	lookup := func(ns []string, name string) (Known, bool) {
 		k, ok := known[tableKey(ns, name)]
 		return k, ok
@@ -261,6 +266,8 @@ type writer struct {
 	stats      *RunStats
 	progress   func(int)
 	namespaces map[string]bool
+	// views are the stored views, by namespace.
+	views map[string][]TableSnapshot
 }
 
 func (w *writer) Namespace(ns []string) error {
@@ -297,6 +304,15 @@ func (w *writer) Table(t TableSnapshot) error {
 	w.stats.TablesSeen++
 	if w.progress != nil {
 		w.progress(w.stats.TablesSeen)
+	}
+	return nil
+}
+
+func (w *writer) KeepViews(ns []string) error {
+	for _, t := range w.views[strings.Join(ns, "\x1f")] {
+		if err := w.Table(t); err != nil {
+			return err
+		}
 	}
 	return nil
 }

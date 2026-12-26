@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -182,6 +184,21 @@ func TestViews(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(view("baleia_admin"))
 		case "/v1/namespaces/sales/views/v_invoker":
 			_ = json.NewEncoder(w).Encode(view(""))
+		case "/v1/namespaces/sales/views/v_spark":
+			_, _ = w.Write([]byte(`{"metadata-location":"s3://v/2.json","metadata":{"current-version-id":2,"properties":{"comment":"by day"},
+				"schemas":[{"schema-id":0,"fields":[{"name":"old","type":"long"}]},
+				{"schema-id":1,"fields":[{"name":"day","type":"date","required":true,"doc":"d"},{"name":"tags","type":{"type":"list","element":"string"}}]}],
+				"versions":[{"version-id":1,"schema-id":0},{"version-id":2,"schema-id":1,"representations":[{"type":"sql","sql":"SELECT 1","dialect":"spark"}]}]}}`))
+		case "/v1/namespaces/sales/views/v_noschema":
+			_, _ = w.Write([]byte(`{"metadata":{"current-version-id":1,"versions":[{"version-id":1,"schema-id":7}]}}`))
+		case "/v1/namespaces/sales/views/v_garbled":
+			_, _ = w.Write([]byte(`{"metadata": x`))
+		case "/v1/namespaces/sales/views/v_broken":
+			w.WriteHeader(http.StatusInternalServerError)
+		case "/v1/namespaces/sales/views/v_busy":
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case "/v1/namespaces/closed/views":
+			w.WriteHeader(http.StatusForbidden)
 		case "/v1/namespaces/legacy/views":
 			w.WriteHeader(http.StatusNotImplemented)
 		case "/v1/namespaces/flaky/views":
@@ -222,8 +239,67 @@ func TestViews(t *testing.T) {
 	if names, err := vr.ListViews(ctx, "c", connections.Namespace{"gone"}); err != nil || len(names) != 0 {
 		t.Fatalf("ListViews of a missing namespace = %v, %v", names, err)
 	}
+	ref := func(name string) connections.TableRef {
+		return connections.TableRef{Catalog: "c", Namespace: connections.Namespace{"sales"}, Name: name, Type: "VIEW"}
+	}
+	meta, err := vr.LoadViewMeta(ctx, ref("v_spark"))
+	want := []connections.Column{
+		{Name: "day", NativeType: "date", Comment: "d", Position: 1},
+		{Name: "tags", NativeType: "list<string>", Nullable: true, Position: 2},
+	}
+	if err != nil || !slices.Equal(meta.Columns, want) || meta.Comment != "by day" ||
+		meta.Ref.Type != "VIEW" || meta.Properties["metadata_location"] != "s3://v/2.json" {
+		t.Fatalf("LoadViewMeta = %+v, %v", meta, err)
+	}
+	for name, unsupported := range map[string]bool{"v_noschema": true, "v_garbled": true, "v_broken": false, "v_busy": false} {
+		_, err := vr.LoadViewMeta(ctx, ref(name))
+		if err == nil || errors.Is(err, connections.ErrTableUnsupported) != unsupported || errors.Is(err, connections.ErrViewFailed) != (name == "v_broken") {
+			t.Errorf("LoadViewMeta(%s) = %v, unsupported want %v", name, err, unsupported)
+		}
+	}
+	if _, err := vr.LoadViewMeta(ctx, ref("v_gone")); !errors.Is(err, connections.ErrNotFound) || errors.Is(err, connections.ErrTableUnsupported) {
+		t.Errorf("LoadViewMeta of a dropped view = %v, want not found", err)
+	}
+	if _, err := vr.ListViews(ctx, "c", connections.Namespace{"closed"}); !errors.Is(err, connections.ErrViewsUnlisted) {
+		t.Errorf("ListViews refused = %v, want views unlisted", err)
+	}
 	// A later page that fails is an error: the views on it would go unchecked.
 	if names, err := vr.ListViews(ctx, "c", connections.Namespace{"flaky"}); err == nil {
 		t.Fatalf("ListViews with a failing later page = %v, want an error", names)
+	}
+}
+
+func TestLoadViewMeta_TokenFailure(t *testing.T) {
+	t.Parallel()
+	for name, refuse := range map[string]func(http.ResponseWriter){
+		"refused": func(w http.ResponseWriter) { w.WriteHeader(http.StatusForbidden) },
+		"garbled": func(w http.ResponseWriter) { _, _ = w.Write([]byte("{x")) },
+	} {
+		var expired atomic.Bool
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.URL.Path == "/token" && expired.Load():
+				refuse(w)
+			case r.URL.Path == "/token":
+				_, _ = w.Write([]byte(`{"access_token":"t","expires_in":3600}`))
+			default:
+				_, _ = w.Write([]byte(`{}`))
+			}
+		}))
+		defer srv.Close()
+		c := New(srv.URL, Auth{ClientID: "id", ClientSecret: "s", TokenURI: srv.URL + "/token"}, nil, srv.Client())
+		vr, ok := c.Reader(nil, func(string) string { return "" }).(connections.ViewReader)
+		if !ok {
+			t.Fatal("the Iceberg REST reader does not read views")
+		}
+		if _, err := vr.ListViews(t.Context(), "c", connections.Namespace{"s"}); err != nil {
+			t.Fatal(err)
+		}
+		expired.Store(true)
+		c.expiry = time.Time{}
+		_, err := vr.LoadViewMeta(t.Context(), connections.TableRef{Catalog: "c", Namespace: connections.Namespace{"s"}, Name: "v"})
+		if err == nil || errors.Is(err, connections.ErrTableUnsupported) {
+			t.Errorf("%s token: LoadViewMeta = %v, want the failure to sign in", name, err)
+		}
 	}
 }

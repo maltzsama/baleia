@@ -152,7 +152,7 @@ func newFollowingFixture(t *testing.T) *followingFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kinds, err := queryengine.NewRegistry(sqeengine.Spec(dialect.NewRegistry().MustGet(dialect.FlightSQL), signer, nil))
+	kinds, err := queryengine.NewRegistry(sqeengine.Spec(dialect.NewRegistry().MustGet(dialect.SQE), signer, nil))
 	if err != nil {
 		t.Fatal(err)
 	}

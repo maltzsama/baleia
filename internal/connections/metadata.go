@@ -118,10 +118,17 @@ type View struct {
 }
 
 // ViewReader is implemented by metadata readers that can list and load the
-// views Trino stores in the catalog manager, with their owner. Data policies
-// need it to find SECURITY DEFINER views over a policied table (ADR 0028).
+// views stored in the catalog manager. Data policies need Trino's, with their
+// owner, to find SECURITY DEFINER views over a policied table (ADR 0028).
 type ViewReader interface {
-	// ListViews returns the names of a namespace's views.
+	// ListViews returns the names of a namespace's views. An error that wraps
+	// ErrViewsUnlisted says this principal or server cannot list them.
 	ListViews(ctx context.Context, catalog string, ns Namespace) ([]string, error)
+	// LoadView fails for a view without Trino SQL.
 	LoadView(ctx context.Context, catalog string, ns Namespace, name string) (View, error)
+	// LoadViewMeta returns the columns and comment of a view of any SQL
+	// dialect; its metadata_location property changes with the view. A view
+	// the server cannot serve wraps ErrTableUnsupported, or ErrViewFailed when
+	// it may be able to later.
+	LoadViewMeta(ctx context.Context, view TableRef) (*TableMeta, error)
 }

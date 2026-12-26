@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -145,7 +146,7 @@ func (c *Client) Get(ctx context.Context, op, path string, query url.Values, out
 func (c *Client) get(ctx context.Context, op, path string, query url.Values, extra http.Header, out any) (int, http.Header, error) {
 	tok, err := c.bearer(ctx)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, beforeRequest{err}
 	}
 	u := c.base + path
 	if len(query) > 0 {
@@ -400,6 +401,9 @@ func (r *reader) ListViews(ctx context.Context, catalog string, ns connections.N
 		if token == "" && (errors.Is(err, connections.ErrNotFound) || (errors.As(err, &status) && status.Status == http.StatusNotImplemented)) {
 			return nil, nil
 		}
+		if errors.As(err, &status) && slices.Contains([]int{http.StatusBadRequest, http.StatusForbidden, http.StatusMethodNotAllowed}, status.Status) {
+			err = fmt.Errorf("%w: %w", connections.ErrViewsUnlisted, err)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -413,32 +417,44 @@ func (r *reader) ListViews(ctx context.Context, catalog string, ns connections.N
 	}
 }
 
+type viewMetadata struct {
+	CurrentVersionID int64             `json:"current-version-id"`
+	Properties       map[string]string `json:"properties"`
+	Schemas          []schema          `json:"schemas"`
+	Versions         []struct {
+		VersionID       int64 `json:"version-id"`
+		SchemaID        int   `json:"schema-id"`
+		Representations []struct {
+			Type    string `json:"type"`
+			SQL     string `json:"sql"`
+			Dialect string `json:"dialect"`
+		} `json:"representations"`
+		DefaultCatalog   string   `json:"default-catalog"`
+		DefaultNamespace []string `json:"default-namespace"`
+	} `json:"versions"`
+}
+
+type viewResult struct {
+	MetadataLocation string       `json:"metadata-location"`
+	Metadata         viewMetadata `json:"metadata"`
+}
+
+func (r *reader) loadView(ctx context.Context, catalog string, ns connections.Namespace, name string) (viewResult, error) {
+	var out viewResult
+	root, err := r.c.root(ctx, r.warehouseOf(catalog))
+	if err != nil {
+		return out, beforeRequest{err}
+	}
+	path := root + "/namespaces/" + encodeNamespace(ns) + "/views/" + url.PathEscape(name)
+	err = r.c.Get(ctx, "load view", path, nil, &out)
+	return out, err
+}
+
 // LoadView returns a view's current Trino SQL, its default catalog and
 // namespace, and its owner when it is a SECURITY DEFINER view.
 func (r *reader) LoadView(ctx context.Context, catalog string, ns connections.Namespace, name string) (connections.View, error) {
-	root, err := r.c.root(ctx, r.warehouseOf(catalog))
+	out, err := r.loadView(ctx, catalog, ns, name)
 	if err != nil {
-		return connections.View{}, err
-	}
-	type representation struct {
-		Type    string `json:"type"`
-		SQL     string `json:"sql"`
-		Dialect string `json:"dialect"`
-	}
-	var out struct {
-		Metadata struct {
-			CurrentVersionID int64             `json:"current-version-id"`
-			Properties       map[string]string `json:"properties"`
-			Versions         []struct {
-				VersionID        int64            `json:"version-id"`
-				Representations  []representation `json:"representations"`
-				DefaultCatalog   string           `json:"default-catalog"`
-				DefaultNamespace []string         `json:"default-namespace"`
-			} `json:"versions"`
-		} `json:"metadata"`
-	}
-	path := root + "/namespaces/" + encodeNamespace(ns) + "/views/" + url.PathEscape(name)
-	if err := r.c.Get(ctx, "load view", path, nil, &out); err != nil {
 		return connections.View{}, err
 	}
 	view := connections.View{Namespace: ns, Name: name, Owner: out.Metadata.Properties[trinoRunAsOwner]}
@@ -459,6 +475,93 @@ func (r *reader) LoadView(ctx context.Context, catalog string, ns connections.Na
 	return view, nil
 }
 
+// LoadViewMeta returns the columns of the current version's schema.
+func (r *reader) LoadViewMeta(ctx context.Context, t connections.TableRef) (*connections.TableMeta, error) {
+	out, err := r.loadView(ctx, t.Catalog, t.Namespace, t.Name)
+	if err != nil {
+		var status *StatusError
+		switch {
+		case !badAnswer(err):
+			return nil, err
+		case errors.As(err, &status) && status.Status == http.StatusInternalServerError:
+			return nil, fmt.Errorf("%w: %w", connections.ErrViewFailed, err)
+		}
+		return nil, fmt.Errorf("%w: %w", connections.ErrTableUnsupported, err)
+	}
+	m := out.Metadata
+	for _, v := range m.Versions {
+		if v.VersionID != m.CurrentVersionID {
+			continue
+		}
+		cols, ok := columnsOf(m.Schemas, v.SchemaID)
+		if !ok {
+			break
+		}
+		return &connections.TableMeta{
+			Ref: t, Columns: cols, Comment: m.Properties["comment"], Format: "iceberg",
+			Properties: map[string]string{"metadata_location": out.MetadataLocation},
+		}, nil
+	}
+	return nil, fmt.Errorf("%w: view %s has no schema of its current version", connections.ErrTableUnsupported, t.Name)
+}
+
+// beforeRequest is a failure to get what a request needs, such as a token. It
+// says nothing about the object the request would have asked for.
+type beforeRequest struct{ error }
+
+func (e beforeRequest) Unwrap() error { return e.error }
+
+// badAnswer reports an answer that is about the object asked for. A server that
+// is unreachable, overloaded or refusing the credentials is not one, and a
+// missing object is connections.ErrNotFound already.
+func badAnswer(err error) bool {
+	if errors.As(err, new(beforeRequest)) {
+		return false
+	}
+	var status *StatusError
+	if errors.As(err, &status) {
+		return !slices.Contains([]int{
+			http.StatusUnauthorized, http.StatusTooManyRequests, http.StatusBadGateway,
+			http.StatusServiceUnavailable, http.StatusGatewayTimeout,
+		}, status.Status)
+	}
+	var syntax *json.SyntaxError
+	var typ *json.UnmarshalTypeError
+	return errors.As(err, &syntax) || errors.As(err, &typ)
+}
+
+type schema struct {
+	SchemaID int `json:"schema-id"`
+	Fields   []struct {
+		ID       int             `json:"id"`
+		Name     string          `json:"name"`
+		Type     json.RawMessage `json:"type"`
+		Required bool            `json:"required"`
+		Doc      string          `json:"doc"`
+	} `json:"fields"`
+}
+
+// columnsOf returns the columns of the schema with id; false when there is none.
+func columnsOf(schemas []schema, id int) ([]connections.Column, bool) {
+	for _, s := range schemas {
+		if s.SchemaID != id {
+			continue
+		}
+		var cols []connections.Column
+		for i, f := range s.Fields {
+			cols = append(cols, connections.Column{
+				Name:       f.Name,
+				NativeType: typeName(f.Type),
+				Nullable:   !f.Required,
+				Comment:    f.Doc,
+				Position:   i + 1,
+			})
+		}
+		return cols, true
+	}
+	return nil, false
+}
+
 type tableMetadata struct {
 	FormatVersion   int               `json:"format-version"`
 	TableUUID       string            `json:"table-uuid"`
@@ -466,17 +569,8 @@ type tableMetadata struct {
 	CurrentSchemaID int               `json:"current-schema-id"`
 	CurrentSnapshot *int64            `json:"current-snapshot-id"`
 	Properties      map[string]string `json:"properties"`
-	Schemas         []struct {
-		SchemaID int `json:"schema-id"`
-		Fields   []struct {
-			ID       int             `json:"id"`
-			Name     string          `json:"name"`
-			Type     json.RawMessage `json:"type"`
-			Required bool            `json:"required"`
-			Doc      string          `json:"doc"`
-		} `json:"fields"`
-	} `json:"schemas"`
-	Snapshots []struct {
+	Schemas         []schema          `json:"schemas"`
+	Snapshots       []struct {
 		SnapshotID       int64             `json:"snapshot-id"`
 		ParentSnapshotID *int64            `json:"parent-snapshot-id"`
 		TimestampMs      int64             `json:"timestamp-ms"`
@@ -539,20 +633,7 @@ func toTableMeta(t connections.TableRef, metadataLocation string, m tableMetadat
 		meta.Properties["current_snapshot_id"] = fmt.Sprint(*m.CurrentSnapshot)
 	}
 	meta.Comment = m.Properties["comment"]
-	for _, s := range m.Schemas {
-		if s.SchemaID != m.CurrentSchemaID {
-			continue
-		}
-		for i, f := range s.Fields {
-			meta.Columns = append(meta.Columns, connections.Column{
-				Name:       f.Name,
-				NativeType: typeName(f.Type),
-				Nullable:   !f.Required,
-				Comment:    f.Doc,
-				Position:   i + 1,
-			})
-		}
-	}
+	meta.Columns, _ = columnsOf(m.Schemas, m.CurrentSchemaID)
 	for _, s := range m.Snapshots {
 		meta.Snapshots = append(meta.Snapshots, connections.Snapshot{
 			ID:          s.SnapshotID,
