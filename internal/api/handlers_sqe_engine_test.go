@@ -37,6 +37,8 @@ type sqeStub struct {
 	mu         sync.Mutex
 	has        map[string]bool
 	fail       bool
+	// during, when set, runs while a statement waits for its answer.
+	during atomic.Pointer[func()]
 }
 
 func (s *sqeStub) GetFlightInfoCatalogs(context.Context, *flight.FlightDescriptor) (*flight.FlightInfo, error) {

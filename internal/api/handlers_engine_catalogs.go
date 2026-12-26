@@ -79,22 +79,31 @@ func unknownAnswer(err error) (code, message string) {
 // asks the engine and records the answer.
 func (h *CatalogHandlers) checkFollowingBinding(ctx context.Context, ev audit.Event, b db.CatalogBinding) (SyncCatalogBindingResponseObject, error) {
 	present, err := h.engineHasCatalog(ctx, b.EngineID, b.EngineCatalogName)
+	if err == nil {
+		connector := "iceberg"
+		if err := h.queries.UpsertEngineCatalogObservation(ctx, db.UpsertEngineCatalogObservationParams{
+			EngineID: b.EngineID, CatalogName: b.EngineCatalogName, Mode: b.Mode, Connector: &connector, Absent: !present,
+		}); err != nil {
+			return nil, fmt.Errorf("record the engine's catalog: %w", err)
+		}
+		h.catalogCache.Clear()
+	}
+	// The engine may take long to answer: the binding is shown as it is now.
+	current, readErr := h.topology.Binding(ctx, b.ID)
+	if errors.Is(readErr, db.ErrNoRows) {
+		return SyncCatalogBinding404JSONResponse{NotFoundJSONResponse: bindingNotFound()}, nil
+	}
+	if readErr != nil {
+		return nil, fmt.Errorf("read the binding again: %w", readErr)
+	}
+	out := h.bindingResponse(ctx, current, "")
 	if err != nil {
 		code, message := unknownAnswer(err)
 		h.logger.WarnContext(ctx, "catalog not checked on the engine", "binding_id", b.ID.String(), "code", code, "err", err)
-		out := h.bindingResponse(ctx, b, "")
 		out.LastErrorCode, out.LastErrorMessage = &code, &message
 		h.audited(ctx, ev.Failed(audit.ReasonEngineError))
 		return SyncCatalogBinding409JSONResponse(out), nil
 	}
-	connector := "iceberg"
-	if err := h.queries.UpsertEngineCatalogObservation(ctx, db.UpsertEngineCatalogObservationParams{
-		EngineID: b.EngineID, CatalogName: b.EngineCatalogName, Mode: b.Mode, Connector: &connector, Absent: !present,
-	}); err != nil {
-		return nil, fmt.Errorf("record the engine's catalog: %w", err)
-	}
-	h.catalogCache.Clear()
-	out := h.bindingResponse(ctx, b, "")
 	if !present {
 		h.audited(ctx, ev.Failed(audit.ReasonEngineError))
 		return SyncCatalogBinding409JSONResponse(out), nil

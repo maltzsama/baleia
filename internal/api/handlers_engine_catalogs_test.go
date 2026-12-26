@@ -37,6 +37,9 @@ import (
 // catalog outside it is not found and one the server lacks is Internal.
 func (s *sqeStub) GetFlightInfoStatement(ctx context.Context, q flightsql.StatementQuery, desc *flight.FlightDescriptor) (*flight.FlightInfo, error) {
 	s.statements.Add(1)
+	if during := s.during.Load(); during != nil {
+		(*during)()
+	}
 	md, _ := metadata.FromIncomingContext(ctx)
 	var scope struct {
 		Catalogs map[string]string `json:"catalogs"`
@@ -304,6 +307,50 @@ func TestEngineCatalog_Check(t *testing.T) {
 		t.Errorf("observations = %d after unknown answers, want %d", got, before)
 	}
 	f.state(t, "unknown answers", f.ops, "pending active")
+}
+
+// TestEngineCatalog_ChangedDuringCheck: the answer shows the binding as it is
+// once the engine has answered, not as it was when the check began.
+func TestEngineCatalog_ChangedDuringCheck(t *testing.T) {
+	t.Parallel()
+	f := newFollowingFixture(t)
+	id := f.binding(t, f.sales).Id
+	takeOff := func() {
+		if code, body := f.patch(f.admin, t, id, `{"enabled":false}`); code != http.StatusOK {
+			t.Errorf("take off = %d %s", code, body)
+		}
+	}
+	for _, tt := range []struct {
+		name string
+		fail bool
+		want int
+	}{{"answered", false, http.StatusOK}, {"not known", true, http.StatusConflict}} {
+		if code, body := f.patch(f.admin, t, id, `{"enabled":true}`); code != http.StatusOK {
+			t.Fatalf("%s: put back = %d %s", tt.name, code, body)
+		}
+		f.stub.set(tt.fail, "wh_sales")
+		f.stub.during.Store(&takeOff)
+		code, body := f.sync(t, f.sales)
+		f.stub.during.Store(nil)
+		if code != tt.want || !strings.Contains(body, `"enabled":false`) || !strings.Contains(body, `"lifecycle_state":"disabled"`) ||
+			!strings.Contains(body, `"sync_status":"disabled"`) {
+			t.Errorf("%s = %d %s", tt.name, code, body)
+		}
+	}
+
+	if code, body := f.patch(f.admin, t, id, `{"enabled":true}`); code != http.StatusOK {
+		t.Fatalf("put back = %d %s", code, body)
+	}
+	f.stub.set(false, "wh_sales")
+	remove := func() {
+		if err := f.q.SetCatalogEnabled(context.Background(), db.SetCatalogEnabledParams{ID: db.UUID{Bytes: f.sales, Valid: true}}); err != nil {
+			t.Error(err)
+		}
+	}
+	f.stub.during.Store(&remove)
+	if code, body := f.sync(t, f.sales); code != http.StatusNotFound {
+		t.Errorf("removed = %d %s", code, body)
+	}
 }
 
 func TestEngineCatalog_TakenOff(t *testing.T) {
