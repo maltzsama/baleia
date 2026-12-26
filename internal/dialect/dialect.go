@@ -185,6 +185,8 @@ type Dialect interface {
 	// and the representation of overloads vary by dialect. An empty string
 	// means no query is configured.
 	FunctionQuery() string
+	FunctionRowsTyped() bool
+	TableFunctions() []TableFunction
 
 	// SQL-generation primitives. Expressions are SQL the caller built from
 	// quoted identifiers; they are not re-checked.

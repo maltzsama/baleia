@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -59,6 +60,9 @@ type spec struct {
 	floatCast     string                   // SafeDivide numerator cast target; "" when / is already non-integer
 	metadata      MetadataQueries
 	functionQuery string // function-catalog query (#788); "" when the engine has none
+	// typedFunctions: functionQuery answers Trino's columns (FunctionRowsTyped).
+	typedFunctions bool
+	tableFunctions []TableFunction
 
 	formatter, codemirror string
 }
@@ -306,6 +310,13 @@ func (d *spec) MetadataQueries() MetadataQueries { return d.metadata }
 // FunctionQuery returns the configured function-catalog SQL without executing
 // it, or an empty string when no query is configured.
 func (d *spec) FunctionQuery() string { return d.functionQuery }
+
+// FunctionRowsTyped reports that the rows of FunctionQuery are name, return
+// type, argument types and kind, not name, signature, description and kind.
+func (d *spec) FunctionRowsTyped() bool { return d.typedFunctions }
+
+// TableFunctions lists the table functions FunctionQuery leaves out.
+func (d *spec) TableFunctions() []TableFunction { return slices.Clone(d.tableFunctions) }
 
 func (d *spec) Aggregate(fn AggFunc, expr string, distinct bool) (string, error) {
 	if strings.TrimSpace(expr) == "" {
