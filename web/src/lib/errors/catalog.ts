@@ -352,6 +352,28 @@ export const errorCatalog: Record<string, ErrorEntry> = {
 			return m.errors_catalog_user_token_unsupported_remediation();
 		}
 	},
+	already_exists: {
+		get title() {
+			return m.errors_catalog_already_exists_title();
+		},
+		get explanation() {
+			return m.errors_catalog_already_exists_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_already_exists_remediation();
+		}
+	},
+	worker_lost: {
+		get title() {
+			return m.errors_catalog_worker_lost_title();
+		},
+		get explanation() {
+			return m.errors_catalog_worker_lost_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_worker_lost_remediation();
+		}
+	},
 	engine_unavailable: {
 		get title() {
 			return m.errors_catalog_engine_unavailable();
@@ -894,6 +916,17 @@ export const errorCatalog: Record<string, ErrorEntry> = {
 		},
 		get remediation() {
 			return m.errors_catalog_check_the_connection_storage();
+		}
+	},
+	'statement.not_supported': {
+		get title() {
+			return m.errors_catalog_statement_not_supported_title();
+		},
+		get explanation() {
+			return m.errors_catalog_statement_not_supported_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_statement_not_supported_remediation();
 		}
 	},
 	'statement.internal': {

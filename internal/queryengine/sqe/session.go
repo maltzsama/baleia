@@ -12,6 +12,7 @@ import (
 	"github.com/maltzsama/baleia/internal/queryengine"
 	flightengine "github.com/maltzsama/baleia/internal/queryengine/flightsql"
 	"github.com/maltzsama/baleia/internal/sqescope"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
@@ -147,6 +148,9 @@ func (e *Engine) signing(token string, catalogs []string, readOnly bool) func() 
 // server refuse the call.
 func (e *Engine) statement(token string, sign func() (string, error)) flightengine.Statement {
 	secrets := []string{token}
+	// The metadata of the latest call. Each call has its own, as gRPC may
+	// still write that of a stream that ended.
+	last := &answer{}
 	return flightengine.Statement{
 		Client:   e.client,
 		EngineID: e.id,
@@ -165,9 +169,26 @@ func (e *Engine) statement(token string, sign func() (string, error)) flightengi
 			}
 			return metadata.NewOutgoingContext(ctx, headers), nil
 		},
-		MapError: func(err error) error { return redact(mapError(err), secrets...) },
+		CallOptions: func() []grpc.CallOption {
+			last = &answer{}
+			return []grpc.CallOption{grpc.Header(&last.header), grpc.Trailer(&last.trailer)}
+		},
+		MapError: func(err error) error {
+			// The trailers first: a server that answers with an error alone
+			// sends everything there.
+			mapped := redact(mapError(err, last.trailer, last.header), secrets...)
+			if queryengine.CodeOf(mapped) == queryengine.CodeWorkerLost {
+				// The message the user sees leaves the worker's address out.
+				lost := redact(queryengine.NewError(queryengine.CodeWorkerLost, Kind, "", redactStorage(status.Convert(err).Message())), secrets...)
+				e.logger.Warn("sqe lost a worker", "engine_id", e.id, "error", lost)
+			}
+			return mapped
+		},
 	}
 }
+
+// answer is what a server's metadata says of one call.
+type answer struct{ header, trailer metadata.MD }
 
 // catalogs is the scope of one statement.
 func (s *session) catalogs(ctx context.Context) ([]string, error) {

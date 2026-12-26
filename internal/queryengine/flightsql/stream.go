@@ -8,6 +8,7 @@ import (
 	"github.com/apache/arrow-go/v18/arrow/flight"
 	"github.com/apache/arrow-go/v18/arrow/flight/flightsql"
 	"github.com/maltzsama/baleia/internal/queryengine"
+	"google.golang.org/grpc"
 )
 
 // Statement is how one statement talks to a Flight SQL server.
@@ -19,10 +20,20 @@ type Statement struct {
 	Outgoing func(context.Context) (context.Context, error)
 	// MapError types what a call returned.
 	MapError func(error) error
+	// CallOptions, when set, gives the options of each call, asked for before
+	// it is made: a server may say more about an error in its metadata.
+	CallOptions func() []grpc.CallOption
 	// Abandon, when set, hears of a result that will not be read to its end:
 	// a stream that failed or, with refused, a sink that took no more of it.
 	// The context is the one Stream was called with.
 	Abandon func(ctx context.Context, info *flight.FlightInfo, refused bool)
+}
+
+func (st Statement) callOptions() []grpc.CallOption {
+	if st.CallOptions == nil {
+		return nil
+	}
+	return st.CallOptions()
 }
 
 // Stream sends sql to the server and streams its Arrow result into sink.
@@ -32,7 +43,7 @@ func (st Statement) Stream(ctx context.Context, sql string, cb queryengine.Callb
 	if err != nil {
 		return err
 	}
-	info, err := st.Client.Execute(out, sql)
+	info, err := st.Client.Execute(out, sql, st.callOptions()...)
 	if err != nil {
 		return st.MapError(err)
 	}
@@ -67,7 +78,7 @@ func (st Statement) Stream(ctx context.Context, sql string, cb queryengine.Callb
 			abandon(false)
 			return err
 		}
-		rdr, err := st.Client.DoGet(out, ep.Ticket)
+		rdr, err := st.Client.DoGet(out, ep.Ticket, st.callOptions()...)
 		if err != nil {
 			return failed(err)
 		}

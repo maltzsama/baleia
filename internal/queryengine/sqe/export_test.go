@@ -26,3 +26,6 @@ func SetCancelTimeout(e *Engine, d time.Duration) { e.cancelTimeout = d }
 
 // Ended is how a cancel decides that a statement's context is over.
 var Ended = ended
+
+// ErrorCodeCount is how many codes of SQE are mapped.
+var ErrorCodeCount = len(errorCodes)

@@ -24,6 +24,12 @@ const (
 	CodeScopeMissing ErrorCode = "catalog_scope_missing"
 	CodeInternal     ErrorCode = "internal"
 	CodeStorage      ErrorCode = "storage_error"
+	// CodeAlreadyExists refuses creating something that is there, which
+	// running again does not change, unlike CodeConflict.
+	CodeAlreadyExists ErrorCode = "already_exists"
+	CodeNotSupported  ErrorCode = "not_supported"
+	// CodeWorkerLost is a node of a distributed engine stopping mid-statement.
+	CodeWorkerLost ErrorCode = "worker_lost"
 )
 
 // Why an engine reached per user refuses a principal (ADR 0032).
@@ -52,8 +58,11 @@ type Error struct {
 	Message string
 	Engine  string
 	Native  string
-	Line    int
-	Column  int
+	// Status is the transport's own status, set by an engine whose Native may
+	// hold a code of its own instead.
+	Status string
+	Line   int
+	Column int
 }
 
 func (e *Error) Error() string {

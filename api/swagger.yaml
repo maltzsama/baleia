@@ -203,6 +203,7 @@ components:
       x-enum-varnames:
         - ErrorCodeAccountSuspended
         - ErrorCodeAgentTokenNotAllowed
+        - ErrorCodeAlreadyExists
         - ErrorCodeAssistantDisabled
         - ErrorCodeBadRequest
         - ErrorCodeBindingBusy
@@ -293,6 +294,7 @@ components:
         - ErrorCodeUserTokenUnsupported
         - ErrorCodeValidationError
         - ErrorCodeVersionConflict
+        - ErrorCodeWorkerLost
         - ErrorCodeWorkspaceMemberNotInTeam
         - ErrorCodeWorkspaceNotFound
         - ErrorCodeWorkspaceOwnerRoleFixed
@@ -300,6 +302,7 @@ components:
       enum:
         - account_suspended
         - agent_token_not_allowed
+        - already_exists
         - assistant_disabled
         - bad_request
         - binding_busy
@@ -390,6 +393,7 @@ components:
         - user_token_unsupported
         - validation_error
         - version_conflict
+        - worker_lost
         - workspace_member_not_in_team
         - workspace_not_found
         - workspace_owner_role_fixed
@@ -4874,7 +4878,8 @@ components:
             resource_exhausted, engine_unavailable, read_only_unsupported,
             conflict, storage_error, internal, user_sign_in_required,
             user_token_expired, user_token_client_mismatch,
-            user_token_unsupported), `editor_rejected`, or
+            user_token_unsupported, already_exists, not_supported,
+            worker_lost), `editor_rejected`, or
             `interrupted` when the
             worker stopped mid-statement (its outcome on the engine is unknown).
         error_native: { type: string, nullable: true, description: "The engine's own error identifier (SQLSTATE, Trino errorName, gRPC status)" }

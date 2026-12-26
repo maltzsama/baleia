@@ -4197,5 +4197,16 @@
 	"monitoring_worker_version": "Versão",
 	"monitoring_worker_coordinator": "coordenador",
 	"monitoring_worker_unreachable": "Não foi possível ler o status do nó.",
-	"monitoring_workers_as_of": "Amostra de"
+	"monitoring_workers_as_of": "Amostra de",
+	"error_already_exists": "O que você tentou criar já existe.",
+	"error_worker_lost": "Um worker do motor parou durante a query. Execute novamente.",
+	"errors_catalog_already_exists_title": "Já existe",
+	"errors_catalog_already_exists_explanation": "O que a instrução cria, como uma tabela, já existe. Nada foi alterado.",
+	"errors_catalog_already_exists_remediation": "Use outro nome, ou adicione IF NOT EXISTS à instrução.",
+	"errors_catalog_worker_lost_title": "Um worker parou",
+	"errors_catalog_worker_lost_explanation": "Uma das máquinas do motor parou enquanto executava a query.",
+	"errors_catalog_worker_lost_remediation": "Execute a query novamente; se a instrução grava dados, confira a tabela antes. Se continuar acontecendo, avise um administrador.",
+	"errors_catalog_statement_not_supported_title": "Não suportado pelo motor",
+	"errors_catalog_statement_not_supported_explanation": "Este motor não consegue executar este tipo de instrução ou um dos recursos dela.",
+	"errors_catalog_statement_not_supported_remediation": "Leia a mensagem do motor abaixo e escreva a instrução de outra forma ou use outro motor."
 }

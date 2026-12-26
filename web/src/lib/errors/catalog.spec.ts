@@ -26,7 +26,9 @@ const apiCodes = [
 	'user_sign_in_required',
 	'user_token_expired',
 	'user_token_client_mismatch',
-	'user_token_unsupported'
+	'user_token_unsupported',
+	'already_exists',
+	'worker_lost'
 ];
 
 describe('error catalog', () => {
@@ -51,6 +53,7 @@ describe('error catalog', () => {
 			'engine_unavailable',
 			'conflict',
 			'storage_error',
+			'not_supported',
 			'interrupted',
 			'internal'
 		]) {
@@ -59,6 +62,10 @@ describe('error catalog', () => {
 		}
 		// The per-user refusals read the same on a statement, so they have no scoped entry.
 		for (const code of apiCodes.filter((c) => c.startsWith('user_'))) {
+			expect(describeError({ code }, 'statement').title, code).toBe(errorCatalog[code].title);
+		}
+		// Nor do the codes that only an engine reports.
+		for (const code of ['already_exists', 'worker_lost']) {
 			expect(describeError({ code }, 'statement').title, code).toBe(errorCatalog[code].title);
 		}
 		// A statement's not_found is a missing name, not a deleted resource.
