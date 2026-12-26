@@ -174,8 +174,8 @@ The setting that enables SQE has no effect until the protections above are in pl
 - Iceberg catalogs without Trino. Execution, workspace grants and metadata already work from bindings and
   connections, and a catalog can be registered from its connection alone, updated and deleted without an
   engine. It has no Trino definition of its own to sync; binding it adds an ordinary binding.
-- The data policy rule for SQE. Today an engine that does not enforce policies blocks publishing
-  (`requireEnforcingEngines`); for SQE the catalog leaves the scope instead.
+- The data policy rule for SQE is in place: a catalog with published policies is left out of the scope,
+  and `requireEnforcingEngines` skips SQE.
 - A test with vended credentials. The rig of #1401 gave SQE a storage key of its own.
 - Per-user tokens and the signed scope in the Flight SQL client, which has one credential per
   connection, and `CancelQuery`, since it sends `CancelFlightInfo`.

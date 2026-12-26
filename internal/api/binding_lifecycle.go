@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/bindings"
 	"github.com/maltzsama/baleia/internal/db"
 )
@@ -139,8 +140,43 @@ func (h *core) metadataFreshness(ctx context.Context, id db.UUID, c *Catalog) {
 }
 
 // bindingResponse is a binding with its derived status and lifecycle.
-func (h *core) bindingResponse(ctx context.Context, b db.CatalogBinding, version string) CatalogBinding {
+func (h *CatalogHandlers) bindingResponse(ctx context.Context, b db.CatalogBinding, version string) CatalogBinding {
+	return h.bindingResponseWith(ctx, b, version, h.dataPolicies.PolicyWithheld)
+}
+
+// bindingResponses is bindingResponse for a list, which reads the published
+// data policies at most once.
+func (h *CatalogHandlers) bindingResponses(ctx context.Context, list []db.CatalogBinding) []CatalogBinding {
+	var withheld func(uuid.UUID) bool
+	read := func(ctx context.Context) func(uuid.UUID) bool {
+		if withheld == nil {
+			withheld = h.dataPolicies.PolicyWithheld(ctx)
+		}
+		return withheld
+	}
+	out := make([]CatalogBinding, 0, len(list))
+	for _, b := range list {
+		out = append(out, h.bindingResponseWith(ctx, b, "", read))
+	}
+	return out
+}
+
+// withheldFrom reports whether b's catalog is kept from b's engine. An engine
+// that cannot be read is taken to follow a connection.
+func (h *CatalogHandlers) withheldFrom(ctx context.Context, b db.CatalogBinding, read func(context.Context) func(uuid.UUID) bool) bool {
+	engine, err := h.topology.Engine(ctx, b.EngineID)
+	if err == nil && !engine.CatalogConnectionID.Valid {
+		return false
+	}
+	return read(ctx)(uuid.UUID(b.CatalogID.Bytes))
+}
+
+func (h *CatalogHandlers) bindingResponseWith(ctx context.Context, b db.CatalogBinding, version string, read func(context.Context) func(uuid.UUID) bool) CatalogBinding {
 	out := bindingToPublic(h.logger, b)
+	if h.withheldFrom(ctx, b, read) {
+		reason := CatalogBindingWithheldReasonDataPolicies
+		out.WithheldReason = &reason
+	}
 	if acts := h.catalogBindingActions(ctx, dbCatalogBindingRef{catalogID: b.CatalogID}); acts != nil {
 		out.AllowedActions = &acts
 	}

@@ -29,6 +29,12 @@ func targetRow(binding, catalog byte, kind string, enabled bool) db.ListWorkspac
 
 func tuuid(b byte) *openapi_types.UUID { u := openapi_types.UUID(id(b).Bytes); return &u }
 
+func withheldRow(binding, catalog byte) db.ListWorkspaceTargetsRow {
+	r := targetRow(binding, catalog, "sqe", true)
+	r.EngineFollowsConnection, r.PolicyWithheld = true, true
+	return r
+}
+
 func TestResolveTarget(t *testing.T) {
 	t.Parallel()
 	one := targetRow(1, 1, "trino", true)
@@ -57,6 +63,13 @@ func TestResolveTarget(t *testing.T) {
 		{name: "binding not granted", rows: []db.ListWorkspaceTargetsRow{one}, req: &TargetRequest{BindingId: tuuid(0xB7)}, code: "not_found"},
 		{name: "catalog not granted", rows: []db.ListWorkspaceTargetsRow{one}, req: &TargetRequest{CatalogId: tuuid(0xC7)}, code: "not_found"},
 		{name: "disabled binding", rows: []db.ListWorkspaceTargetsRow{targetRow(1, 1, "trino", false)}, req: &TargetRequest{BindingId: tuuid(0xB1)}, code: "target_unavailable"},
+		{name: "withheld binding chosen", rows: []db.ListWorkspaceTargetsRow{one, withheldRow(2, 1)}, req: &TargetRequest{BindingId: tuuid(0xB2)}, code: "data_policies_unenforced"},
+		{name: "withheld engine chosen", rows: []db.ListWorkspaceTargetsRow{one, withheldRow(2, 1)}, req: &TargetRequest{CatalogId: tuuid(0xC1), EngineId: tuuid(0xE2)}, code: "data_policies_unenforced"},
+		{name: "catalog passes over a withheld binding", rows: []db.ListWorkspaceTargetsRow{one, withheldRow(2, 1)}, req: &TargetRequest{CatalogId: tuuid(0xC1)}, binding: 0xB1},
+		{name: "catalog with only a withheld binding", rows: []db.ListWorkspaceTargetsRow{withheldRow(2, 1)}, req: &TargetRequest{CatalogId: tuuid(0xC1)}, code: "data_policies_unenforced"},
+		{name: "implicit choice passes over a withheld binding", rows: []db.ListWorkspaceTargetsRow{one, withheldRow(2, 2)}, binding: 0xB1},
+		{name: "the only target is withheld", rows: []db.ListWorkspaceTargetsRow{withheldRow(2, 1)}, code: "data_policies_unenforced"},
+		{name: "withheld default", ws: db.Workspace{DefaultBindingID: id(0xB2)}, rows: []db.ListWorkspaceTargetsRow{one, withheldRow(2, 1)}, code: "data_policies_unenforced"},
 		{name: "a grant never makes the target read-only", rows: []db.ListWorkspaceTargetsRow{targetRow(1, 1, "trino", true)}, binding: 0xB1},
 	}
 	for _, c := range cases {
@@ -189,6 +202,7 @@ func TestListWorkspaceTargets(t *testing.T) {
 			targetRow(1, 1, "trino", true),
 			targetRow(2, 1, "postgresql", true),
 			targetRow(3, 2, "trino", false),
+			withheldRow(4, 2),
 		},
 	}
 	resp, err := (testAPI(handlerFields{queries: fake, tx: directTx{q: fake}})).ListWorkspaceTargets(testContext(), ListWorkspaceTargetsRequestObject{Id: openapi_types.UUID{0xAA}})

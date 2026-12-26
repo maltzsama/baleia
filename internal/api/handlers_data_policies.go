@@ -86,7 +86,8 @@ var errUnsupportedCatalog = errors.New("the catalog's views cannot be read")
 // its bindings, in creation order, to type-check on. Every binding must be on an engine that
 // enforces data policies, and there must be one (errPoliciesUnenforced); the
 // catalog's connection must serve Iceberg REST, whose views Baleia reads
-// (errUnsupportedCatalog).
+// (errUnsupportedCatalog). Engines that follow a connection are left out, names
+// included: the catalog is withheld from them.
 func (h *DataPolicyHandlers) catalogNames(ctx context.Context, cat db.Catalog, conn db.CatalogConnection) ([]string, []db.CatalogBinding, error) {
 	provider, err := h.connections.Get(connections.Kind(conn.Type))
 	if err != nil || cat.Origin != "source" {
@@ -100,20 +101,25 @@ func (h *DataPolicyHandlers) catalogNames(ctx context.Context, cat db.Catalog, c
 		return nil, nil, err
 	}
 	names := make([]string, 0, len(bindings))
+	enforced := make([]db.CatalogBinding, 0, len(bindings))
 	for _, b := range bindings {
 		eng, err := h.queries.GetEngineByID(ctx, b.EngineID)
 		if err != nil {
 			return nil, nil, err
 		}
+		if eng.CatalogConnectionID.Valid {
+			continue
+		}
 		if !eng.DataPolicies {
 			return nil, nil, errPoliciesUnenforced
 		}
 		names = append(names, b.EngineCatalogName)
+		enforced = append(enforced, b)
 	}
 	if len(names) == 0 {
 		return nil, nil, errPoliciesUnenforced
 	}
-	return slices.Compact(slices.Sorted(slices.Values(names))), bindings, nil
+	return slices.Compact(slices.Sorted(slices.Values(names))), enforced, nil
 }
 
 // expressionTypes is what an engine needs to type-check a policy; the Trino
@@ -379,7 +385,7 @@ func (h *DataPolicyHandlers) inspectViews(ctx context.Context) (datapolicy.ViewI
 	viewCapable := map[db.UUID]bool{}
 	var order []db.UUID
 	for _, eng := range engines {
-		if !eng.DataPolicies {
+		if !enforcesDataPolicies(eng) {
 			continue
 		}
 		bindings, err := h.queries.ListBindingsByEngine(ctx, eng.ID)

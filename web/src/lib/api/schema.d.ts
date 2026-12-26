@@ -7019,6 +7019,11 @@ export interface components {
             /** @description Version of the projection applied (write responses, when synced) */
             version?: string | null;
             /**
+             * @description Why the catalog is left out of what this engine can reach. data_policies: it has data policies that the engine does not apply, or they could not be read.
+             * @enum {string|null}
+             */
+            readonly withheld_reason?: "data_policies" | null;
+            /**
              * @description Where Baleia is in applying the binding (#38)
              * @enum {string}
              */

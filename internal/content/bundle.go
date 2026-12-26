@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 
 	"github.com/google/uuid"
@@ -463,6 +464,11 @@ func (im *importer) planSavedQuery(ctx context.Context, p *planItem) {
 		return
 	}
 	p.existingID = existing.ID
+	if im.withheldTarget(existing.TargetBindingID, item.Target) {
+		// The target comes back when the policies go: it is neither cleared nor
+		// moved to another engine meanwhile.
+		p.bindingID, p.target, p.warnings = existing.TargetBindingID, item.Target, nil
+	}
 	if savedQueryBundleEqual(existing, item, p.bindingID) {
 		p.action = ActionNoChanges
 		return
@@ -623,12 +629,24 @@ func modelBundleEqual(cur db.SemanticModel, item BundleItem, definition []byte, 
 		sameModelDefinition(cur.Definition, definition)
 }
 
+// withheldTarget reports whether binding is what t names, only withheld from
+// its engine because of data policies.
+func (im *importer) withheldTarget(binding db.UUID, t *BundleTarget) bool {
+	if t == nil || !binding.Valid {
+		return false
+	}
+	return slices.ContainsFunc(im.targets, func(row db.ListWorkspaceTargetsRow) bool {
+		return row.BindingID == binding && row.PolicyWithheld &&
+			row.CatalogName == t.Catalog && (t.Engine == "" || row.EngineName == t.Engine)
+	})
+}
+
 func (im *importer) resolveTarget(t *BundleTarget) (db.UUID, *string, string, bool) {
 	if t == nil || t.Catalog == "" {
 		return db.UUID{}, nil, "", true
 	}
 	for _, row := range im.targets {
-		if !row.BindingEnabled || !row.EngineEnabled || !row.CatalogEnabled {
+		if !row.BindingEnabled || !row.EngineEnabled || !row.CatalogEnabled || row.PolicyWithheld {
 			continue
 		}
 		if row.CatalogName != t.Catalog {

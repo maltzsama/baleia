@@ -1972,6 +1972,9 @@ type ListWorkspaceTargetsRow struct {
 	// EngineFollowsConnection marks an engine that takes its catalogs from a
 	// connection; an implicit target choice prefers another.
 	EngineFollowsConnection bool `json:"engine_follows_connection"`
+	// PolicyWithheld marks a catalog that engine must not reach: it has data
+	// policies the engine does not apply, or they could not be read.
+	PolicyWithheld bool `json:"policy_withheld"`
 }
 
 type MarkEngineCatalogManagedParams struct {

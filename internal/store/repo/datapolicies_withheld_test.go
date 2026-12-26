@@ -1,0 +1,193 @@
+package repo
+
+import (
+	"context"
+	"encoding/json"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/maltzsama/baleia/internal/datapolicy"
+	"github.com/maltzsama/baleia/internal/db"
+	"github.com/maltzsama/baleia/internal/store/model"
+	"gorm.io/gorm"
+)
+
+// follower binds the fixture's catalog to a new engine that follows the
+// catalog's connection, and returns the engine's id.
+func follower(t *testing.T, f *workbenchFixture) db.UUID {
+	t.Helper()
+	ctx := context.Background()
+	var catalog model.Catalog
+	if err := f.gdb.Where("id = ?", string(f.catalog)).First(&catalog).Error; err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	conn := model.CatalogConnection{
+		ID: model.UUID(NewUUID()), Name: "follower", Type: "sqe", URL: "http://sqe.test", CreatedAt: now, UpdatedAt: now,
+	}
+	if err := f.gdb.Create(&conn).Error; err != nil {
+		t.Fatal(err)
+	}
+	engine := model.Engine{
+		ID: model.UUID(NewUUID()), Name: "sqe", Kind: "sqe", Class: "federated", ConnectionID: conn.ID,
+		CatalogConnectionID: &catalog.ConnectionID, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := f.gdb.Create(&engine).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := New(f.gdb).LockCatalogForUpdate(ctx, f.catalogID()); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gdb.Create(&model.CatalogBinding{
+		ID: model.UUID(NewUUID()), CatalogID: f.catalog, EngineID: engine.ID,
+		EngineCatalogName: "lake", Mode: "adopted", CreatedAt: now, UpdatedAt: now,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	return PGUUID(string(engine.ID))
+}
+
+func TestDataPolicies_WithheldFromFollowingEngine(t *testing.T) {
+	t.Parallel()
+	f, r, catalogID, author := dataPolicyFixture(t)
+	ctx := context.Background()
+	sqe := follower(t, f)
+	enforce(t, f, true)
+
+	withheld := func(step string, want bool) {
+		t.Helper()
+		rows, err := f.r.ListWorkspaceTargets(ctx, f.wsID())
+		if err != nil || len(rows) != 2 {
+			t.Fatalf("%s: targets = %d rows, %v; want 2", step, len(rows), err)
+		}
+		for _, row := range rows {
+			if expected := want && row.EngineID == sqe; row.PolicyWithheld != expected {
+				t.Errorf("%s: %s withheld = %v, want %v", step, row.EngineName, row.PolicyWithheld, expected)
+			}
+		}
+	}
+	var published uuid.UUID
+	publish := func(reason datapolicy.RevisionReason, content []byte) {
+		t.Helper()
+		rev, err := r.PublishRevision(ctx, datapolicy.NewRevision(reason, content, time.Now().Add(time.Hour), &author), published)
+		if err != nil {
+			t.Fatalf("%s: %v", reason, err)
+		}
+		published = rev.ID
+	}
+
+	if _, err := r.Create(ctx, rowFilter(catalogID, author, "eu")); err != nil {
+		t.Fatal(err)
+	}
+	withheld("draft only", false)
+	publish(datapolicy.ReasonPublish, policiedContent(t, catalogID, author))
+	withheld("published", true)
+	publish(datapolicy.ReasonPublish, []byte(`{"catalogs":{}}`))
+	withheld("published empty", false)
+	publish(datapolicy.ReasonRollback, policiedContent(t, catalogID, author))
+	withheld("rolled back", true)
+	publish(datapolicy.ReasonPublish, []byte(`{"catalogs":{}}`))
+	// A re-issue locks nothing, so it can store content nobody can read.
+	publish(datapolicy.ReasonReissue, []byte(`{"catalogs":{"not-an-id":{}}}`))
+	withheld("unreadable revision", true)
+	if !r.PolicyWithheld(ctx)(uuid.New()) {
+		t.Error("an unreadable revision withholds every catalog")
+	}
+}
+
+func TestDataPolicies_FollowingEngineNeverEnforces(t *testing.T) {
+	t.Parallel()
+	f := newWorkbenchFixture(t)
+	ctx := context.Background()
+	sqe := follower(t, f)
+	for _, tt := range []struct {
+		engine   db.UUID
+		on, want bool
+	}{{sqe, true, false}, {sqe, false, false}, {f.engineID(), true, true}} {
+		got, err := f.r.UpdateEngine(ctx, db.UpdateEngineParams{ID: tt.engine, DataPolicies: &tt.on})
+		if err != nil || got.DataPolicies != tt.want {
+			t.Errorf("%s set to %v = %v, %v; want %v", got.Name, tt.on, got.DataPolicies, err, tt.want)
+		}
+	}
+}
+
+// TestDataPolicies_PublishBesideFollowedCatalogWrites: a catalog write locks
+// the following engines before the catalogs, so a publish, which holds the
+// catalogs, must not lock those engines.
+func TestDataPolicies_PublishBesideFollowedCatalogWrites(t *testing.T) {
+	t.Parallel()
+	f := newFollowFixture(t)
+	ctx := context.Background()
+	engine := f.engine("sqe")
+	// The flag must not matter for an engine that follows a connection.
+	if err := f.gdb.Model(&model.Engine{}).Where("id = ?", UUIDString(engine.ID)).Update("data_policies", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	content := datapolicy.Content{Catalogs: map[string]datapolicy.CatalogContent{}}
+	var catalogs []db.Catalog
+	for _, name := range []string{"c0", "c1", "c2", "c3"} {
+		c := f.catalog(f.source, name, name)
+		catalogs = append(catalogs, c)
+		content.Catalogs[UUIDString(c.ID)] = datapolicy.CatalogContent{
+			Tables: map[string]map[string]*datapolicy.TablePolicies{"sales": {"orders": {}}},
+		}
+	}
+	raw, err := json.Marshal(content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for _, c := range catalogs {
+		wg.Go(func() {
+			for i := range 20 {
+				if err := f.r.SetCatalogEnabled(ctx, db.SetCatalogEnabledParams{ID: c.ID, Enabled: i%2 == 1}); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		})
+	}
+	wg.Go(func() {
+		base := uuid.Nil
+		for range 30 {
+			rev, err := NewDataPolicies(f.gdb).PublishRevision(ctx,
+				datapolicy.NewRevision(datapolicy.ReasonPublish, raw, time.Now().Add(time.Hour), nil), base)
+			if err != nil {
+				t.Errorf("publish: %v", err)
+				return
+			}
+			base = rev.ID
+		}
+	})
+	wg.Wait()
+}
+
+// An engine deleted while a publish runs is not one that does not enforce.
+func TestDataPolicies_PublishBesideAnEngineDelete(t *testing.T) {
+	t.Parallel()
+	f, r, catalogID, author := dataPolicyFixture(t)
+	ctx := context.Background()
+	enforce(t, f, true)
+	var once sync.Once
+	err := f.gdb.Callback().Query().After("gorm:query").Register("delete_engine", func(tx *gorm.DB) {
+		if tx.Statement.Table != "engines" || tx.Error != nil {
+			return
+		}
+		once.Do(func() {
+			if err := f.gdb.Where("id = ?", string(f.engine)).Delete(&model.Engine{}).Error; err != nil {
+				t.Error(err)
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.PublishRevision(ctx, datapolicy.NewRevision(datapolicy.ReasonPublish, policiedContent(t, catalogID, author), time.Now().Add(time.Hour), &author), uuid.Nil); err != nil {
+		t.Errorf("publish: %v", err)
+	}
+	if rows, err := f.r.ListWorkspaceTargets(ctx, f.wsID()); err != nil || len(rows) != 0 {
+		t.Errorf("%d targets, %v; the engine was not deleted", len(rows), err)
+	}
+}

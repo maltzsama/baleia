@@ -6,6 +6,7 @@ package execscope
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -18,7 +19,8 @@ type Store interface {
 }
 
 // For returns engine_scope(workspace, engine): the engine-side catalog names
-// of every enabled, active binding the workspace may use on that engine. The
+// of every enabled, active binding the workspace may use on that engine,
+// without the catalogs withheld from it for their data policies. The
 // source re-reads the scope before each statement, so a revocation stops the
 // next statement instead of the next run.
 //
@@ -34,7 +36,7 @@ func For(store Store, workspaceID, engineID db.UUID) func(context.Context) ([]st
 		}
 		var scope []string
 		for _, r := range rows {
-			if r.EngineID.Bytes != engineID.Bytes || !r.BindingEnabled || !r.EngineEnabled || !r.CatalogEnabled {
+			if r.EngineID.Bytes != engineID.Bytes || !r.BindingEnabled || !r.EngineEnabled || !r.CatalogEnabled || r.PolicyWithheld {
 				continue
 			}
 			if strings.ContainsAny(r.EngineCatalogName, ",=") {
@@ -43,5 +45,20 @@ func For(store Store, workspaceID, engineID db.UUID) func(context.Context) ([]st
 			scope = append(scope, r.EngineCatalogName)
 		}
 		return scope, nil
+	}
+}
+
+// ErrWithheld reports a catalog that its engine must not reach.
+var ErrWithheld = errors.New("the catalog is withheld from the engine")
+
+// ForCatalog returns the scope of a question about one catalog, for a caller
+// who may write its binding. It asks withheld before each statement, so a
+// policy published meanwhile ends the question with ErrWithheld.
+func ForCatalog(name string, withheld func(context.Context) bool) func(context.Context) ([]string, error) {
+	return func(ctx context.Context) ([]string, error) {
+		if withheld(ctx) {
+			return nil, ErrWithheld
+		}
+		return []string{name}, nil
 	}
 }

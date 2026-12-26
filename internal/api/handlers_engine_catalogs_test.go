@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -52,6 +53,9 @@ func (s *sqeStub) GetFlightInfoStatement(ctx context.Context, q flightsql.Statem
 	_ = json.Unmarshal(payload, &scope)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if q.GetQuery() == "SELECT 1" {
+		s.scope = slices.Sorted(maps.Keys(scope.Catalogs))
+	}
 	if s.fail {
 		return nil, status.Error(codes.Unavailable, "down; configured catalogs are [hidden_catalog]")
 	}
@@ -80,6 +84,13 @@ func (s *sqeStub) set(fail bool, has ...string) {
 	for _, name := range has {
 		s.has[name] = true
 	}
+}
+
+// lastScope is the catalogs of the scope of the last "SELECT 1".
+func (s *sqeStub) lastScope() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.scope
 }
 
 // userTokens is the signed-in user's token; "" is a user without one.
