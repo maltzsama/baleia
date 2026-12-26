@@ -117,10 +117,11 @@ func writeBindings(tx *gorm.DB, engineID string, catalogs []model.Catalog, rows 
 		return tx.Model(&model.CatalogBinding{}).Where("id = ?", string(id)).
 			Updates(map[string]any{"engine_catalog_name": name, "updated_at": now}).Error
 	}
-	// One may take the name another leaves, so several step aside first.
+	// One may take the name another leaves, so several step aside first, to
+	// names that no warehouse can have (usableEngineName).
 	if len(renamed) > 1 {
 		for _, row := range renamed {
-			if err := rename(row.ID, model.Text(row.ID)); err != nil {
+			if err := rename(row.ID, model.Text("="+string(row.ID))); err != nil {
 				return err
 			}
 		}
@@ -182,10 +183,15 @@ func bindingNames(catalogs []model.Catalog, rows []model.CatalogBinding) map[mod
 			claim(row.CatalogID, string(row.EngineCatalogName))
 		}
 	}
-	for _, row := range off {
-		if w := warehouses[row.CatalogID]; free(w) {
-			delete(taken, strings.ToLower(string(row.EngineCatalogName)))
-			claim(row.CatalogID, w)
+	// A move frees a name that another may wait for.
+	for moved := true; moved; {
+		moved = false
+		for _, row := range off {
+			if w := warehouses[row.CatalogID]; free(w) {
+				delete(taken, strings.ToLower(names[row.CatalogID]))
+				claim(row.CatalogID, w)
+				moved = true
+			}
 		}
 	}
 	for _, c := range catalogs {

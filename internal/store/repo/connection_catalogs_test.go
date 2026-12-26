@@ -268,6 +268,46 @@ func TestFollowingEngine_TakenOffByAnAdministrator(t *testing.T) {
 	f.want("catalog disabled", engine, map[string]string{"other": "elsewhere", "wants": "wh2"})
 }
 
+// takeOff disables a catalog's only binding and gives it an id, which decides
+// the order the bindings are read in.
+func (f *followFixture) takeOff(c db.Catalog, id string) {
+	f.t.Helper()
+	if err := f.gdb.Model(&model.CatalogBinding{}).Where("catalog_id = ?", UUIDString(c.ID)).
+		Updates(map[string]any{"enabled": false, "id": id}).Error; err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func TestFollowingEngine_RenameBesideACatalogNamedAsABinding(t *testing.T) {
+	t.Parallel()
+	const id = "00000000-0000-4000-8000-000000000001"
+	f := newFollowFixture(t)
+	engine := f.engine("sqe")
+	off := f.catalog(f.source, "off", "old")
+	holder := f.catalog(f.source, "holder", "held")
+	f.takeOff(off, id)
+	f.update(off, "off", "held")
+	f.catalog(f.source, "id", id)
+	f.update(holder, "holder", "new")
+	f.want("two renamed", engine, map[string]string{"off": "off held", "holder": "new", "id": id})
+}
+
+func TestFollowingEngine_NamesFreedInAChain(t *testing.T) {
+	t.Parallel()
+	f := newFollowFixture(t)
+	engine := f.engine("sqe")
+	first, second := f.catalog(f.source, "first", "x"), f.catalog(f.source, "second", "y")
+	holder := f.catalog(f.source, "holder", "z")
+	f.takeOff(first, "00000000-0000-4000-8000-000000000001")
+	f.takeOff(second, "00000000-0000-4000-8000-000000000002")
+	f.update(first, "first", "y")
+	f.update(second, "second", "z")
+	f.catalog(f.source, "waiting", "x")
+	f.want("all wait", engine, map[string]string{"first": "off x", "second": "off y", "holder": "z"})
+	f.update(holder, "holder", "q")
+	f.want("holder moved", engine, map[string]string{"first": "off y", "second": "off z", "holder": "q", "waiting": "x"})
+}
+
 // TestFollowingEngine_ConcurrentWrites holds one write open and runs the other
 // against it: whichever commits second must see the first.
 func TestFollowingEngine_ConcurrentWrites(t *testing.T) {
