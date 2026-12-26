@@ -52,7 +52,7 @@ func (e *Engine) CheckScope(ctx context.Context, token string, catalogs []string
 		}
 		// Not SHOW SCHEMAS or SHOW CATALOGS: SQE can answer them from the
 		// scope itself or from another catalog.
-		sql := "SELECT schema_name FROM " + name + ".information_schema.schemata LIMIT 1"
+		sql := e.dialect.PreviewSQL(name+".information_schema.schemata", 1)
 		err = e.probe(ctx, token, sql, e.signing(token, []string{catalog}, true))
 		// The server lacks this catalog, or it is broken: another one can tell.
 		if answered(err, codes.NotFound, codes.Internal) {

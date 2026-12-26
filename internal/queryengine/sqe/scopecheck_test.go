@@ -41,7 +41,7 @@ func claimsOf(jws string) (claims struct {
 }
 
 func (sc *scopeServer) answer(query, authorization, scope string) error {
-	name, _, listing := strings.Cut(strings.TrimPrefix(query, `SELECT schema_name FROM "`), `".information_schema`)
+	name, _, listing := strings.Cut(strings.TrimPrefix(query, `SELECT * FROM "`), `".information_schema`)
 	entry := query
 	if listing {
 		entry = name
