@@ -296,3 +296,21 @@ func TestUpdateCatalog_Overlapping(t *testing.T) {
 		t.Errorf("catalog = %#v", got)
 	}
 }
+
+// TestListWorkspaceCatalogs_SameName: names are unique per connection, so the
+// list keeps two catalogs that share one.
+func TestListWorkspaceCatalogs_SameName(t *testing.T) {
+	t.Parallel()
+	f := newRegistrationFixture(t, false)
+	for _, conn := range []string{"lake", "lake2"} {
+		resp, err := f.createConnection(t, polarisBody(conn, `{"catalogs":[{"name":"sales"}],"warehouse":"wh"}`))
+		got, ok := resp.(CreateCatalogConnection201JSONResponse)
+		if err != nil || !ok {
+			t.Fatalf("response = %#v, %v", resp, err)
+		}
+		f.grant(t, *got.Catalogs[0].Id)
+	}
+	if got := f.listed(t); !slices.Equal(got, []string{"sales", "sales"}) {
+		t.Errorf("listed = %v", got)
+	}
+}
