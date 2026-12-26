@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -31,6 +32,11 @@ import (
 type sqeStub struct {
 	flightsql.BaseServer
 	calls atomic.Int32
+	// statements counts the statements; has and fail say how they answer.
+	statements atomic.Int32
+	mu         sync.Mutex
+	has        map[string]bool
+	fail       bool
 }
 
 func (s *sqeStub) GetFlightInfoCatalogs(context.Context, *flight.FlightDescriptor) (*flight.FlightInfo, error) {

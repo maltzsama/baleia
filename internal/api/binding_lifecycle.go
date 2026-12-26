@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/maltzsama/baleia/internal/bindings"
@@ -70,18 +71,28 @@ func (h *core) observe(ctx context.Context, l bindings.Lifecycle) {
 }
 
 // bindingSyncStatus is the derived status of a binding (binding_status_v)
-// and, when the engine refused to load an active binding's catalog, its
-// message.
-func (h *core) bindingSyncStatus(ctx context.Context, b db.CatalogBinding) (status, engineError string) {
+// and, when the engine refused to load an active binding's catalog or does not
+// have it, the error code and message to show.
+func (h *core) bindingSyncStatus(ctx context.Context, b db.CatalogBinding) (status, code, message string) {
 	st, err := h.topology.BindingStatus(ctx, b.ID)
 	if err != nil || st.SyncStatus == "" {
-		return "pending", ""
+		return "pending", "", ""
 	}
-	return st.SyncStatus, st.EngineError
+	switch {
+	case st.NotOnEngine:
+		return st.SyncStatus, catalogNotOnEngine, fmt.Sprintf("the engine has no catalog named %q: add it to SQE's catalog "+
+			"configuration under this name, case included, and sync the binding", b.EngineCatalogName)
+	case st.EngineError != "":
+		return st.SyncStatus, engineLoadFailed, st.EngineError
+	}
+	return st.SyncStatus, "", ""
 }
 
-// engineLoadFailed is the error code of a binding the engine refused to load.
-const engineLoadFailed = "engine_load_failed"
+// Error codes of a binding's derived status.
+const (
+	engineLoadFailed   = "engine_load_failed"
+	catalogNotOnEngine = "catalog_not_on_engine"
+)
 
 // catalogResponse is a catalog with its primary binding's status.
 func (h *core) catalogResponse(ctx context.Context, cat db.Catalog, b db.CatalogBinding, version string) Catalog {
@@ -89,7 +100,7 @@ func (h *core) catalogResponse(ctx context.Context, cat db.Catalog, b db.Catalog
 	if acts := h.catalogActions(ctx, cat.ID); acts != nil {
 		c.AllowedActions = &acts
 	}
-	st, engineErr := h.bindingSyncStatus(ctx, b)
+	st, _, engineErr := h.bindingSyncStatus(ctx, b)
 	status := CatalogSyncStatus(st)
 	c.SyncStatus = &status
 	c.SyncError = b.LastErrorMessage
@@ -133,12 +144,11 @@ func (h *core) bindingResponse(ctx context.Context, b db.CatalogBinding, version
 	if acts := h.catalogBindingActions(ctx, dbCatalogBindingRef{catalogID: b.CatalogID}); acts != nil {
 		out.AllowedActions = &acts
 	}
-	st, engineErr := h.bindingSyncStatus(ctx, b)
+	st, code, message := h.bindingSyncStatus(ctx, b)
 	status := CatalogBindingSyncStatus(st)
 	out.SyncStatus = &status
-	if engineErr != "" {
-		code := engineLoadFailed
-		out.LastErrorCode, out.LastErrorMessage = &code, &engineErr
+	if code != "" {
+		out.LastErrorCode, out.LastErrorMessage = &code, &message
 	}
 	if version != "" && status == CatalogBindingSyncStatusSynced {
 		out.Version = &version

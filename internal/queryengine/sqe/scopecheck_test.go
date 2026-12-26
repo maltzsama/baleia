@@ -67,7 +67,7 @@ func (sc *scopeServer) answer(query, authorization, scope string) error {
 	case !listed && mode == "binding":
 		return status.Error(codes.NotFound, "Catalog '"+name+"' not found")
 	case listed && name != "lake" && name != "sales":
-		return status.Error(codes.Internal, "unknown catalog")
+		return status.Error(codes.Internal, "unknown catalog '"+name+"' in 3-part identifier; configured catalogs are [lake, sales]")
 	}
 	return nil
 }
@@ -133,7 +133,7 @@ func TestCheckScope(t *testing.T) {
 		{name: "first catalog unknown", server: &scopeServer{mode: "binding"}, token: alice, catalogs: []string{"ghost", "lake"},
 			verdict: sqe.ScopeApplied, sent: []string{unscoped, "ghost map[ghost:read_only]", listed, empty}},
 		{name: "no catalog known", server: &scopeServer{mode: "binding"}, token: alice, catalogs: []string{"ghost", "phantom"},
-			code: queryengine.CodeInternal, sent: []string{unscoped, "ghost map[ghost:read_only]", "phantom map[phantom:read_only]"}},
+			code: queryengine.CodeNotFound, sent: []string{unscoped, "ghost map[ghost:read_only]", "phantom map[phantom:read_only]"}},
 		{name: "no catalog given", server: &scopeServer{mode: "binding"}, token: alice,
 			code: queryengine.CodeInternal, sent: []string{unscoped}},
 		{name: "expired token", server: &scopeServer{mode: "binding", expired: true}, token: alice, catalogs: []string{"lake", "sales"},

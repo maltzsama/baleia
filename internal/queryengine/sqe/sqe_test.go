@@ -726,3 +726,20 @@ func TestEngineAlone(t *testing.T) {
 		t.Errorf("Execute past the timeout = %v, want timeout", err)
 	}
 }
+
+// TestMissingCatalog: SQE answers Internal for a catalog it does not have.
+func TestMissingCatalog(t *testing.T) {
+	t.Parallel()
+	e, server, st := managedEngine(t)
+	s := open(t, e, st.user("oidc", userToken("missing")))
+	for message, want := range map[string]queryengine.ErrorCode{
+		"unknown catalog 'x' in 3-part identifier; configured catalogs are [y]": queryengine.CodeNotFound,
+		"worker lost": queryengine.CodeInternal,
+	} {
+		server.answer = func(string, string, string) error { return status.Error(codes.Internal, message) }
+		var got *queryengine.Error
+		if err := run(s, "SELECT "+string(want), sink{}); !errors.As(err, &got) || got.Code != want || got.Native != codes.Internal.String() {
+			t.Errorf("%q = %#v", message, err)
+		}
+	}
+}

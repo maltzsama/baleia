@@ -7,9 +7,11 @@ package sqe
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
+	"strings"
 	"time"
 
 	"github.com/apache/arrow-go/v18/arrow/flight/flightsql"
@@ -20,6 +22,7 @@ import (
 	"github.com/maltzsama/baleia/internal/queryengine"
 	flightengine "github.com/maltzsama/baleia/internal/queryengine/flightsql"
 	"github.com/maltzsama/baleia/internal/sqescope"
+	"google.golang.org/grpc/codes"
 )
 
 // Kind is the registered engine kind.
@@ -59,7 +62,16 @@ func newEngine(dl queryengine.Dialect, signer *sqescope.Signer, logger *slog.Log
 	}
 }
 
-func mapError(err error) error { return flightengine.MapError(Kind, err) }
+func mapError(err error) error {
+	mapped := flightengine.MapError(Kind, err)
+	// SQE says Internal for a catalog it does not have. Native stays as it
+	// is: CheckScope matches on it.
+	var e *queryengine.Error
+	if errors.As(mapped, &e) && e.Native == codes.Internal.String() && strings.HasPrefix(e.Message, "unknown catalog '") {
+		e.Code = queryengine.CodeNotFound
+	}
+	return mapped
+}
 
 // Engine is an SQE coordinator.
 type Engine struct {

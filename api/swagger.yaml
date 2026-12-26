@@ -3314,8 +3314,12 @@ components:
             provisioning or updating or not yet confirmed; error (also when
             the engine could not load the active binding's catalog at boot,
             last_error_code engine_load_failed); disabled while deprovisioning
-            or disabled.
-        last_error_code: { type: string, nullable: true, description: "e.g. plugin_not_confirmed, engine_unavailable, engine_load_failed (the engine refused to load the catalog; sync the binding to apply it again), the engine's error name" }
+            or disabled. For a binding of an engine that follows a connection,
+            it is what the last sync found: pending when never checked under
+            this name, synced when the engine has the catalog, error
+            (catalog_not_on_engine) when it does not. It does not change what
+            a query may reach.
+        last_error_code: { type: string, nullable: true, description: "e.g. plugin_not_confirmed, engine_unavailable, engine_load_failed (the engine refused to load the catalog; sync the binding to apply it again), catalog_not_on_engine (the engine that follows a connection has no catalog of this name), the engine's error name" }
         last_error_message: { type: string, nullable: true }
 
     CreateBindingRequest:
@@ -9868,7 +9872,11 @@ paths:
         A new engine_catalog_name creates the catalog under the new name, then
         drops the old one. Disabling drops it from the engine; enabling
         creates it again. Native and adopted bindings answer 422
-        binding_not_managed.
+        binding_not_managed, except those of an engine that follows a
+        connection. Of these only enabled can change: false takes the catalog
+        off the engine until true puts it back, without a call to the engine.
+        409 name_in_use when the binding's name is no longer the catalog's to
+        take.
       requestBody:
         required: true
         content:
@@ -9891,7 +9899,9 @@ paths:
       summary: "Remove a managed binding from its engine"
       description: >
         409 binding_is_primary for the binding a catalog was created with on
-        the default Trino engine: delete the catalog instead (until #22).
+        the default Trino engine: delete the catalog instead (until #22). A
+        binding of an engine that follows a connection answers 422
+        binding_not_managed: disable it instead.
       responses:
         "204": { $ref: "#/components/responses/NoContent" }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -9907,6 +9917,11 @@ paths:
       tags: [Engines]
       operationId: syncCatalogBinding
       summary: "Re-apply a managed binding's current projection to its engine"
+      description: >
+        For a binding of an engine that follows a connection, asks the engine,
+        with the caller's own sign-in, whether it has the catalog: 200 when it
+        does; 409 when it does not, or when the answer is not known, in which
+        case last_error_code says why and nothing is recorded.
       responses:
         "200":
           description: "Applied"
