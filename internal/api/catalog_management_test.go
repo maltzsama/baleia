@@ -267,3 +267,32 @@ func TestManageBoundCatalog(t *testing.T) {
 		t.Errorf("statements = %v", trino.sqls)
 	}
 }
+
+// interleavedTx runs before between a handler's reads and its transaction.
+type interleavedTx struct {
+	storeTx
+	before func()
+}
+
+func (x interleavedTx) InTx(ctx context.Context, fn func(q db.Querier) error) error {
+	x.before()
+	return x.storeTx.InTx(ctx, fn)
+}
+
+// TestUpdateCatalog_Overlapping: a change of the name keeps the warehouse and
+// description another request has just stored.
+func TestUpdateCatalog_Overlapping(t *testing.T) {
+	t.Parallel()
+	f := newRegistrationFixture(t, false)
+	conn, id := f.registeredCatalog(t)
+	f.h.tx = interleavedTx{storeTx{db: f.gdb}, func() {
+		f.h.tx = storeTx{db: f.gdb}
+		if resp, ok := f.update(t, conn, id, `{"warehouse":"wh2","description":"d"}`).(UpdateCatalog200JSONResponse); !ok {
+			t.Errorf("the other request = %#v", resp)
+		}
+	}}
+	got, ok := f.update(t, conn, id, `{"name":"Sales"}`).(UpdateCatalog200JSONResponse)
+	if !ok || *got.Name != "Sales" || *got.Warehouse != "wh2" || got.Description == nil || *got.Description != "d" {
+		t.Errorf("catalog = %#v", got)
+	}
+}

@@ -596,18 +596,8 @@ func (h *CatalogHandlers) updateStoredCatalog(ctx context.Context, conn db.Catal
 		return refuse(unprocessableFields(field+" is a Trino setting; bind the catalog to an engine instead",
 			FieldError{Field: field, Code: FieldCodeNotAllowed}))
 	}
-	edit := catalogEdit{name: cat.Name, warehouse: cat.WarehouseName(), connector: cat.ConnectorName(), extraProps: cat.ExtraProps}
-	if body.Name != nil && *body.Name != "" {
-		edit.name = *body.Name
-	}
-	if body.Warehouse != nil && *body.Warehouse != "" {
-		edit.warehouse = *body.Warehouse
-	}
-	description := cat.Description
-	if body.Description != nil {
-		description = body.Description
-	}
-	redefines := edit.warehouse != cat.WarehouseName()
+	var config map[string]string
+	var rawConfig []byte
 	if body.Config != nil {
 		values, raw, invalid, err := h.requestCatalogConfig(conn, body.Config)
 		if err != nil {
@@ -616,19 +606,40 @@ func (h *CatalogHandlers) updateStoredCatalog(ctx context.Context, conn db.Catal
 		if invalid != nil {
 			return refuse(*invalid)
 		}
-		stored, err := cat.ConfigValues()
-		if err != nil {
-			return nil, err
-		}
-		edit.config = raw
-		redefines = redefines || !maps.Equal(values, stored)
+		config, rawConfig = values, raw
 	}
 
 	var updated db.Catalog
+	var edit catalogEdit
 	err := h.inTx(ctx, func(q db.Querier) error {
 		// A new binding takes the same lock before it is written.
 		if err := q.LockCatalogForUpdate(ctx, cat.ID); err != nil {
 			return err
+		}
+		// Read again under the lock: what the request leaves out keeps the
+		// value of an edit that has just committed.
+		var err error
+		if cat, err = q.GetCatalogByID(ctx, cat.ID); err != nil {
+			return err
+		}
+		edit = catalogEdit{name: cat.Name, warehouse: cat.WarehouseName(), connector: cat.ConnectorName(), extraProps: cat.ExtraProps, config: rawConfig}
+		if body.Name != nil && *body.Name != "" {
+			edit.name = *body.Name
+		}
+		if body.Warehouse != nil && *body.Warehouse != "" {
+			edit.warehouse = *body.Warehouse
+		}
+		description := cat.Description
+		if body.Description != nil {
+			description = body.Description
+		}
+		redefines := edit.warehouse != cat.WarehouseName()
+		if body.Config != nil {
+			stored, err := cat.ConfigValues()
+			if err != nil {
+				return err
+			}
+			redefines = redefines || !maps.Equal(config, stored)
 		}
 		if redefines {
 			all, err := q.ListBindingsByCatalog(ctx, cat.ID)
@@ -639,7 +650,6 @@ func (h *CatalogHandlers) updateStoredCatalog(ctx context.Context, conn db.Catal
 				return errCatalogBound
 			}
 		}
-		var err error
 		updated, err = q.UpdateCatalog(ctx, db.UpdateCatalogParams{
 			ID: cat.ID, Name: edit.name, Description: description, Warehouse: &edit.warehouse,
 			Connector: cat.Connector, ExtraProps: cat.ExtraProps, Config: edit.config,
