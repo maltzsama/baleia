@@ -81,6 +81,15 @@ func (r *Repo) ListEnginesVisibleToUser(ctx context.Context, userID db.UUID) ([]
 	return out, nil
 }
 
+// followsConnection reports whether an engine takes its catalogs from a
+// connection, which is set when it is created and never changes.
+func (r *Repo) followsConnection(ctx context.Context, id db.UUID) (bool, error) {
+	var n int64
+	err := r.Users.db.WithContext(ctx).Model(&model.Engine{}).
+		Where("id = ? AND catalog_connection_id IS NOT NULL", uuidText(id)).Count(&n).Error
+	return n > 0, err
+}
+
 // UpdateEngine applies a partial update and returns the row.
 func (r *Repo) UpdateEngine(ctx context.Context, arg db.UpdateEngineParams) (db.Engine, error) {
 	changes := map[string]any{"updated_at": time.Now().UTC()}
@@ -88,7 +97,15 @@ func (r *Repo) UpdateEngine(ctx context.Context, arg db.UpdateEngineParams) (db.
 		changes["enabled"] = *arg.Enabled
 	}
 	if arg.DataPolicies != nil {
-		changes["data_policies"] = *arg.DataPolicies
+		follows, err := r.followsConnection(ctx, arg.ID)
+		if err != nil {
+			return db.Engine{}, err
+		}
+		// An engine that follows a connection applies no data policy, so it is
+		// never recorded as if it did.
+		if !follows || !*arg.DataPolicies {
+			changes["data_policies"] = *arg.DataPolicies
+		}
 	}
 	if arg.IdentityMode != nil {
 		changes["identity_mode"] = *arg.IdentityMode

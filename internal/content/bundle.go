@@ -628,7 +628,7 @@ func (im *importer) resolveTarget(t *BundleTarget) (db.UUID, *string, string, bo
 		return db.UUID{}, nil, "", true
 	}
 	for _, row := range im.targets {
-		if !row.BindingEnabled || !row.EngineEnabled || !row.CatalogEnabled {
+		if !row.BindingEnabled || !row.EngineEnabled || !row.CatalogEnabled || row.PolicyWithheld {
 			continue
 		}
 		if row.CatalogName != t.Catalog {

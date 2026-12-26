@@ -18,7 +18,8 @@ type Store interface {
 }
 
 // For returns engine_scope(workspace, engine): the engine-side catalog names
-// of every enabled, active binding the workspace may use on that engine. The
+// of every enabled, active binding the workspace may use on that engine,
+// without the catalogs withheld from it for their data policies. The
 // source re-reads the scope before each statement, so a revocation stops the
 // next statement instead of the next run.
 //
@@ -34,7 +35,7 @@ func For(store Store, workspaceID, engineID db.UUID) func(context.Context) ([]st
 		}
 		var scope []string
 		for _, r := range rows {
-			if r.EngineID.Bytes != engineID.Bytes || !r.BindingEnabled || !r.EngineEnabled || !r.CatalogEnabled {
+			if r.EngineID.Bytes != engineID.Bytes || !r.BindingEnabled || !r.EngineEnabled || !r.CatalogEnabled || r.PolicyWithheld {
 				continue
 			}
 			if strings.ContainsAny(r.EngineCatalogName, ",=") {

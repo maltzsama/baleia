@@ -1,0 +1,272 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/apache/arrow-go/v18/arrow"
+	"github.com/google/uuid"
+	"github.com/maltzsama/baleia/internal/datapolicy"
+	"github.com/maltzsama/baleia/internal/db"
+	"github.com/maltzsama/baleia/internal/execscope"
+	"github.com/maltzsama/baleia/internal/queryengine"
+	"github.com/maltzsama/baleia/internal/store/model"
+	"github.com/maltzsama/baleia/internal/store/repo"
+	openapi_types "github.com/oapi-codegen/runtime/types"
+	"gorm.io/gorm"
+)
+
+// withheldFixture is the following fixture with a workspace granted both
+// catalogs, and a Trino engine that also serves sales.
+type withheldFixture struct {
+	*followingFixture
+	gdb       *gorm.DB
+	workspace db.UUID
+	trino     db.UUID
+	published uuid.UUID
+}
+
+func newWithheldFixture(t *testing.T) *withheldFixture {
+	t.Helper()
+	f := &withheldFixture{followingFixture: newFollowingFixture(t)}
+	f.gdb = f.h.CatalogHandlers.store
+	ctx := context.Background()
+	team, err := repo.NewTeams(f.gdb).CreateTeam(ctx, db.CreateTeamParams{Name: "w", CreatedBy: f.owner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.NewTeams(f.gdb).AddTeamMember(ctx, db.AddTeamMemberParams{TeamID: team.ID, UserID: f.owner, Role: "owner"}); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := f.q.CreateWorkspace(ctx, db.CreateWorkspaceParams{Name: "w", Type: "shared", PolarisCatalogName: "w", OwnerTeamID: team.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.workspace = ws.ID
+	now := time.Now().UTC()
+	for _, c := range []openapi_types.UUID{f.sales, f.ops} {
+		f.create(t, &model.WorkspaceCatalogGrant{
+			WorkspaceID: model.UUID(idString(ws.ID)), CatalogID: model.UUID(c.String()), GrantedBy: model.UUID(idString(f.owner)), GrantedAt: now,
+		})
+	}
+	conn := f.connection(t, "trino")
+	engine := &model.Engine{
+		ID: model.UUID(uuid.NewString()), Name: "trino", Kind: "trino", Class: "federated",
+		ConnectionID: model.UUID(conn.String()), DataPolicies: true, CreatedAt: now, UpdatedAt: now,
+	}
+	f.create(t, engine)
+	f.create(t, &model.CatalogBinding{
+		ID: model.UUID(uuid.NewString()), CatalogID: model.UUID(f.sales.String()), EngineID: engine.ID,
+		EngineCatalogName: "sales_trino", Mode: "adopted", Enabled: true, LifecycleState: "active",
+		CreatedAt: now, UpdatedAt: now, StateChangedAt: now,
+	})
+	f.trino = db.UUID{Bytes: uuid.MustParse(string(engine.ID)), Valid: true}
+	return f
+}
+
+func (f *withheldFixture) create(t *testing.T, row any) {
+	t.Helper()
+	if err := f.gdb.Create(row).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// publish puts a row filter on the named catalogs in force, and on no other.
+func (f *withheldFixture) publish(t *testing.T, catalogs ...openapi_types.UUID) {
+	t.Helper()
+	content := datapolicy.Content{Catalogs: map[string]datapolicy.CatalogContent{}}
+	for _, c := range catalogs {
+		content.Catalogs[c.String()] = datapolicy.CatalogContent{
+			Tables: map[string]map[string]*datapolicy.TablePolicies{"s": {"t": {}}},
+		}
+	}
+	raw, err := json.Marshal(content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev, err := repo.NewDataPolicies(f.gdb).PublishRevision(context.Background(),
+		datapolicy.NewRevision(datapolicy.ReasonPublish, raw, time.Now().Add(time.Hour), nil), f.published)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.published = rev.ID
+}
+
+func (f *withheldFixture) targets(t *testing.T) []string {
+	t.Helper()
+	resp, err := f.h.ListWorkspaceTargets(f.admin, ListWorkspaceTargetsRequestObject{Id: openapi_types.UUID(f.workspace.Bytes)})
+	got, ok := resp.(ListWorkspaceTargets200JSONResponse)
+	if err != nil || !ok {
+		t.Fatalf("targets = %#v, %v", resp, err)
+	}
+	var names []string
+	for _, target := range got {
+		names = append(names, target.EngineCatalogName)
+	}
+	slices.Sort(names)
+	return names
+}
+
+type discardRows struct{}
+
+func (discardRows) Begin(*arrow.Schema) error     { return nil }
+func (discardRows) Write(arrow.RecordBatch) error { return nil }
+func (discardRows) End(queryengine.Stats) error   { return nil }
+
+func TestWithheldCatalog_OpenSession(t *testing.T) {
+	t.Parallel()
+	f := newWithheldFixture(t)
+	f.stub.set(false, "wh_sales", "wh_ops")
+	ctx := context.Background()
+	engineID := db.UUID{Bytes: f.engine, Valid: true}
+	engine, err := f.h.CatalogHandlers.engines.Get(ctx, engineID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := engine.OpenSession(ctx, queryengine.SessionSpec{
+		Identity:              queryengine.Identity{UserID: "a", Principal: idString(f.owner)},
+		AllowedCatalogsSource: execscope.For(f.q, f.workspace, engineID),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sess.Close() })
+	trino := execscope.For(f.q, f.workspace, f.trino)
+
+	for _, step := range []struct {
+		name      string
+		published []openapi_types.UUID
+		sqe       []string
+	}{
+		{"nothing published", nil, []string{"wh_ops", "wh_sales"}},
+		{"sales has a policy", []openapi_types.UUID{f.sales}, []string{"wh_ops"}},
+		{"policy removed", []openapi_types.UUID{}, []string{"wh_ops", "wh_sales"}},
+	} {
+		if step.published != nil {
+			f.publish(t, step.published...)
+		}
+		if err := sess.Execute(ctx, "SELECT 1", queryengine.Callbacks{}, discardRows{}); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if got := f.stub.lastScope(); !slices.Equal(got, step.sqe) {
+			t.Errorf("%s: signed scope = %v, want %v", step.name, got, step.sqe)
+		}
+		if got, err := trino(ctx); err != nil || !slices.Equal(got, []string{"sales_trino"}) {
+			t.Errorf("%s: trino scope = %v, %v", step.name, got, err)
+		}
+	}
+}
+
+func TestWithheldCatalog_API(t *testing.T) {
+	t.Parallel()
+	f := newWithheldFixture(t)
+	// on is the sqe engine's binding of a catalog, as its three reads show it.
+	on := func(catalog openapi_types.UUID) CatalogBinding {
+		t.Helper()
+		byEngine, err := f.h.ListEngineBindings(f.admin, ListEngineBindingsRequestObject{Id: f.engine})
+		if err != nil {
+			t.Fatal(err)
+		}
+		byCatalog, err := f.h.ListCatalogBindings(f.admin, ListCatalogBindingsRequestObject{Id: catalog})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var found []CatalogBinding
+		for _, b := range byCatalog.(ListCatalogBindings200JSONResponse) {
+			if b.EngineId == f.engine {
+				found = append(found, b)
+			} else if b.WithheldReason != nil {
+				t.Errorf("trino binding withheld: %s", render(t, b))
+			}
+		}
+		for _, b := range byEngine.(ListEngineBindings200JSONResponse) {
+			if b.CatalogId == catalog {
+				found = append(found, b)
+			}
+		}
+		if len(found) != 2 {
+			t.Fatalf("bindings of %s = %d, want one in each list", catalog, len(found))
+		}
+		one, err := f.h.GetCatalogBinding(f.admin, GetCatalogBindingRequestObject{Id: found[0].Id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := CatalogBinding(one.(GetCatalogBinding200JSONResponse))
+		for _, other := range found {
+			if render(t, other) != render(t, got) {
+				t.Errorf("one = %s, listed = %s", render(t, got), render(t, other))
+			}
+		}
+		return got
+	}
+	f.publish(t, f.sales)
+	if on(f.sales).WithheldReason == nil || on(f.ops).WithheldReason != nil {
+		t.Error("only sales has a policy")
+	}
+	if got := f.targets(t); !slices.Equal(got, []string{"sales_trino", "wh_ops"}) {
+		t.Errorf("targets = %v", got)
+	}
+
+	// The engine is not asked about a withheld catalog.
+	asked := f.stub.statements.Load()
+	resp, err := f.h.SyncCatalogBinding(f.admin, SyncCatalogBindingRequestObject{Id: on(f.sales).Id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	if err := resp.VisitSyncCatalogBindingResponse(rec); err != nil {
+		t.Fatal(err)
+	}
+	code, body := rec.Code, rec.Body.String()
+	if code != http.StatusConflict || !strings.Contains(body, `"withheld_reason":"data_policies"`) || !strings.Contains(body, "data_policies_unenforced") {
+		t.Errorf("sync = %d %s", code, body)
+	}
+	if f.stub.statements.Load() != asked {
+		t.Error("the engine was asked about a withheld catalog")
+	}
+
+	for body, want := range map[string]int{`{"data_policies":true}`: 422, `{"data_policies":false}`: 200} {
+		resp, err := f.h.UpdateEngine(f.admin, UpdateEngineRequestObject{Id: f.engine, Body: request[UpdateEngineJSONRequestBody](t, body)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch r := resp.(type) {
+		case UpdateEngine200JSONResponse:
+			if want != 200 || r.DataPolicies {
+				t.Errorf("%s = 200, data_policies %v", body, r.DataPolicies)
+			}
+		case UpdateEngine422JSONResponse:
+			if want != 422 || r.Fields == nil || (*r.Fields)[0].Field != "data_policies" {
+				t.Errorf("%s = %s", body, render(t, r))
+			}
+		default:
+			t.Errorf("%s = %#v", body, resp)
+		}
+	}
+
+	// A policy is checked on the engines that apply it; a catalog that only a
+	// following engine serves has none.
+	for catalog, want := range map[openapi_types.UUID][]string{f.sales: {"sales_trino"}, f.ops: nil} {
+		cat, err := f.q.GetCatalogByID(context.Background(), db.UUID{Bytes: catalog, Valid: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		names, bindings, err := f.h.catalogNames(context.Background(), cat, db.CatalogConnection{Type: "polaris"})
+		if want == nil {
+			if !errors.Is(err, errPoliciesUnenforced) {
+				t.Errorf("only sqe serves it: %v, %v", names, err)
+			}
+			continue
+		}
+		if err != nil || !slices.Equal(names, want) || len(bindings) != 1 {
+			t.Errorf("names = %v, %d bindings, %v; want %v", names, len(bindings), err, want)
+		}
+	}
+}

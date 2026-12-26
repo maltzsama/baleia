@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/store/model"
 	"gorm.io/gorm"
@@ -96,7 +97,23 @@ func (r *Repo) ListWorkspaceTargets(ctx context.Context, workspaceID db.UUID) ([
 			EngineFollowsConnection: row.EngineFollowsConnection,
 		}
 	}
+	r.withholdPolicied(ctx, out)
 	return out, nil
+}
+
+// withholdPolicied marks the rows an engine that follows a connection must not
+// reach. The published revision is read only when there is such a row.
+func (r *Repo) withholdPolicied(ctx context.Context, rows []db.ListWorkspaceTargetsRow) {
+	var withheld func(uuid.UUID) bool
+	for i := range rows {
+		if !rows[i].EngineFollowsConnection {
+			continue
+		}
+		if withheld == nil {
+			withheld = NewDataPolicies(r.Users.db).PolicyWithheld(ctx)
+		}
+		rows[i].PolicyWithheld = withheld(uuid.UUID(rows[i].CatalogID.Bytes))
+	}
 }
 
 // ListWorkspacePrincipalUsers lists the users who are members of the

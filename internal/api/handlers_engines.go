@@ -232,7 +232,7 @@ func (h *CatalogHandlers) UpdateEngine(ctx context.Context, request UpdateEngine
 		return UpdateEngine401JSONResponse{UnauthorizedJSONResponse: UnauthorizedJSONResponse{Code: ErrorCodeUnauthorized, Message: "invalid user"}}, nil
 	}
 	id := db.UUID{Bytes: request.Id, Valid: true}
-	_, _, err = h.authz().Engine(ctx, p, id, authz.ActWrite)
+	current, _, err := h.authz().Engine(ctx, p, id, authz.ActWrite)
 	switch {
 	case errors.Is(err, authz.ErrNotFound):
 		return UpdateEngine404JSONResponse{NotFoundJSONResponse: engineNotFound()}, nil
@@ -254,6 +254,12 @@ func (h *CatalogHandlers) UpdateEngine(ctx context.Context, request UpdateEngine
 			return UpdateEngine422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "cost_threshold_bytes and clear_cost_threshold are mutually exclusive")}, nil
 		}
 	}
+	follows := current.CatalogConnectionID.Valid
+	if follows && body.DataPolicies != nil && *body.DataPolicies {
+		return UpdateEngine422JSONResponse{UnprocessableEntityJSONResponse: unprocessableFields(
+			"the engine does not apply data policies", FieldError{Field: "data_policies", Code: FieldCodeNotAllowed},
+		)}, nil
+	}
 	params := db.UpdateEngineParams{
 		ID:                 id,
 		Enabled:            body.Enabled,
@@ -263,7 +269,7 @@ func (h *CatalogHandlers) UpdateEngine(ctx context.Context, request UpdateEngine
 		ClearCostThreshold: body.ClearCostThreshold,
 	}
 	var eng db.Engine
-	if body.DataPolicies != nil && !*body.DataPolicies {
+	if body.DataPolicies != nil && !*body.DataPolicies && !follows {
 		// Turning data policies off checks the engine's bindings and writes
 		// under the engine's row lock, which a new binding also takes, so a
 		// catalog with policies cannot be bound in between (ADR 0028).
@@ -343,7 +349,7 @@ func (h *CatalogHandlers) ListEngineBindings(ctx context.Context, request ListEn
 	if err != nil {
 		return nil, err
 	}
-	out := make([]CatalogBinding, 0, len(bindings))
+	visible := make([]db.CatalogBinding, 0, len(bindings))
 	full := p.IsAdmin() || (conn.CreatedBy.Valid && conn.CreatedBy.Bytes == p.UserID.Bytes)
 	for _, b := range bindings {
 		// A grantee sees only the bindings of catalogs granted to them.
@@ -355,9 +361,9 @@ func (h *CatalogHandlers) ListEngineBindings(ctx context.Context, request ListEn
 				return nil, err
 			}
 		}
-		out = append(out, h.bindingResponse(ctx, b, ""))
+		visible = append(visible, b)
 	}
-	return ListEngineBindings200JSONResponse(out), nil
+	return ListEngineBindings200JSONResponse(h.bindingResponses(ctx, visible)), nil
 }
 
 func (h *CatalogHandlers) ListCatalogBindings(ctx context.Context, request ListCatalogBindingsRequestObject) (ListCatalogBindingsResponseObject, error) {
@@ -376,9 +382,5 @@ func (h *CatalogHandlers) ListCatalogBindings(ctx context.Context, request ListC
 	if err != nil {
 		return nil, err
 	}
-	out := make([]CatalogBinding, 0, len(bindings))
-	for _, b := range bindings {
-		out = append(out, h.bindingResponse(ctx, b, ""))
-	}
-	return ListCatalogBindings200JSONResponse(out), nil
+	return ListCatalogBindings200JSONResponse(h.bindingResponses(ctx, bindings)), nil
 }

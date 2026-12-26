@@ -39,6 +39,7 @@ type sqeStub struct {
 	fail       bool
 	// during, when set, runs while a statement waits for its answer.
 	during atomic.Pointer[func()]
+	scope  []string
 }
 
 func (s *sqeStub) GetFlightInfoCatalogs(context.Context, *flight.FlightDescriptor) (*flight.FlightInfo, error) {

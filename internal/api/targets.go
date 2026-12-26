@@ -34,6 +34,11 @@ func (e *targetError) unprocessable() UnprocessableEntityJSONResponse {
 
 var errTargetNotFound = &targetError{notFound: true, code: ErrorCodeNotFound, message: "target not found"}
 
+var errTargetWithheld = &targetError{
+	code:    ErrorCodeDataPoliciesUnenforced,
+	message: "the catalog has data policies this engine does not apply; use an engine that applies them",
+}
+
 func usable(r db.ListWorkspaceTargetsRow) bool {
 	return r.BindingEnabled && r.EngineEnabled && r.CatalogEnabled
 }
@@ -75,9 +80,11 @@ func rowTarget(r db.ListWorkspaceTargetsRow, schema string) queryengine.Target {
 //
 // The binding's catalog must be one the workspace may use (#16), else 404; the
 // binding, engine and catalog must be enabled, else 422 target_unavailable. A
-// grant never makes the target read-only: the engine and the catalog manager
-// decide what may be written (#651). There is no fallback to the workspace
-// owner's first catalog or to polaris_catalog_name.
+// binding withheld from its engine (ADR 0032) is 422 data_policies_unenforced
+// when chosen, and an implicit choice passes over it. A grant never makes the
+// target read-only: the engine and the catalog manager decide what may be
+// written (#651). There is no fallback to the workspace owner's first catalog
+// or to polaris_catalog_name.
 func (h *core) ResolveTarget(ctx context.Context, ws db.Workspace, req *TargetRequest) (queryengine.Target, error) {
 	rows, err := h.access.Targets(ctx, ws.ID)
 	if err != nil {
@@ -96,6 +103,9 @@ func (h *core) ResolveTarget(ctx context.Context, ws db.Workspace, req *TargetRe
 				if !usable(r) {
 					return queryengine.Target{}, unavailable
 				}
+				if r.PolicyWithheld {
+					return queryengine.Target{}, errTargetWithheld
+				}
 				return rowTarget(r, schema), nil
 			}
 		}
@@ -103,6 +113,7 @@ func (h *core) ResolveTarget(ctx context.Context, ws db.Workspace, req *TargetRe
 
 	case req != nil && req.CatalogId != nil:
 		var bound, live []db.ListWorkspaceTargetsRow
+		withheld := false
 		for _, r := range rows {
 			if r.CatalogID.Bytes != *req.CatalogId {
 				continue
@@ -111,7 +122,11 @@ func (h *core) ResolveTarget(ctx context.Context, ws db.Workspace, req *TargetRe
 				continue
 			}
 			bound = append(bound, r)
-			if usable(r) {
+			switch {
+			case !usable(r):
+			case r.PolicyWithheld:
+				withheld = true
+			default:
 				live = append(live, r)
 			}
 		}
@@ -119,6 +134,8 @@ func (h *core) ResolveTarget(ctx context.Context, ws db.Workspace, req *TargetRe
 		switch {
 		case len(bound) == 0:
 			return queryengine.Target{}, errTargetNotFound
+		case len(live) == 0 && withheld:
+			return queryengine.Target{}, errTargetWithheld
 		case len(live) == 0:
 			return queryengine.Target{}, unavailable
 		case len(live) > 1:
@@ -133,6 +150,9 @@ func (h *core) ResolveTarget(ctx context.Context, ws db.Workspace, req *TargetRe
 		}
 		for _, r := range rows {
 			if r.BindingID == ws.DefaultBindingID && usable(r) {
+				if r.PolicyWithheld {
+					return queryengine.Target{}, errTargetWithheld
+				}
 				return rowTarget(r, schema), nil
 			}
 		}
@@ -141,14 +161,22 @@ func (h *core) ResolveTarget(ctx context.Context, ws db.Workspace, req *TargetRe
 
 	var live []db.ListWorkspaceTargetsRow
 	catalogs := map[[16]byte]bool{}
+	withheld := false
 	for _, r := range rows {
-		if usable(r) {
+		switch {
+		case !usable(r):
+		case r.PolicyWithheld:
+			withheld = true
+		default:
 			live = append(live, r)
 			catalogs[r.CatalogID.Bytes] = true
 		}
 	}
 	if live = preferred(live); len(live) == 1 && len(catalogs) == 1 {
 		return rowTarget(live[0], schema), nil
+	}
+	if len(live) == 0 && withheld {
+		return queryengine.Target{}, errTargetWithheld
 	}
 	return queryengine.Target{}, &targetError{code: ErrorCodeTargetRequired, message: "choose a target: the workspace has no default and more than one, or no, target"}
 }
@@ -171,7 +199,7 @@ func (h *WorkspaceHandlers) ListWorkspaceTargets(ctx context.Context, request Li
 	}
 	out := make([]WorkspaceTarget, 0, len(rows))
 	for _, r := range rows {
-		if !usable(r) {
+		if !usable(r) || r.PolicyWithheld {
 			continue
 		}
 		out = append(out, WorkspaceTarget{

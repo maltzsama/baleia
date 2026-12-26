@@ -36,6 +36,7 @@ func TestForFiltersToEngine(t *testing.T) {
 		row(1, "raw", true, true, false),  // catalog disabled
 		row(1, "off", false, true, true),  // binding disabled
 		row(2, "other", true, true, true), // another engine
+		{EngineID: id(1), EngineCatalogName: "secret", BindingEnabled: true, EngineEnabled: true, CatalogEnabled: true, PolicyWithheld: true},
 	}}
 	got, err := For(store, id(9), id(1))(context.Background())
 	if err != nil {

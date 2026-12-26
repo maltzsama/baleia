@@ -186,6 +186,19 @@ func (r *DataPolicies) publishedCatalogs(ctx context.Context) (map[uuid.UUID]boo
 	return out, nil
 }
 
+// PolicyWithheld reports which catalogs must be kept out of the scope of an
+// engine that follows a connection, which applies no data policy (ADR 0032):
+// those the published revision holds policies for, and every catalog when the
+// revision cannot be read. The revision is read once, by this call.
+func (r *DataPolicies) PolicyWithheld(ctx context.Context) func(uuid.UUID) bool {
+	published, err := r.publishedCatalogs(ctx)
+	if err != nil {
+		r.db.Logger.Warn(ctx, "the published data policies cannot be read; catalogs are withheld from engines that do not apply them: %v", err)
+		return func(uuid.UUID) bool { return true }
+	}
+	return func(id uuid.UUID) bool { return published[id] }
+}
+
 // CreateRevision stores a revision under the next number without publishing
 // it.
 func (r *DataPolicies) CreateRevision(ctx context.Context, rev datapolicy.Revision) (datapolicy.Revision, error) {
@@ -206,20 +219,29 @@ func (r *DataPolicies) CreateRevision(ctx context.Context, rev datapolicy.Revisi
 // the other's change. A first publication (base uuid.Nil) inserts the pointer
 // and never overwrites one: a concurrent first publication that wrote it
 // first, or took the revision number first, makes it fail the same way. A
-// publish or a rollback first locks the catalogs it holds policies for
-// (lockPoliciedCatalogs), then the engines they are bound to, and fails with
-// datapolicy.ErrPoliciesUnenforced when one does not enforce data policies
-// (requireEnforcingEngines).
+// publish or a rollback first locks the connections of the catalogs it holds
+// policies for, then those catalogs (lockPoliciedCatalogs), then the engines
+// they are bound to, and fails with datapolicy.ErrPoliciesUnenforced when one
+// does not enforce data policies (requireEnforcingEngines). Engines that
+// follow a connection are left out.
 func (r *DataPolicies) PublishRevision(ctx context.Context, rev datapolicy.Revision, base uuid.UUID) (datapolicy.Revision, error) {
 	var out datapolicy.Revision
+	var policied, connections []string
+	if rev.Reason == datapolicy.ReasonPublish || rev.Reason == datapolicy.ReasonRollback {
+		var err error
+		if policied, err = policiedCatalogs(rev.Content); err != nil {
+			return out, err
+		}
+		// Read outside the transaction, whose MySQL snapshot must not start
+		// before its locks; a catalog never changes connection.
+		if err := r.db.WithContext(ctx).Model(&model.Catalog{}).Where("id IN ?", policied).
+			Distinct().Order("connection_id").Pluck("connection_id", &connections).Error; err != nil {
+			return out, err
+		}
+	}
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var policied []string
-		if rev.Reason == datapolicy.ReasonPublish || rev.Reason == datapolicy.ReasonRollback {
-			catalogs, err := lockPoliciedCatalogs(tx, rev.Content)
-			if err != nil {
-				return err
-			}
-			policied = catalogs
+		if err := lockPoliciedCatalogs(tx, connections, policied); err != nil {
+			return err
 		}
 		read := tx.Where("id = ?", true)
 		if base != uuid.Nil {
@@ -266,15 +288,8 @@ func (r *DataPolicies) PublishRevision(ctx context.Context, rev datapolicy.Revis
 	return out, err
 }
 
-// lockPoliciedCatalogs locks, in id order, the rows of the catalogs content
-// holds policies for and returns their ids. A new binding locks its catalog
-// before it checks the published revision, so a binding and the publish of
-// its catalog's policies cannot interleave (ADR 0028). It runs before any
-// other read of the transaction, so on MySQL and MariaDB the snapshot the
-// later reads use already holds every binding that committed first. A
-// re-issue skips it: it never adds a policy, and refusing it would let the
-// lease lapse for every user.
-func lockPoliciedCatalogs(tx *gorm.DB, raw []byte) ([]string, error) {
+// policiedCatalogs returns the ids of the catalogs content holds policies for.
+func policiedCatalogs(raw []byte) ([]string, error) {
 	var content datapolicy.Content
 	if err := json.Unmarshal(raw, &content); err != nil {
 		return nil, fmt.Errorf("datapolicy revision: %w", err)
@@ -285,15 +300,30 @@ func lockPoliciedCatalogs(tx *gorm.DB, raw []byte) ([]string, error) {
 			catalogs = append(catalogs, key)
 		}
 	}
+	return catalogs, nil
+}
+
+// lockPoliciedCatalogs locks the connections, then the catalogs, each in id
+// order. A new binding locks its catalog before it checks the published
+// revision, so a binding and the publish of its catalog's policies cannot
+// interleave (ADR 0028). The connections come first because every catalog
+// write takes them first, and one on a followed connection goes on to lock all
+// its catalogs. It runs before any other read of the transaction, so on MySQL
+// and MariaDB the snapshot the later reads use already holds every binding
+// that committed first. A re-issue skips it: it never adds a policy, and
+// refusing it would let the lease lapse for every user.
+func lockPoliciedCatalogs(tx *gorm.DB, connections, catalogs []string) error {
 	if len(catalogs) == 0 {
-		return nil, nil
+		return nil
+	}
+	for _, id := range connections {
+		if err := lockConnection(tx, id); err != nil {
+			return err
+		}
 	}
 	var rows []model.Catalog
-	if err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).
-		Where("id IN ?", catalogs).Order("id").Find(&rows).Error; err != nil {
-		return nil, err
-	}
-	return catalogs, nil
+	return tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).
+		Where("id IN ?", catalogs).Order("id").Find(&rows).Error
 }
 
 // requireEnforcingEngines locks, in id order, every engine bound to one of
@@ -301,25 +331,38 @@ func lockPoliciedCatalogs(tx *gorm.DB, raw []byte) ([]string, error) {
 // enforce data policies. Turning an engine's data_policies off takes the same
 // row lock before it checks the published revision, so the two cannot
 // interleave (ADR 0028).
+//
+// An engine that follows a connection is neither checked nor locked. Skipping
+// it is safe because its catalog scope is read at each statement and leaves
+// the published catalogs out. Not locking it also matters: a reconcile of the
+// connection locks those engines before the catalogs a publish already holds.
 func requireEnforcingEngines(tx *gorm.DB, catalogs []string) error {
 	if len(catalogs) == 0 {
 		return nil
 	}
-	var engineIDs []string
+	var bound []string
 	if err := tx.Model(&model.CatalogBinding{}).Where("catalog_id IN ?", catalogs).
-		Pluck("engine_id", &engineIDs).Error; err != nil {
+		Pluck("engine_id", &bound).Error; err != nil {
 		return err
 	}
-	if len(engineIDs) == 0 {
+	if len(bound) == 0 {
 		return nil
 	}
-	var engines []model.Engine
-	if err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).
-		Where("id IN ?", engineIDs).Order("id").Find(&engines).Error; err != nil {
+	// The connection of an engine never changes, so this read takes no lock.
+	var engineIDs []string
+	if err := tx.Model(&model.Engine{}).Where("id IN ? AND catalog_connection_id IS NULL", bound).
+		Order("id").Pluck("id", &engineIDs).Error; err != nil {
 		return err
 	}
-	for _, e := range engines {
-		if !e.DataPolicies {
+	// One row at a time: MySQL and MariaDB may answer a list by a scan, which
+	// locks the engines it was meant to leave alone.
+	for _, id := range engineIDs {
+		var engine model.Engine
+		if err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).
+			Where("id = ?", id).Find(&engine).Error; err != nil {
+			return err
+		}
+		if !engine.DataPolicies {
 			return datapolicy.ErrPoliciesUnenforced
 		}
 	}

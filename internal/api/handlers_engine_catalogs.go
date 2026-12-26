@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/audit"
 	"github.com/maltzsama/baleia/internal/bindings"
 	"github.com/maltzsama/baleia/internal/db"
@@ -76,8 +77,16 @@ func unknownAnswer(err error) (code, message string) {
 }
 
 // checkFollowingBinding is the sync of a binding of a following engine: it
-// asks the engine and records the answer.
+// asks the engine and records the answer. A withheld catalog is not asked
+// about: the question would put it in the signed scope.
 func (h *CatalogHandlers) checkFollowingBinding(ctx context.Context, ev audit.Event, b db.CatalogBinding) (SyncCatalogBindingResponseObject, error) {
+	if h.dataPolicies.PolicyWithheld(ctx)(uuid.UUID(b.CatalogID.Bytes)) {
+		out := h.bindingResponse(ctx, b, "")
+		code, message := string(ErrorCodeDataPoliciesUnenforced), "the catalog has data policies this engine does not apply, so it is not asked about it"
+		out.LastErrorCode, out.LastErrorMessage = &code, &message
+		h.audited(ctx, ev.Failed(audit.ReasonValidation))
+		return SyncCatalogBinding409JSONResponse(out), nil
+	}
 	present, err := h.engineHasCatalog(ctx, b.EngineID, b.EngineCatalogName)
 	if err == nil {
 		connector := "iceberg"
