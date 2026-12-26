@@ -55,6 +55,8 @@ type stub struct {
 	scopes map[string][]string
 	// answer, when set, may refuse a statement.
 	answer func(query, authorization, scope string) error
+	// read, when set, may fail the reading of a planned statement.
+	read func(query, scope string) error
 }
 
 func (s *stub) record(ctx context.Context, call string) string {
@@ -116,6 +118,12 @@ func (s *stub) GetFlightInfoStatement(ctx context.Context, q flightsql.Statement
 func (s *stub) DoGetStatement(ctx context.Context, t flightsql.StatementQueryTicket) (*arrow.Schema, <-chan flight.StreamChunk, error) {
 	query := string(t.GetStatementHandle())
 	auth := s.record(ctx, query)
+	if s.read != nil {
+		sent := s.sent(query)
+		if err := s.read(query, sent[len(sent)-1]); err != nil {
+			return nil, nil, err
+		}
+	}
 	ch := make(chan flight.StreamChunk, 1)
 	if query == "BREAK" {
 		// Only signatures, of the token and of every scope so far, after the

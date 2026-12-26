@@ -36,7 +36,7 @@ func (e *Engine) CheckScope(ctx context.Context, token string, catalogs []string
 	ctx, cancel := context.WithTimeout(ctx, scopeCheckTimeout)
 	defer cancel()
 
-	switch err := e.probe(ctx, token, "SELECT 1", nil); {
+	switch _, err := e.probe(ctx, token, "SELECT 1", nil); {
 	case err == nil:
 		return ScopeNotApplied, notApplied("the server answered a call without a catalog scope")
 	case queryengine.CodeOf(err) != queryengine.CodePermission:
@@ -53,7 +53,7 @@ func (e *Engine) CheckScope(ctx context.Context, token string, catalogs []string
 		// Not SHOW SCHEMAS or SHOW CATALOGS: SQE can answer them from the
 		// scope itself or from another catalog.
 		sql := e.dialect.PreviewSQL(name+".information_schema.schemata", 1)
-		err = e.probe(ctx, token, sql, e.signing(token, []string{catalog}, true))
+		_, err = e.probe(ctx, token, sql, e.signing(token, []string{catalog}, true))
 		// The server lacks this catalog, or it is broken: another one can tell.
 		if answered(err, codes.NotFound, codes.Internal) {
 			unchecked = fmt.Errorf("check the catalog scope: no catalog to check it with: %w", err)
@@ -62,11 +62,13 @@ func (e *Engine) CheckScope(ctx context.Context, token string, catalogs []string
 		if err != nil {
 			return ScopeNotChecked, fmt.Errorf("check the catalog scope: %w", err)
 		}
-		err = e.probe(ctx, token, sql, e.signing(token, nil, true))
+		planned, err := e.probe(ctx, token, sql, e.signing(token, nil, true))
 		switch {
 		case err == nil:
 			return ScopeNotApplied, notApplied("the server reached a catalog that the scope left out")
-		case answered(err, codes.NotFound):
+		// SQE refuses a catalog while planning. A NotFound from reading a
+		// planned result, such as an evicted ticket, says nothing of the scope.
+		case !planned && answered(err, codes.NotFound):
 			return ScopeApplied, nil
 		}
 		return ScopeNotChecked, fmt.Errorf("check the catalog scope: %w", err)
@@ -74,9 +76,12 @@ func (e *Engine) CheckScope(ctx context.Context, token string, catalogs []string
 	return ScopeNotChecked, unchecked
 }
 
-// probe runs sql for its outcome alone.
-func (e *Engine) probe(ctx context.Context, token, sql string, sign func() (string, error)) error {
-	return e.statement(token, sign).Stream(ctx, sql, queryengine.Callbacks{}, discard{})
+// probe runs sql for its outcome alone; planned reports that the server
+// accepted the statement, whatever reading its result did.
+func (e *Engine) probe(ctx context.Context, token, sql string, sign func() (string, error)) (planned bool, err error) {
+	cb := queryengine.Callbacks{OnStart: func(queryengine.QueryHandle) { planned = true }}
+	err = e.statement(token, sign).Stream(ctx, sql, cb, discard{})
+	return planned, err
 }
 
 func notApplied(reason string) error {

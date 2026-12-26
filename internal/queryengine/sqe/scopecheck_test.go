@@ -21,6 +21,8 @@ import (
 type scopeServer struct {
 	mode            string // binding, union or off
 	expired, broken bool   // broken: a call with an empty scope fails
+	// evicted: the result of a call with an empty scope is gone when read.
+	evicted bool
 	// turned moves the server to binding, as an operator would.
 	turned atomic.Bool
 
@@ -74,11 +76,18 @@ func (sc *scopeServer) answer(query, authorization, scope string) error {
 	return nil
 }
 
+func (sc *scopeServer) read(_, scope string) error {
+	if sc.evicted && scope != "" && len(claimsOf(scope).Catalogs) == 0 {
+		return status.Error(codes.NotFound, "no such ticket")
+	}
+	return nil
+}
+
 // checked serves sc and returns an engine of it.
 func checked(t *testing.T, sc *scopeServer) (*sqe.Engine, *stub) {
 	t.Helper()
 	server, cfg := serve(t)
-	server.answer = sc.answer
+	server.answer, server.read = sc.answer, sc.read
 	e, err := spec(t).Factory(context.Background(), queryengine.EngineRow{IdentityMode: queryengine.IdentityPerUser}, cfg, dialer(t))
 	if err != nil {
 		t.Fatal(err)
@@ -128,6 +137,8 @@ func TestCheckScope(t *testing.T) {
 			code: queryengine.CodePermission, sent: []string{unscoped, listed}},
 		{name: "empty-scope call breaks", server: &scopeServer{mode: "binding", broken: true}, token: alice, catalogs: []string{"lake", "sales"},
 			code: queryengine.CodeUnavailable, sent: []string{unscoped, listed, empty}},
+		{name: "union loses the empty-scope result", server: &scopeServer{mode: "union", evicted: true}, token: alice, catalogs: lake,
+			code: queryengine.CodeNotFound, sent: []string{unscoped, listed, empty}},
 		{name: "token that takes no scope", server: &scopeServer{mode: "binding"}, token: jwtOf(`{"azp":"baleia"}`), catalogs: []string{"lake", "sales"},
 			code: queryengine.CodeUserTokenUnsupported, sent: []string{unscoped}},
 		{name: "no token", server: &scopeServer{mode: "off"}, catalogs: lake,
