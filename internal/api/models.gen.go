@@ -660,6 +660,7 @@ const (
 	ErrorCodeBindingUnsupported        ErrorCode = "binding_unsupported"
 	ErrorCodeCancelFailed              ErrorCode = "cancel_failed"
 	ErrorCodeCancelled                 ErrorCode = "cancelled"
+	ErrorCodeCatalogInUse              ErrorCode = "catalog_in_use"
 	ErrorCodeCatalogNotManaged         ErrorCode = "catalog_not_managed"
 	ErrorCodeCatalogReadOnly           ErrorCode = "catalog_read_only"
 	ErrorCodeConcurrentChange          ErrorCode = "concurrent_change"

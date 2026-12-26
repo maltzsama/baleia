@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/maltzsama/baleia/internal/audit"
 	"github.com/maltzsama/baleia/internal/authz"
 	"github.com/maltzsama/baleia/internal/bindings"
 	"github.com/maltzsama/baleia/internal/catalogs"
+	"github.com/maltzsama/baleia/internal/catalogs/admin"
 	"github.com/maltzsama/baleia/internal/connections"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/store/repo"
@@ -424,6 +427,9 @@ func (h *CatalogHandlers) UpdateCatalog(ctx context.Context, request UpdateCatal
 		return UpdateCatalog422JSONResponse{UnprocessableEntityJSONResponse: notManaged()}, nil
 	}
 	body := *request.Body
+	if !existing.ClusterID.Valid {
+		return h.updateStoredCatalog(ctx, conn, existing, body, ev)
+	}
 	if body.TrinoCatalogName != nil && *body.TrinoCatalogName != "" && !validEngineCatalogName(*body.TrinoCatalogName) {
 		h.audited(ctx, ev.Failed(audit.ReasonValidation))
 		return UpdateCatalog422JSONResponse{UnprocessableEntityJSONResponse: unprocessableFields(
@@ -562,6 +568,98 @@ func (h *CatalogHandlers) UpdateCatalog(ctx context.Context, request UpdateCatal
 	return UpdateCatalog200JSONResponse(h.catalogResponse(ctx, updated, binding, proj.Version)), nil
 }
 
+// errCatalogBound keeps an engine's definition of a bound catalog in step.
+var errCatalogBound = errors.New("unbind the catalog from its engines before changing its warehouse or config")
+
+// bindingOnlyField names the field of body that belongs to a binding when the
+// catalog has no Trino cluster, or "". The stored connector may be sent back.
+func bindingOnlyField(cat db.Catalog, body UpdateCatalogRequest) string {
+	switch {
+	case body.TrinoCatalogName != nil && *body.TrinoCatalogName != "":
+		return "trino_catalog_name"
+	case body.Connector != nil && *body.Connector != "" && *body.Connector != cat.ConnectorName():
+		return "connector"
+	case body.ExtraProps != nil && len(*body.ExtraProps) > 0:
+		return "extra_props"
+	}
+	return ""
+}
+
+// updateStoredCatalog is UpdateCatalog for a catalog with no Trino cluster:
+// only the store changes, no engine is called.
+func (h *CatalogHandlers) updateStoredCatalog(ctx context.Context, conn db.CatalogConnection, cat db.Catalog, body UpdateCatalogRequest, ev audit.Event) (UpdateCatalogResponseObject, error) {
+	refuse := func(invalid UnprocessableEntityJSONResponse) (UpdateCatalogResponseObject, error) {
+		h.audited(ctx, ev.Failed(audit.ReasonValidation))
+		return UpdateCatalog422JSONResponse{UnprocessableEntityJSONResponse: invalid}, nil
+	}
+	if field := bindingOnlyField(cat, body); field != "" {
+		return refuse(unprocessableFields(field+" is a Trino setting; bind the catalog to an engine instead",
+			FieldError{Field: field, Code: FieldCodeNotAllowed}))
+	}
+	edit := catalogEdit{name: cat.Name, warehouse: cat.WarehouseName(), connector: cat.ConnectorName(), extraProps: cat.ExtraProps}
+	if body.Name != nil && *body.Name != "" {
+		edit.name = *body.Name
+	}
+	if body.Warehouse != nil && *body.Warehouse != "" {
+		edit.warehouse = *body.Warehouse
+	}
+	description := cat.Description
+	if body.Description != nil {
+		description = body.Description
+	}
+	redefines := edit.warehouse != cat.WarehouseName()
+	if body.Config != nil {
+		values, raw, invalid, err := h.requestCatalogConfig(conn, body.Config)
+		if err != nil {
+			return nil, err
+		}
+		if invalid != nil {
+			return refuse(*invalid)
+		}
+		stored, err := cat.ConfigValues()
+		if err != nil {
+			return nil, err
+		}
+		edit.config = raw
+		redefines = redefines || !maps.Equal(values, stored)
+	}
+
+	var updated db.Catalog
+	err := h.inTx(ctx, func(q db.Querier) error {
+		// A new binding takes the same lock before it is written.
+		if err := q.LockCatalogForUpdate(ctx, cat.ID); err != nil {
+			return err
+		}
+		if redefines {
+			all, err := q.ListBindingsByCatalog(ctx, cat.ID)
+			if err != nil {
+				return err
+			}
+			if slices.ContainsFunc(all, func(b db.CatalogBinding) bool { return b.Mode == "managed" }) {
+				return errCatalogBound
+			}
+		}
+		var err error
+		updated, err = q.UpdateCatalog(ctx, db.UpdateCatalogParams{
+			ID: cat.ID, Name: edit.name, Description: description, Warehouse: &edit.warehouse,
+			Connector: cat.Connector, ExtraProps: cat.ExtraProps, Config: edit.config,
+		})
+		return err
+	})
+	if errors.Is(err, errCatalogBound) {
+		h.audited(ctx, ev.Failed(audit.ReasonConflict))
+		return UpdateCatalog409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeCatalogInUse, Message: err.Error()}}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("update catalog: %w", err)
+	}
+	h.catalogCache.Clear()
+	h.startMetadataSync(ctx, updated.ID)
+	ev.Changes = catalogChanges(h.logger, cat, edit)
+	h.audited(ctx, ev.Allowed())
+	return UpdateCatalog200JSONResponse(h.catalogWithStatus(ctx, updated)), nil
+}
+
 // DeleteCatalog — DELETE /connections/{connection_id}/catalogs/{catalog_id}
 // Soft delete (enabled=false) + soft-delete registry row + DROP at Trino.
 func (h *CatalogHandlers) DeleteCatalog(ctx context.Context, request DeleteCatalogRequestObject) (DeleteCatalogResponseObject, error) {
@@ -588,6 +686,19 @@ func (h *CatalogHandlers) DeleteCatalog(ctx context.Context, request DeleteCatal
 	if cat.Origin != "source" {
 		h.audited(ctx, ev.Failed(audit.ReasonValidation))
 		return DeleteCatalog422JSONResponse{UnprocessableEntityJSONResponse: notManaged()}, nil
+	}
+	if !cat.ClusterID.Valid {
+		err := h.retireCatalog(ctx, cat)
+		if errors.Is(err, admin.ErrBindingBusy) {
+			h.audited(ctx, ev.Failed(audit.ReasonConflict))
+			return DeleteCatalog409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeBindingBusy, Message: err.Error()}}, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		h.catalogCache.Clear()
+		h.audited(ctx, ev.Allowed())
+		return DeleteCatalog204Response{}, nil
 	}
 	cluster, eng, err := h.catalogEngine(ctx, cat)
 	if err != nil {
@@ -640,6 +751,11 @@ func (h *CatalogHandlers) SyncCatalog(ctx context.Context, request SyncCatalogRe
 	if cat.Origin != "source" {
 		h.audited(ctx, ev.Failed(audit.ReasonValidation))
 		return SyncCatalog422JSONResponse{UnprocessableEntityJSONResponse: notManaged()}, nil
+	}
+	if !cat.ClusterID.Valid {
+		h.audited(ctx, ev.Failed(audit.ReasonValidation))
+		return SyncCatalog422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeNotSupported,
+			"this catalog has no Trino cluster of its own; sync its bindings one by one")}, nil
 	}
 	cluster, eng, err := h.catalogEngine(ctx, cat)
 	if err != nil {

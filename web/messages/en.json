@@ -11,6 +11,7 @@
 	"error_binding_not_managed": "Baleia does not manage this binding.",
 	"error_binding_unsupported": "This binding is not supported.",
 	"error_cancel_failed": "The query could not be cancelled.",
+	"error_catalog_in_use": "The catalog is bound to an engine. Unbind it before changing its warehouse or configuration.",
 	"error_catalog_not_managed": "Baleia does not manage this catalog.",
 	"error_catalog_read_only": "This catalog is read-only: Baleia analyzes its tables but never runs maintenance on them.",
 	"error_concurrent_change": "The resource changed since you loaded it.",

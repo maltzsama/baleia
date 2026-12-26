@@ -11,6 +11,7 @@
 	"error_binding_not_managed": "O Baleia não gerencia este vínculo.",
 	"error_binding_unsupported": "Este vínculo não é suportado.",
 	"error_cancel_failed": "Não foi possível cancelar a consulta.",
+	"error_catalog_in_use": "O catálogo está vinculado a um motor. Remova o vínculo antes de mudar o warehouse ou a configuração.",
 	"error_catalog_not_managed": "O Baleia não gerencia este catálogo.",
 	"error_catalog_read_only": "Este catálogo é somente leitura: o Baleia analisa suas tabelas, mas nunca executa manutenção nelas.",
 	"error_concurrent_change": "O recurso mudou desde que você o carregou.",

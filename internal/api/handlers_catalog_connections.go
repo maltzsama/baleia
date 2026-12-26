@@ -611,10 +611,13 @@ func (h *CatalogHandlers) ListWorkspaceCatalogs(w http.ResponseWriter, r *http.R
 		return
 	}
 	for _, row := range granted {
-		if row.TrinoCatalogName == nil || seen[*row.TrinoCatalogName] {
+		name := row.Name // used while the catalog has no name on Trino
+		if row.TrinoCatalogName != nil {
+			name = *row.TrinoCatalogName
+		}
+		if seen[name] {
 			continue
 		}
-		name := *row.TrinoCatalogName
 		seen[name] = true
 		entries = append(entries, workspaceCatalogEntry{
 			ConnectionID:   uuidStr(row.ConnectionID),
