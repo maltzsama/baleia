@@ -220,6 +220,9 @@ func (h *CatalogHandlers) CreateCatalogBinding(ctx context.Context, request Crea
 		// turning the engine's data_policies flag off can slip in between the
 		// check and the insert (ADR 0028). A publish locks catalogs before
 		// engines too.
+		if err := qtx.LockCatalogConnection(ctx, t.catalog.ConnectionID); err != nil {
+			return err
+		}
 		if err := qtx.LockCatalogForUpdate(ctx, t.catalog.ID); err != nil {
 			return err
 		}

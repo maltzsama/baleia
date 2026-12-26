@@ -209,7 +209,7 @@ func (r *Repo) GetCatalogBindingForDisplay(ctx context.Context, arg db.GetCatalo
 		EngineCatalogName string
 		EngineKind        string
 	}
-	err := q.Order("b.created_at, b.id").Limit(1).Scan(&row).Error
+	err := q.Order("e.catalog_connection_id IS NOT NULL, b.created_at, b.id").Limit(1).Scan(&row).Error
 	if err != nil {
 		return db.GetCatalogBindingForDisplayRow{}, err
 	}
@@ -1003,6 +1003,15 @@ func (r *Repo) metadataBindings(scope *gorm.DB, catalogIDs []string) (map[string
 	if err != nil {
 		return nil, err
 	}
+	// A catalog's first binding is its default: an engine that follows a
+	// connection comes after the others.
+	follows := func(b model.CatalogBinding) int {
+		if set.engines[b.EngineID].CatalogConnectionID != nil {
+			return 1
+		}
+		return 0
+	}
+	slices.SortStableFunc(rows, func(a, b model.CatalogBinding) int { return follows(a) - follows(b) })
 	for _, row := range rows {
 		engine, ok := set.engines[row.EngineID]
 		if !ok || !engine.Enabled {

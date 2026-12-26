@@ -144,13 +144,14 @@ func (r *Repo) ListRetrieverDestinations(ctx context.Context, workspaceID db.UUI
 			EngineName        string
 			EngineKind        string
 		}
+		// An engine that follows a connection runs only with a user's token.
 		err = tx.Table("catalog_bindings AS b").
 			Select(`b.id AS binding_id, b.engine_catalog_name, COALESCE(b.connector, '') AS connector,
 				c.id AS catalog_id, c.name AS catalog_name,
 				e.id AS engine_id, e.name AS engine_name, e.kind AS engine_kind`).
 			Joins("JOIN catalogs c ON c.id = b.catalog_id").
 			Joins("JOIN engines e ON e.id = b.engine_id").
-			Where("b.catalog_id IN ? AND b.connector = ? AND b.lifecycle_state = ? AND b.enabled AND e.enabled AND e.class = ?",
+			Where("b.catalog_id IN ? AND b.connector = ? AND b.lifecycle_state = ? AND b.enabled AND e.enabled AND e.class = ? AND e.catalog_connection_id IS NULL",
 				visible, "iceberg", "active", "federated").
 			Order("c.name, b.engine_catalog_name").
 			Scan(&rows).Error

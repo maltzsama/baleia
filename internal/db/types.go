@@ -1969,6 +1969,9 @@ type ListWorkspaceTargetsRow struct {
 	CatalogID         UUID   `json:"catalog_id"`
 	CatalogName       string `json:"catalog_name"`
 	CatalogEnabled    bool   `json:"catalog_enabled"`
+	// EngineFollowsConnection marks an engine that takes its catalogs from a
+	// connection; an implicit target choice prefers another.
+	EngineFollowsConnection bool `json:"engine_follows_connection"`
 }
 
 type MarkEngineCatalogManagedParams struct {

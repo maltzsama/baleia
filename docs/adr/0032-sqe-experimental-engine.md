@@ -165,13 +165,12 @@ one user never affect each other, and Baleia does not use the state SQE keeps pe
 
 ## Current compliance
 
-Nothing is implemented. The steps of #1400 follow this record, one issue and one PR each, and the
-setting that enables SQE has no effect until the protections above are in place. What the code must
-gain, besides the engine itself:
+The setting that enables SQE has no effect until the protections above are in place. The steps of
+#1400 follow this record, one issue and one PR each. What the code must do, besides the engine itself:
 
-- Binding the catalogs of a connection to an engine that already has them. Today adoption records such
-  a name as a new native catalog of the engine (`internal/bindings/lifecycle.go`), which would split
-  one warehouse in two. SQE must not use that path.
+- Binding the catalogs of a connection to an engine that already has them. Baleia does this in the
+  store, on the existing logical catalog, and not through adoption
+  (`internal/bindings/lifecycle.go`), which would split one warehouse in two (#1440).
 - Iceberg catalogs without Trino. Execution, workspace grants and metadata already work from bindings and
   connections, and a catalog can be registered from its connection alone, updated and deleted without an
   engine. It has no Trino definition of its own to sync; binding it adds an ordinary binding.
