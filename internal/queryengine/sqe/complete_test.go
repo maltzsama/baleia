@@ -18,11 +18,78 @@ var (
 	sqeDialect = dialect.NewRegistry().MustGet(dialect.SQE)
 	// The catalogs of the corpus are all in scope, so that only the analysis
 	// refuses a statement of it.
-	inScope = []string{"lake", "sales", "s3tables", "iceberg"}
+	inScope = []string{"lake", "sales", "s3tables", "iceberg", "analytics"}
 )
 
 func complete(sql string) (string, error) {
 	return sqe.Complete(sqeDialect, "lake", []string{"s"}, inScope, sql)
+}
+
+// TestNamesOfCommandsAreCompleted writes {} and {c} as below.
+func TestNamesOfCommandsAreCompleted(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		// Nowhere named: the session's catalog and schema.
+		`SHOW SCHEMAS`:                          `SHOW SCHEMAS IN "lake"`,
+		`show terse schemas history like 'é%';`: `show terse schemas history IN "lake" like 'é%';`,
+		`SHOW TABLES`:                           `SHOW TABLES IN "lake"."s"`,
+		"SHOW /* é€ */ TABLES\r\n-- IN x\r\n":   "SHOW /* é€ */ TABLES IN \"lake\".\"s\"\r\n-- IN x\r\n",
+		`SHOW TABLES/**/LIKE 'a.b'`:             `SHOW TABLES IN "lake"."s"/**/LIKE 'a.b'`,
+		`SHOW TABLES WHERE 1`:                   `SHOW TABLES IN "lake"."s" WHERE 1`,
+		`SHOW VIEWS STARTS WITH 'a'`:            `SHOW VIEWS IN "lake"."s" STARTS WITH 'a'`,
+		`SHOW MATERIALIZED VIEWS LIMIT 1`:       `SHOW MATERIALIZED VIEWS IN "lake"."s" LIMIT 1`,
+		// Partly or wholly named.
+		`SHOW SCHEMAS IN sales`:                `SHOW SCHEMAS IN sales`,
+		`SHOW TABLES IN x`:                     `SHOW TABLES IN {c}x`,
+		`SHOW TABLES FROM "X" LIKE 't%'`:       `SHOW TABLES FROM {c}"X" LIKE 't%'`,
+		`SHOW VIEWS IN sales.x`:                `SHOW VIEWS IN sales.x`,
+		`SHOW TABLES FROM x FROM sales`:        `SHOW TABLES FROM x FROM sales`,
+		`SHOW CREATE TABLE t`:                  `SHOW CREATE TABLE {}t`,
+		`SHOW CREATE VIEW x."v.w"`:             `SHOW CREATE VIEW {c}x."v.w"`,
+		`SHOW CREATE TABLE sales."a.b".t`:      `SHOW CREATE TABLE sales."a.b".t`,
+		`SHOW STATS FOR "T"`:                   `SHOW STATS FOR {}"T"`,
+		`SHOW TAGS ON x.t;`:                    `SHOW TAGS ON {c}x.t;`,
+		`SHOW EFFECTIVE POLICY ON t`:           `SHOW EFFECTIVE POLICY ON {}t`,
+		`SHOW COLUMNS FROM t LIKE 'a'`:         `SHOW COLUMNS FROM {}t LIKE 'a'`,
+		`SHOW PARTITIONS /* é */ t`:            `SHOW PARTITIONS /* é */ {}t`,
+		`DESCRIBE t`:                           `DESCRIBE {}t`,
+		`desc "é€" -- x`:                       `desc {}"é€" -- x`,
+		"DESCRIBE\r\nTABLE x.t$snapshots\r\n;": "DESCRIBE\r\nTABLE {c}x.t$snapshots\r\n;",
+		`DESCRIBE SELECT * FROM t`:             `DESCRIBE SELECT * FROM {}t`,
+		`DESC (SELECT * FROM x.t)`:             `DESC (SELECT * FROM {c}x.t)`,
+		// CALL takes the catalog inside the string, and no quotes.
+		`CALL system.drop_table(table => 't')`:                             `CALL system.drop_table(table => 'lake.s.t')`,
+		`CALL system.table_health(table => 't$files')`:                     `CALL system.table_health(table => 'lake.s.t$files')`,
+		`CALL system.table_health(table => ' x . t ')`:                     `CALL system.table_health(table => ' lake.x . t ')`,
+		`CALL system.table_health(table => 'sales.x.t')`:                   `CALL system.table_health(table => 'sales.x.t')`,
+		`CALL system.table_health(table => 'sales.a.b.t')`:                 `CALL system.table_health(table => 'sales.a.b.t')`,
+		"CALL /* é */ system.expire_snapshots(\r\n\ttable => 'é.ü')":       "CALL /* é */ system.expire_snapshots(\r\n\ttable => 'lake.é.ü')",
+		`CALL system.rollback_to_snapshot('x', 't', 1)`:                    `CALL system.rollback_to_snapshot('lake.x', 't', 1)`,
+		`CALL system.rollback_to_snapshot('sales.x', 't', 1)`:              `CALL system.rollback_to_snapshot('sales.x', 't', 1)`,
+		`CALL system.purge_orphan_locations(namespace => 'n')`:             `CALL system.purge_orphan_locations(namespace => 'lake.n')`,
+		`CALL system.refresh_catalog_cache(schema => 'n', table => 'x.t')`: `CALL system.refresh_catalog_cache(schema => 'lake.n', table => 'lake.x.t')`,
+		`CALL system.reproject_column_tags(catalog => 'sales')`:            `CALL system.reproject_column_tags(catalog => 'sales')`,
+		`CALL sqe.system.reproject_column_tags(namespace => 'n')`:          `CALL sqe.system.reproject_column_tags(namespace => 'lake.n')`,
+		`CALL system.refresh_catalog_cache()`:                              `CALL system.refresh_catalog_cache()`,
+		`CALL system.refresh_catalog_cache`:                                `CALL system.refresh_catalog_cache`,
+		// SQE ignores the catalog before the procedure, so it goes in the string.
+		`CALL sales.system.drop_table(table => 'x.t')`:       `CALL sales.system.drop_table(table => 'sales.x.t')`,
+		`CALL lake.system.drop_table(table => 't')`:          `CALL lake.system.drop_table(table => 'lake.s.t')`,
+		`CALL sales.system.drop_table(table => 'sales.x.t')`: `CALL sales.system.drop_table(table => 'sales.x.t')`,
+		// These concern no catalog.
+		`SHOW CATALOGS`:                      `SHOW CATALOGS`,
+		`SHOW FUNCTIONS LIKE 'a%'`:           `SHOW FUNCTIONS LIKE 'a%'`,
+		`SHOW GRANTS TO USER "a"`:            `SHOW GRANTS TO USER "a"`,
+		`SHOW GRANTS ON sales.x`:             `SHOW GRANTS ON sales.x`,
+		`SHOW EFFECTIVE GRANTS FOR USER "a"`: `SHOW EFFECTIVE GRANTS FOR USER "a"`,
+		`SHOW CURRENT ROLES`:                 `SHOW CURRENT ROLES`,
+		`DESCRIBE OUTPUT p`:                  `DESCRIBE OUTPUT p`,
+	} {
+		want = strings.NewReplacer("{}", `"lake"."s".`, "{c}", `"lake".`).Replace(want)
+		if got, err := complete(in); err != nil || got != want {
+			t.Errorf("%q\n got %q, %v\nwant %q", in, got, err, want)
+		}
+	}
 }
 
 // TestShortNamesAreCompleted writes {} for "lake"."s". and {c} for "lake".
@@ -100,10 +167,6 @@ func TestShortNamesAreCompleted(t *testing.T) {
 		`SELECT * FROM t for timestamp as of '2026-01-01'`: `SELECT * FROM lake.s.t for timestamp as of '2026-01-01'`,
 		`SELECT * FROM x.t FOR SYSTEM_TIME AS OF 1`:        `SELECT * FROM lake.x.t FOR SYSTEM_TIME AS OF 1`,
 		// Sent as written.
-		`SHOW TABLES IN finance`:                       `SHOW TABLES IN finance`,
-		`DESCRIBE t`:                                   `DESCRIBE t`,
-		`CALL system.drop_table(table => 't')`:         `CALL system.drop_table(table => 't')`,
-		`CALL system.unknown()`:                        `CALL system.unknown()`,
 		`GRANT SELECT ON t TO ROLE r`:                  `GRANT SELECT ON t TO ROLE r`,
 		`REVOKE SELECT ON t FROM ROLE r`:               `REVOKE SELECT ON t FROM ROLE r`,
 		`EXPLAIN CALL system.drop_table(table => 't')`: `EXPLAIN CALL system.drop_table(table => 't')`,
@@ -140,6 +203,56 @@ func TestWhatIsNotCompletedIsRefused(t *testing.T) {
 		// The session's own catalog left the scope.
 		{"finance", []string{"s"}, `SELECT * FROM t`, queryengine.CodeNotFound, "'finance'"},
 		{"finance", nil, `SELECT * FROM table_snapshots('s', 't')`, queryengine.CodeNotFound, "'finance'"},
+		// Commands, out of scope.
+		{"lake", nil, `DESCRIBE finance.s.t`, queryengine.CodeNotFound, "'finance'"},
+		{"lake", nil, `DESCRIBE Lake.s.t`, queryengine.CodeNotFound, "'Lake'"},
+		{"lake", nil, `DESCRIBE SELECT * FROM finance.s.t`, queryengine.CodeNotFound, "'finance'"},
+		{"lake", nil, `SHOW COLUMNS FROM finance.s.t`, queryengine.CodeNotFound, "'finance'"},
+		{"lake", nil, `SHOW PARTITIONS finance.s.t`, queryengine.CodeNotFound, "'finance'"},
+		{"lake", nil, `SHOW GRANTS ON finance`, queryengine.CodeNotFound, "'finance'"},
+		{"lake", nil, `SHOW CREATE SCHEMA finance.n`, queryengine.CodeNotFound, "'finance'"},
+		{"lake", nil, `CALL system.drop_table(table => 'finance.s.t')`, queryengine.CodeNotFound, "'finance'"},
+		{"lake", nil, `CALL system.rollback_to_snapshot('finance.s', 't', 1)`, queryengine.CodeNotFound, "'finance'"},
+		{"lake", nil, `CALL system.reproject_column_tags(catalog => 'finance')`, queryengine.CodeNotFound, "'finance'"},
+		{"lake", nil, `CALL finance.system.refresh_catalog_cache()`, queryengine.CodeNotFound, "'finance'"},
+		{"lake", nil, `CALL finance.system.drop_table(table => 's.t')`, queryengine.CodeNotFound, "'finance'"},
+		{"finance", []string{"s"}, `SHOW SCHEMAS`, queryengine.CodeNotFound, "'finance'"},
+		{"finance", []string{"s"}, `SHOW TABLES`, queryengine.CodeNotFound, "'finance'"},
+		{"finance", []string{"s"}, `CALL system.drop_table(table => 't')`, queryengine.CodeNotFound, "'finance'"},
+		// Commands that name nowhere, with nothing to name.
+		{"", []string{"s"}, `SHOW SCHEMAS`, queryengine.CodeSyntax, "names no catalog"},
+		{"", nil, `SHOW TABLES IN s`, queryengine.CodeSyntax, "names no catalog"},
+		{"", nil, `DESCRIBE s.t`, queryengine.CodeSyntax, "names no catalog"},
+		{"", nil, `CALL system.table_health(table => 's.t')`, queryengine.CodeSyntax, "names no catalog"},
+		{"lake", nil, `SHOW TABLES`, queryengine.CodeSyntax, "none is selected"},
+		{"lake", nil, `DESCRIBE t`, queryengine.CodeSyntax, "names no schema"},
+		{"lake", nil, `CALL system.table_health(table => 't')`, queryengine.CodeSyntax, "names no schema"},
+		{"lake", []string{"s"}, `CALL sales.system.drop_table(table => 't')`, queryengine.CodeSyntax, "names no schema"},
+		// SQE cannot be told.
+		{"lake", []string{"s"}, `CALL sales.system.drop_table(table => 'lake.s.t')`, queryengine.CodeSyntax, "write one catalog"},
+		{"sales", []string{"s"}, `CALL sales.system.drop_table(table => 'lake.s.t')`, queryengine.CodeSyntax, "write one catalog"},
+		{"lake", []string{"s"}, `CALL system.drop_table(table => '"s".t')`, queryengine.CodeSyntax, "keeps the quotes"},
+		{"lake", []string{"s"}, `CALL system.reproject_column_tags(catalog => 'lake.x')`, queryengine.CodeSyntax, "not the name of a catalog"},
+		{"lake", []string{"a.b"}, `SHOW TABLES`, queryengine.CodeSyntax, "every dot"},
+		{"lake", []string{"a", "b"}, `SHOW TABLES`, queryengine.CodeSyntax, "every dot"},
+		{"lake", []string{"s"}, `SHOW TABLES IN lake."a.b"`, queryengine.CodeSyntax, "every dot"},
+		{"lake", []string{"s"}, `SHOW TABLES IN "a.b"`, queryengine.CodeSyntax, "every dot"},
+		{"lake", []string{"s"}, `SHOW TABLES IN lake.a.b`, queryengine.CodeSyntax, "nested namespace"},
+		{"lake", []string{"s"}, `SHOW SCHEMAS IN lake.a`, queryengine.CodeSyntax, "nested namespace"},
+		{"My.Lake", []string{"s"}, `SHOW SCHEMAS`, queryengine.CodeSyntax, "every dot"},
+		{"My.Lake", []string{"s"}, `CALL system.table_health(table => 'x.t')`, queryengine.CodeSyntax, "cannot hold"},
+		{"lake", []string{"a.b"}, `CALL system.table_health(table => 't')`, queryengine.CodeSyntax, "cannot hold"},
+		{"lake", []string{"s"}, `SHOW CREATE SCHEMA x`, queryengine.CodeSyntax, "own default catalog"},
+		{"lake", []string{"s"}, `SHOW CREATE SCHEMA sales.x`, queryengine.CodeSyntax, "own default catalog"},
+		{"lake", []string{"s"}, `SHOW TABLES IN schema`, queryengine.CodeSyntax, "cannot tell"},
+		{"lake", []string{"s"}, `SHOW COLUMNS FROM t FROM x`, queryengine.CodeSyntax, "cannot tell"},
+		{"lake", []string{"s"}, `SHOW search_path`, queryengine.CodeSyntax, "cannot tell"},
+		{"lake", []string{"s"}, `DESCRIBE EXTENDED t`, queryengine.CodeSyntax, "cannot tell"},
+		{"lake", []string{"s"}, `DESCRIBE t FOR VERSION AS OF 1`, queryengine.CodeSyntax, "cannot tell"},
+		{"lake", []string{"s"}, `CALL system.drop_table(table => 'lake.s.t FOR VERSION AS OF 1')`, queryengine.CodeSyntax, "cannot tell"},
+		{"lake", []string{"s"}, `CALL system.drop_table(table => concat('s', 't'))`, queryengine.CodeSyntax, "cannot tell"},
+		{"lake", []string{"s"}, `CALL system.drop_table('s.t')`, queryengine.CodeSyntax, "cannot tell"},
+		{"lake", []string{"s"}, `CALL system.unknown()`, queryengine.CodeSyntax, "cannot tell"},
 		// Nothing to complete with.
 		{"", []string{"s"}, `SELECT * FROM t`, queryengine.CodeSyntax, "names no catalog"},
 		{"", nil, `SELECT * FROM s.t`, queryengine.CodeSyntax, "names no catalog"},
@@ -160,7 +273,7 @@ func TestWhatIsNotCompletedIsRefused(t *testing.T) {
 		// Here the prefix would not land on the name, which the second reading sees.
 		{"lake", []string{"s"}, `SELECT FROM A.$0.""`, queryengine.CodeSyntax, "cannot tell"},
 	} {
-		scope := append(slices.Clone(inScope), "My-Lake")
+		scope := append(slices.Clone(inScope), "My-Lake", "My.Lake")
 		got, err := sqe.Complete(sqeDialect, tt.catalog, tt.schema, scope, tt.sql)
 		var e *queryengine.Error
 		if !errors.As(err, &e) || e.Code != tt.code || !strings.Contains(e.Message, tt.message) || got != "" {
@@ -242,7 +355,13 @@ func FuzzComplete(f *testing.F) {
 	f.Add("WITH t AS (SELECT t.* FROM t) SELECT * FROM t, table_refs('s','t')")
 	f.Add(`ANALYZE"é"`)
 	f.Add(`SELECT __sqesql1.* FROM t`)
-	pieces := []string{`"lake"."s".`, `"lake".`, "lake.s.", "lake.", " ", ", 'lake'"}
+	f.Add("SHOW /* é */ TABLES\r\nLIKE 'a.b'")
+	f.Add(`SHOW TERSE SCHEMAS HISTORY;`)
+	f.Add(`SHOW TABLES IN x`)
+	f.Add(`DESC TABLE "é".t$snapshots`)
+	f.Add(`CALL system.rollback_to_snapshot('é', 't', 1)`)
+	f.Add(`CALL sales.system.refresh_catalog_cache(schema => 'n', table => ' x . t ')`)
+	pieces := []string{`"lake"."s".`, `"lake".`, "lake.s.", "lake.", "sales.", " ", ", 'lake'", ` IN "lake"."s"`, ` IN "lake"`}
 	f.Fuzz(func(t *testing.T, sql string) {
 		if len(sql) > 500 {
 			return
@@ -260,8 +379,13 @@ func FuzzComplete(f *testing.F) {
 		if again, err := complete(out); err != nil || again != out {
 			t.Fatalf("%q became %q, then %q, %v", sql, out, again, err)
 		}
-		for _, n := range sqesql.Analyze(out).Names {
-			if len(n.Parts) < int(n.Object) && !n.Rename && !n.Argument {
+		a := sqesql.Analyze(out)
+		if a.Listed != 0 {
+			t.Fatalf("%q: %q still names nowhere", sql, out)
+		}
+		for _, n := range a.Names {
+			// Under EXPLAIN the strings of a CALL are left.
+			if len(n.Parts) < int(n.Object) && !n.Rename && (!n.Argument || a.Form == "CALL") {
 				t.Fatalf("%q: %q still holds a short name", sql, out)
 			}
 		}

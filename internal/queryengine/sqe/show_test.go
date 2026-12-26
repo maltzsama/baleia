@@ -13,24 +13,34 @@ func TestShowOfACatalogOutsideTheScope(t *testing.T) {
 	e, server, st := managedEngine(t)
 	alice := st.user("oidc", userToken("alice"))
 	alice.AllowedCatalogs = []string{"quickstart", "sales"}
+	alice.Catalog, alice.Schema = "quickstart", []string{"s"}
 	s := open(t, e, alice)
 
-	allowed := []string{
-		"SHOW SCHEMAS", "SHOW SCHEMAS IN quickstart", "show schemas from \"sales\" like 'f%';",
-		"SHOW TABLES", "SHOW TABLES IN finance", "SHOW TABLES LIKE 'finance.%'", "SHOW TABLES LIKE '% AS OF %'", "SHOW TABLES LIKE '%FOR INCREMENTAL BETWEEN SNAPSHOT%'", "SHOW VIEWS FROM finance;",
-		"SHOW TABLES IN quickstart.finance", "SHOW TABLES FROM finance FROM quickstart",
-		"SHOW /* IN finance. */ TABLES -- FROM finance.x\n IN sales.x", "SHOW SCHEMAS -- \r IN finance",
-		"SHOW CATALOGS", "SHOW DATABASES IN finance", "SHOW FUNCTIONS LIKE 'finance'", "SHOW COLUMNS FROM finance.x.t",
-		"SHOW CREATE TABLE x.t", "SHOW CREATE TABLE sales.x.t", "SHOW CREATE SCHEMA sales.x", "SHOW STATS FOR x.t",
-		"DESCRIBE finance.x.t", "SELECT 'SHOW SCHEMAS IN finance'", "SELECT * FROM sales.x.t FOR VERSION AS OF 1",
+	asWritten := []string{
+		"SHOW SCHEMAS IN quickstart", "show schemas from \"sales\" like 'f%';", "SHOW TABLES IN quickstart.finance",
+		"SHOW TABLES FROM finance FROM quickstart", "SHOW /* IN finance. */ TABLES -- FROM finance.x\n IN sales.x",
+		"SHOW CATALOGS", "SHOW FUNCTIONS LIKE 'finance'", "SHOW CREATE TABLE sales.x.t",
+		"SELECT 'SHOW SCHEMAS IN finance'", "SELECT * FROM sales.x.t FOR VERSION AS OF 1",
 	}
-	for _, sql := range allowed {
+	allowed := map[string]string{
+		"SHOW SCHEMAS":                                          `SHOW SCHEMAS IN "quickstart"`,
+		"SHOW SCHEMAS -- \r IN finance":                         "SHOW SCHEMAS IN \"quickstart\" -- \r IN finance",
+		"SHOW TABLES LIKE '% AS OF %'":                          `SHOW TABLES IN "quickstart"."s" LIKE '% AS OF %'`,
+		"SHOW TABLES LIKE '%FOR INCREMENTAL BETWEEN SNAPSHOT%'": `SHOW TABLES IN "quickstart"."s" LIKE '%FOR INCREMENTAL BETWEEN SNAPSHOT%'`,
+		"SHOW VIEWS FROM finance;":                              `SHOW VIEWS FROM "quickstart".finance;`,
+		"DESCRIBE x.t":                                          `DESCRIBE "quickstart".x.t`,
+		"CALL system.table_health(table => 't')":                "CALL system.table_health(table => 'quickstart.s.t')",
+	}
+	for _, sql := range asWritten {
+		allowed[sql] = sql
+	}
+	for sql, sent := range allowed {
+		before := len(server.seen(sent))
 		if err := run(s, sql, sink{}); err != nil {
 			t.Errorf("%q: %v", sql, err)
 		}
-		// The bytes are the user's, and the statement got to the server.
-		if len(server.seen(sql)) != 3 {
-			t.Errorf("%q: %d calls, want 3", sql, len(server.seen(sql)))
+		if got := len(server.seen(sent)) - before; got != 3 {
+			t.Errorf("%q: %d calls of %q, want 3", sql, got, sent)
 		}
 	}
 
@@ -54,6 +64,9 @@ func TestShowOfACatalogOutsideTheScope(t *testing.T) {
 		"SHOW TAGS ON finance.x.t":                             "finance",
 		"SHOW EFFECTIVE POLICY ON finance.x.t":                 "finance",
 		"SHOW EFFECTIVE POLICY FOR USER \"ON\" ON finance.x.t": "finance",
+		"SHOW COLUMNS FROM finance.x.t":                        "finance",
+		"DESCRIBE finance.x.t":                                 "finance",
+		"CALL system.drop_table(table => 'finance.x.t')":       "finance",
 	}
 	unread := []string{
 		"SHOW \"schemas\" IN finance", "SHOW , SCHEMAS finance", "SHOW SCHEMAS IN `finance`", "SHOW SCHEMAS IN quickstart#x",
@@ -61,6 +74,7 @@ func TestShowOfACatalogOutsideTheScope(t *testing.T) {
 		"SHOW SCHEMAS for timestamp as of 1 IN finance", "SHOW SCHEMAS FOR SYSTEM_TIME AS OF 1 IN finance",
 		"SHOW SCHEMAS FOR INCREMENTAL BETWEEN SNAPSHOT 1 AND SNAPSHOT 2 IN finance", "SHOW TABLES LIKE '% FOR VERSION AS OF 1'", "SHOW TABLES LIKE '% FOR INCREMENTAL BETWEEN SNAPSHOT 1'",
 		"SHOW SCHEMAS IN quickstart.", "SHOW SCHEMAS {# x #} finance",
+		"DESCRIBE EXTENDED x.t", "CALL system.drop_table(table => concat('x', 't'))",
 	}
 	calls := server.total()
 	for sql, catalog := range outside {

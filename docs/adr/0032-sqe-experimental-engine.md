@@ -123,7 +123,10 @@ one user never affect each other, and Baleia does not use the state SQE keeps pe
 - **Short table names work.** Flight SQL has no catalog or schema per request, so Baleia completes the
   names with the session's catalog and schema before it sends the statement. It leaves CTEs, aliases
   and full names alone, and never rewrites the rest of the text. If it cannot analyse a statement, it
-  says so; it never lets SQE guess with its own default. `SHOW` and `DESCRIBE` are completed too.
+  says so; it never lets SQE guess with its own default. `CALL`, `SHOW` and `DESCRIBE` are completed
+  too: in `CALL` the names go inside the strings, and a `SHOW SCHEMAS`, `TABLES` or `VIEWS` that
+  names nothing gets an `IN`. `SHOW CREATE SCHEMA` is refused, as SQE answers it from its own default
+  catalog.
 - **Each statement commits on its own.** `BEGIN`, `COMMIT` and `ROLLBACK` are refused with a clear
   message: in SQE an open transaction is shared by every tab of the token.
 - **`SET WRITE_BRANCH` and `SET SNAPSHOT_PROPERTIES`** are refused too. SQE keeps them per token, so one

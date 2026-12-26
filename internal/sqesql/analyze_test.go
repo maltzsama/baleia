@@ -116,11 +116,16 @@ func TestAnalyze(t *testing.T) {
 		`SHOW TABLES IN c.s LIKE 'a.b'`:              `SHOW read | schema c . s`,
 		`SHOW VIEWS FROM s FROM c`:                   `SHOW read | schema c . s`,
 		`SHOW CREATE TABLE "C".s.t`:                  `SHOW read | "C" . s . t`,
-		`SHOW CREATE SCHEMA c.s`:                     `SHOW read | schema c . s`,
+		`SHOW CREATE SCHEMA c.s`:                     `SHOW CREATE SCHEMA read | schema c . s`,
 		`SHOW STATS FOR s.t`:                         `SHOW read | s . t`,
 		`SHOW EFFECTIVE POLICY FOR USER "ON" ON s.t`: `SHOW read | s . t`,
 		`SHOW EFFECTIVE GRANTS FOR USER "a"`:         `SHOW read`,
-		`SHOW GRANTS ON sales`:                       `SHOW read?`,
+		`SHOW GRANTS ON c.s.t`:                       `SHOW read | catalog c`,
+		`SHOW ROLE GRANTS`:                           `SHOW read`,
+		`SHOW TABLES IN schema`:                      `SHOW read?`,
+		`SHOW CREATE TABLE t EXTENDED`:               `SHOW read?`,
+		`DESCRIBE EXTENDED s.t`:                      `DESCRIBE read?`,
+		`DESCRIBE SELECT * FROM s.t`:                 `EXPLAIN read | s . t`,
 		`SHOW COLUMNS FROM s.t`:                      `SHOW read | s . t`,
 		`SHOW PARTITIONS t`:                          `SHOW read | t`,
 		`SHOW TABLES IN 'c.s'`:                       `SHOW read?`,
@@ -131,6 +136,9 @@ func TestAnalyze(t *testing.T) {
 		`CALL system.table_health(table => 't')`:                                       `CALL read | t`,
 		`CALL system.suggest_bloom_filter_columns(TABLE => 'ns.t')`:                    `CALL read | ns . t`,
 		`CALL system.rollback_to_snapshot('ns', 't', -5)`:                              `CALL write | +ns . t`,
+		`CALL system.rollback_to_snapshot('c.ns', 't', 5)`:                             `CALL write | +c . ns . t`,
+		`CALL sqe.system.reproject_column_tags(namespace => 'ns')`:                     `CALL write | +schema ns`,
+		`CALL system.refresh_catalog_cache`:                                            `CALL read`,
 		`CALL system.remove_orphan_files(table => 'ns.t')`:                             `CALL write | +ns . t`,
 		`CALL system.remove_orphan_files(table => 'ns.t', dry_run => true)`:            `CALL read | ns . t`,
 		`CALL system.purge_orphan_locations(namespace => 'ns')`:                        `CALL read | schema ns`,
@@ -155,6 +163,27 @@ func TestAnalyze(t *testing.T) {
 	} {
 		if got := describe(t, sql); got != want {
 			t.Errorf("%q:\n got %s\nwant %s", sql, got, want)
+		}
+	}
+}
+
+// Where "IN name" goes in a SHOW that names nowhere.
+func TestListedOffsets(t *testing.T) {
+	t.Parallel()
+	for marked, listed := range map[string]sqesql.Object{
+		`SHOW SCHEMAS|`:                        sqesql.Catalog,
+		`SHOW TERSE SCHEMAS HISTORY| LIKE 'é'`: sqesql.Catalog,
+		`SHOW TABLES|;`:                        sqesql.Schema,
+		"SHOW /* é */ TABLES|\r\n-- IN x":      sqesql.Schema,
+		`SHOW VIEWS| STARTS WITH 'a'`:          sqesql.Schema,
+		`SHOW MATERIALIZED VIEWS| LIMIT 1`:     sqesql.Schema,
+		`SHOW TABLES IN s|`:                    0,
+		`EXPLAIN SHOW TABLES|`:                 0,
+	} {
+		sql := strings.Replace(marked, "|", "", 1)
+		a := sqesql.Analyze(sql)
+		if a.Listed != listed || listed != 0 && a.At != strings.Index(marked, "|") {
+			t.Errorf("%q: listed %d at %d", sql, a.Listed, a.At)
 		}
 	}
 }
@@ -228,7 +257,11 @@ func FuzzAnalyze(f *testing.F) {
 	// Not UTF-8: offsets into it must still be inside.
 	f.Add("CALL system.drop_table(table => '\xff\xff')")
 	f.Fuzz(func(t *testing.T, sql string) {
-		for _, n := range sqesql.Analyze(sql).Names {
+		a := sqesql.Analyze(sql)
+		if a.Listed != 0 && (a.At <= 0 || a.At > len(sql)) {
+			t.Fatalf("%q: offset %d outside the text", sql, a.At)
+		}
+		for _, n := range a.Names {
 			if len(n.Parts) == 0 {
 				t.Fatalf("%q: a name without parts", sql)
 			}
