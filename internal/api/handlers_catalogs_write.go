@@ -132,7 +132,7 @@ func (h *CatalogHandlers) CreateCatalog(ctx context.Context, request CreateCatal
 	}
 
 	if ordered[0].engineName == "" {
-		return h.createWithoutTrino(ctx, p, conn, body, ordered, rawConfig, ev)
+		return h.registerCatalogs(ctx, p, conn, body, ordered, rawConfig, ev)
 	}
 
 	cluster, err := h.topology.DefaultCluster(ctx)

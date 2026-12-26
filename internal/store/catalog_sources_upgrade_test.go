@@ -21,11 +21,11 @@ type oldCatalogSources struct {
 
 func (oldCatalogSources) TableName() string { return "catalogs" }
 
-// TestCatalogWithoutTrinoUpgrade takes the catalogs check back to the shape that
+// TestCatalogSourcesUpgrade takes the catalogs check back to the shape that
 // required Trino's columns, runs the pending migration twice, and checks which
 // catalogs are accepted afterwards. It runs on every engine the test database
 // can be.
-func TestCatalogWithoutTrinoUpgrade(t *testing.T) {
+func TestCatalogSourcesUpgrade(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	db := testdb.New(t)

@@ -368,7 +368,7 @@ func AllMigrations() (*Registry, error) {
 			},
 		},
 		Migration{
-			// An Iceberg catalog registered without Trino has neither of
+			// A catalog registered from its connection alone has neither of
 			// Trino's columns (ADR 0032, #1438). No row is changed.
 			Version: 36,
 			Name:    "allow catalogs without trino",

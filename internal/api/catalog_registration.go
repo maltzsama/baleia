@@ -12,11 +12,11 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
-// Catalogs registered without Trino (ADR 0032): the catalog row and its grant,
-// with no cluster, binding or DDL. Binding one to an engine is a separate step.
+// A catalog belongs to its connection (ADR 0032): registering one writes the
+// catalog and its grant. Binding it to an engine is a separate step.
 
-// unboundCatalogs is a validated request for catalogs without Trino.
-type unboundCatalogs struct {
+// catalogRegistration is a validated request to register catalogs.
+type catalogRegistration struct {
 	outputs     []catalogOutput
 	description *string
 	warehouse   string
@@ -25,8 +25,8 @@ type unboundCatalogs struct {
 	grantedBy   db.UUID
 }
 
-// checkWithoutTrino refuses what a catalog without Trino cannot be or carry.
-func checkWithoutTrino(p connections.Provider, body CreateCatalogRequest) *UnprocessableEntityJSONResponse {
+// checkCatalogRegistration refuses what a catalog alone cannot be or carry.
+func checkCatalogRegistration(p connections.Provider, body CreateCatalogRequest) *UnprocessableEntityJSONResponse {
 	var r UnprocessableEntityJSONResponse
 	switch {
 	case p.Family() != connections.FamilyIceberg:
@@ -55,9 +55,9 @@ func (h *CatalogHandlers) sharedWorkspace(ctx context.Context, id *openapi_types
 	return db.UUID{Bytes: *id, Valid: true}, nil
 }
 
-// insertWithoutTrino writes the catalogs of connID and their grants in q's
+// insertCatalogs writes the catalogs of connID and their grants in q's
 // transaction.
-func insertWithoutTrino(ctx context.Context, q catalogWriteStore, connID db.UUID, u unboundCatalogs) ([]db.Catalog, error) {
+func insertCatalogs(ctx context.Context, q catalogWriteStore, connID db.UUID, u catalogRegistration) ([]db.Catalog, error) {
 	made := make([]db.Catalog, 0, len(u.outputs))
 	for _, out := range u.outputs {
 		cat, err := q.CreateCatalog(ctx, db.CreateCatalogParams{
@@ -83,9 +83,9 @@ func insertWithoutTrino(ctx context.Context, q catalogWriteStore, connID db.UUID
 	return made, nil
 }
 
-// publishWithoutTrino refreshes what depends on committed catalogs and returns
+// publishCatalogs refreshes what depends on committed catalogs and returns
 // them. Their metadata is read from the catalog itself, so it needs no engine.
-func (h *CatalogHandlers) publishWithoutTrino(ctx context.Context, made []db.Catalog) []Catalog {
+func (h *CatalogHandlers) publishCatalogs(ctx context.Context, made []db.Catalog) []Catalog {
 	h.catalogCache.Clear()
 	cats := make([]Catalog, 0, len(made))
 	for _, cat := range made {
@@ -95,13 +95,13 @@ func (h *CatalogHandlers) publishWithoutTrino(ctx context.Context, made []db.Cat
 	return cats
 }
 
-// createWithoutTrino is CreateCatalog for entries without a Trino name.
-func (h *CatalogHandlers) createWithoutTrino(ctx context.Context, p authz.Principal, conn db.CatalogConnection, body CreateCatalogRequest, outputs []catalogOutput, config []byte, ev audit.Event) (CreateCatalogResponseObject, error) {
+// registerCatalogs is CreateCatalog when the request asks for no engine binding.
+func (h *CatalogHandlers) registerCatalogs(ctx context.Context, p authz.Principal, conn db.CatalogConnection, body CreateCatalogRequest, outputs []catalogOutput, config []byte, ev audit.Event) (CreateCatalogResponseObject, error) {
 	provider, err := h.connections.Get(connections.Kind(conn.Type))
 	if err != nil {
 		return nil, fmt.Errorf("provider of connection %s: %w", conn.Type, err)
 	}
-	if invalid := checkWithoutTrino(provider, body); invalid != nil {
+	if invalid := checkCatalogRegistration(provider, body); invalid != nil {
 		h.audited(ctx, ev.Failed(audit.ReasonValidation))
 		return CreateCatalog422JSONResponse{UnprocessableEntityJSONResponse: *invalid}, nil
 	}
@@ -112,27 +112,27 @@ func (h *CatalogHandlers) createWithoutTrino(ctx context.Context, p authz.Princi
 	if err != nil {
 		return nil, err
 	}
-	u := unboundCatalogs{
+	u := catalogRegistration{
 		outputs: outputs, description: body.Description, warehouse: *body.Warehouse,
 		config: config, shareWith: shareWith, grantedBy: p.UserID,
 	}
 	var made []db.Catalog
 	if err := h.inCatalogTx(ctx, func(q catalogWriteStore) error {
 		var err error
-		made, err = insertWithoutTrino(ctx, q, conn.ID, u)
+		made, err = insertCatalogs(ctx, q, conn.ID, u)
 		return err
 	}); err != nil {
 		return nil, fmt.Errorf("create catalog: %w", err)
 	}
-	cats := h.publishWithoutTrino(ctx, made)
+	cats := h.publishCatalogs(ctx, made)
 	ev.Changes = map[string]audit.Change{"catalogs": {To: fmt.Sprint(len(cats))}}
 	h.audited(ctx, ev.Allowed())
 	return CreateCatalog201JSONResponse(cats), nil
 }
 
-// registerWithoutTrino creates a federated connection and its catalogs without
+// registerWithCatalogs creates a federated connection and its catalogs without
 // engines, in one transaction.
-func (h *CatalogHandlers) registerWithoutTrino(ctx context.Context, r registration, reg CreateCatalogRequest) (CreateCatalogConnectionResponseObject, error) {
+func (h *CatalogHandlers) registerWithCatalogs(ctx context.Context, r registration, reg CreateCatalogRequest) (CreateCatalogConnectionResponseObject, error) {
 	fail := func(resp CreateCatalogConnectionResponseObject) (CreateCatalogConnectionResponseObject, error) {
 		h.audited(ctx, r.event.Failed(audit.ReasonValidation))
 		return resp, nil
@@ -144,7 +144,7 @@ func (h *CatalogHandlers) registerWithoutTrino(ctx context.Context, r registrati
 	if invalid != nil {
 		return refuse(*invalid)
 	}
-	if invalid := checkWithoutTrino(r.provider, reg); invalid != nil {
+	if invalid := checkCatalogRegistration(r.provider, reg); invalid != nil {
 		return refuse(*invalid)
 	}
 	_, config, invalid, err := h.requestCatalogConfig(db.CatalogConnection{Type: r.params.Type}, reg.Config)
@@ -161,7 +161,7 @@ func (h *CatalogHandlers) registerWithoutTrino(ctx context.Context, r registrati
 	if err != nil {
 		return nil, err
 	}
-	u := unboundCatalogs{
+	u := catalogRegistration{
 		outputs: outputs, description: reg.Description, warehouse: *reg.Warehouse,
 		config: config, shareWith: shareWith, grantedBy: r.principal.UserID,
 	}
@@ -177,7 +177,7 @@ func (h *CatalogHandlers) registerWithoutTrino(ctx context.Context, r registrati
 			return err
 		}
 		stage = "catalog"
-		made, err = insertWithoutTrino(ctx, q, conn.ID, u)
+		made, err = insertCatalogs(ctx, q, conn.ID, u)
 		return err
 	})
 	if resp, ok := registrationConflict(stage, txErr); ok {
@@ -188,5 +188,5 @@ func (h *CatalogHandlers) registerWithoutTrino(ctx context.Context, r registrati
 		h.logger.ErrorContext(ctx, "register federated connection failed", "stage", stage, "err", txErr)
 		return nil, fmt.Errorf("register federated connection: %w", txErr)
 	}
-	return h.registered(ctx, r, conn, nil, h.publishWithoutTrino(ctx, made)), nil
+	return h.registered(ctx, r, conn, nil, h.publishCatalogs(ctx, made)), nil
 }

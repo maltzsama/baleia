@@ -63,7 +63,7 @@ type registration struct {
 
 // catalogOutput is one logical catalog a connection exposes: its name, the
 // name it has on the engine, and the connector the registry assigns it.
-// engineName is empty when the catalog is registered without Trino.
+// engineName is empty when the request asks for no engine binding.
 type catalogOutput struct{ name, engineName, connector string }
 
 // planCatalogOutputs checks the requested catalogs against the connectors the
@@ -364,7 +364,7 @@ func (h *CatalogHandlers) registerFederated(ctx context.Context, r registration)
 	if r.body.EngineIds == nil {
 		for _, c := range reg.Catalogs {
 			if c.TrinoCatalogName == nil {
-				return h.registerWithoutTrino(ctx, r, reg)
+				return h.registerWithCatalogs(ctx, r, reg)
 			}
 		}
 	}

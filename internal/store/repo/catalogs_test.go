@@ -205,10 +205,10 @@ func TestEngineUse(t *testing.T) {
 	}
 }
 
-// TestCatalogWithoutTrino: in a store with no Trino engine, Iceberg catalogs are
+// TestCatalogOfConnectionAlone: in a store with no Trino engine, Iceberg catalogs are
 // stored and granted with neither a Trino name nor a cluster (#1438). It runs on
 // every engine the test database can be.
-func TestCatalogWithoutTrino(t *testing.T) {
+func TestCatalogOfConnectionAlone(t *testing.T) {
 	t.Parallel()
 	gdb := testdb.New(t)
 	ctx := context.Background()

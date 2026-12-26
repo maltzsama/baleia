@@ -22,7 +22,7 @@ import (
 	"gorm.io/gorm"
 )
 
-type noTrinoFixture struct {
+type registrationFixture struct {
 	h        *API
 	gdb      *gorm.DB
 	q        *repo.Repo
@@ -33,9 +33,9 @@ type noTrinoFixture struct {
 	ws       uuid.UUID
 }
 
-// newNoTrinoFixture is a store with no Trino engine, unless keepTrino leaves
+// newRegistrationFixture is a store with no Trino engine, unless keepTrino leaves
 // the seeded one.
-func newNoTrinoFixture(t *testing.T, keepTrino bool) *noTrinoFixture {
+func newRegistrationFixture(t *testing.T, keepTrino bool) *registrationFixture {
 	t.Helper()
 	ctx := context.Background()
 	gdb := testdb.New(t)
@@ -64,7 +64,7 @@ func newNoTrinoFixture(t *testing.T, keepTrino bool) *noTrinoFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &noTrinoFixture{
+	f := &registrationFixture{
 		gdb: gdb, q: q, audit: &auditLog{}, temporal: &fakeTemporalClient{},
 		admin: ctxAs(user.ID.String(), "admin"), owner: user.ID, ws: ws.ID.Bytes,
 	}
@@ -75,7 +75,7 @@ func newNoTrinoFixture(t *testing.T, keepTrino bool) *noTrinoFixture {
 	return f
 }
 
-func (f *noTrinoFixture) connection(t *testing.T, kind string) openapi_types.UUID {
+func (f *registrationFixture) connection(t *testing.T, kind string) openapi_types.UUID {
 	t.Helper()
 	id := uuid.New()
 	if _, err := f.q.CreateCatalogConnection(context.Background(), db.CreateCatalogConnectionParams{
@@ -86,7 +86,7 @@ func (f *noTrinoFixture) connection(t *testing.T, kind string) openapi_types.UUI
 	return id
 }
 
-func (f *noTrinoFixture) rows(t *testing.T, m any) int64 {
+func (f *registrationFixture) rows(t *testing.T, m any) int64 {
 	t.Helper()
 	var n int64
 	if err := f.gdb.Model(m).Count(&n).Error; err != nil {
@@ -106,17 +106,17 @@ func request[T any](t *testing.T, body string) *T {
 }
 
 // cached puts an entry in the catalog cache and reports whether it is still there.
-func (f *noTrinoFixture) cached() func() bool {
+func (f *registrationFixture) cached() func() bool {
 	f.h.catalogCache.Set("k", nil)
 	return func() bool { _, ok := f.h.catalogCache.Get("k"); return ok }
 }
 
-func (f *noTrinoFixture) createCatalog(t *testing.T, conn openapi_types.UUID, body string) (CreateCatalogResponseObject, error) {
+func (f *registrationFixture) createCatalog(t *testing.T, conn openapi_types.UUID, body string) (CreateCatalogResponseObject, error) {
 	t.Helper()
 	return f.h.CreateCatalog(f.admin, CreateCatalogRequestObject{ConnectionId: conn, Body: request[CreateCatalogRequest](t, body)})
 }
 
-func (f *noTrinoFixture) createConnection(t *testing.T, body string) (CreateCatalogConnectionResponseObject, error) {
+func (f *registrationFixture) createConnection(t *testing.T, body string) (CreateCatalogConnectionResponseObject, error) {
 	t.Helper()
 	return f.h.CreateCatalogConnection(f.admin, CreateCatalogConnectionRequestObject{Body: request[CreateCatalogConnectionRequest](t, body)})
 }
@@ -129,7 +129,7 @@ func polarisBody(name, registration string) string {
 
 // checkStored asserts that got is one catalog of connection registered without
 // Trino, and that nothing for an engine was written.
-func (f *noTrinoFixture) checkStored(t *testing.T, got []Catalog, shared bool) {
+func (f *registrationFixture) checkStored(t *testing.T, got []Catalog, shared bool) {
 	t.Helper()
 	if len(got) != 1 {
 		t.Fatalf("catalogs = %+v", got)
@@ -160,13 +160,13 @@ func (f *noTrinoFixture) checkStored(t *testing.T, got []Catalog, shared bool) {
 	}
 }
 
-func TestCreateCatalogWithoutTrino(t *testing.T) {
+func TestRegisterCatalog(t *testing.T) {
 	t.Parallel()
 	for _, shared := range []bool{false, true} {
 		name := map[bool]string{false: "unshared", true: "shared"}[shared]
-		f := func(t *testing.T) (*noTrinoFixture, string) {
+		f := func(t *testing.T) (*registrationFixture, string) {
 			t.Helper()
-			f := newNoTrinoFixture(t, false)
+			f := newRegistrationFixture(t, false)
 			share := ""
 			if shared {
 				share = `,"share_with_workspace_id":"` + f.ws.String() + `"`
@@ -210,9 +210,9 @@ func TestCreateCatalogWithoutTrino(t *testing.T) {
 	}
 }
 
-func TestCreateCatalogWithoutTrino_Refusals(t *testing.T) {
+func TestRegisterCatalog_Refusals(t *testing.T) {
 	t.Parallel()
-	f := newNoTrinoFixture(t, false)
+	f := newRegistrationFixture(t, false)
 	polaris, glue, postgres := f.connection(t, "polaris"), f.connection(t, "glue"), f.connection(t, "postgresql")
 	connectionsBefore := f.rows(t, &model.CatalogConnection{})
 	t.Cleanup(func() { // runs once the parallel subtests are done
@@ -294,11 +294,11 @@ func TestCreateCatalogWithoutTrino_Refusals(t *testing.T) {
 	}
 }
 
-// TestCreateCatalogWithoutTrino_TakenName: a taken catalog name fails as it
+// TestRegisterCatalog_TakenName: a taken catalog name fails as it
 // does with Trino, with the unique violation.
-func TestCreateCatalogWithoutTrino_TakenName(t *testing.T) {
+func TestRegisterCatalog_TakenName(t *testing.T) {
 	t.Parallel()
-	f := newNoTrinoFixture(t, false)
+	f := newRegistrationFixture(t, false)
 	polaris := f.connection(t, "polaris")
 	const ok = `{"catalogs":[{"name":"sales"}],"warehouse":"wh"}`
 	if _, err := f.createCatalog(t, polaris, ok); err != nil {
@@ -310,11 +310,11 @@ func TestCreateCatalogWithoutTrino_TakenName(t *testing.T) {
 	}
 }
 
-// TestCreateCatalogWithoutTrino_EnginesNeedNames: engines and Trino names go
+// TestRegisterCatalog_EnginesNeedNames: engines and Trino names go
 // together, in a store that has an engine.
-func TestCreateCatalogWithoutTrino_EnginesNeedNames(t *testing.T) {
+func TestRegisterCatalog_EnginesNeedNames(t *testing.T) {
 	t.Parallel()
-	f := newNoTrinoFixture(t, true)
+	f := newRegistrationFixture(t, true)
 	f.h.binder = bindtrino.New(discardLogger, nil, f.q)
 	var engine model.Engine
 	if err := f.gdb.First(&engine).Error; err != nil {
