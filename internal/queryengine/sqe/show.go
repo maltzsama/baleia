@@ -35,9 +35,8 @@ func checkShow(d queryengine.Dialect, sql string, scope []string) error {
 	if !s.take("SHOW") {
 		return nil
 	}
-	// SQE cuts time travel clauses out of the text before it reads it.
 	upper := strings.ToUpper(text)
-	if strings.Contains(upper, " AS OF ") || strings.Contains(upper, " FOR INCREMENTAL ") {
+	if slices.ContainsFunc(cutClauses, func(clause string) bool { return strings.Contains(upper, clause) }) {
 		return errUnreadShow
 	}
 	catalog, err := s.showCatalog()
@@ -51,6 +50,12 @@ func checkShow(d queryengine.Dialect, sql string, scope []string) error {
 }
 
 var errUnreadShow = queryengine.NewError(queryengine.CodeSyntax, Kind, "", "cannot tell which catalog this SHOW names; write it as SHOW ... IN catalog.schema")
+
+// cutClauses start the clauses SQE cuts out of a text before it reads it, also
+// out of a string (sqe-sql time_travel.rs).
+var cutClauses = []string{
+	" FOR VERSION AS OF ", " FOR TIMESTAMP AS OF ", " FOR SYSTEM_TIME AS OF ", "FOR INCREMENTAL BETWEEN SNAPSHOT",
+}
 
 // statement is a cursor over the tokens of one statement.
 type statement struct {
