@@ -17,7 +17,7 @@ func TestShowOfACatalogOutsideTheScope(t *testing.T) {
 
 	allowed := []string{
 		"SHOW SCHEMAS", "SHOW SCHEMAS IN quickstart", "show schemas from \"sales\" like 'f%';",
-		"SHOW TABLES", "SHOW TABLES IN finance", "SHOW TABLES LIKE 'finance.%'", "SHOW TABLES LIKE '% AS OF %'", "SHOW VIEWS FROM finance;",
+		"SHOW TABLES", "SHOW TABLES IN finance", "SHOW TABLES LIKE 'finance.%'", "SHOW TABLES LIKE '% AS OF %'", "SHOW TABLES LIKE '%FOR INCREMENTAL BETWEEN SNAPSHOT%'", "SHOW VIEWS FROM finance;",
 		"SHOW TABLES IN quickstart.finance", "SHOW TABLES FROM finance FROM quickstart",
 		"SHOW /* IN finance. */ TABLES -- FROM finance.x\n IN sales.x", "SHOW SCHEMAS -- \r IN finance",
 		"SHOW CATALOGS", "SHOW DATABASES IN finance", "SHOW FUNCTIONS LIKE 'finance'", "SHOW COLUMNS FROM finance.x.t",
@@ -59,7 +59,7 @@ func TestShowOfACatalogOutsideTheScope(t *testing.T) {
 		"SHOW \"schemas\" IN finance", "SHOW , SCHEMAS finance", "SHOW SCHEMAS IN `finance`", "SHOW SCHEMAS IN quickstart#x",
 		"SHOW SCHEMAS FOR VERSION AS OF 1 IN finance", "SHOW SCHEMAS IN quickstart FOR VERSION AS OF 1", "SHOW SCHEMAS IN 'finance",
 		"SHOW SCHEMAS for timestamp as of 1 IN finance", "SHOW SCHEMAS FOR SYSTEM_TIME AS OF 1 IN finance",
-		"SHOW SCHEMAS FOR INCREMENTAL BETWEEN SNAPSHOT 1 AND SNAPSHOT 2 IN finance", "SHOW TABLES LIKE '% FOR VERSION AS OF 1'", "SHOW TABLES LIKE '%FOR INCREMENTAL BETWEEN SNAPSHOT%'",
+		"SHOW SCHEMAS FOR INCREMENTAL BETWEEN SNAPSHOT 1 AND SNAPSHOT 2 IN finance", "SHOW TABLES LIKE '% FOR VERSION AS OF 1'", "SHOW TABLES LIKE '% FOR INCREMENTAL BETWEEN SNAPSHOT 1'",
 		"SHOW SCHEMAS IN quickstart.", "SHOW SCHEMAS {# x #} finance",
 	}
 	calls := server.total()
