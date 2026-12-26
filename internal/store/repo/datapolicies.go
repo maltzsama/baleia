@@ -358,11 +358,13 @@ func requireEnforcingEngines(tx *gorm.DB, catalogs []string) error {
 	// locks the engines it was meant to leave alone.
 	for _, id := range engineIDs {
 		var engine model.Engine
-		if err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).
-			Where("id = ?", id).Find(&engine).Error; err != nil {
-			return err
+		found := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).
+			Where("id = ?", id).Find(&engine)
+		if found.Error != nil {
+			return found.Error
 		}
-		if !engine.DataPolicies {
+		// No row: the engine was deleted after its id was read.
+		if found.RowsAffected > 0 && !engine.DataPolicies {
 			return datapolicy.ErrPoliciesUnenforced
 		}
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/maltzsama/baleia/internal/datapolicy"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/store/model"
+	"gorm.io/gorm"
 )
 
 // follower binds the fixture's catalog to a new engine that follows the
@@ -161,4 +162,32 @@ func TestDataPolicies_PublishBesideFollowedCatalogWrites(t *testing.T) {
 		}
 	})
 	wg.Wait()
+}
+
+// An engine deleted while a publish runs is not one that does not enforce.
+func TestDataPolicies_PublishBesideAnEngineDelete(t *testing.T) {
+	t.Parallel()
+	f, r, catalogID, author := dataPolicyFixture(t)
+	ctx := context.Background()
+	enforce(t, f, true)
+	var once sync.Once
+	err := f.gdb.Callback().Query().After("gorm:query").Register("delete_engine", func(tx *gorm.DB) {
+		if tx.Statement.Table != "engines" || tx.Error != nil {
+			return
+		}
+		once.Do(func() {
+			if err := f.gdb.Where("id = ?", string(f.engine)).Delete(&model.Engine{}).Error; err != nil {
+				t.Error(err)
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.PublishRevision(ctx, datapolicy.NewRevision(datapolicy.ReasonPublish, policiedContent(t, catalogID, author), time.Now().Add(time.Hour), &author), uuid.Nil); err != nil {
+		t.Errorf("publish: %v", err)
+	}
+	if rows, err := f.r.ListWorkspaceTargets(ctx, f.wsID()); err != nil || len(rows) != 0 {
+		t.Errorf("%d targets, %v; the engine was not deleted", len(rows), err)
+	}
 }
