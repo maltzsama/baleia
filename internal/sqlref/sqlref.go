@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/maltzsama/baleia/internal/dialect"
+	"github.com/maltzsama/baleia/internal/sqesql"
 	"github.com/maltzsama/sqlglot-go/expressions"
 	"github.com/maltzsama/sqlglot-go/optimizer"
 )
@@ -71,8 +72,52 @@ func ExtractWithDialect(d dialect.Dialect, sql string) Reference {
 // ExtractResolved returns the tables, columns and equi-joins of one statement,
 // parsed with d and resolved against defaultSchema (the target's default
 // schema, stamped on unqualified table references). An unparsable statement
-// yields an empty Reference.
+// yields an empty Reference. For SQE the tables come from sqesql, which also
+// reads the statements the parser keeps opaque.
 func ExtractResolved(d dialect.Dialect, defaultSchema, sql string) Reference {
+	ref := extract(d, defaultSchema, sql)
+	if d.Name() != dialect.SQE {
+		return ref
+	}
+	ref.Tables = sqeTables(defaultSchema, sql)
+	// The columns of a metadata table are not columns of its table.
+	ref.Columns = slices.DeleteFunc(ref.Columns, func(c Column) bool { return strings.Contains(c.Table, "$") })
+	return ref
+}
+
+func sqeTables(defaultSchema, sql string) []Table {
+	var tables []Table
+	a := sqesql.Analyze(sql)
+	// SQE lower-cases unquoted names, but not in these statements.
+	verbatim := a.Form == "CALL" || a.Form == "SHOW" || a.Form == "ANALYZE" || a.Form == "COMMENT"
+	for _, name := range a.Names {
+		if name.Object != sqesql.Table {
+			continue
+		}
+		var path []string
+		if len(name.Parts) == 1 && defaultSchema != "" {
+			path = []string{defaultSchema}
+		}
+		for _, part := range name.Parts {
+			value := part.Value
+			if !verbatim && !part.Quoted && !name.Argument {
+				value = strings.ToLower(value)
+			}
+			path = append(path, value)
+		}
+		table := Table{Path: path, Alias: name.Alias, Kind: "read"}
+		if table.Alias == "" {
+			table.Alias = path[len(path)-1]
+		}
+		if name.Write {
+			table.Kind = "write"
+		}
+		tables = append(tables, table)
+	}
+	return tables
+}
+
+func extract(d dialect.Dialect, defaultSchema, sql string) Reference {
 	qualified, report := parseAndQualify(d, defaultSchema, sql, true)
 	if qualified == nil {
 		// Column qualification can reject a statement the table pass accepts

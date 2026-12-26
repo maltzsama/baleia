@@ -66,7 +66,7 @@ func (s *session) Execute(ctx context.Context, sql string, cb queryengine.Callba
 	if err != nil {
 		return err
 	}
-	if err := checkShow(s.engine.dialect, sql, catalogs); err != nil {
+	if err := checkShow(sql, catalogs); err != nil {
 		return err
 	}
 	return s.engine.statement(token, s.engine.signing(token, catalogs, s.readOnly)).Stream(ctx, sql, cb, sink)
