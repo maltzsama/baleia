@@ -166,4 +166,7 @@ func TestSync_Views(t *testing.T) {
 
 	r.tables = []string{"daily"}
 	check("a table takes the name of a view", "daily table")
+
+	r.tables, r.failing = nil, "daily"
+	check("a view that fails takes the name of a table", "daily view")
 }

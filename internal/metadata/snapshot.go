@@ -63,6 +63,7 @@ type ForeignKeySnapshot struct {
 // Known is what earlier passes stored about a table that is still present.
 type Known struct {
 	Fingerprint string
+	Kind        string
 	// ETag is the source's version tag of the stored table (Iceberg REST),
 	// "" when it has none.
 	ETag string

@@ -204,7 +204,7 @@ func (s *Syncer) Sync(ctx context.Context, catalogID db.UUID, progress func(seen
 			key := strings.Join(r.Namespace, "\x1f")
 			views[key] = append(views[key], TableSnapshot{Namespace: r.Namespace, Name: r.Name, Fingerprint: r.Fingerprint, Unchanged: true})
 		}
-		k := Known{Fingerprint: r.Fingerprint}
+		k := Known{Fingerprint: r.Fingerprint, Kind: r.Kind}
 		var props map[string]string
 		if json.Unmarshal(r.Properties, &props) == nil {
 			k.ETag = props["etag"]

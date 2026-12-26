@@ -289,7 +289,7 @@ func (s *icebergSource) walkViews(ctx context.Context, ns connections.Namespace,
 			// What the last sync stored stays; the other views still sync.
 			s.logger.WarnContext(ctx, "metadata sync: view not read", "namespace", ns, "view", name, "err", err)
 			t = unsupportedSnapshot(ref, connections.Unsupported{Code: connections.UnsupportedRefused})
-			if k, ok := known(ns, name); ok {
+			if k, ok := known(ns, name); ok && k.Kind == KindView {
 				t = TableSnapshot{Namespace: ns, Name: name, Fingerprint: k.Fingerprint, Unchanged: true}
 			}
 		case errors.Is(err, connections.ErrTableUnsupported):
