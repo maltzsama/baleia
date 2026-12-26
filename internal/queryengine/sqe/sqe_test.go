@@ -59,7 +59,11 @@ type stub struct {
 	read func(query, scope string) error
 }
 
+// word strips the SET that run puts before a statement of one word.
+func word(query string) string { return strings.TrimPrefix(query, "SET ") }
+
 func (s *stub) record(ctx context.Context, call string) string {
+	call = word(call)
 	md, _ := metadata.FromIncomingContext(ctx)
 	auth := strings.Join(md.Get("authorization"), ",")
 	s.mu.Lock()
@@ -97,11 +101,11 @@ func (s *stub) GetFlightInfoCatalogs(ctx context.Context, _ *flight.FlightDescri
 
 func (s *stub) GetFlightInfoStatement(ctx context.Context, q flightsql.StatementQuery, desc *flight.FlightDescriptor) (*flight.FlightInfo, error) {
 	auth := s.record(ctx, q.GetQuery())
-	sent := s.sent(q.GetQuery())
+	sent := s.sent(word(q.GetQuery()))
 	if err := s.answer(q.GetQuery(), auth, sent[len(sent)-1]); err != nil {
 		return nil, err
 	}
-	switch q.GetQuery() {
+	switch word(q.GetQuery()) {
 	case "REFUSE":
 		return nil, status.Error(codes.Unauthenticated, "refused "+auth+" scope "+s.sent("REFUSE")[0])
 	case "BLOCK":
@@ -117,17 +121,17 @@ func (s *stub) DoGetStatement(ctx context.Context, t flightsql.StatementQueryTic
 	query := string(t.GetStatementHandle())
 	auth := s.record(ctx, query)
 	if s.read != nil {
-		sent := s.sent(query)
+		sent := s.sent(word(query))
 		if err := s.read(query, sent[len(sent)-1]); err != nil {
 			return nil, nil, err
 		}
 	}
 	ch := make(chan flight.StreamChunk, 1)
-	if query == "BREAK" {
+	if word(query) == "BREAK" {
 		// Only signatures, of the token and of every scope so far, after the
 		// stream began.
 		msg := "bad signature " + signature(auth)
-		for _, scope := range s.sent(query) {
+		for _, scope := range s.sent(word(query)) {
 			msg += " " + signature(scope)
 		}
 		ch <- flight.StreamChunk{Err: status.Error(codes.PermissionDenied, msg)}
@@ -330,7 +334,11 @@ func open(t *testing.T, e queryengine.Engine, spec queryengine.SessionSpec) quer
 	return s
 }
 
+// run executes sql; one word, which names a test call, is sent as SET word.
 func run(s queryengine.Session, sql string, out sink) error {
+	if !strings.Contains(sql, " ") {
+		sql = "SET " + sql
+	}
 	return s.Execute(context.Background(), sql, queryengine.Callbacks{}, out)
 }
 
@@ -395,7 +403,7 @@ func TestEachUserSendsTheirOwnToken(t *testing.T) {
 	for name, s := range map[string]queryengine.Session{"alice": alice, "bob": bob} {
 		wg.Go(func() {
 			for i := range 10 {
-				sql := fmt.Sprintf("%s %d", name, i)
+				sql := fmt.Sprintf("SELECT %d AS %s", i, name)
 				if err := run(s, sql, sink{}); err != nil {
 					t.Error(err)
 					return

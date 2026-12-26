@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,8 +17,8 @@ import (
 // scopeHeader carries the signed catalog scope; SQE wants one on every call.
 const scopeHeader = "x-sqe-catalog-scope"
 
-// session sends statements as they are, each with the user's current token and
-// the workspace's current catalog scope.
+// session sends the user's statements with their short names completed, each
+// with the user's current token and the workspace's current catalog scope.
 type session struct {
 	engine  *Engine
 	token   func(context.Context) (string, error)
@@ -26,6 +27,9 @@ type session struct {
 	allowed  []string
 	source   func(context.Context) ([]string, error)
 	readOnly bool
+	// catalog and schema complete short names; they start as the target's.
+	catalog string
+	schema  []string
 }
 
 // OpenSession refuses a spec without a token or a catalog scope, whatever the
@@ -45,6 +49,7 @@ func (e *Engine) OpenSession(ctx context.Context, spec queryengine.SessionSpec) 
 	s := &session{
 		engine: e, token: token, timeout: spec.Timeout,
 		allowed: spec.AllowedCatalogs, source: spec.AllowedCatalogsSource, readOnly: spec.ReadOnly,
+		catalog: spec.Catalog, schema: slices.Clone(spec.Schema),
 	}
 	ctx, cancel := s.deadline(ctx)
 	defer cancel()
@@ -69,7 +74,11 @@ func (s *session) Execute(ctx context.Context, sql string, cb queryengine.Callba
 	if err := checkShow(sql, catalogs); err != nil {
 		return err
 	}
-	return s.engine.statement(token, s.engine.signing(token, catalogs, s.readOnly)).Stream(ctx, sql, cb, sink)
+	text, err := s.complete(sql, catalogs)
+	if err != nil {
+		return err
+	}
+	return s.engine.statement(token, s.engine.signing(token, catalogs, s.readOnly)).Stream(ctx, text, cb, sink)
 }
 
 // deadline bounds ctx by the statement's timeout.

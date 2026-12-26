@@ -40,7 +40,8 @@ func (c *Cursor) tree(sql, form string) Analysis {
 	var marked strings.Builder
 	copied := 0
 	for i, t := range c.toks {
-		chainEnd := i+1 == len(c.toks) || c.toks[i+1].TokenType != tokens.DOT
+		chainEnd := i+1 == len(c.toks) || c.toks[i+1].TokenType != tokens.DOT ||
+			i+2 < len(c.toks) && c.toks[i+2].TokenType == tokens.STAR
 		if !chainEnd || t.TokenType == tokens.STRING || !candidates[strings.ToLower(t.Text)] {
 			continue
 		}
@@ -67,6 +68,8 @@ func (c *Cursor) tree(sql, form string) Analysis {
 	if !a.Complete {
 		tables = nil
 	}
+	// The index in a.Names of the table each marker stands for.
+	nameOf := map[int]int{}
 	for i, t := range tables {
 		if this := t.This(); this != nil && this.Kind() != expressions.KindIdentifier && this.Kind() != expressions.KindDot {
 			// A table function. The table_* ones are read from the tokens below,
@@ -77,22 +80,23 @@ func (c *Cursor) tree(sql, form string) Analysis {
 			}
 			continue
 		}
-		if isCTE(t) {
+		if !isTarget(t) && isCTE(t) {
 			continue
 		}
-		chain := -1
-		for _, id := range identifiers(found[i]) {
-			if n, ok := strings.CutPrefix(id, marker); ok {
-				_, _ = fmt.Sscan(n, &chain)
-			}
-		}
-		if chain < 0 || chain >= len(chains) {
+		chain := markerIn(found[i].This())
+		// The dots around the marker must be those of the name: in FROM .t the
+		// word before the dot is not a part of it.
+		if chain < 0 || chain >= len(chains) || len(chains[chain]) != written(t) {
 			a.Complete = false
 			continue
 		}
 		n := named(Table, slices.Clone(chains[chain]), isTarget(t))
 		n.Alias = t.Alias()
+		nameOf[chain] = len(a.Names)
 		a.Names = append(a.Names, n)
+	}
+	if a.Complete {
+		wildcards(again, chains, a.Names, nameOf)
 	}
 	return c.tableFunctions(a)
 }
@@ -108,6 +112,17 @@ func listedFunction(call expressions.Expression) bool {
 	return false
 }
 
+// written is the number of parts of the name of a table node.
+func written(table expressions.Expression) int {
+	n := 0
+	for _, arg := range []string{"this", "schema", "catalog"} {
+		if part, ok := table.Arg(arg).(expressions.Expression); ok {
+			n += len(part.FindAll(expressions.KindIdentifier))
+		}
+	}
+	return n
+}
+
 // identifiers are the names inside the name of a table node, without its alias.
 func identifiers(table expressions.Expression) []string {
 	this := table.This()
@@ -119,6 +134,57 @@ func identifiers(table expressions.Expression) []string {
 		out = append(out, id.Name())
 	}
 	return out
+}
+
+// markerIn is the number of the marker inside node, or -1.
+func markerIn(node expressions.Expression) int {
+	n := -1
+	if node == nil {
+		return n
+	}
+	for _, id := range node.FindAll(expressions.KindIdentifier) {
+		if number, ok := strings.CutPrefix(id.Name(), marker); ok {
+			_, _ = fmt.Sscan(number, &n)
+		}
+	}
+	return n
+}
+
+// wildcards gives each table the qualified wildcards of its own SELECT that
+// spell it in full.
+func wildcards(root expressions.Expression, chains [][]Part, names []Name, named map[int]int) {
+	same := func(x, y Part) bool {
+		fold := func(p Part) string {
+			if p.Quoted {
+				return p.Value
+			}
+			return lower(p.Value)
+		}
+		return fold(x) == fold(y)
+	}
+	for _, column := range root.FindAll(expressions.KindColumn) {
+		if column.This() == nil || column.This().Kind() != expressions.KindStar {
+			continue
+		}
+		wildcard := markerIn(column)
+		scope := column.Parent()
+		for scope != nil && scope.Kind() != expressions.KindSelect {
+			scope = scope.Parent()
+		}
+		if wildcard < 0 || scope == nil {
+			continue
+		}
+		for _, table := range scope.FindAll(expressions.KindTable) {
+			source := table.Parent()
+			own := source != nil && source.Parent() == scope &&
+				(source.Kind() == expressions.KindFrom || source.Kind() == expressions.KindJoin)
+			chain := markerIn(table.This())
+			i, ok := named[chain]
+			if own && ok && table.Alias() == "" && slices.EqualFunc(chains[chain], chains[wildcard], same) {
+				names[i].Wildcards = append(names[i].Wildcards, chains[wildcard][0].Start)
+			}
+		}
+	}
 }
 
 // isCTE reports a short name that stands for a CTE visible where it is used.
@@ -163,16 +229,6 @@ func folded(id expressions.Expression) string {
 	return lower(id.Name())
 }
 
-// lower folds ASCII letters only, as SQE does.
-func lower(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r >= 'A' && r <= 'Z' {
-			return r + 'a' - 'A'
-		}
-		return r
-	}, s)
-}
-
 // isTarget reports the table a statement writes.
 func isTarget(table expressions.Expression) bool {
 	node := table
@@ -180,6 +236,10 @@ func isTarget(table expressions.Expression) bool {
 	// INSERT INTO t (a, b) wraps the target in a Schema node.
 	if parent != nil && parent.Kind() == expressions.KindSchema {
 		node, parent = parent, parent.Parent()
+	}
+	// DELETE t, without FROM, holds its target apart.
+	if parent != nil && parent.Kind() == expressions.KindDelete && parent.This() == nil {
+		return true
 	}
 	return parent != nil && parent.This() == node &&
 		(slices.Contains(dml, parent.Kind()) || parent.Kind() == expressions.KindInto)

@@ -45,9 +45,16 @@ func TestAnalyze(t *testing.T) {
 	t.Parallel()
 	for sql, want := range map[string]string{
 		// Queries: a string or a comment never yields a table.
-		`SELECT 'é FROM x.y' /* FROM z */, t.a FROM t AS t -- FROM w`:   `QUERY read | t`,
-		`SELECT 'é€' FROM Cat."Sch".t JOIN s.u ON 1`:                    `QUERY read | Cat . "Sch" . t | s . u`,
-		`SELECT * FROM a.b.c.d`:                                         `QUERY read | a . b . c . d`,
+		`SELECT 'é FROM x.y' /* FROM z */, t.a FROM t AS t -- FROM w`: `QUERY read | t`,
+		`SELECT 'é€' FROM Cat."Sch".t JOIN s.u ON 1`:                  `QUERY read | Cat . "Sch" . t | s . u`,
+		`SELECT * FROM a.b.c.d`:                                       `QUERY read | a . b . c . d`,
+		`CREATE TABLE t (a INT) TBLPROPERTIES ('x'='from')`:           `CREATE TABLE write | +t`,
+		`CREATE TABLE t (a INT) LOCATION 's3://b' SORTED BY (a)`:      `CREATE TABLE write | +t`,
+		`CREATE TABLE t (a INT) TBLPROPERTIES ('x'='y') AS SELECT 1`:  `CREATE TABLE write? | +t`,
+		`CREATE TABLE t (a INT) LOCATION 's'; DROP TABLE u`:           ` write?`,
+		`CREATE TABLE t LOCATION 's'`:                                 `CREATE TABLE write? | +t`,
+		`CREATE TABLE t (a INT) LOCATION 's' AS TABLE u`:              `CREATE TABLE write? | +t`,
+		`SELECT * FROM .a`: `QUERY read?`,
 		`WITH x AS (SELECT * FROM y) SELECT * FROM x, s.x`:              `QUERY read | y | s . x`,
 		`WITH x AS (SELECT * FROM x) SELECT * FROM x`:                   `QUERY read | x`,
 		`WITH a AS (SELECT 1), b AS (SELECT * FROM a) SELECT * FROM b`:  `QUERY read`,
