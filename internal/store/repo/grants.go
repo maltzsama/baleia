@@ -234,7 +234,8 @@ func (r *Repo) ListGrantedCatalogsOfWorkspace(ctx context.Context, workspaceID d
 		Joins("JOIN catalogs c ON c.id = g.catalog_id").
 		Joins("JOIN catalog_connections cc ON cc.id = c.connection_id").
 		Where("g.workspace_id = ? AND c.enabled", UUIDString(workspaceID)).
-		Order("c.trino_catalog_name").
+		// NULL sorts last on every backend, then by the catalog name.
+		Order("c.trino_catalog_name IS NULL, c.trino_catalog_name, c.name, c.id").
 		Scan(&rows).Error
 	if err != nil {
 		return nil, err

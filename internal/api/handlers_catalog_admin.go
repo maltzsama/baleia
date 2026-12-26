@@ -262,7 +262,7 @@ func (h *CatalogHandlers) DeleteCatalogDetail(ctx context.Context, request Delet
 	case err != nil:
 		return nil, err
 	}
-	managed, err := h.catalogAdmin.Retire(ctx, cat)
+	err = h.retireCatalog(ctx, cat)
 	switch {
 	case errors.Is(err, admin.ErrNotManaged):
 		h.audited(ctx, ev.Failed(audit.ReasonValidation))
@@ -272,6 +272,19 @@ func (h *CatalogHandlers) DeleteCatalogDetail(ctx context.Context, request Delet
 		return DeleteCatalogDetail409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeBindingBusy, Message: err.Error()}}, nil
 	case err != nil:
 		return nil, err
+	}
+	h.catalogCache.Clear()
+	h.audited(ctx, ev.Allowed())
+	return DeleteCatalogDetail204Response{}, nil
+}
+
+// retireCatalog disables cat with its managed bindings and drops them from
+// their engines. It fails with admin.ErrNotManaged or admin.ErrBindingBusy
+// before anything changes.
+func (h *CatalogHandlers) retireCatalog(ctx context.Context, cat db.Catalog) error {
+	managed, err := h.catalogAdmin.Retire(ctx, cat)
+	if err != nil {
+		return err
 	}
 	for _, b := range managed {
 		eng, err := h.topology.Engine(ctx, b.EngineID)
@@ -284,12 +297,10 @@ func (h *CatalogHandlers) DeleteCatalogDetail(ctx context.Context, request Delet
 		}
 		l := h.lifecycleOn(cluster, eng)
 		if _, err := l.Deprovision(ctx, b); err != nil && !errors.Is(err, bindings.ErrConcurrentChange) {
-			return nil, err
+			return err
 		}
 	}
-	h.catalogCache.Clear()
-	h.audited(ctx, ev.Allowed())
-	return DeleteCatalogDetail204Response{}, nil
+	return nil
 }
 
 // GetCatalogImpact — GET /catalogs/{catalog_id}/impact (#109).
@@ -430,6 +441,12 @@ func (h *CatalogHandlers) GetCatalogBindingProjection(ctx context.Context, reque
 	spec, err := catalogSpec(cat)
 	if err != nil {
 		return GetCatalogBindingProjection422JSONResponse{UnprocessableEntityJSONResponse: bindingUnprocessable(err)}, nil
+	}
+	if !cat.ClusterID.Valid { // no Trino columns on the catalog: the binding has them
+		spec.EngineCatalog, spec.ExtraProps = b.EngineCatalogName, extraPropsOf(h.logger, b.ExtraProps)
+		if b.Connector != nil {
+			spec.Connector = *b.Connector
+		}
 	}
 	proj, err := h.projectBinding(ctx, conn, b.EngineID, b.CatalogID, spec)
 	if err != nil {

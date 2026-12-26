@@ -611,11 +611,16 @@ func (h *CatalogHandlers) ListWorkspaceCatalogs(w http.ResponseWriter, r *http.R
 		return
 	}
 	for _, row := range granted {
-		if row.TrinoCatalogName == nil || seen[*row.TrinoCatalogName] {
+		// Only a name on Trino is unique; other names are unique per connection.
+		name, key := row.Name, "id:"+uuidStr(row.ID)
+		if row.TrinoCatalogName != nil {
+			name = *row.TrinoCatalogName
+			key = "trino:" + name
+		}
+		if seen[key] {
 			continue
 		}
-		name := *row.TrinoCatalogName
-		seen[name] = true
+		seen[key] = true
 		entries = append(entries, workspaceCatalogEntry{
 			ConnectionID:   uuidStr(row.ConnectionID),
 			ConnectionName: row.ConnectionName,

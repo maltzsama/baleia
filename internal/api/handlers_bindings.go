@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 
 	"github.com/maltzsama/baleia/internal/audit"
 	"github.com/maltzsama/baleia/internal/authz"
@@ -155,6 +156,15 @@ func (h *core) bindingSpec(t bindingTarget, name, connector string, extra map[st
 	return bindings.BindingSpec{EngineCatalog: name, Connector: connector, SourceRef: ref, Config: config, ExtraProps: extra}, nil
 }
 
+// sameDefinition reports whether an engine would get the same catalog from a and
+// b. The configs are compared by value: a backend may reformat stored JSON.
+func sameDefinition(a, b db.Catalog) bool {
+	x, errA := a.ConfigValues()
+	y, errB := b.ConfigValues()
+	return errA == nil && errB == nil && maps.Equal(x, y) && a.Enabled == b.Enabled &&
+		a.WarehouseName() == b.WarehouseName()
+}
+
 func (h *CatalogHandlers) CreateCatalogBinding(ctx context.Context, request CreateCatalogBindingRequestObject) (CreateCatalogBindingResponseObject, error) {
 	p, err := authz.PrincipalFromContext(ctx)
 	if err != nil {
@@ -213,6 +223,15 @@ func (h *CatalogHandlers) CreateCatalogBinding(ctx context.Context, request Crea
 		if err := qtx.LockCatalogForUpdate(ctx, t.catalog.ID); err != nil {
 			return err
 		}
+		// proj was built before the lock: an edit may have replaced what it holds.
+		stored, err := qtx.GetCatalogByID(ctx, t.catalog.ID)
+		if err != nil {
+			return err
+		}
+		if !sameDefinition(t.catalog, stored) {
+			return bindings.ErrConcurrentChange
+		}
+		t.catalog = stored
 		eng, err := qtx.LockEngineForUpdate(ctx, t.engine.ID)
 		if err != nil {
 			return err
@@ -239,6 +258,10 @@ func (h *CatalogHandlers) CreateCatalogBinding(ctx context.Context, request Crea
 		return CreateCatalogBinding422JSONResponse{UnprocessableEntityJSONResponse: dataPoliciesUnenforced(
 			"the catalog has data policies and the engine does not enforce them",
 		)}, nil
+	}
+	if errors.Is(txErr, bindings.ErrConcurrentChange) {
+		h.audited(ctx, ev.Failed(audit.ReasonConflict))
+		return CreateCatalogBinding409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeConcurrentChange, Message: "the catalog changed while this request ran; retry"}}, nil
 	}
 	if c, ok := bindingConflict(txErr); ok {
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))

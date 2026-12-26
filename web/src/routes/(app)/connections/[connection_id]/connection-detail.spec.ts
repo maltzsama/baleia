@@ -8,6 +8,7 @@ import { http, server } from '../../../../test/server';
 import {
 	asViewer,
 	makeBindingSupport,
+	makeCatalog,
 	makeConnection,
 	makeEngine,
 	makeMe,
@@ -84,6 +85,28 @@ describe('connection detail', () => {
 
 		await waitFor(() => expect(bodies).toHaveLength(1));
 		expect(bodies[0]).toMatchObject({ config: { topics: 'orders' } });
+	});
+
+	it('shows the Trino name only of a catalog that has one', async () => {
+		server.use(
+			http.get('/connections/{connection_id}/catalogs', ({ response }) =>
+				response(200).json([
+					makeCatalog({ name: 'sales', trino_catalog_name: undefined }),
+					makeCatalog({
+						id: '00000000-0000-0000-0000-0000000000f2',
+						name: 'orders',
+						trino_catalog_name: 'orders_sql'
+					})
+				])
+			),
+			http.get('/connection-providers', ({ response }) => response(200).json([makeProvider()]))
+		);
+		renderPage(ConnectionDetailPage, { me: makeMe(), url: `/connections/${CONNECTION}` });
+
+		const orders = await screen.findByRole('button', { name: 'orders' });
+		expect(orders.closest('li')?.textContent).toContain('orders_sql');
+		const sales = screen.getByRole('button', { name: 'sales' });
+		expect(sales.closest('li')?.children).toHaveLength(1);
 	});
 
 	// #1259: the details page edits too, and tests the edit before it is saved.
