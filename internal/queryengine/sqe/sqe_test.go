@@ -53,6 +53,10 @@ type stub struct {
 	mu     sync.Mutex
 	calls  map[string][]string
 	scopes map[string][]string
+	// answer, when set, may refuse a statement.
+	answer func(query, authorization, scope string) error
+	// read, when set, may fail the reading of a planned statement.
+	read func(query, scope string) error
 }
 
 func (s *stub) record(ctx context.Context, call string) string {
@@ -93,6 +97,12 @@ func (s *stub) GetFlightInfoCatalogs(ctx context.Context, _ *flight.FlightDescri
 
 func (s *stub) GetFlightInfoStatement(ctx context.Context, q flightsql.StatementQuery, desc *flight.FlightDescriptor) (*flight.FlightInfo, error) {
 	auth := s.record(ctx, q.GetQuery())
+	if s.answer != nil {
+		sent := s.sent(q.GetQuery())
+		if err := s.answer(q.GetQuery(), auth, sent[len(sent)-1]); err != nil {
+			return nil, err
+		}
+	}
 	switch q.GetQuery() {
 	case "REFUSE":
 		return nil, status.Error(codes.Unauthenticated, "refused "+auth+" scope "+s.sent("REFUSE")[0])
@@ -108,6 +118,12 @@ func (s *stub) GetFlightInfoStatement(ctx context.Context, q flightsql.Statement
 func (s *stub) DoGetStatement(ctx context.Context, t flightsql.StatementQueryTicket) (*arrow.Schema, <-chan flight.StreamChunk, error) {
 	query := string(t.GetStatementHandle())
 	auth := s.record(ctx, query)
+	if s.read != nil {
+		sent := s.sent(query)
+		if err := s.read(query, sent[len(sent)-1]); err != nil {
+			return nil, nil, err
+		}
+	}
 	ch := make(chan flight.StreamChunk, 1)
 	if query == "BREAK" {
 		// Only signatures, of the token and of every scope so far, after the
