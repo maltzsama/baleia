@@ -324,7 +324,9 @@
 								>
 									{catalog.name}
 								</button>
-								<Badge tone="neutral">{catalog.trino_catalog_name ?? ''}</Badge>
+								{#if catalog.trino_catalog_name}
+									<Badge tone="neutral">{catalog.trino_catalog_name}</Badge>
+								{/if}
 							</li>
 						{/each}
 					</ul>
