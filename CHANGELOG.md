@@ -1,5 +1,99 @@
 # Changelog
 
+## [0.13.0](https://github.com/maltzsama/baleia/compare/v0.12.3...v0.13.0) (2026-12-26)
+
+
+### Features
+
+* **api:** register, test and remove an SQE server ([07be811](https://github.com/maltzsama/baleia/commit/07be811fdf436c4fb1daa09d81880c62deecc401))
+* **api:** report each reason a per-user engine refuses a session ([adf79a8](https://github.com/maltzsama/baleia/commit/adf79a80c0205b705b2b01f390fd37bbed06ecf5))
+* **api:** serve the public keys of the SQE catalog scope ([f3c8b31](https://github.com/maltzsama/baleia/commit/f3c8b31a7428bf572919ad3e5b66d1814cc6dc72))
+* **catalogidentity:** refuse tokens that SQE would not hold to the workspace ([08e5129](https://github.com/maltzsama/baleia/commit/08e5129a46cf630644954ea91a3d1769ceb4bf46))
+* **catalogs:** change and remove a catalog that no engine defines ([ef5fb06](https://github.com/maltzsama/baleia/commit/ef5fb06395940fdd9fed0715063add2b8ef1243c))
+* **catalogs:** register an Iceberg catalog from its connection alone ([392ccbd](https://github.com/maltzsama/baleia/commit/392ccbd6b5a176c34cabf66aa2613163cd56f9a0))
+* **config:** add the setting that will offer SQE ([825014c](https://github.com/maltzsama/baleia/commit/825014c279ad9a7169f224281ca574c3b83b5327))
+* **connections:** add the experimental sqe provider ([09d1e44](https://github.com/maltzsama/baleia/commit/09d1e44776fc1cfe0461b435019dc8eafe0f5030))
+* **engines:** run the API and the worker without a Trino engine ([e09125e](https://github.com/maltzsama/baleia/commit/e09125e7b1b23e10e261c3363fa9f8a0dcb74d93))
+* **explorer:** show the views of Iceberg REST catalogs ([0ba66d4](https://github.com/maltzsama/baleia/commit/0ba66d492d6fe4e3826224e300a50fcfe1e2708e))
+* **helm:** pass the SQE scope keys to the API and worker ([f3dc91b](https://github.com/maltzsama/baleia/commit/f3dc91bf64bc37fe07d228362d3b7442309653d7))
+* **helm:** render the chart without Trino settings when there is none ([1675e6d](https://github.com/maltzsama/baleia/commit/1675e6dbffd949e433e9804c0df7e687a6adfd56))
+* **queryengine:** give per-user engines only the user's own token ([f99239d](https://github.com/maltzsama/baleia/commit/f99239d8340ea44bf5a45959aff330302066fb8c))
+* **queryengine:** run SQE sessions with each user's own token ([e12dc2a](https://github.com/maltzsama/baleia/commit/e12dc2af31e14bf60182af3f940cc2ce1c9b0a19))
+* **sqe:** attach the workspace's catalog scope to each Flight call ([b6538ec](https://github.com/maltzsama/baleia/commit/b6538ec3d03efd059223a1da5f6a36653fae9f68))
+* **sqe:** bind the catalogs of the Polaris connection to the engine ([a75bc5b](https://github.com/maltzsama/baleia/commit/a75bc5b65f25dc3f19ed58d8a82d0265cd6dad9d))
+* **sqe:** build and sign the catalog scope of a session ([03c1020](https://github.com/maltzsama/baleia/commit/03c10202ff686a82bb509fd1f8aea1137886d81c))
+* **sqe:** check that the engine has each catalog and take one off it ([035a113](https://github.com/maltzsama/baleia/commit/035a1134f6ab4e453dd9925981b08e5974c98573))
+* **sqe:** find out whether a server enforces the catalog scope ([7e44c03](https://github.com/maltzsama/baleia/commit/7e44c03429a2138ea05addecfbf478a4f6576873))
+* **sqe:** keep catalogs with data policies out of the scope ([65e1745](https://github.com/maltzsama/baleia/commit/65e17459bda3a744679b1bc5327e9825a8b379a0))
+* **sqe:** load the ES256 keys of the catalog scope ([d5d3a10](https://github.com/maltzsama/baleia/commit/d5d3a105a9debc2b00e9fb2c88782227f2134f37))
+* **sqe:** read and write SQL in the dialect of SQE ([55f57ec](https://github.com/maltzsama/baleia/commit/55f57ec8f8f3942e40cb946822409d44f13740e8))
+* **sqe:** refuse sessions on a server that does not enforce the scope ([8eaef73](https://github.com/maltzsama/baleia/commit/8eaef737633ecc0fea6dd546e8f47aa34d603a6d))
+* **store:** accept source catalogs without Trino's columns ([479650a](https://github.com/maltzsama/baleia/commit/479650ac7274e5261e666864bb36363346e48ff7))
+* **store:** allow the sqe connection type ([627fee5](https://github.com/maltzsama/baleia/commit/627fee58818b9d3167f3c4f52e0d9a0b8b156a6b))
+* **store:** record the connection whose catalogs an engine uses ([0231b73](https://github.com/maltzsama/baleia/commit/0231b73f2313801db8af9f037cf43e3142ed647e))
+* **web:** explain the empty engine pages of a deployment without Trino ([700840b](https://github.com/maltzsama/baleia/commit/700840b49cb3397758232885af9e875430de763d))
+
+
+### Bug Fixes
+
+* **bindings:** refuse to bind a catalog that changed during the request ([f6b817d](https://github.com/maltzsama/baleia/commit/f6b817d9f4e723c2a8ad4a43b8363e40a6063a80))
+* **catalogs:** answer 422 when there is no Trino engine to create a catalog on ([36eb4d1](https://github.com/maltzsama/baleia/commit/36eb4d14513c6a6c3e9a2ad30e89037428af73db))
+* **catalogs:** keep an overlapping edit of the fields a change leaves out ([cdc4516](https://github.com/maltzsama/baleia/commit/cdc45168cf862cd592cd7210fa191e542578c318))
+* **catalogs:** list every granted catalog when two share a name ([b84c60e](https://github.com/maltzsama/baleia/commit/b84c60eed79fa994ffdfdb879dab42ccda5c7127))
+* **connections:** tell a timeout and an unknown host apart in Flight SQL tests ([d8aa5d0](https://github.com/maltzsama/baleia/commit/d8aa5d093fabba2dd9684baaad3c7a457f20a0e7))
+* **engines:** check the default engine's use at read committed ([50d3679](https://github.com/maltzsama/baleia/commit/50d36794fbe5cdcfd07d493b4c2a62a4a23bc3d8))
+* **execution:** never resend a statement that a Flight SQL server accepted ([042f091](https://github.com/maltzsama/baleia/commit/042f091c37a35a97791532ffd6f234bcc97fee20))
+* **explorer:** fail the sync when signing in to an Iceberg catalog fails ([49f9895](https://github.com/maltzsama/baleia/commit/49f9895805e0b2b63047c9b9b59d3edbe5bfc449))
+* **explorer:** keep only a view when a view fails to load ([bca4db0](https://github.com/maltzsama/baleia/commit/bca4db087d5a04b2e5c87639216cdf12f8c7c805))
+* **explorer:** keep the columns of a view that the server fails to load ([d994875](https://github.com/maltzsama/baleia/commit/d9948753e91e99be9a4758fe6844a1f10f1cabd6))
+* **helm:** refuse a secondary SQE key when config empties the primary ([6123917](https://github.com/maltzsama/baleia/commit/6123917e170ece6611b10ce82b3e6cf135b4d513))
+* **queryengine:** warn when an SQE engine runs without TLS ([7abb042](https://github.com/maltzsama/baleia/commit/7abb042f25ead34575f24829582c6943d5554757))
+* **sqe:** answer a catalog check with the binding as it is now ([16a3162](https://github.com/maltzsama/baleia/commit/16a31621e9b93200bf1a8c5ef5e398609ec781fa))
+* **sqe:** build the scope check's query with the engine's dialect ([50a0521](https://github.com/maltzsama/baleia/commit/50a0521727b63bd9e540e4f1b9cbce43b097ed32))
+* **sqe:** count only a planning refusal as an enforced scope ([5c09031](https://github.com/maltzsama/baleia/commit/5c09031cd1bf508fdd612564887419221dee90f8))
+* **sqe:** keep a saved query's target on import while its catalog is withheld ([1bb4d60](https://github.com/maltzsama/baleia/commit/1bb4d600700e0f0d20e3ff8ec32e1b8d657986c1))
+* **sqe:** match the incremental clause of a SHOW with its spaces ([9ce9d84](https://github.com/maltzsama/baleia/commit/9ce9d84aff1a37ce04920f36fec32f538c9419d5))
+* **sqe:** publish policies while an engine is deleted ([0a30964](https://github.com/maltzsama/baleia/commit/0a3096415d94cac6b74bdc34f5d7aabfe4733684))
+* **sqe:** read the policies again when a catalog check is signed ([c1da16d](https://github.com/maltzsama/baleia/commit/c1da16d536f5662cfd10dc30afad9052ec7f7f07))
+* **sqe:** refuse a SHOW of a catalog the user cannot reach ([a38d6c1](https://github.com/maltzsama/baleia/commit/a38d6c1aec0bab023a076621affbb5ed945b1dcb))
+* **sqe:** send a SHOW whose pattern only looks like time travel ([8566e07](https://github.com/maltzsama/baleia/commit/8566e07abaab9495c14d7a52b11b53e407a90e76))
+* **sqe:** settle every catalog name in the write that frees it ([241fd4d](https://github.com/maltzsama/baleia/commit/241fd4d90242a7ef230a615a228643c5c0aff82c))
+* **web:** hide the Trino name badge of a catalog that has none ([89d5b7b](https://github.com/maltzsama/baleia/commit/89d5b7b71208e852befa112fe0040ad59ea4b9da))
+* **web:** say that a per-user engine runs with the user's own token ([17f4915](https://github.com/maltzsama/baleia/commit/17f49159e8bce8776979b2534e1421b1f54eb5dd))
+
+
+### Miscellaneous
+
+* **api:** list one error code name per line ([c3e8b58](https://github.com/maltzsama/baleia/commit/c3e8b58056babcf8af0124384e81b25ec2b831d2))
+* **catalogidentity:** cover an LDAP user asking for their own token ([9818677](https://github.com/maltzsama/baleia/commit/981867785d3f5bbd2e8cb8314997a1eb4dd116ce))
+* **catalogs:** name the registration code after the catalog ([9aa9554](https://github.com/maltzsama/baleia/commit/9aa9554902c5a9361faf42db816e7dca6cdc7343))
+* **deps:** bump semver ([04c481a](https://github.com/maltzsama/baleia/commit/04c481ae8d3435c0c3f7e0e139bfb197ab9a0ea6))
+* **deps:** bump semver from 6.3.1 to 6.3.2 in /website in the website-security group across 1 directory ([#1399](https://github.com/maltzsama/baleia/issues/1399)) ([9fd4d2f](https://github.com/maltzsama/baleia/commit/9fd4d2fff381cfa1e43b168b883dac91cc472f34))
+* **deps:** bump the website-security group across 1 directory with 2 updates ([4f0a5e8](https://github.com/maltzsama/baleia/commit/4f0a5e8852e42171e4e5066a9ec6c76f5ad721ff))
+* **deps:** bump the website-security group across 1 directory with 2 updates ([#1426](https://github.com/maltzsama/baleia/issues/1426)) ([8b46ea4](https://github.com/maltzsama/baleia/commit/8b46ea439356fe2d717a7da8f43aafd94550e470))
+* **flightsql:** export the dialing and the error mapping ([f14d9fc](https://github.com/maltzsama/baleia/commit/f14d9fc6a59c6c122db0c95e26ed55982e35fd46))
+* **queryengine:** cover the token a per-user session gets and renews ([66d7148](https://github.com/maltzsama/baleia/commit/66d714847682a41d44aa50fadb3ebf71bec167bd))
+* **queryengine:** share the Flight SQL statement streaming ([b71ed7e](https://github.com/maltzsama/baleia/commit/b71ed7e0fe88fffc6c3b9a518c535cd6e7136ed1))
+* **sqe:** cover a SHOW pattern that SQE cuts an incremental range from ([fb164d3](https://github.com/maltzsama/baleia/commit/fb164d32eb2ae5bcc17624a757f904959f06a3bc))
+* **store:** give the reconcile run of the engine use test an end time ([5717d4a](https://github.com/maltzsama/baleia/commit/5717d4a2d412f8651eb6f2aa0009f7a56dffebbc))
+
+
+### Documentation
+
+* **adr:** check that SQE applies the catalog scope, not only that it asks for it ([b7aa27e](https://github.com/maltzsama/baleia/commit/b7aa27ef3ad919dba640d0ec6003528643b405a1))
+* **adr:** define SQE as an experimental federated engine ([342d1fc](https://github.com/maltzsama/baleia/commit/342d1fc13fb97fbeda18ef30900c6acd6e832da2))
+* **adr:** leave permissions to Polaris and drop the Trino dependency for SQE ([6117889](https://github.com/maltzsama/baleia/commit/6117889d9226c5da6ae121435dd37665b34c0baa))
+* **adr:** make the SQE scope check conclusive and keep file reads behind Polaris ([0c129df](https://github.com/maltzsama/baleia/commit/0c129df0c8661562c9e820737b885befedbd498c))
+* **adr:** refuse storage keys written in SQL on SQE ([0d8d108](https://github.com/maltzsama/baleia/commit/0d8d108c4b1552a23dc75e5e5e3c2702348d0c66))
+* **adr:** state the TLS rule of the SQE connection ([2c0b04c](https://github.com/maltzsama/baleia/commit/2c0b04c1738d2fed97caed3d235d5f3a5bfdb3b1))
+* ask for one issue per pull request ([d901a86](https://github.com/maltzsama/baleia/commit/d901a8614b987907c3385d51ded93b3d78f14bf7))
+* explain when issues share a pull request ([d57f98a](https://github.com/maltzsama/baleia/commit/d57f98a1cfe86109804f0488e4d90632d9fa4da1))
+* **install:** describe the three engine setups ([221d089](https://github.com/maltzsama/baleia/commit/221d089c8b99b0c3d139f8d22de6caa05f6aac45))
+* **operations:** explain how to rotate the SQE scope key ([7a43e39](https://github.com/maltzsama/baleia/commit/7a43e394b853f9ebcc69cb6560bdbc45580dc453))
+* **operations:** make the SQE key rotation work with any names and values file ([13afc96](https://github.com/maltzsama/baleia/commit/13afc96fe44a23fdcb2ba030a79c4b4c4c81dc24))
+* **operations:** use the resource names the chart renders ([3416577](https://github.com/maltzsama/baleia/commit/34165774cdc5532c8ae48c1737a072585089e17b))
+* split large issues into sub-issues before the pull request ([411eabf](https://github.com/maltzsama/baleia/commit/411eabf7b5673e6394511a11809be7c427e00efd))
+
 ## [0.12.3](https://github.com/maltzsama/baleia/compare/v0.12.2...v0.12.3) (2026-12-14)
 
 
