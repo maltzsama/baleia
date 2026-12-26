@@ -92,13 +92,13 @@ Workspace grants and data policies belong to it, so they hold on both engines.
   the user's token:
   1. Without a scope, SQE must refuse the request. This fails when the token's client is not the scoped
      one or the scope is off.
-  2. With a valid scope, SQE must find a catalog that the user can read while the scope lists it, and
-     must not find the same catalog once the scope leaves it out. This fails in SQE's `union` mode,
-     which verifies the scope and then does not apply it.
+  2. With a valid scope, SQE must find a catalog while the scope lists it, and must not find the same
+     catalog once the scope leaves it out. The user needs no grant on it. This fails in SQE's `union`
+     mode, which verifies the scope and then does not apply it.
 - **If SQE fails a check, the engine is marked unhealthy** for everyone. No session opens, and sessions
   that are already open cannot send another statement.
-- **If a check cannot run for one user**, because the token expired or the user can read no catalog,
-  only that user is refused, until it can run. It says nothing about the engine.
+- **If a check cannot run for one user**, because the token expired or SQE has none of the workspace's
+  catalogs, only that user is refused, until it can run. It says nothing about the engine.
 
 ### Data policies
 

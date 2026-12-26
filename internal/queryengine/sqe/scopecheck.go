@@ -1,0 +1,100 @@
+package sqe
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/apache/arrow-go/v18/arrow"
+	"github.com/maltzsama/baleia/internal/queryengine"
+	"google.golang.org/grpc/codes"
+)
+
+// ScopeVerdict says whether a server applies the catalog scope (ADR 0032).
+type ScopeVerdict int
+
+// The zero value is not checked, so a forgotten verdict never means safe.
+const (
+	ScopeNotChecked ScopeVerdict = iota
+	ScopeApplied
+	ScopeNotApplied
+)
+
+// scopeCheckTimeout bounds the whole check, however many catalogs it tries.
+const scopeCheckTimeout = 30 * time.Second
+
+// CheckScope asks the server, with a user's token, whether it applies the scope
+// to that user. The error is nil only for ScopeApplied. It does not depend on
+// what the user may read: a catalog without grants answers with no rows.
+func (e *Engine) CheckScope(ctx context.Context, token string, catalogs []string) (ScopeVerdict, error) {
+	// An empty token would also make redaction blank the whole message.
+	if token == "" {
+		return ScopeNotChecked, queryengine.NewUserTokenError(queryengine.CodeUserSignInRequired, Kind)
+	}
+	ctx, cancel := context.WithTimeout(ctx, scopeCheckTimeout)
+	defer cancel()
+
+	switch err := e.probe(ctx, token, "SELECT 1", nil); {
+	case err == nil:
+		return ScopeNotApplied, notApplied("the server answered a call without a catalog scope")
+	case queryengine.CodeOf(err) != queryengine.CodePermission:
+		return ScopeNotChecked, fmt.Errorf("check the catalog scope: %w", err)
+	}
+	// An expired token is refused too, so only a listed call that succeeds
+	// shows that the refusal was about the scope.
+	unchecked := errors.New("check the catalog scope: no catalog to check it with")
+	for _, catalog := range catalogs {
+		name, err := e.dialect.QuoteIdent(catalog)
+		if err != nil {
+			return ScopeNotChecked, fmt.Errorf("check the catalog scope: %w", err)
+		}
+		// Not SHOW SCHEMAS or SHOW CATALOGS: SQE can answer them from the
+		// scope itself or from another catalog.
+		sql := "SELECT schema_name FROM " + name + ".information_schema.schemata LIMIT 1"
+		err = e.probe(ctx, token, sql, e.signing(token, []string{catalog}, true))
+		// The server lacks this catalog, or it is broken: another one can tell.
+		if answered(err, codes.NotFound, codes.Internal) {
+			unchecked = fmt.Errorf("check the catalog scope: no catalog to check it with: %w", err)
+			continue
+		}
+		if err != nil {
+			return ScopeNotChecked, fmt.Errorf("check the catalog scope: %w", err)
+		}
+		err = e.probe(ctx, token, sql, e.signing(token, nil, true))
+		switch {
+		case err == nil:
+			return ScopeNotApplied, notApplied("the server reached a catalog that the scope left out")
+		case answered(err, codes.NotFound):
+			return ScopeApplied, nil
+		}
+		return ScopeNotChecked, fmt.Errorf("check the catalog scope: %w", err)
+	}
+	return ScopeNotChecked, unchecked
+}
+
+// probe runs sql for its outcome alone.
+func (e *Engine) probe(ctx context.Context, token, sql string, sign func() (string, error)) error {
+	return e.statement(token, sign).Stream(ctx, sql, queryengine.Callbacks{}, discard{})
+}
+
+func notApplied(reason string) error {
+	return queryengine.NewError(queryengine.CodeUnavailable, Kind, "", reason)
+}
+
+// answered reports whether err is the server's answer with one of these codes.
+// A failure on this side has no native code, so it never matches.
+func answered(err error, native ...codes.Code) bool {
+	var e *queryengine.Error
+	if !errors.As(err, &e) {
+		return false
+	}
+	return slices.ContainsFunc(native, func(c codes.Code) bool { return e.Native == c.String() })
+}
+
+type discard struct{}
+
+func (discard) Begin(*arrow.Schema) error         { return nil }
+func (discard) Write(rec arrow.RecordBatch) error { rec.Release(); return nil }
+func (discard) End(queryengine.Stats) error       { return nil }

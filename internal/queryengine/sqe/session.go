@@ -69,23 +69,39 @@ func (s *session) Execute(ctx context.Context, sql string, cb queryengine.Callba
 	if err != nil {
 		return err
 	}
+	return s.engine.statement(token, s.engine.signing(token, catalogs, s.readOnly)).Stream(ctx, sql, cb, sink)
+}
+
+// signing signs a new scope each time it is called.
+func (e *Engine) signing(token string, catalogs []string, readOnly bool) func() (string, error) {
+	return func() (string, error) { return e.signer.Sign(token, catalogs, readOnly) }
+}
+
+// statement is how one statement reaches the server with token and the scope of
+// sign. A nil sign sends no scope: only CheckScope may pass it, to see the
+// server refuse the call.
+func (e *Engine) statement(token string, sign func() (string, error)) flightengine.Statement {
 	secrets := []string{token}
 	return flightengine.Statement{
-		Client:   s.engine.client,
-		EngineID: s.engine.id,
+		Client:   e.client,
+		EngineID: e.id,
 		Outgoing: func(ctx context.Context) (context.Context, error) {
-			scope, err := s.engine.signer.Sign(token, catalogs, s.readOnly)
-			switch {
-			case errors.Is(err, sqescope.ErrUserToken):
-				return nil, queryengine.NewUserTokenError(queryengine.CodeUserTokenUnsupported, Kind)
-			case err != nil:
-				return nil, err
+			headers := metadata.Pairs("authorization", "Bearer "+token)
+			if sign != nil {
+				scope, err := sign()
+				switch {
+				case errors.Is(err, sqescope.ErrUserToken):
+					return nil, queryengine.NewUserTokenError(queryengine.CodeUserTokenUnsupported, Kind)
+				case err != nil:
+					return nil, err
+				}
+				secrets = append(secrets, scope)
+				headers.Set(scopeHeader, scope)
 			}
-			secrets = append(secrets, scope)
-			return metadata.NewOutgoingContext(ctx, metadata.Pairs("authorization", "Bearer "+token, scopeHeader, scope)), nil
+			return metadata.NewOutgoingContext(ctx, headers), nil
 		},
 		MapError: func(err error) error { return redact(mapError(err), secrets...) },
-	}.Stream(ctx, sql, cb, sink)
+	}
 }
 
 // catalogs is the scope of one statement.
