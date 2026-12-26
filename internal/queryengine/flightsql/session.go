@@ -37,7 +37,7 @@ func (s *session) Execute(ctx context.Context, sql string, cb queryengine.Callba
 	return Statement{
 		Client:   s.engine.c.client,
 		EngineID: s.engine.ID(),
-		Outgoing: s.engine.c.withAuth,
+		Outgoing: func(ctx context.Context) (context.Context, error) { return s.engine.c.withAuth(ctx), nil },
 		MapError: mapError,
 		Abandon:  s.cancelOnContext,
 	}.Stream(ctx, sql, cb, sink)

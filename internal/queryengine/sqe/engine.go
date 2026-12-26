@@ -1,6 +1,7 @@
 // Package sqe is the engine of SQE, an experimental federated engine that
 // speaks Arrow Flight SQL (docs/adr/0032). One gRPC connection serves every
-// user: the bearer token goes on each call and is never kept on the engine.
+// user: the bearer token goes on each call, with a signed catalog scope, and is
+// never kept on the engine.
 package sqe
 
 import (
@@ -18,6 +19,7 @@ import (
 	"github.com/maltzsama/baleia/internal/dialect"
 	"github.com/maltzsama/baleia/internal/queryengine"
 	flightengine "github.com/maltzsama/baleia/internal/queryengine/flightsql"
+	"github.com/maltzsama/baleia/internal/sqescope"
 )
 
 // Kind is the registered engine kind.
@@ -25,17 +27,21 @@ const Kind = "sqe"
 
 const pingTimeout = 30 * time.Second
 
-// Spec is the kind's entry for a queryengine.Registry. logger nil discards.
-func Spec(dl queryengine.Dialect, logger *slog.Logger) queryengine.KindSpec {
-	return queryengine.KindSpec{Name: Kind, Class: queryengine.ClassFederated, Factory: newEngine(dl, cmp.Or(logger, slog.New(slog.DiscardHandler)))}
+// Spec is the kind's entry for a queryengine.Registry. Without a signer no
+// engine is built; logger nil discards.
+func Spec(dl queryengine.Dialect, signer *sqescope.Signer, logger *slog.Logger) queryengine.KindSpec {
+	return queryengine.KindSpec{Name: Kind, Class: queryengine.ClassFederated, Factory: newEngine(dl, signer, cmp.Or(logger, slog.New(slog.DiscardHandler)))}
 }
 
-func newEngine(dl queryengine.Dialect, logger *slog.Logger) queryengine.Factory {
+func newEngine(dl queryengine.Dialect, signer *sqescope.Signer, logger *slog.Logger) queryengine.Factory {
 	return func(ctx context.Context, row queryengine.EngineRow, cfg connections.Config, d *connections.Dialer) (queryengine.Engine, error) {
 		// Under any other mode the Manager may fill a session with the
 		// connection account's token.
 		if row.IdentityMode != queryengine.IdentityPerUser {
 			return nil, queryengine.NewError(queryengine.CodeUnavailable, Kind, "", "an sqe engine runs only with per-user identity")
+		}
+		if signer == nil {
+			return nil, queryengine.NewError(queryengine.CodeUnavailable, Kind, "", "an sqe engine needs "+sqescope.Setting)
 		}
 		if cfg.Value("host") == "" || cfg.Value("port") == "" {
 			return nil, queryengine.NewError(queryengine.CodeUnavailable, Kind, "", "connection needs a host and a port")
@@ -49,7 +55,7 @@ func newEngine(dl queryengine.Dialect, logger *slog.Logger) queryengine.Factory 
 		if err != nil {
 			return nil, mapError(err)
 		}
-		return &Engine{dialect: dl, id: row.ID, client: client}, nil
+		return &Engine{dialect: dl, id: row.ID, client: client, signer: signer}, nil
 	}
 }
 
@@ -60,6 +66,7 @@ type Engine struct {
 	dialect queryengine.Dialect
 	id      string
 	client  *flightsql.Client
+	signer  *sqescope.Signer
 }
 
 func (e *Engine) ID() string                   { return e.id }

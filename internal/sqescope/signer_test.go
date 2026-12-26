@@ -160,6 +160,9 @@ func TestSigner_Sign_refuses(t *testing.T) {
 			if err == nil || scope != "" {
 				t.Fatalf("Sign = %q, %v; want a refusal", scope, err)
 			}
+			if errors.Is(err, ErrUserToken) != (tc.catalogs == nil) {
+				t.Errorf("errors.Is(%v, ErrUserToken) = %v", err, errors.Is(err, ErrUserToken))
+			}
 			for _, part := range append(strings.Split(tc.token, "."), "secret") {
 				if part != "" && strings.Contains(err.Error(), part) {
 					t.Errorf("the error repeats the token: %v", err)

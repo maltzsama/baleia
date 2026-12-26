@@ -19,6 +19,7 @@ import (
 	"github.com/maltzsama/baleia/internal/queryengine/sqlite"
 	"github.com/maltzsama/baleia/internal/queryengine/sqlserver"
 	"github.com/maltzsama/baleia/internal/queryengine/trino"
+	"github.com/maltzsama/baleia/internal/sqescope"
 )
 
 // Options are the server-side settings some kinds need.
@@ -33,6 +34,8 @@ type Options struct {
 	Logger *slog.Logger
 	// IncludeSQE adds the experimental SQE engine (ADR 0032).
 	IncludeSQE bool
+	// SQESigner signs SQE's catalog scope; nil builds no SQE engine.
+	SQESigner *sqescope.Signer
 }
 
 // NewRegistry builds the registry of every engine kind Baleia ships.
@@ -52,7 +55,7 @@ func NewRegistry(o Options) (*queryengine.Registry, error) {
 	}
 	specs = append(specs, mysql.Specs(d.MustGet(dialect.MySQL), d.MustGet(dialect.MariaDB))...)
 	if o.IncludeSQE {
-		specs = append(specs, sqe.Spec(d.MustGet(dialect.FlightSQL), o.Logger))
+		specs = append(specs, sqe.Spec(d.MustGet(dialect.FlightSQL), o.SQESigner, o.Logger))
 	}
 	return queryengine.NewRegistry(specs...)
 }

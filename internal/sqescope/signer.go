@@ -16,6 +16,9 @@ const scopeType = "sqe-catalog-scope+jwt"
 // catalog stops at the next one; two minutes leave room for clock skew.
 const lifetime = 2 * time.Minute
 
+// ErrUserToken is wrapped by Sign when no scope can be bound to the user's token.
+var ErrUserToken = errors.New("sqe catalog scope: unusable user token")
+
 // Signer signs the catalog scope that SQE enforces on a user's session.
 type Signer struct {
 	keys   *Keys
@@ -43,13 +46,13 @@ func (s *Signer) Sign(userToken string, catalogs []string, readOnly bool) (strin
 	user := jwt.MapClaims{}
 	if _, _, err := jwt.NewParser().ParseUnverified(userToken, user); err != nil {
 		// The parser's error is dropped because it may quote the token.
-		return "", errors.New("sqe catalog scope: the user token is not a JWT")
+		return "", fmt.Errorf("%w: not a JWT", ErrUserToken)
 	}
 	// SQE binds the scope to the token by these two.
 	sub, _ := user["sub"].(string)
 	jti, _ := user["jti"].(string)
 	if sub == "" || jti == "" {
-		return "", errors.New("sqe catalog scope: the user token has no sub or no jti")
+		return "", fmt.Errorf("%w: no sub or no jti", ErrUserToken)
 	}
 	mode := "read_write"
 	if readOnly {

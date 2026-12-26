@@ -14,8 +14,9 @@ import (
 type Statement struct {
 	Client   *flightsql.Client
 	EngineID string
-	// Outgoing attaches the statement's credentials to each of its calls.
-	Outgoing func(context.Context) context.Context
+	// Outgoing attaches the statement's credentials to each of its calls; a
+	// call whose credentials cannot be made is not sent.
+	Outgoing func(context.Context) (context.Context, error)
 	// MapError types what a call returned.
 	MapError func(error) error
 	// Abandon, when set, hears of a result stream that failed.
@@ -25,7 +26,11 @@ type Statement struct {
 // Stream sends sql to the server and streams its Arrow result into sink.
 func (st Statement) Stream(ctx context.Context, sql string, cb queryengine.Callbacks, sink queryengine.RecordSink) error {
 	start := time.Now()
-	info, err := st.Client.Execute(st.Outgoing(ctx), sql)
+	out, err := st.Outgoing(ctx)
+	if err != nil {
+		return err
+	}
+	info, err := st.Client.Execute(out, sql)
 	if err != nil {
 		return st.MapError(err)
 	}
@@ -38,16 +43,25 @@ func (st Statement) Stream(ctx context.Context, sql string, cb queryengine.Callb
 		}
 		return sink.End(queryengine.Stats{ElapsedMs: time.Since(start).Milliseconds()})
 	}
-	failed := func(err error) error {
+	abandon := func() {
 		if st.Abandon != nil {
 			st.Abandon(ctx, info)
 		}
+	}
+	failed := func(err error) error {
+		abandon()
 		return st.MapError(err)
 	}
 	begun := false
 	var total int64
 	for _, ep := range info.Endpoint {
-		rdr, err := st.Client.DoGet(st.Outgoing(ctx), ep.Ticket)
+		out, err := st.Outgoing(ctx)
+		if err != nil {
+			// The server runs the statement, but this is not its answer.
+			abandon()
+			return err
+		}
+		rdr, err := st.Client.DoGet(out, ep.Ticket)
 		if err != nil {
 			return failed(err)
 		}
