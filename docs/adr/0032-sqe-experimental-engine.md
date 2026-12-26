@@ -88,15 +88,18 @@ Workspace grants and data policies belong to it, so they hold on both engines.
   the next statement.
 - Baleia signs with a dedicated ES256 key, not the key of the data policy bundles, and serves the
   public key as a JWKS over HTTPS. The JWKS can hold two keys, so that a key can be rotated.
-- **Baleia checks that SQE enforces the scope**, before it uses an engine and again periodically, with
-  the user's token:
+- **Baleia checks that SQE enforces the scope**, before it uses an engine and again once the result
+  expires, with the user's token:
   1. Without a scope, SQE must refuse the request. This fails when the token's client is not the scoped
      one or the scope is off.
   2. With a valid scope, SQE must find a catalog while the scope lists it, and must not find the same
      catalog once the scope leaves it out. The user needs no grant on it. This fails in SQE's `union`
      mode, which verifies the scope and then does not apply it.
-- **If SQE fails a check, the engine is marked unhealthy** for everyone. No session opens, and sessions
-  that are already open cannot send another statement.
+- **If SQE fails a check, Baleia refuses it.** No session opens, and sessions that are already open
+  cannot send another statement.
+- The result is kept per OAuth client (the token's `iss` and `azp`) and per process: a pass for at
+  most one minute, so a server that stops applying the scope is noticed within that time, and a failure
+  for ten seconds. A failure also drops the passes of the other clients.
 - **If a check cannot run for one user**, because the token expired or SQE has none of the workspace's
   catalogs, only that user is refused, until it can run. It says nothing about the engine.
 

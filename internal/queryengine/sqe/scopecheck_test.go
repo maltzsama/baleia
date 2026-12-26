@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"github.com/maltzsama/baleia/internal/queryengine"
@@ -23,16 +22,15 @@ type scopeServer struct {
 	expired, broken bool   // broken: a call with an empty scope fails
 	// evicted: the result of a call with an empty scope is gone when read.
 	evicted bool
-	// turned moves the server to binding, as an operator would.
-	turned atomic.Bool
 
-	mu sync.Mutex
+	mu sync.Mutex // guards mode and log
 	// log has each statement and the catalogs of its scope, in order.
 	log []string
 }
 
 func claimsOf(jws string) (claims struct {
 	Azp      string            `json:"azp"`
+	Jti      string            `json:"jti"`
 	Catalogs map[string]string `json:"catalogs"`
 }) {
 	if parts := strings.Split(jws, "."); len(parts) == 3 {
@@ -53,16 +51,14 @@ func (sc *scopeServer) answer(query, authorization, scope string) error {
 	}
 	sc.mu.Lock()
 	sc.log = append(sc.log, entry)
+	mode := sc.mode
 	sc.mu.Unlock()
 
-	mode := sc.mode
-	if sc.turned.Load() {
-		mode = "binding"
-	}
-	enforced := mode != "off" && claimsOf(strings.TrimPrefix(authorization, "Bearer ")).Azp == "baleia"
+	user := claimsOf(strings.TrimPrefix(authorization, "Bearer "))
+	enforced := mode != "off" && user.Azp == "baleia"
 	_, listed := claimsOf(scope).Catalogs[name]
 	switch {
-	case sc.expired || enforced && scope == "":
+	case sc.expired || user.Jti == "expired" || enforced && scope == "":
 		return status.Error(codes.Unauthenticated, "refused "+authorization+" scope "+scope)
 	case !listing || !enforced:
 		return nil
@@ -81,6 +77,13 @@ func (sc *scopeServer) read(_, scope string) error {
 		return status.Error(codes.NotFound, "no such ticket")
 	}
 	return nil
+}
+
+// turn changes the server's mode, as an operator would.
+func (sc *scopeServer) turn(mode string) {
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	sc.mode = mode
 }
 
 // checked serves sc and returns an engine of it.
@@ -191,7 +194,7 @@ func TestCheckScopeRecovers(t *testing.T) {
 		if got, err := e.CheckScope(context.Background(), userToken("alice"), []string{"lake"}); got != want {
 			t.Errorf("CheckScope = %d, %v; want %d", got, err, want)
 		}
-		sc.turned.Store(true)
+		sc.turn("binding")
 	}
 	var forgotten sqe.ScopeVerdict
 	if forgotten != sqe.ScopeNotChecked {

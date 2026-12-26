@@ -55,7 +55,7 @@ func newEngine(dl queryengine.Dialect, signer *sqescope.Signer, logger *slog.Log
 		if err != nil {
 			return nil, mapError(err)
 		}
-		return &Engine{dialect: dl, id: row.ID, client: client, signer: signer}, nil
+		return &Engine{dialect: dl, id: row.ID, client: client, signer: signer, gate: newScopeGate()}, nil
 	}
 }
 
@@ -67,6 +67,7 @@ type Engine struct {
 	id      string
 	client  *flightsql.Client
 	signer  *sqescope.Signer
+	gate    *scopeGate
 }
 
 func (e *Engine) ID() string                   { return e.id }
@@ -78,9 +79,11 @@ func (e *Engine) Close() error                 { return e.client.Close() }
 // Capabilities declares only what this adapter does today.
 func (e *Engine) Capabilities() queryengine.Capabilities {
 	return queryengine.Capabilities{
-		Dialect:          dialect.FlightSQL,
-		IdentityModes:    []string{queryengine.IdentityPerUser},
-		ReadOnly:         queryengine.ReadOnlyNone,
+		Dialect:       dialect.FlightSQL,
+		IdentityModes: []string{queryengine.IdentityPerUser},
+		// The scope says read_only, and every session passes the check that
+		// the server applies it.
+		ReadOnly:         queryengine.ReadOnlyEnforced,
 		CancelScope:      queryengine.CancelInProcess,
 		SupportsCancel:   true,
 		MultipleCatalogs: true,

@@ -84,8 +84,10 @@ func (e *Engine) probe(ctx context.Context, token, sql string, sign func() (stri
 	return planned, err
 }
 
-func notApplied(reason string) error {
-	return queryengine.NewError(queryengine.CodeUnavailable, Kind, "", reason)
+// notApplied says what was seen and what an administrator must fix.
+func notApplied(seen string) error {
+	return queryengine.NewError(queryengine.CodeUnavailable, Kind, "", seen+
+		`; it must enforce the catalog scope (mode = "binding") for the OAuth client that Baleia signs users in with`)
 }
 
 // answered reports whether err is the server's answer with one of these codes.

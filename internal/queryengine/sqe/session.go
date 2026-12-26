@@ -29,8 +29,9 @@ type session struct {
 }
 
 // OpenSession refuses a spec without a token or a catalog scope, whatever the
-// caller checked. An empty scope is valid and reaches nothing.
-func (e *Engine) OpenSession(_ context.Context, spec queryengine.SessionSpec) (queryengine.Session, error) {
+// caller checked, and a server that does not apply the scope to the token's
+// client. An empty scope is valid and reaches nothing.
+func (e *Engine) OpenSession(ctx context.Context, spec queryengine.SessionSpec) (queryengine.Session, error) {
 	if spec.CatalogToken == "" {
 		return nil, queryengine.NewUserTokenError(queryengine.CodeUserSignInRequired, Kind)
 	}
@@ -41,10 +42,16 @@ func (e *Engine) OpenSession(_ context.Context, spec queryengine.SessionSpec) (q
 	if token == nil {
 		token = func(context.Context) (string, error) { return spec.CatalogToken, nil }
 	}
-	return &session{
+	s := &session{
 		engine: e, token: token, timeout: spec.Timeout,
 		allowed: spec.AllowedCatalogs, source: spec.AllowedCatalogsSource, readOnly: spec.ReadOnly,
-	}, nil
+	}
+	ctx, cancel := s.deadline(ctx)
+	defer cancel()
+	if _, _, err := s.admit(ctx); err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
 func (s *session) Close() error { return nil }
@@ -53,23 +60,36 @@ func (s *session) Close() error { return nil }
 // catalogs, each in a scope of its own because a scope expires before a large
 // result is read.
 func (s *session) Execute(ctx context.Context, sql string, cb queryengine.Callbacks, sink queryengine.RecordSink) error {
-	if s.timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, s.timeout)
-		defer cancel()
-	}
-	token, err := s.token(ctx)
-	if err != nil {
-		return err
-	}
-	if token == "" {
-		return queryengine.NewUserTokenError(queryengine.CodeUserSignInRequired, Kind)
-	}
-	catalogs, err := s.catalogs(ctx)
+	ctx, cancel := s.deadline(ctx)
+	defer cancel()
+	token, catalogs, err := s.admit(ctx)
 	if err != nil {
 		return err
 	}
 	return s.engine.statement(token, s.engine.signing(token, catalogs, s.readOnly)).Stream(ctx, sql, cb, sink)
+}
+
+// deadline bounds ctx by the statement's timeout.
+func (s *session) deadline(ctx context.Context) (context.Context, context.CancelFunc) {
+	if s.timeout > 0 {
+		return context.WithTimeout(ctx, s.timeout)
+	}
+	return ctx, func() {}
+}
+
+// admit reads the token and the catalogs of one statement and passes them
+// through the scope gate.
+func (s *session) admit(ctx context.Context) (token string, catalogs []string, err error) {
+	if token, err = s.token(ctx); err != nil {
+		return "", nil, err
+	}
+	if token == "" {
+		return "", nil, queryengine.NewUserTokenError(queryengine.CodeUserSignInRequired, Kind)
+	}
+	if catalogs, err = s.catalogs(ctx); err != nil {
+		return "", nil, err
+	}
+	return token, catalogs, s.engine.requireScope(ctx, token, catalogs)
 }
 
 // signing signs a new scope each time it is called.
