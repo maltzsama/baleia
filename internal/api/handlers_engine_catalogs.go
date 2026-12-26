@@ -11,6 +11,7 @@ import (
 	"github.com/maltzsama/baleia/internal/audit"
 	"github.com/maltzsama/baleia/internal/bindings"
 	"github.com/maltzsama/baleia/internal/db"
+	"github.com/maltzsama/baleia/internal/execscope"
 	"github.com/maltzsama/baleia/internal/queryengine"
 	"google.golang.org/grpc/codes"
 )
@@ -24,16 +25,16 @@ const engineCatalogTimeout = 30 * time.Second
 
 var errNameNotBindable = errors.New("the catalog's warehouse is not the binding's name")
 
-// engineHasCatalog asks the engine, as the caller, whether it has the catalog
-// name. It does not depend on what the caller may read in it. An error means
+// engineHasCatalog asks the binding's engine, as the caller, whether it has the
+// catalog. It does not depend on what the caller may read in it. An error means
 // that the answer is not known.
-func (h *CatalogHandlers) engineHasCatalog(ctx context.Context, engineID db.UUID, name string) (bool, error) {
+func (h *CatalogHandlers) engineHasCatalog(ctx context.Context, b db.CatalogBinding) (bool, error) {
 	if h.engines == nil {
 		return false, errors.New("no engine is available")
 	}
 	ctx, cancel := context.WithTimeout(ctx, engineCatalogTimeout)
 	defer cancel()
-	engine, err := h.engines.Get(ctx, engineID)
+	engine, err := h.engines.Get(ctx, b.EngineID)
 	if err != nil {
 		return false, fmt.Errorf("get the engine: %w", err)
 	}
@@ -42,17 +43,19 @@ func (h *CatalogHandlers) engineHasCatalog(ctx context.Context, engineID db.UUID
 	if err != nil {
 		return false, fmt.Errorf("identify the caller: %w", err)
 	}
-	quoted, err := engine.Dialect().QuoteIdent(name)
+	quoted, err := engine.Dialect().QuoteIdent(b.EngineCatalogName)
 	if err != nil {
 		return false, fmt.Errorf("quote the catalog name: %w", err)
 	}
 	// Not SHOW CATALOGS: SQE answers it from the scope itself.
 	_, err = queryengine.CollectStringsWith(ctx, engine, queryengine.SessionSpec{
-		Identity:        queryengine.Identity{UserID: user, Principal: idString(caller)},
-		AllowedCatalogs: []string{name},
-		ReadOnly:        true,
-		Timeout:         engineCatalogTimeout,
-		Tags:            queryengine.Tags{Source: "catalog_check", RequestID: middleware.GetReqID(ctx)},
+		Identity: queryengine.Identity{UserID: user, Principal: idString(caller)},
+		AllowedCatalogsSource: execscope.ForCatalog(b.EngineCatalogName, func(ctx context.Context) bool {
+			return h.dataPolicies.PolicyWithheld(ctx)(uuid.UUID(b.CatalogID.Bytes))
+		}),
+		ReadOnly: true,
+		Timeout:  engineCatalogTimeout,
+		Tags:     queryengine.Tags{Source: "catalog_check", RequestID: middleware.GetReqID(ctx)},
 	}, engine.Dialect().PreviewSQL(quoted+".information_schema.schemata", 1), 1, queryengine.Callbacks{})
 	if err == nil {
 		return true, nil
@@ -68,6 +71,9 @@ func (h *CatalogHandlers) engineHasCatalog(ctx context.Context, engineID db.UUID
 // unknownAnswer is the code and message of a check that could not run. An
 // engine's own message can name other catalogs, so only Baleia's are shown.
 func unknownAnswer(err error) (code, message string) {
+	if errors.Is(err, execscope.ErrWithheld) {
+		return string(ErrorCodeDataPoliciesUnenforced), "the catalog has data policies this engine does not apply, so it is not asked about it"
+	}
 	message = "the engine could not say whether it has the catalog"
 	var e *queryengine.Error
 	if errors.As(err, &e) && e.Native == "" {
@@ -82,12 +88,12 @@ func unknownAnswer(err error) (code, message string) {
 func (h *CatalogHandlers) checkFollowingBinding(ctx context.Context, ev audit.Event, b db.CatalogBinding) (SyncCatalogBindingResponseObject, error) {
 	if h.dataPolicies.PolicyWithheld(ctx)(uuid.UUID(b.CatalogID.Bytes)) {
 		out := h.bindingResponse(ctx, b, "")
-		code, message := string(ErrorCodeDataPoliciesUnenforced), "the catalog has data policies this engine does not apply, so it is not asked about it"
+		code, message := unknownAnswer(execscope.ErrWithheld)
 		out.LastErrorCode, out.LastErrorMessage = &code, &message
 		h.audited(ctx, ev.Failed(audit.ReasonValidation))
 		return SyncCatalogBinding409JSONResponse(out), nil
 	}
-	present, err := h.engineHasCatalog(ctx, b.EngineID, b.EngineCatalogName)
+	present, err := h.engineHasCatalog(ctx, b)
 	if err == nil {
 		connector := "iceberg"
 		if err := h.queries.UpsertEngineCatalogObservation(ctx, db.UpsertEngineCatalogObservationParams{

@@ -4,17 +4,21 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/google/uuid"
+	"github.com/maltzsama/baleia/internal/content"
 	"github.com/maltzsama/baleia/internal/datapolicy"
 	"github.com/maltzsama/baleia/internal/db"
+	"github.com/maltzsama/baleia/internal/dialect"
 	"github.com/maltzsama/baleia/internal/execscope"
 	"github.com/maltzsama/baleia/internal/queryengine"
 	"github.com/maltzsama/baleia/internal/store/model"
@@ -267,6 +271,85 @@ func TestWithheldCatalog_API(t *testing.T) {
 		}
 		if err != nil || !slices.Equal(names, want) || len(bindings) != 1 {
 			t.Errorf("names = %v, %d bindings, %v; want %v", names, len(bindings), err, want)
+		}
+	}
+}
+
+// policyLater withholds every catalog from the second question on.
+type policyLater struct {
+	fakePolicyGuard
+	asked *atomic.Int32
+}
+
+func (g policyLater) PolicyWithheld(context.Context) func(uuid.UUID) bool {
+	withheld := g.asked.Add(1) > 1
+	return func(uuid.UUID) bool { return withheld }
+}
+
+func TestWithheldCatalog_PublishedDuringACheck(t *testing.T) {
+	t.Parallel()
+	f := newWithheldFixture(t)
+	f.stub.set(false, "wh_sales")
+	rows, err := f.q.ListWorkspaceTargets(context.Background(), f.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(rows, func(r db.ListWorkspaceTargetsRow) bool { return r.EngineCatalogName == "wh_sales" })
+	id := openapi_types.UUID(rows[i].BindingID.Bytes)
+	f.h.dataPolicies = policyLater{asked: new(atomic.Int32)}
+	asked := f.stub.statements.Load()
+	resp, err := f.h.SyncCatalogBinding(f.admin, SyncCatalogBindingRequestObject{Id: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := resp.(SyncCatalogBinding409JSONResponse); !ok || got.LastErrorCode == nil || *got.LastErrorCode != string(ErrorCodeDataPoliciesUnenforced) {
+		t.Errorf("sync = %s", render(t, resp))
+	}
+	if f.stub.statements.Load() != asked {
+		t.Error("the engine was asked about a withheld catalog")
+	}
+}
+
+// An import keeps the target of a saved query while its catalog is withheld.
+func TestWithheldCatalog_ImportKeepsTheTarget(t *testing.T) {
+	t.Parallel()
+	f := newWithheldFixture(t)
+	ctx := context.Background()
+	space, err := f.q.GetDefaultSpace(ctx, f.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := f.q.ListWorkspaceTargets(ctx, f.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(rows, func(r db.ListWorkspaceTargetsRow) bool { return r.EngineCatalogName == "wh_sales" })
+	target, schema := rows[i], "s"
+	created, err := f.q.CreateSavedQuery(ctx, db.CreateSavedQueryParams{
+		WorkspaceID: f.workspace, SpaceID: space.ID, CreatedBy: f.owner, UpdatedBy: f.owner,
+		Name: "Revenue", Slug: "revenue", Sql: "SELECT 1", TargetBindingID: target.BindingID, TargetSchema: &schema,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.publish(t, f.sales)
+
+	svc := content.New(f.q, f.q.TxContent)
+	for i, engine := range []string{target.EngineName, ""} {
+		sql := fmt.Sprintf("SELECT %d", i+2)
+		report, err := svc.Import(ctx, content.ImportOptions{
+			Dialect: dialect.NewRegistry().MustGet(dialect.Trino), WorkspaceID: f.workspace, SpaceID: space.ID, Actor: f.owner, Mode: content.ImportApply,
+			Bundle: content.Bundle{Format: content.BundleFormat, FormatVersion: 1, Items: []content.BundleItem{{
+				Kind: content.KindSavedQuery, Slug: "revenue", Name: "Revenue", SQL: sql,
+				Target: &content.BundleTarget{Catalog: target.CatalogName, Engine: engine, Schema: &schema},
+			}}},
+		})
+		if err != nil || !report.OK || len(report.Items) != 1 || len(report.Items[0].Warnings) != 0 {
+			t.Fatalf("engine %q: import = %+v, %v", engine, report, err)
+		}
+		got, err := f.q.GetSavedQueryBySlug(ctx, db.GetSavedQueryBySlugParams{WorkspaceID: f.workspace, Slug: "revenue"})
+		if err != nil || got.ID != created.ID || got.Sql != sql || got.TargetBindingID != target.BindingID || got.TargetSchema == nil || *got.TargetSchema != schema {
+			t.Errorf("engine %q: %+v, %v", engine, got, err)
 		}
 	}
 }

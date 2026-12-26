@@ -531,8 +531,8 @@ func fileImports(f *ast.File) map[string]string {
 	return imports
 }
 
-// isExecscopeFor reports whether e is a call of execscope.For through alias.
-func isExecscopeFor(e ast.Expr, alias string) bool {
+// isExecscopeCall reports whether e is a call of execscope's name through alias.
+func isExecscopeCall(e ast.Expr, alias, name string) bool {
 	call, ok := e.(*ast.CallExpr)
 	if !ok {
 		return false
@@ -542,7 +542,7 @@ func isExecscopeFor(e ast.Expr, alias string) bool {
 		return false
 	}
 	id, ok := sel.X.(*ast.Ident)
-	return ok && id.Name == alias && sel.Sel.Name == "For"
+	return ok && id.Name == alias && sel.Sel.Name == name
 }
 
 // TestSessionScopeFromExecscope: a session's workspace catalog scope is the
@@ -556,12 +556,16 @@ func TestSessionScopeFromExecscope(t *testing.T) {
 	const execscopePkg = "github.com/maltzsama/baleia/internal/execscope"
 	// fixedScopeAllowed lists the files that may set a fixed AllowedCatalogs,
 	// each with the single catalog it authorized: the legacy explorer (#704
-	// removes the route) and the engine catalog check. Nothing else may spell a fixed allowlist.
+	// removes the route). Nothing else may spell a fixed allowlist.
 	fixedScopeAllowed := map[string]bool{
 		"internal/api/handlers_catalog_connections.go": true,
-		// Asks an engine for one catalog, for a caller who may write its
-		// binding; there is no workspace to take a scope from.
-		"internal/api/handlers_engine_catalogs.go": true,
+	}
+	// scoped reports a source built by execscope. ForCatalog serves only the
+	// check of one catalog on an engine, for a caller who may write its binding:
+	// there is no workspace to take a scope from.
+	scoped := func(rel string, e ast.Expr, alias string) bool {
+		return isExecscopeCall(e, alias, "For") ||
+			rel == "internal/api/handlers_engine_catalogs.go" && isExecscopeCall(e, alias, "ForCatalog")
 	}
 	goSources(t, func(rel string, f *ast.File) {
 		if strings.HasPrefix(rel, "internal/queryengine/") {
@@ -587,7 +591,7 @@ func TestSessionScopeFromExecscope(t *testing.T) {
 					}
 					switch key.Name {
 					case "AllowedCatalogsSource":
-						if !isExecscopeFor(kv.Value, alias) {
+						if !scoped(rel, kv.Value, alias) {
 							t.Errorf("%s sets AllowedCatalogsSource outside execscope.For", rel)
 						}
 					case "AllowedCatalogs":
@@ -604,7 +608,7 @@ func TestSessionScopeFromExecscope(t *testing.T) {
 					}
 					switch sel.Sel.Name {
 					case "AllowedCatalogsSource":
-						if i >= len(n.Rhs) || !isExecscopeFor(n.Rhs[i], alias) {
+						if i >= len(n.Rhs) || !scoped(rel, n.Rhs[i], alias) {
 							t.Errorf("%s assigns AllowedCatalogsSource outside execscope.For", rel)
 						}
 					case "AllowedCatalogs":
