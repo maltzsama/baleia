@@ -297,6 +297,42 @@ func TestUpdateCatalog_Overlapping(t *testing.T) {
 	}
 }
 
+// TestCreateBinding_Overlapping: a catalog that changes while it is being bound
+// is not bound with its old definition.
+func TestCreateBinding_Overlapping(t *testing.T) {
+	t.Parallel()
+	f := newRegistrationFixture(t, true)
+	trino := newFakeTrino(t)
+	_, f.h.binder = trinoBackends(trino.srv.URL)
+	f.h.binder = f.h.binder.WithStore(f.q)
+	conn, id := f.registeredCatalog(t)
+	var engine model.Engine
+	if err := f.gdb.First(&engine).Error; err != nil {
+		t.Fatal(err)
+	}
+	bind := func() CreateCatalogBindingResponseObject {
+		t.Helper()
+		resp, err := f.h.CreateCatalogBinding(f.admin, CreateCatalogBindingRequestObject{Id: id, Body: request[CreateBindingRequest](t,
+			`{"engine_id":"`+string(engine.ID)+`","engine_catalog_name":"sales"}`)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	f.h.tx = interleavedTx{storeTx{db: f.gdb}, func() {
+		f.h.tx = storeTx{db: f.gdb}
+		if resp, ok := f.update(t, conn, id, `{"warehouse":"wh2"}`).(UpdateCatalog200JSONResponse); !ok {
+			t.Errorf("the other request = %#v", resp)
+		}
+	}}
+	if got, ok := bind().(CreateCatalogBinding409JSONResponse); !ok || got.Code != ErrorCodeConcurrentChange || f.rows(t, &model.CatalogBinding{}) != 0 {
+		t.Errorf("bind during an edit = %#v", got)
+	}
+	if got, ok := bind().(CreateCatalogBinding201JSONResponse); !ok {
+		t.Errorf("bind again = %#v", got)
+	}
+}
+
 // TestListWorkspaceCatalogs_SameName: names are unique per connection, so the
 // list keeps two catalogs that share one.
 func TestListWorkspaceCatalogs_SameName(t *testing.T) {
