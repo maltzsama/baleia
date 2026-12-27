@@ -19,6 +19,8 @@ func TestExtractResolved_sqeTables(t *testing.T) {
 		`SELECT a FROM table_snapshots('S', 'T', 'C')`:                              "[{[C S T] T read}]",
 		`SELECT f.a FROM table_snapshots('s', 't') AS f`:                            "[{[s t] f read}]",
 		`SELECT * FROM table_files('s', 't') "F" JOIN table_refs('s', 'u') ON true`: "[{[s t] F read} {[s u] u read}]",
+		"SELECT 1 -- \r, x\n FROM \"a\r\"\"b\"":                                     "[{[def a\r\"b] a\r\"b read}]",
+		"CALL system.drop_table(table => 's.a\rb')":                                 "[{[s a\rb] a\rb write}]",
 		`INSERT INTO a SELECT * FROM b`:                                             "[{[def a] a write} {[def b] b read}]",
 		`CREATE SCHEMA c.s`:                                                         "[]",
 		`GRANT SELECT ON sales TO ROLE r`:                                           "[]",
