@@ -79,6 +79,25 @@ const STATEMENT_KEYWORDS = new Set([
 	'REVOKE'
 ]);
 
+// Where an engine's keywords differ from those of its CodeMirror base, keyed by
+// dialect: `add` is what the engine reads and the base lacks, `drop` starts
+// statements the engine refuses.
+const KEYWORD_CHANGES: Record<string, { statements: string[]; add: string[]; drop: string[] }> = {
+	sqe: {
+		statements: ['TRUNCATE', 'ANALYZE', 'COMMENT'],
+		add: [
+			...['BRANCH', 'CATALOGS', 'COLUMNS', 'FIELD', 'FIELDS', 'FUNCTIONS', 'IDENTIFIER'],
+			...['INCREMENTAL', 'MATCHED', 'MSCK', 'PARTITIONED', 'PARTITIONS', 'PROPERTIES', 'REPAIR'],
+			...['SCHEMAS', 'SNAPSHOT', 'STATS', 'SYSTEM_TIME', 'TABLES', 'TAG', 'TBLPROPERTIES'],
+			'VIEWS'
+		],
+		drop: [
+			...['ATTACH', 'COPY', 'DETACH', 'FORCE', 'GRANT', 'INSTALL', 'LOAD', 'PIVOT_WIDER'],
+			...['PRAGMA', 'REVOKE', 'SUMMARIZE', 'VACUUM']
+		]
+	}
+};
+
 // Names that must be quoted to be read as identifiers.
 const RESERVED = new Set([
 	...STATEMENT_KEYWORDS,
@@ -269,7 +288,8 @@ function namespaceOption(scope: CompletionScope, path: string[]): Option {
 	};
 }
 
-async function functionOptions(scope: CompletionScope): Promise<Option[]> {
+/** The engine's functions: those used as a table, or all the others. */
+async function functionOptions(scope: CompletionScope, asTable = false): Promise<Option[]> {
 	// The connected engine's own catalog (introspected at runtime, #788).
 	let refs: DialectFunction[] = [];
 	try {
@@ -280,7 +300,8 @@ async function functionOptions(scope: CompletionScope): Promise<Option[]> {
 	}
 	const seen = new Set<string>();
 	const out: Option[] = [];
-	for (const ref of [...refs].sort((a, b) => lower(a.name).localeCompare(lower(b.name)))) {
+	const wanted = refs.filter((ref) => (ref.kind === 'table') === asTable);
+	for (const ref of wanted.sort((a, b) => lower(a.name).localeCompare(lower(b.name)))) {
 		if (seen.has(lower(ref.name))) continue;
 		seen.add(lower(ref.name));
 		const label = scope.upperCase ? ref.name.toUpperCase() : ref.name;
@@ -303,6 +324,7 @@ function functionKind(kind: string | undefined): string {
 	if (kind === 'aggregate') return m.workbench_completion_kind_aggregate();
 	if (kind === 'window') return m.workbench_completion_kind_window();
 	if (kind === 'operator') return m.workbench_completion_kind_operator();
+	if (kind === 'table') return m.workbench_completion_kind_table();
 	return m.workbench_completion_function();
 }
 
@@ -336,16 +358,18 @@ async function keywordOptions(
 	// not the API): no per-engine keyword list is shipped anymore.
 	const result = await keywordCompletionSource(scope.cmDialect, scope.upperCase)(context);
 	const words: Completion[] = result?.options ? [...result.options] : [];
-	if (statementStart) {
-		// Every statement keyword, also those the dialect's list lacks (SHOW on StandardSQL).
-		const have = new Set(words.map((word) => word.label.toUpperCase()));
-		for (const keyword of STATEMENT_KEYWORDS) {
-			if (!have.has(keyword))
-				words.push({ label: scope.upperCase ? keyword : lower(keyword), type: 'keyword' });
-		}
+	const changes = KEYWORD_CHANGES[scope.dialect];
+	const statements = new Set([...STATEMENT_KEYWORDS, ...(changes?.statements ?? [])]);
+	// Every statement keyword, also those the dialect's list lacks (SHOW on StandardSQL).
+	const have = new Set(words.map((word) => word.label.toUpperCase()));
+	for (const keyword of [...(statementStart ? statements : []), ...(changes?.add ?? [])]) {
+		if (!have.has(keyword))
+			words.push({ label: scope.upperCase ? keyword : lower(keyword), type: 'keyword' });
 	}
+	const dropped = new Set(changes?.drop);
 	return words
-		.filter((word) => !statementStart || STATEMENT_KEYWORDS.has(word.label.toUpperCase()))
+		.filter((word) => !dropped.has(word.label.toUpperCase()))
+		.filter((word) => !statementStart || statements.has(word.label.toUpperCase()))
 		.map((word) => ({ label: word.label, type: word.type, group: 'keyword' as const }));
 }
 
@@ -695,5 +719,17 @@ export function sqlCompletionSources(scope: () => CompletionScope | null): Compl
 		}
 	};
 
-	return [local, crossSchema];
+	// Apart from the local source: the engine's catalog must not hold tables back.
+	const tableFunctions: CompletionSource = async (context) => {
+		const current = scope();
+		if (!current?.workspaceId) return null;
+		const ctx = await eventFor(current, context).context;
+		if (!ctx || context.aborted) return null;
+		if (!ctx.reads || ctx.qualifier.length > 0) return null;
+		if (!ctx.prefix && !context.explicit) return null;
+		const options = await functionOptions(current, true);
+		return context.aborted ? null : completionResult(ctx, options);
+	};
+
+	return [local, crossSchema, tableFunctions];
 }

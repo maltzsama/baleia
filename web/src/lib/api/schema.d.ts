@@ -1607,7 +1607,7 @@ export interface paths {
         };
         /**
          * The connected engine's function catalog (autocomplete)
-         * @description Introspects the target engine's function catalog at runtime (the dialect's FunctionQuery) and caches it per binding. Signature, description and kind are present only where the engine exposes them; nothing is invented for the missing ones.
+         * @description Introspects the target engine's function catalog at runtime (the dialect's FunctionQuery) and caches it per binding. On an engine that runs as the user, the read is the caller's, within the workspace's catalogs. Signature, description and kind are present only where the engine exposes them; nothing is invented for the missing ones.
          */
         get: operations["listMetadataFunctions"];
         put?: never;
@@ -6251,7 +6251,7 @@ export interface components {
             name: string;
             /** @description The call shape, when the engine exposes it */
             signature?: string;
-            /** @description function, aggregate or operator */
+            /** @description function, scalar, aggregate, window, operator or table (used where a table is expected) */
             kind: string;
             description?: string;
             /** @description False for a keyword-like special form written without parentheses (current_date) */

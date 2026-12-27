@@ -133,3 +133,26 @@ func TestSQE_generatedSQL(t *testing.T) {
 		t.Errorf("view: %q, %v", got, err)
 	}
 }
+
+func TestSQE_functionCatalog(t *testing.T) {
+	t.Parallel()
+	for _, name := range testRegistry.Names() {
+		d := testRegistry.MustGet(name)
+		sqe := name == SQE
+		if got := len(d.TableFunctions()) > 0; got != sqe {
+			t.Errorf("%s: has table functions = %v", name, got)
+		}
+		if got := d.FunctionRowsTyped(); got != (sqe || name == Trino) {
+			t.Errorf("%s: typed rows = %v", name, got)
+		}
+	}
+	d := testRegistry.MustGet(SQE)
+	if d.FunctionQuery() != "SHOW FUNCTIONS" {
+		t.Errorf("query = %q", d.FunctionQuery())
+	}
+	for _, f := range d.TableFunctions() {
+		if strings.HasPrefix(f.Name, "read_") || !strings.HasPrefix(f.Signature, f.Name+"(") {
+			t.Errorf("table function %+v", f)
+		}
+	}
+}
