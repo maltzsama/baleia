@@ -725,7 +725,7 @@ export function sqlCompletionSources(scope: () => CompletionScope | null): Compl
 		if (!current?.workspaceId) return null;
 		const ctx = await eventFor(current, context).context;
 		if (!ctx || context.aborted) return null;
-		if (ctx.expect !== 'table' || ctx.qualifier.length > 0) return null;
+		if (!ctx.reads || ctx.qualifier.length > 0) return null;
 		if (!ctx.prefix && !context.explicit) return null;
 		const options = await functionOptions(current, true);
 		return context.aborted ? null : completionResult(ctx, options);

@@ -412,6 +412,14 @@ describe('sqe dialect', () => {
 		expect(column).toContain('RANGE · function');
 		expect(column).not.toContain('RANGE · range(start, stop)');
 		expect(await words('SELECT ta| FROM nation', on)).not.toContain('TABLE_FILES · table function');
+		for (const source of ['SELECT * FROM a JOIN ra|', 'SELECT * FROM a, ra|']) {
+			expect(await words(source, on), source).toContain('RANGE · range(start, stop)');
+		}
+		for (const target of ['UPDATE ra|', 'INSERT INTO ra|', 'DELETE FROM ra|', 'DROP TABLE ra|']) {
+			expect(await words(target, on), target).not.toContain('RANGE · range(start, stop)');
+		}
+		const nested = 'INSERT INTO a SELECT * FROM (SELECT * FROM ra|';
+		expect(await words(nested, on)).toContain('RANGE · range(start, stop)');
 		expect(await words('SELECT * FROM tiny.ta|', on)).toEqual([]);
 	});
 });

@@ -20,6 +20,8 @@ export type JoinOnContext = {
 
 export type SqlContext = {
 	expect: Expect;
+	/** With `table`: the statement reads it, and does not write or define it. */
+	reads: boolean;
 	/** Identifiers before the dot(s) at the cursor: `n.na` -> ['n']. */
 	qualifier: string[];
 	/** The word being typed, and where it starts in the document. */
@@ -263,7 +265,8 @@ export async function sqlContextAt(
 		expect === 'column' && prefix === '' && qualifier.length === 0
 			? joinOnAt(head, tables)
 			: undefined;
-	return { expect, qualifier, prefix, from, tables, joinOn };
+	const reads = expect === 'table' && readsTableAt(head);
+	return { expect, reads, qualifier, prefix, from, tables, joinOn };
 }
 
 /** Whether `pos` is inside a `--` line comment, a block comment, or (for MySQL
@@ -316,6 +319,23 @@ function commentSpanAt(
 function joinOnAt(head: Token[], tables: StatementTable[]): JoinOnContext | undefined {
 	if (tables.length < 2 || upper(head[head.length - 1]) !== 'ON') return undefined;
 	return { joined: tables[tables.length - 1], others: tables.slice(0, -1) };
+}
+
+/** Whether the table clause open at the end of `head` is the source of a query:
+ *  a FROM or a JOIN, but not that of DELETE FROM or SHOW ... FROM. */
+function readsTableAt(head: Token[]): boolean {
+	const reads: boolean[] = [false];
+	head.forEach((token, i) => {
+		const word = upper(token);
+		if (token.kind === 'punct' && token.value === '(') reads.push(false);
+		else if (token.kind === 'punct' && token.value === ')') {
+			if (reads.length > 1) reads.pop();
+		} else if (CLAUSES[word] === 'from')
+			reads[reads.length - 1] =
+				word === 'JOIN' ||
+				(word === 'FROM' && upper(head[i - 1]) !== 'DELETE' && upper(head[0]) !== 'SHOW');
+	});
+	return reads[reads.length - 1];
 }
 
 function expectAt(head: Token[], qualifier: string[]): Expect {
