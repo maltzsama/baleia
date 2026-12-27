@@ -1,0 +1,143 @@
+//go:build sqee2e
+
+package sqe_test
+
+import (
+	"fmt"
+	"net/http"
+	"slices"
+	"testing"
+	"time"
+)
+
+// The rows of e2e.numbers: 1 to 10000.
+const (
+	rowCount = "10000"
+	rowSum   = "50005000"
+)
+
+// cancelledQueries counts the queries SQE ended because they were cancelled.
+const cancelledQueries = `sqe_query_count_total{error_code="QUERY_CANCELLED",statement_type="query",status="cancelled"}`
+
+// TestSQE runs one of the three setups; run.sh installs each and names it.
+func TestSQE(t *testing.T) { //nolint:paralleltest // the tests share one stack
+	setup := env(t, "SQE_E2E_SETUP")
+	s := setUp(t)
+	switch setup {
+	case "sqe":
+		engine := s.sqeEngine(t)
+		checkSQE(t, s, engine)
+	case "both":
+		engine := s.sqeEngine(t)
+		checkSQE(t, s, engine)
+		checkTrino(t, s, s.trinoEngine(t))
+	case "trino":
+		checkSQEOff(t, s)
+		checkTrino(t, s, s.trinoEngine(t))
+	default:
+		t.Fatalf("unknown SQE_E2E_SETUP %q", setup)
+	}
+}
+
+// checkSQE covers register (done by the caller), browse, query and cancel.
+func checkSQE(t *testing.T, s stack, engineID string) { //nolint:thelper // a failure points at its step
+	target := s.target(engineID)
+
+	var readiness struct{ State, Code string }
+	s.user.do(http.MethodGet, "/engines/"+engineID+"/readiness", nil, &readiness)
+	if readiness.State != "ready" {
+		t.Fatalf("SQE is %s %s, want ready", readiness.State, readiness.Code)
+	}
+
+	// Written through SQE with vended credentials: its own key opens nothing.
+	s.user.run(s.workspace, "CREATE SCHEMA IF NOT EXISTS e2e", map[string]string{"catalog_id": s.catalog, "engine_id": engineID})
+	s.user.run(s.workspace, "CREATE TABLE IF NOT EXISTS numbers AS SELECT * FROM generate_series(1, 10000) AS g(n)", target)
+
+	browse(t, s)
+	sameRows(t, s, target)
+
+	cancelled := metric(t, cancelledQueries)
+	// Not a join of the table: while SQE 0.59.1 computes one, it may stop
+	// answering anything, and stay so (README.md).
+	long := s.user.submit(s.workspace, "SELECT sum(value) FROM generate_series(1, 1000000000000)", target)
+	events := s.user.watch(s.workspace, long.ID)
+	events.until(func(status string) bool { return status == "running" })
+	eventually(t, "SQE to run the long query", func() bool {
+		var e execution
+		s.user.do(http.MethodGet, "/workspaces/"+s.workspace+"/executions/"+long.ID, nil, &e)
+		if e.terminal() {
+			t.Fatalf("the long query ended %s before it was cancelled: %s", e.Status, e.ErrorCode)
+		}
+		return metric(t, "sqe_active_queries") != "0"
+	})
+	s.user.do(http.MethodPost, "/workspaces/"+s.workspace+"/executions/"+long.ID+"/cancel", nil, nil)
+	events.until(func(status string) bool { return status == "cancelled" })
+	// What SQE says: it may still use CPU for the query (ADR 0032).
+	start := time.Now()
+	eventually(t, "SQE to end the cancelled query", func() bool {
+		return metric(t, "sqe_active_queries") == "0" && metric(t, cancelledQueries) != cancelled
+	})
+	// The cancel travels with a heartbeat, sent every 5 seconds (#1488).
+	if took := time.Since(start); took > 15*time.Second {
+		t.Errorf("SQE ended the cancelled query after %s", took.Round(time.Second))
+	} else {
+		t.Logf("SQE ended the cancelled query after %s", took.Round(time.Second))
+	}
+
+	// The engine serves the next statement.
+	sameRows(t, s, target)
+}
+
+// sameRows reads the table by its short name, which Baleia completes.
+func sameRows(t *testing.T, s stack, target map[string]string) {
+	t.Helper()
+	rows := s.user.query(s.workspace, "SELECT count(*) AS c, sum(n) AS s FROM numbers", target)
+	if len(rows) != 1 || fmt.Sprintf("%.0f %.0f", rows[0]["c"], rows[0]["s"]) != rowCount+" "+rowSum {
+		t.Fatalf("rows = %v, want count %s and sum %s", rows, rowCount, rowSum)
+	}
+}
+
+// browse lists the schema and the table as the data explorer does.
+func browse(t *testing.T, s stack) {
+	t.Helper()
+	base := "/workspaces/" + s.workspace + "/metadata/catalogs/" + s.catalog
+	eventually(t, "the metadata of e2e.numbers", func() bool {
+		var namespaces struct{ Items []struct{ Path []string } }
+		s.user.do(http.MethodGet, base+"/namespaces", nil, &namespaces)
+		var tables struct{ Items []named }
+		s.user.do(http.MethodGet, base+"/tables?ns=e2e", nil, &tables)
+		if find(tables.Items, "numbers") != "" && len(namespaces.Items) > 0 {
+			return true
+		}
+		// 409 while a pass runs.
+		s.admin.call(http.MethodPost, "/catalogs/"+s.catalog+"/metadata/sync", nil)
+		return false
+	})
+}
+
+// checkTrino reads the rows that SQE wrote, once Trino has the catalog.
+func checkTrino(t *testing.T, s stack, engineID string) { //nolint:thelper // a failure points at its step
+	target := s.target(engineID)
+	eventually(t, "Trino to load the catalog", func() bool {
+		e := s.user.submit(s.workspace, "SELECT 1 FROM numbers LIMIT 1", target)
+		eventually(t, "the probe to end", func() bool {
+			s.user.do(http.MethodGet, "/workspaces/"+s.workspace+"/executions/"+e.ID, nil, &e)
+			return e.terminal()
+		})
+		return e.Status == "finished"
+	})
+	sameRows(t, s, target)
+}
+
+// checkSQEOff: without the setting, SQE is not offered and cannot be registered.
+func checkSQEOff(t *testing.T, s stack) { //nolint:thelper // a failure points at its step
+	var providers []struct{ Kind string }
+	s.admin.do(http.MethodGet, "/connection-providers", nil, &providers)
+	if slices.ContainsFunc(providers, func(p struct{ Kind string }) bool { return p.Kind == "sqe" }) {
+		t.Fatal("SQE is offered while it is off")
+	}
+	status, body := s.admin.call(http.MethodPost, "/engines", sqeRegistration(t, s.connection))
+	if status != http.StatusUnprocessableEntity {
+		t.Fatalf("registering SQE while it is off: HTTP %d: %s", status, body)
+	}
+}

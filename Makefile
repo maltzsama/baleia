@@ -15,7 +15,7 @@ JWT_SECRET ?= dev-secret-not-for-production
 # override rule: an exported or command-line value wins.
 BALEIA_ENCRYPTION_KEY ?= dev-encryption-key-not-for-production-0123
 
-.PHONY: dev worker migrate-credentials migrate-oidc-providers store-migrate store-migrate-down store-migrate-status generate lint lint-all vuln deadcode test-authz build build-web build-all seed-tpch contract-fetch up down down-v logs restart-trino k8s-up k8s-plugin-bundle k8s-data-policy-key k8s-reload k8s-forwardk8s-ldap-forward k8s-logs k8s-seed-tpch k8s-down k8s-source k8s-source-down e2e e2e-seed e2e-forward e2e-bi e2e-opa-down e2e-openmetadata e2e-down
+.PHONY: dev worker migrate-credentials migrate-oidc-providers store-migrate store-migrate-down store-migrate-status generate lint lint-all vuln deadcode test-authz build build-web build-all seed-tpch contract-fetch up down down-v logs restart-trino k8s-up k8s-plugin-bundle k8s-data-policy-key k8s-reload k8s-forwardk8s-ldap-forward k8s-logs k8s-seed-tpch k8s-down k8s-source k8s-source-down e2e e2e-seed e2e-forward e2e-bi e2e-opa-down e2e-openmetadata e2e-sqe e2e-sqe-down e2e-down
 
 dev:
 	JWT_SECRET=$(JWT_SECRET) BALEIA_ENCRYPTION_KEY=$(BALEIA_ENCRYPTION_KEY) BALEIA_AGENTS_ENABLED=true SMTP_HOST=localhost SMTP_PORT=1025 SMTP_FROM=noreply@baleia.io PORT=9000 go run ./cmd/api
@@ -203,6 +203,13 @@ e2e-openmetadata:
 		BI_E2E_KEY_FILE=$(BI_E2E_KEY_FILE) OPENMETADATA_VERSION=$$version scripts/openmetadata-e2e/run.sh || exit 1; \
 	done
 
+# Opt-in: Baleia against a real SQE, in its own namespace (scripts/sqe-e2e).
+e2e-sqe:
+	K8S_PROFILE=$(K8S_PROFILE) scripts/sqe-e2e/run.sh
+
+e2e-sqe-down:
+	K8S_PROFILE=$(K8S_PROFILE) scripts/sqe-e2e/down.sh
+
 e2e-down:
 	K8S_PURGE=1 $(MAKE) k8s-down
 
@@ -243,7 +250,7 @@ vuln:
 # golangci-lint's unused skips exported names and counts any use from a test of
 # the same package; this catches a helper whose last caller was removed.
 # deadcode exits 0 on findings, so any output fails the target.
-DEADCODE_TAGS ?= contract e2e integration
+DEADCODE_TAGS ?= contract e2e integration sqee2e
 deadcode:
 	@out="$$(go run golang.org/x/tools/cmd/deadcode@$(DEADCODE_VERSION) -test -tags '$(DEADCODE_TAGS)' $(GO_PACKAGES))" || exit 1; \
 	if [ -n "$$out" ]; then echo "$$out"; echo "unreachable functions: remove them or call them" >&2; exit 1; fi
