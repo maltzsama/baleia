@@ -25,9 +25,14 @@ type EngineRow struct {
 // (docs/adr/0011).
 type Factory func(ctx context.Context, row EngineRow, cfg connections.Config, d *connections.Dialer) (Engine, error)
 
+// SessionMove reads where one statement that ran leaves its session: the
+// catalog and schema it names, "" for what stays.
+type SessionMove func(statement string) (catalog, schema string)
+
 type kindEntry struct {
 	class   Class
 	factory Factory
+	move    SessionMove
 }
 
 // KindSpec describes one engine kind: the adapter packages export theirs and
@@ -36,6 +41,9 @@ type KindSpec struct {
 	Name    string
 	Class   Class
 	Factory Factory
+	// SessionMove is set by a kind whose USE statements move the session that
+	// Baleia holds; nil otherwise.
+	SessionMove SessionMove
 }
 
 // Registry maps engine kinds to their factories. It is built once and only
@@ -55,7 +63,7 @@ func NewRegistry(specs ...KindSpec) (*Registry, error) {
 		if _, dup := r.kinds[s.Name]; dup {
 			return nil, fmt.Errorf("queryengine: kind %q registered twice", s.Name)
 		}
-		r.kinds[s.Name] = kindEntry{class: s.Class, factory: s.Factory}
+		r.kinds[s.Name] = kindEntry{class: s.Class, factory: s.Factory, move: s.SessionMove}
 	}
 	return r, nil
 }
@@ -65,6 +73,9 @@ func (r *Registry) Has(kind string) bool {
 	_, ok := r.kinds[kind]
 	return ok
 }
+
+// SessionMove is the SessionMove of kind, nil when it has none.
+func (r *Registry) SessionMove(kind string) SessionMove { return r.kinds[kind].move }
 
 // Kinds lists the registered kinds, sorted.
 func (r *Registry) Kinds() []string {

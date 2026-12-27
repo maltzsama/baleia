@@ -157,6 +157,12 @@
 	let rerunStartingTabs = $state<Record<string, boolean>>({});
 	// Not state: the streams never feed the template.
 	const streams: Record<string, ExecutionStream> = {};
+	// Runs started here, or found still going, whose end may move their tab (#1451),
+	// and the move under way per tab, which the next run waits for.
+	const followed: Record<string, true> = {};
+	const settling: Record<string, Promise<void>> = {};
+	// Read out by screen readers: a select changed by code is not.
+	let targetMoved = $state('');
 	const executing = $derived(!!executingTabs[activeTab.id]);
 	// Only the run of the tab's current execution, never a stale one.
 	const runState = $derived.by(() => {
@@ -1181,6 +1187,7 @@
 		tab.errorMsg = '';
 		tab.results = [];
 		tab.statusText = m.components_queryeditor_running();
+		targetMoved = '';
 		clearMark(tab.id);
 		// Where the text sits in the tab, for placing an engine error. An Explain
 		// runs SQL that is not in the tab, so it has no place to mark.
@@ -1194,6 +1201,8 @@
 				? null
 				: opts.docFrom + (sqlText.length - sqlText.trimStart().length);
 		try {
+			// The run starts where the one before left the tab.
+			await settling[tab.id];
 			const { data, error } = await client.POST('/workspaces/{id}/executions', {
 				params: { path: { id: workspaceId } },
 				body: {
@@ -1229,6 +1238,7 @@
 					dialect: dialectAtRun
 				};
 			}
+			if (mayMove(data.sql)) followed[data.id] = true;
 			connectWS(data.id, tab);
 		} catch (e) {
 			if (!isOpen(tab.id)) return;
@@ -1474,6 +1484,7 @@
 			tab.runStatus = runStatusOf(data.status);
 			if (tab.runStatus === 'queued' || tab.runStatus === 'running') {
 				executingTabs[tabId] = true;
+				if (mayMove(data.sql)) followed[execId] = true;
 				attachRun(tab);
 			} else if (tabId === editor.activeId) {
 				attachRun(tab);
@@ -1641,6 +1652,10 @@
 					tab.statusText = executionStatusText(done);
 					executingTabs[tab.id] = false;
 					notifyBackground(done);
+					if (followed[execId]) {
+						delete followed[execId];
+						settling[tab.id] = followSession(tab.id, execId);
+					}
 					return;
 				}
 				if (event.type === 'execution_status') tab.statusText = executionStatusText(event.status);
@@ -1651,6 +1666,48 @@
 			}
 		});
 		streams[tab.id] = stream;
+	}
+
+	/** Whether a script may hold USE or SET CATALOG; the API reads it for real. */
+	const mayMove = (sql: string) => /\b(use|catalog)\b/i.test(sql);
+
+	/**
+	 * USE moves the session of a run, and the next run starts at the tab's target:
+	 * the tab takes where the session ended, unless its target changed meanwhile.
+	 */
+	async function followSession(tabId: string, execId: string) {
+		const generation = editor.generation;
+		const current = () => {
+			const tab = editor.tabs.find((item) => item.id === tabId);
+			return !unmounted && editor.generation === generation && tab?.executionId === execId
+				? tab
+				: null;
+		};
+		try {
+			const { data, error } = await client.GET('/workspaces/{id}/executions/{execution_id}', {
+				params: { path: { id: workspaceId, execution_id: execId } }
+			});
+			const tab = current();
+			if (!tab) return;
+			if (!data) {
+				tab.errorMsg = apiErrorMessage(error, m.components_queryeditor_target_not_checked());
+				return;
+			}
+			const end = data.session_end;
+			const start = data.target;
+			if (!end?.binding_id || tab.bindingId !== start?.binding_id) return;
+			if (tab.schema !== (start.schema ?? '')) return;
+			const target = targets.find((item) => item.binding_id === end.binding_id);
+			if (!target) return;
+			editor.setTarget(tabId, end.binding_id, end.schema, true);
+			const values = { tab: tab.name, catalog: targetLabel(target), schema: end.schema };
+			targetMoved = end.schema
+				? m.components_queryeditor_target_moved_schema(values)
+				: m.components_queryeditor_target_moved(values);
+		} catch (e) {
+			const tab = current();
+			if (tab) tab.errorMsg = apiErrorMessage(e, m.components_queryeditor_target_not_checked());
+		}
 	}
 
 	async function rerun(fromPosition: number) {
@@ -1690,6 +1747,7 @@
 			if (source) {
 				origins[tab.id] = { ...source, executionId: data.id };
 			}
+			if (mayMove(data.sql)) followed[data.id] = true;
 			connectWS(data.id, tab);
 		} catch (e) {
 			executingTabs[tab.id] = false;
@@ -2146,6 +2204,10 @@
 					class="border border-border rounded py-0.5 px-1.5 text-[11px] bg-bg-panel cursor-pointer max-w-[150px]"
 				>
 					<option value="">{m.components_queryeditor_default_schema()}</option>
+					<!-- USE takes a schema as written, listed or not. -->
+					{#if activeTab.schema && !namespaces.some((path) => path.join('.') === activeTab.schema)}
+						<option value={activeTab.schema}>{activeTab.schema}</option>
+					{/if}
 					{#each namespaces as path (path.join('.'))}
 						<option value={path.join('.')}>{path.join('.')}</option>
 					{/each}
@@ -2194,6 +2256,8 @@
 			{m.components_queryeditor_too_large_to_keep_as_a_draft()}
 		</p>
 	{/if}
+
+	<p class="sr-only" role="status" data-testid="target-moved">{targetMoved}</p>
 
 	<div bind:this={editorEl} class="flex-1 overflow-auto min-h-0"></div>
 

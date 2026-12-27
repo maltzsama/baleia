@@ -172,6 +172,7 @@ type engineSource interface {
 // engines for connection tests (#364); the engine manager implements it.
 type engineKinds interface {
 	HasKind(kind string) bool
+	SessionMove(kind string) queryengine.SessionMove
 	Transient(ctx context.Context, kind string, cfg connections.Config) (queryengine.Engine, error)
 }
 

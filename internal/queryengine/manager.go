@@ -56,6 +56,9 @@ func NewManager(store Store, keyring *crypto.Keyring, providers *connections.Reg
 // HasKind reports whether the manager can build engines of kind.
 func (m *Manager) HasKind(kind string) bool { return m.kinds.Has(kind) }
 
+// SessionMove is the SessionMove of kind, nil when it has none.
+func (m *Manager) SessionMove(kind string) SessionMove { return m.kinds.SessionMove(kind) }
+
 // Transient builds a one-off engine of kind from a connection's config,
 // dialing through the manager's dialer: never cached (a connection test, #12).
 // The caller closes it.

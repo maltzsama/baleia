@@ -474,3 +474,24 @@ func TestManager_ExpressionTypesUnsupported(t *testing.T) {
 		t.Fatalf("err = %v, want not_supported", err)
 	}
 }
+
+func TestManagerSessionMove(t *testing.T) {
+	t.Parallel()
+	spec := fake.Spec()
+	spec.SessionMove = func(string) (string, string) { return "c", "s" }
+	kinds, err := queryengine.NewRegistry(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := queryengine.NewManager(nil, nil, nil, nil, kinds)
+	move := m.SessionMove(spec.Name)
+	if move == nil {
+		t.Fatal("no SessionMove for a kind that has one")
+	}
+	if c, s := move("USE c.s"); c != "c" || s != "s" {
+		t.Errorf("SessionMove = %q, %q", c, s)
+	}
+	if m.SessionMove("unknown") != nil {
+		t.Error("SessionMove of an unknown kind is not nil")
+	}
+}

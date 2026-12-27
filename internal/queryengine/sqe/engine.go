@@ -33,7 +33,10 @@ const cancelTimeout = 5 * time.Second
 // Spec is the kind's entry for a queryengine.Registry. Without a signer no
 // engine is built; logger nil discards.
 func Spec(dl queryengine.Dialect, signer *sqescope.Signer, logger *slog.Logger) queryengine.KindSpec {
-	return queryengine.KindSpec{Name: Kind, Class: queryengine.ClassFederated, Factory: newEngine(dl, signer, cmp.Or(logger, slog.New(slog.DiscardHandler)))}
+	return queryengine.KindSpec{
+		Name: Kind, Class: queryengine.ClassFederated, SessionMove: sessionMove,
+		Factory: newEngine(dl, signer, cmp.Or(logger, slog.New(slog.DiscardHandler))),
+	}
 }
 
 func newEngine(dl queryengine.Dialect, signer *sqescope.Signer, logger *slog.Logger) queryengine.Factory {
@@ -95,6 +98,7 @@ func (e *Engine) Capabilities() queryengine.Capabilities {
 		SupportsCancel:   true,
 		MultipleCatalogs: true,
 		NamespaceDepth:   1,
+		SessionSchema:    true,
 		SupportsExplain:  true,
 		ArrowNative:      true,
 		IdentifierCase:   "preserve",

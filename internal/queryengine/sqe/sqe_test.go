@@ -745,8 +745,8 @@ func TestEngineAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = e.Close() })
-	if c := e.Capabilities(); c.Dialect != dialect.SQE || !c.SupportsExplain {
-		t.Errorf("capabilities: dialect %q, explain %v", c.Dialect, c.SupportsExplain)
+	if c := e.Capabilities(); c.Dialect != dialect.SQE || !c.SupportsExplain || !c.SessionSchema {
+		t.Errorf("capabilities: dialect %q, explain %v, session schema %v", c.Dialect, c.SupportsExplain, c.SessionSchema)
 	}
 
 	if _, err := e.OpenSession(ctx, queryengine.SessionSpec{}); queryengine.CodeOf(err) != queryengine.CodeUserSignInRequired {

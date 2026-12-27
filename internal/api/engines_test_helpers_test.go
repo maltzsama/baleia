@@ -52,6 +52,8 @@ type registryKinds struct {
 
 func (k registryKinds) HasKind(kind string) bool { return k.r.Has(kind) }
 
+func (k registryKinds) SessionMove(kind string) queryengine.SessionMove { return k.r.SessionMove(kind) }
+
 func (k registryKinds) Transient(ctx context.Context, kind string, cfg connections.Config) (queryengine.Engine, error) {
 	return k.r.Transient(ctx, kind, cfg, k.d)
 }

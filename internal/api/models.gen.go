@@ -3834,9 +3834,12 @@ type Execution struct {
 	ReadOnly     *bool               `json:"read_only,omitempty"`
 	RowsReturned *int                `json:"rows_returned"`
 	SavedQueryId *openapi_types.UUID `json:"saved_query_id"`
-	Sql          string              `json:"sql"`
-	StartedAt    *time.Time          `json:"started_at,omitempty"`
-	Status       ExecutionStatus     `json:"status"`
+
+	// SessionEnd Where the session of a finished, failed or cancelled run was left, when its finished statements (USE, SET CATALOG) moved it from the target it started on. Only the read of one execution has it.
+	SessionEnd *ExecutionSessionEnd `json:"session_end,omitempty"`
+	Sql        string               `json:"sql"`
+	StartedAt  *time.Time           `json:"started_at,omitempty"`
+	Status     ExecutionStatus      `json:"status"`
 
 	// Target The target an execution ran on, as recorded when it started
 	Target *ExecutionTarget `json:"target,omitempty"`
@@ -3930,6 +3933,16 @@ type ExecutionRequest struct {
 
 // ExecutionRequestPriority Ask for a lower workload class (#399). It can only lower the class a rule chose, never raise it; the default is one click, interactive.
 type ExecutionRequestPriority string
+
+// ExecutionSessionEnd Where the session of a finished, failed or cancelled run was left, when its finished statements (USE, SET CATALOG) moved it from the target it started on. Only the read of one execution has it.
+type ExecutionSessionEnd struct {
+	// BindingId The workspace's binding of that catalog on the run's engine; absent when the caller cannot use one
+	BindingId     *openapi_types.UUID `json:"binding_id,omitempty"`
+	EngineCatalog string              `json:"engine_catalog"`
+
+	// Schema Empty when the session has none
+	Schema string `json:"schema"`
+}
 
 // ExecutionStatement defines model for ExecutionStatement.
 type ExecutionStatement struct {
