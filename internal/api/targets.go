@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/queryengine"
@@ -215,6 +216,54 @@ func (h *WorkspaceHandlers) ListWorkspaceTargets(ctx context.Context, request Li
 		})
 	}
 	return ListWorkspaceTargets200JSONResponse(out), nil
+}
+
+// ListWorkspaceEngines returns to the members of a workspace what the SQL
+// editor needs about each engine of its targets, and nothing about how the
+// engine is connected. GET /engines lists only the caller's own.
+func (h *WorkspaceHandlers) ListWorkspaceEngines(ctx context.Context, request ListWorkspaceEnginesRequestObject) (ListWorkspaceEnginesResponseObject, error) {
+	if err := requireWorkspaceAccess(ctx, h.access, request.Id); errors.Is(err, ErrWorkspaceNotFound) {
+		return ListWorkspaceEngines404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "workspace not found"}}, nil
+	} else if err != nil {
+		return nil, err
+	}
+	rows, err := h.access.Targets(ctx, db.UUID{Bytes: request.Id, Valid: true})
+	if err != nil {
+		return nil, err
+	}
+	seen := map[[16]byte]bool{}
+	var engines []db.Engine
+	for _, r := range rows {
+		if !usable(r) || r.PolicyWithheld || seen[r.EngineID.Bytes] {
+			continue
+		}
+		seen[r.EngineID.Bytes] = true
+		e, err := h.topology.Engine(ctx, r.EngineID)
+		if errors.Is(err, db.ErrNoRows) {
+			continue // deleted since the targets were read
+		}
+		if err != nil {
+			return nil, err
+		}
+		engines = append(engines, e)
+	}
+	slices.SortFunc(engines, func(a, b db.Engine) int { return strings.Compare(a.Name, b.Name) })
+
+	out := make([]WorkspaceEngine, len(engines))
+	inParallel(len(engines), func(i int) {
+		e := engines[i]
+		rt := h.engineRuntime(ctx, e)
+		out[i] = WorkspaceEngine{
+			Id:           openapi_types.UUID(e.ID.Bytes),
+			Name:         e.Name,
+			Kind:         e.Kind,
+			IdentityMode: WorkspaceEngineIdentityMode(e.IdentityMode),
+			Version:      rt.Probe.Version,
+			Capabilities: rt.Capabilities,
+			Dialect:      rt.Dialect,
+		}
+	})
+	return ListWorkspaceEngines200JSONResponse(out), nil
 }
 
 // asTargetError reports whether err is a target failure.

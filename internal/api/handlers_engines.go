@@ -83,8 +83,9 @@ func engineNotFound() NotFoundJSONResponse {
 	return NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "engine not found"}
 }
 
-// ListEngines returns every engine to an admin, else the engines on the
-// caller's connections and those hosting a catalog granted to them.
+// ListEngines returns every engine to an admin, else only the engines on the
+// caller's connections. Members see the engines of a workspace with
+// ListWorkspaceEngines.
 func (h *CatalogHandlers) ListEngines(ctx context.Context, _ ListEnginesRequestObject) (ListEnginesResponseObject, error) {
 	p, err := authz.PrincipalFromContext(ctx)
 	if err != nil {

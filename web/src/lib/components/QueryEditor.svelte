@@ -63,9 +63,9 @@
 		codemirrorDialect,
 		loadDialect,
 		clearEnginesCache,
-		loadEngines,
+		loadWorkspaceEngines,
 		type Dialect,
-		type Engine,
+		type WorkspaceEngine,
 		type WorkspaceTarget
 	} from '#lib/engines/client.js';
 	import { loadNamespaces, loadTable } from '#lib/metadata/client.js';
@@ -202,7 +202,7 @@
 
 	const workspaceId = $derived(workspaceStore.current?.id || '');
 	let targets = $state<WorkspaceTarget[]>([]);
-	let engines = $state<Engine[]>([]);
+	let engines = $state<WorkspaceEngine[]>([]);
 	let targetError = $state('');
 	let dialect = $state<Dialect | null>(null);
 	let namespaces = $state<string[][]>([]);
@@ -281,7 +281,7 @@
 		try {
 			const [{ data, error }, loadedEngines] = await Promise.all([
 				client.GET('/workspaces/{id}/targets', { params: { path: { id: wid } } }),
-				loadEngines().catch(() => [] as Engine[])
+				loadWorkspaceEngines(wid).catch(() => [] as WorkspaceEngine[])
 			]);
 			if (request !== targetsRequest) return;
 			if (error)
@@ -311,12 +311,12 @@
 	async function refreshTargets(wid: string) {
 		if (!wid) return;
 		const request = ++targetsRequest;
-		// A grant can make an engine visible that the session cache has not seen.
+		// A grant can change the dialects and engine functions cached for the session.
 		clearEnginesCache();
 		try {
 			const [{ data }, loadedEngines] = await Promise.all([
 				client.GET('/workspaces/{id}/targets', { params: { path: { id: wid } } }),
-				loadEngines().catch(() => null)
+				loadWorkspaceEngines(wid).catch(() => null)
 			]);
 			if (request !== targetsRequest) return;
 			if (data) {

@@ -396,7 +396,7 @@ type ServerInterface interface {
 	// Split a script into statements with the dialect's rules
 	// (POST /dialects/{name}/split)
 	SplitStatements(w http.ResponseWriter, r *http.Request, name string)
-	// Engines the caller may see: all for an admin; else those on connections they own or hosting a catalog granted to one of their workspaces
+	// Engines the caller may see: all for an admin; else those on connections they own
 	// (GET /engines)
 	ListEngines(w http.ResponseWriter, r *http.Request)
 	// Register a standalone federated engine
@@ -633,6 +633,9 @@ type ServerInterface interface {
 	// Search saved queries, metrics and folders in the visible spaces
 	// (GET /workspaces/{id}/content/search)
 	SearchContent(w http.ResponseWriter, r *http.Request, id PathId, params SearchContentParams)
+	// The engines the workspace can run queries on — workspace members
+	// (GET /workspaces/{id}/engines)
+	ListWorkspaceEngines(w http.ResponseWriter, r *http.Request, id PathId)
 	// Workspace execution history, newest first
 	// (GET /workspaces/{id}/executions)
 	ListExecutions(w http.ResponseWriter, r *http.Request, id PathId, params ListExecutionsParams)
@@ -1695,7 +1698,7 @@ func (_ Unimplemented) SplitStatements(w http.ResponseWriter, r *http.Request, n
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Engines the caller may see: all for an admin; else those on connections they own or hosting a catalog granted to one of their workspaces
+// Engines the caller may see: all for an admin; else those on connections they own
 // (GET /engines)
 func (_ Unimplemented) ListEngines(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -2166,6 +2169,12 @@ func (_ Unimplemented) GetCatalogAccessImpact(w http.ResponseWriter, r *http.Req
 // Search saved queries, metrics and folders in the visible spaces
 // (GET /workspaces/{id}/content/search)
 func (_ Unimplemented) SearchContent(w http.ResponseWriter, r *http.Request, id PathId, params SearchContentParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The engines the workspace can run queries on — workspace members
+// (GET /workspaces/{id}/engines)
+func (_ Unimplemented) ListWorkspaceEngines(w http.ResponseWriter, r *http.Request, id PathId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -9825,6 +9834,39 @@ func (siw *ServerInterfaceWrapper) SearchContent(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// ListWorkspaceEngines operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkspaceEngines(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWorkspaceEngines(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListExecutions operation middleware
 func (siw *ServerInterfaceWrapper) ListExecutions(w http.ResponseWriter, r *http.Request) {
 
@@ -15494,6 +15536,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/workspaces/{id}/content/search", wrapper.SearchContent)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/workspaces/{id}/engines", wrapper.ListWorkspaceEngines)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/workspaces/{id}/executions", wrapper.ListExecutions)
@@ -24781,6 +24826,41 @@ func (response SearchContent404JSONResponse) VisitSearchContentResponse(w http.R
 	return json.NewEncoder(w).Encode(response)
 }
 
+type ListWorkspaceEnginesRequestObject struct {
+	Id PathId `json:"id"`
+}
+
+type ListWorkspaceEnginesResponseObject interface {
+	VisitListWorkspaceEnginesResponse(w http.ResponseWriter) error
+}
+
+type ListWorkspaceEngines200JSONResponse []WorkspaceEngine
+
+func (response ListWorkspaceEngines200JSONResponse) VisitListWorkspaceEnginesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListWorkspaceEngines401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListWorkspaceEngines401JSONResponse) VisitListWorkspaceEnginesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListWorkspaceEngines404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ListWorkspaceEngines404JSONResponse) VisitListWorkspaceEnginesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type ListExecutionsRequestObject struct {
 	Id     PathId `json:"id"`
 	Params ListExecutionsParams
@@ -29886,7 +29966,7 @@ type StrictServerInterface interface {
 	// Split a script into statements with the dialect's rules
 	// (POST /dialects/{name}/split)
 	SplitStatements(ctx context.Context, request SplitStatementsRequestObject) (SplitStatementsResponseObject, error)
-	// Engines the caller may see: all for an admin; else those on connections they own or hosting a catalog granted to one of their workspaces
+	// Engines the caller may see: all for an admin; else those on connections they own
 	// (GET /engines)
 	ListEngines(ctx context.Context, request ListEnginesRequestObject) (ListEnginesResponseObject, error)
 	// Register a standalone federated engine
@@ -30123,6 +30203,9 @@ type StrictServerInterface interface {
 	// Search saved queries, metrics and folders in the visible spaces
 	// (GET /workspaces/{id}/content/search)
 	SearchContent(ctx context.Context, request SearchContentRequestObject) (SearchContentResponseObject, error)
+	// The engines the workspace can run queries on — workspace members
+	// (GET /workspaces/{id}/engines)
+	ListWorkspaceEngines(ctx context.Context, request ListWorkspaceEnginesRequestObject) (ListWorkspaceEnginesResponseObject, error)
 	// Workspace execution history, newest first
 	// (GET /workspaces/{id}/executions)
 	ListExecutions(ctx context.Context, request ListExecutionsRequestObject) (ListExecutionsResponseObject, error)
@@ -36181,6 +36264,32 @@ func (sh *strictHandler) SearchContent(w http.ResponseWriter, r *http.Request, i
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SearchContentResponseObject); ok {
 		if err := validResponse.VisitSearchContentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListWorkspaceEngines operation middleware
+func (sh *strictHandler) ListWorkspaceEngines(w http.ResponseWriter, r *http.Request, id PathId) {
+	var request ListWorkspaceEnginesRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListWorkspaceEngines(ctx, request.(ListWorkspaceEnginesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListWorkspaceEngines")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListWorkspaceEnginesResponseObject); ok {
+		if err := validResponse.VisitListWorkspaceEnginesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

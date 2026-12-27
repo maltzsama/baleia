@@ -2389,6 +2389,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/workspaces/{id}/engines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The engines the workspace can run queries on — workspace members
+         * @description Each engine that serves at least one of the targets of the workspace, once.
+         */
+        get: operations["listWorkspaceEngines"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workspaces/{id}/catalog-access": {
         parameters: {
             query?: never;
@@ -2686,7 +2708,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Engines the caller may see: all for an admin; else those on connections they own or hosting a catalog granted to one of their workspaces */
+        /** Engines the caller may see: all for an admin; else those on connections they own */
         get: operations["listEngines"];
         put?: never;
         /**
@@ -5796,6 +5818,22 @@ export interface components {
             /** @enum {string} */
             mode: "managed" | "adopted" | "native";
             is_default: boolean;
+        };
+        /** @description What the SQL editor needs to know about an engine of a workspace */
+        WorkspaceEngine: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description Query-engine kind: trino, postgresql, mysql, … */
+            kind: string;
+            /** @enum {string} */
+            identity_mode: "impersonation" | "connection" | "per_user";
+            /** @description Server version reported by the engine (cached 5 minutes); null when unknown or unreachable */
+            version?: string | null;
+            /** @description What the engine can do; null when no adapter for its kind is available yet */
+            capabilities?: components["schemas"]["EngineCapabilities"] | null;
+            /** @description How to write SQL for it; keyword and function lists are at GET /dialects/{name} */
+            dialect?: components["schemas"]["EngineDialect"] | null;
         };
         Catalog: {
             readonly allowed_actions: components["schemas"]["CatalogAllowedAction"][];
@@ -13282,6 +13320,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkspaceTarget"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listWorkspaceEngines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Engines, ordered by name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceEngine"][];
                 };
             };
             401: components["responses"]["Unauthorized"];

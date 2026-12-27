@@ -381,7 +381,7 @@ var operationAccess = map[string]access{
 	"CreateCatalogConnection": checked("PrincipalFromContext", "mayManageConnections"), // admins by default; "everyone" with BALEIA_CONNECTIONS_CREATE=everyone, #512; becomes the owner
 	"ListTeams":               {kind: kindSelf, calls: selfPrincipal},                  // the caller's teams; admin sees all
 	"ListAttention":           {kind: kindSelf, calls: selfPrincipal},                  // items scoped to what the caller can act on
-	"ListEngines":             {kind: kindSelf, calls: selfPrincipal},                  // engines on the caller's connections or hosting a granted catalog; admin sees all
+	"ListEngines":             {kind: kindSelf, calls: selfPrincipal},                  // engines on the caller's connections; admin sees all
 	"ListAgents":              {kind: kindSelf, calls: selfPrincipal},                  // the caller's agents; admin may list all with all=true
 	"CreateAgent":             {kind: kindSelf, calls: selfPrincipal},                  // owner is the caller
 	"GetAgent":                {kind: kindSelf, calls: selfPrincipal},                  // owner or admin
@@ -503,6 +503,7 @@ var operationAccess = map[string]access{
 	"CreateWorkspace":            {kind: kindChecked, calls: []string{"RoleFromContext", "UserIDFromContext"}}, // shared needs an admin
 	"GetWorkspace":               {kind: kindChecked, calls: wsMember},
 	"ListWorkspaceTargets":       {kind: kindChecked, calls: wsMember},
+	"ListWorkspaceEngines":       {kind: kindChecked, calls: wsMember},
 	"ListBiKeys":                 {kind: kindChecked, calls: wsMember},
 	"GetWorkspaceBIStatus":       {kind: kindChecked, calls: []string{"requireWorkspaceAccess", "PrincipalFromContext"}},
 	"GetWorkspaceBIFile":         {kind: kindChecked, calls: wsMember},
