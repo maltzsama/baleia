@@ -15,6 +15,7 @@ import (
 
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/google/uuid"
+	"github.com/maltzsama/baleia/internal/auth"
 	"github.com/maltzsama/baleia/internal/content"
 	"github.com/maltzsama/baleia/internal/datapolicy"
 	"github.com/maltzsama/baleia/internal/db"
@@ -272,6 +273,75 @@ func TestWithheldCatalog_API(t *testing.T) {
 		if err != nil || !slices.Equal(names, want) || len(bindings) != 1 {
 			t.Errorf("names = %v, %d bindings, %v; want %v", names, len(bindings), err, want)
 		}
+	}
+}
+
+// The catalogs left out of the targets are listed apart, to members only.
+func TestListWorkspaceWithheldCatalogs(t *testing.T) {
+	t.Parallel()
+	f := newWithheldFixture(t)
+	f.publish(t, f.sales)
+	list := func(ctx context.Context, workspace db.UUID) []string {
+		t.Helper()
+		resp, err := f.h.ListWorkspaceWithheldCatalogs(ctx, ListWorkspaceWithheldCatalogsRequestObject{Id: openapi_types.UUID(workspace.Bytes)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := resp.(ListWorkspaceWithheldCatalogs404JSONResponse); ok {
+			return []string{"not found"}
+		}
+		got := []string{}
+		for _, c := range resp.(ListWorkspaceWithheldCatalogs200JSONResponse) {
+			if c.CatalogId != f.sales || c.EngineId != f.engine {
+				t.Errorf("withheld = %s", render(t, c))
+			}
+			got = append(got, c.CatalogName+" on "+c.EngineName)
+		}
+		return got
+	}
+	rows, err := f.q.ListWorkspaceTargets(context.Background(), f.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := rows[slices.IndexFunc(rows, func(r db.ListWorkspaceTargetsRow) bool { return r.EngineID.Bytes == f.engine })].EngineName
+	want := []string{"sales on " + engine}
+
+	ws, err := f.q.GetWorkspaceByID(f.admin, f.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewer := f.member(t, "viewer@sqe.test", "member")
+	if _, err := repo.NewTeams(f.gdb).AddTeamMember(f.admin, db.AddTeamMemberParams{TeamID: ws.OwnerTeamID, UserID: viewer.ID, Role: "member"}); err != nil {
+		t.Fatal(err)
+	}
+	member := ctxAs(idString(viewer.ID), "member")
+	if got := list(member, f.workspace); !slices.Equal(got, want) {
+		t.Errorf("member = %v, want %v", got, want)
+	}
+
+	stranger := f.member(t, "stranger@sqe.test", "member")
+	agent := context.WithValue(member, auth.ContextKeyActorKind, auth.ActorAgent)
+	agent = context.WithValue(agent, auth.ContextKeyAgentID, uuid.NewString())
+	for name, ctx := range map[string]context.Context{"stranger": ctxAs(idString(stranger.ID), "member"), "unbound agent": agent} {
+		if got := list(ctx, f.workspace); !slices.Equal(got, []string{"not found"}) {
+			t.Errorf("%s = %v", name, got)
+		}
+	}
+
+	other, err := f.q.CreateWorkspace(context.Background(), db.CreateWorkspaceParams{Name: "other", Type: "shared", PolarisCatalogName: "other", OwnerTeamID: ws.OwnerTeamID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := list(member, other.ID); len(got) != 0 {
+		t.Errorf("another workspace = %v", got)
+	}
+
+	// A disabled binding is no target, withheld or not.
+	if err := f.gdb.Model(&model.CatalogBinding{}).Where("engine_id = ?", idString(db.UUID{Bytes: f.engine, Valid: true})).Update("enabled", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := list(member, f.workspace); len(got) != 0 {
+		t.Errorf("disabled = %v", got)
 	}
 }
 

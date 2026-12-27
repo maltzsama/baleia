@@ -266,6 +266,34 @@ func (h *WorkspaceHandlers) ListWorkspaceEngines(ctx context.Context, request Li
 	return ListWorkspaceEngines200JSONResponse(out), nil
 }
 
+// ListWorkspaceWithheldCatalogs returns what ListWorkspaceTargets leaves out
+// because of data policies. It is a list of its own so that no reader of the
+// targets takes one of these for a place to run.
+func (h *WorkspaceHandlers) ListWorkspaceWithheldCatalogs(ctx context.Context, request ListWorkspaceWithheldCatalogsRequestObject) (ListWorkspaceWithheldCatalogsResponseObject, error) {
+	if err := requireWorkspaceAccess(ctx, h.access, request.Id); errors.Is(err, ErrWorkspaceNotFound) {
+		return ListWorkspaceWithheldCatalogs404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "workspace not found"}}, nil
+	} else if err != nil {
+		return nil, err
+	}
+	rows, err := h.access.Targets(ctx, db.UUID{Bytes: request.Id, Valid: true})
+	if err != nil {
+		return nil, err
+	}
+	out := []WithheldCatalog{}
+	for _, r := range rows {
+		if usable(r) && r.PolicyWithheld {
+			out = append(out, WithheldCatalog{
+				BindingId:   openapi_types.UUID(r.BindingID.Bytes),
+				CatalogId:   openapi_types.UUID(r.CatalogID.Bytes),
+				CatalogName: r.CatalogName,
+				EngineId:    openapi_types.UUID(r.EngineID.Bytes),
+				EngineName:  r.EngineName,
+			})
+		}
+	}
+	return ListWorkspaceWithheldCatalogs200JSONResponse(out), nil
+}
+
 // asTargetError reports whether err is a target failure.
 func asTargetError(err error) (*targetError, bool) {
 	var te *targetError

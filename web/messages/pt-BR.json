@@ -4257,5 +4257,14 @@
 	"engines_could_not_load_connections": "Não foi possível carregar as conexões",
 	"errors_catalog_registration_name_taken": "Já existe um motor ou uma conexão com este nome.",
 	"errors_catalog_registration_refused": "Registro recusado",
-	"errors_catalog_registration_values_refused": "O servidor não aceitou um dos valores."
+	"errors_catalog_registration_values_refused": "O servidor não aceitou um dos valores.",
+	"workbench_engine_blocked": "Ninguém consegue usar o motor {engine} agora. Fale com um administrador.",
+	"workbench_engine_open": "Abrir o motor",
+	"workbench_engine_unreachable": "O Baleia não conseguiu acessar o motor {engine}.",
+	"workbench_engine_timeout": "O motor {engine} não respondeu a tempo.",
+	"workbench_engine_refused": "O motor {engine} não aceitou a verificação da sua conta.",
+	"workbench_catalog_withheld": "O catálogo {catalog} não está no motor {engine} porque tem políticas de dados.",
+	"workbench_catalog_withheld_use": "O catálogo {catalog} não está no motor {engine} porque tem políticas de dados. Use-o em {others}.",
+	"workbench_catalogs_left_out_one": "{count} catálogo fora da lista",
+	"workbench_catalogs_left_out_other": "{count} catálogos fora da lista"
 }

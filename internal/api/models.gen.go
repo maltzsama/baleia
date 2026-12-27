@@ -6696,6 +6696,15 @@ type Webhook struct {
 	Url       string             `json:"url"`
 }
 
+// WithheldCatalog A catalog of the workspace left out of an engine's targets because of data policies
+type WithheldCatalog struct {
+	BindingId   openapi_types.UUID `json:"binding_id"`
+	CatalogId   openapi_types.UUID `json:"catalog_id"`
+	CatalogName string             `json:"catalog_name"`
+	EngineId    openapi_types.UUID `json:"engine_id"`
+	EngineName  string             `json:"engine_name"`
+}
+
 // WorkloadRule defines model for WorkloadRule.
 type WorkloadRule struct {
 	Class     WorkloadRuleClass  `json:"class"`

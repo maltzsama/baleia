@@ -84,6 +84,7 @@ function mockWorkbench() {
 				}
 			])
 		),
+		http.get('/workspaces/{id}/withheld-catalogs', ({ response }) => response(200).json([])),
 		http.get('/engines', ({ response }) => response(200).json([])),
 		http.get('/workspaces/{id}/engines', ({ response }) =>
 			response(200).json([
