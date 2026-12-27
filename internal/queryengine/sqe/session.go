@@ -8,10 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/apache/arrow-go/v18/arrow/flight"
 	"github.com/maltzsama/baleia/internal/queryengine"
 	flightengine "github.com/maltzsama/baleia/internal/queryengine/flightsql"
 	"github.com/maltzsama/baleia/internal/sqescope"
+	"github.com/maltzsama/baleia/internal/sqesql"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -30,7 +32,8 @@ type session struct {
 	allowed  []string
 	source   func(context.Context) ([]string, error)
 	readOnly bool
-	// catalog and schema complete short names; they start as the target's.
+	// catalog and schema complete short names; they start as the target's, and
+	// USE and SET CATALOG change them.
 	catalog string
 	schema  []string
 }
@@ -74,13 +77,45 @@ func (s *session) Execute(ctx context.Context, sql string, cb queryengine.Callba
 	if err != nil {
 		return err
 	}
-	text, err := s.complete(sql, catalogs)
+	a := sqesql.Analyze(sql)
+	if a.Form == "USE" || a.Form == "SET CATALOG" {
+		return s.use(a.Switch, catalogs, cb, sink)
+	}
+	text, err := s.complete(sql, a, catalogs)
 	if err != nil {
 		return err
 	}
 	st := s.engine.statement(token, s.engine.signing(token, catalogs, s.readOnly))
 	st.Abandon = s.engine.canceller(st.Outgoing)
 	return st.Stream(ctx, text, cb, sink)
+}
+
+// use applies a USE or SET CATALOG to this session alone. It is never sent:
+// SQE would keep it for every session of the token (ADR 0032).
+func (s *session) use(to *sqesql.Switch, scope []string, cb queryengine.Callbacks, sink queryengine.RecordSink) error {
+	if to == nil {
+		return refusedName("cannot read this statement, so it is not sent; " +
+			"write USE schema, USE catalog.schema or SET CATALOG catalog")
+	}
+	if to.Catalog != "" && !slices.Contains(scope, to.Catalog) {
+		return unknownCatalog(to.Catalog)
+	}
+	if cb.OnStart != nil {
+		cb.OnStart(queryengine.QueryHandle{EngineID: s.engine.id})
+	}
+	if err := sink.Begin(arrow.NewSchema(nil, nil)); err != nil {
+		return err
+	}
+	if err := sink.End(queryengine.Stats{}); err != nil {
+		return err
+	}
+	if to.Catalog != "" {
+		s.catalog = to.Catalog
+	}
+	if to.Schema != "" {
+		s.schema = []string{to.Schema}
+	}
+	return nil
 }
 
 // canceller tells SQE to cancel a statement that this side gave up on, with

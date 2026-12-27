@@ -43,6 +43,8 @@ type Analysis struct {
 	// schemas, Schema for its tables or views. "IN name" goes at offset At.
 	Listed Object
 	At     int
+	// Switch is set for a USE or SET CATALOG that could be read.
+	Switch *Switch
 }
 
 var unknown = Analysis{Write: true}
@@ -131,8 +133,14 @@ func (c *Cursor) analyze(sql string) Analysis {
 	case c.Take("CALL"):
 		return c.call()
 	case c.Take("USE"):
-		return Analysis{Form: word, Complete: true}
+		if c.useCatalog() {
+			return c.use(sql, "SET CATALOG")
+		}
+		return c.use(sql, "USE")
 	case c.Take("SET", "RESET"):
+		if word == "SET" && c.Take("CATALOG") {
+			return c.use(sql, "SET CATALOG")
+		}
 		return Analysis{Form: "SET", Write: true, Complete: true}
 	case c.Take("GRANT", "REVOKE", "ATTACH", "DETACH"):
 		return Analysis{Form: word, Write: true}
@@ -309,6 +317,10 @@ func (c *Cursor) inner(sql, form string) Analysis {
 	}
 	offset := c.at[c.toks[c.i].Start]
 	a := Analyze(sql[offset:])
+	// Only the statement alone moves the session, and SQE must get none.
+	if a.Switch != nil {
+		return Analysis{Form: form, Write: true}
+	}
 	for _, n := range a.Names {
 		for i := range n.Parts {
 			n.Parts[i].Start += offset
