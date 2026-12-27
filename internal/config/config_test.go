@@ -472,6 +472,37 @@ func TestConfig_TrinoPasswordWithoutTrino(t *testing.T) {
 	}
 }
 
+// TestSQEScopeKeyRequired (#1448): SQE is not offered without the key that
+// signs its catalog scope.
+func TestSQEScopeKeyRequired(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		enabled bool
+		key     string
+		refused bool
+	}{
+		{name: "on without a key", enabled: true, refused: true},
+		{name: "on with a key", enabled: true, key: "@baleia-secret[file:sqe.pem]"},
+		{name: "off without a key"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := Config{JWTSecret: strings.Repeat("s", MinJWTSecretLen), SQEEnabled: tc.enabled, SQEScopeKey: tc.key}
+			err := c.Validate()
+			if !tc.refused {
+				if err != nil {
+					t.Fatalf("Validate() = %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), "BALEIA_SQE_SCOPE_KEY") || !strings.Contains(err.Error(), "BALEIA_SQE_ENABLED") {
+				t.Fatalf("Validate() = %v, want an error naming both settings", err)
+			}
+		})
+	}
+}
+
 //nolint:paralleltest // t.Setenv: the environment is process-wide.
 func TestSQESetting(t *testing.T) {
 	for _, tc := range []struct {
@@ -491,9 +522,6 @@ func TestSQESetting(t *testing.T) {
 			}
 			if c.SQEEnabled != tc.enabled {
 				t.Errorf("SQEEnabled = %v, want %v", c.SQEEnabled, tc.enabled)
-			}
-			if c.SQEOffered() {
-				t.Error("sqe is offered before this version is ready for it")
 			}
 		})
 	}

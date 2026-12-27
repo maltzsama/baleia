@@ -45,6 +45,9 @@ type Analysis struct {
 	At     int
 	// Switch is set for a USE or SET CATALOG that could be read.
 	Switch *Switch
+	// Shared is set when the text holds a statement that would change what all
+	// the tabs of a user share; nothing else is read of such a text.
+	Shared Shared
 }
 
 var unknown = Analysis{Write: true}
@@ -80,7 +83,13 @@ func lower(s string) string {
 func Analyze(sql string) Analysis {
 	c, err := NewCursor(sql)
 	// Offsets into bytes that are not UTF-8 would not be those of the runes.
-	if err != nil || !utf8.ValidString(sql) || c.several() {
+	if err != nil || !utf8.ValidString(sql) {
+		return unknown
+	}
+	if s := c.shared(); s != 0 {
+		return Analysis{Write: true, Shared: s}
+	}
+	if c.several() {
 		return unknown
 	}
 	a := c.analyze(sql)

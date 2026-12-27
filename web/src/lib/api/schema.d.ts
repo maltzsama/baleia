@@ -2713,7 +2713,7 @@ export interface paths {
         put?: never;
         /**
          * Register a standalone federated engine
-         * @description Creates an engine-family connection and its federated engine resource in one backend-owned database transaction. The engine may initially have no user-defined catalog bindings. Trino is supported today; engine kinds remain extensible through the provider and engine registries. SQE (connection type sqe) is experimental and not offered yet; it takes catalog_connection_id (ADR 0032).
+         * @description Creates an engine-family connection and its federated engine resource in one backend-owned database transaction. The engine may initially have no user-defined catalog bindings. Trino is supported today; engine kinds remain extensible through the provider and engine registries. SQE (connection type sqe) is experimental and offered only with BALEIA_SQE_ENABLED; it takes catalog_connection_id (ADR 0032).
          */
         post: operations["createEngine"];
         delete?: never;

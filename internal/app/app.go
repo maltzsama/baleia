@@ -241,13 +241,10 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *Core, err er
 	if err != nil {
 		return nil, err
 	}
-	if cfg.SQEEnabled && !cfg.SQEOffered() {
-		c.Logger.InfoContext(ctx, "BALEIA_SQE_ENABLED has no effect in this version")
-	}
 	c.Dialects = dialect.NewRegistry()
 	pOpts := providers.Options{
 		Dialects:   c.Dialects,
-		IncludeSQE: cfg.SQEOffered(),
+		IncludeSQE: cfg.SQEEnabled,
 		Secrets: connections.SecretResolver{
 			FileBaseDir: cfg.SecretFileBaseDir,
 			EnvAllow:    envAllow,
@@ -261,7 +258,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *Core, err er
 		return nil, fmt.Errorf("connection providers: %w", err)
 	}
 	var sqeSigner *sqescope.Signer
-	if cfg.SQEOffered() && c.SQEScopeKeys != nil {
+	if cfg.SQEEnabled {
 		if sqeSigner, err = sqescope.NewSigner(c.SQEScopeKeys, cfg.PublicURL); err != nil {
 			return nil, err
 		}
@@ -269,7 +266,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *Core, err er
 	// The SQLite engine confines files to the same root the provider uses
 	// (docs/adr/0011).
 	kinds, err := engines.NewRegistry(engines.Options{
-		IncludeSQE: cfg.SQEOffered(),
+		IncludeSQE: cfg.SQEEnabled,
 		SQESigner:  sqeSigner,
 		Dialects:   c.Dialects,
 		SQLite:     sqliteengine.Options{Root: cfg.SQLiteRoot, AllowWrite: cfg.SQLiteAllowWrite},

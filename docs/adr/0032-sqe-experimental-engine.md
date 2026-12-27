@@ -168,8 +168,10 @@ one user never affect each other, and Baleia does not use the state SQE keeps pe
 
 ## Current compliance
 
-The setting that enables SQE has no effect until the protections above are in place. The steps of
-#1400 follow this record, one issue and one PR each. What the code must do, besides the engine itself:
+The setting that enables SQE (`BALEIA_SQE_ENABLED`) takes effect since #1448, when the protections
+above were in place; with it, the API and worker do not start without `BALEIA_SQE_SCOPE_KEY`. The
+steps of #1400 follow this record, one issue and one PR each. What the code must do, besides the
+engine itself:
 
 - Binding the catalogs of a connection to an engine that already has them. Baleia does this in the
   store, on the existing logical catalog, and not through adoption

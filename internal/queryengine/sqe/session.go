@@ -67,17 +67,30 @@ func (e *Engine) OpenSession(ctx context.Context, spec queryengine.SessionSpec) 
 
 func (s *session) Close() error { return nil }
 
+// sharedRefusals say why a statement that changes what SQE keeps per token is
+// not sent (ADR 0032).
+var sharedRefusals = map[sqesql.Shared]string{
+	sqesql.Transaction: "each statement commits on its own, so there are no transactions here",
+	sqesql.WriteBranch: "SQE keeps the write branch for your sign-in, so SET or RESET WRITE_BRANCH in one tab " +
+		"would change where the others write; it is not sent",
+	sqesql.SnapshotProperties: "SQE keeps the snapshot properties for your sign-in, so SET or RESET SNAPSHOT_PROPERTIES " +
+		"in one tab would change what the others write; it is not sent",
+}
+
 // Execute runs one statement; all of its calls carry the same token and list of
 // catalogs, each in a scope of its own because a scope expires before a large
 // result is read.
 func (s *session) Execute(ctx context.Context, sql string, cb queryengine.Callbacks, sink queryengine.RecordSink) error {
+	a := sqesql.Analyze(sql)
+	if why, refused := sharedRefusals[a.Shared]; refused {
+		return queryengine.NewError(queryengine.CodeNotSupported, Kind, "", why)
+	}
 	ctx, cancel := s.deadline(ctx)
 	defer cancel()
 	token, catalogs, err := s.admit(ctx)
 	if err != nil {
 		return err
 	}
-	a := sqesql.Analyze(sql)
 	if a.Form == "USE" || a.Form == "SET CATALOG" {
 		return s.use(a.Switch, catalogs, cb, sink)
 	}

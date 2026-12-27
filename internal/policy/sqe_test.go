@@ -54,3 +54,31 @@ func TestForbiddenInEditor_SQE(t *testing.T) {
 		}
 	}
 }
+
+// The editor lets a transaction and the like through, for the engine to say why
+// it is refused, in the spellings the parser cannot read too (#1448).
+func TestSharedStateReachesTheSQEEngine(t *testing.T) {
+	t.Parallel()
+	registry := dialect.NewRegistry()
+	d, trino := registry.MustGet(dialect.SQE), registry.MustGet(dialect.Trino)
+	for _, sql := range []string{
+		"BEGIN", "START TRANSACTION", "START TRANSACTION ISOLATION LEVEL READ COMMITTED, READ WRITE",
+		"END", "ABORT", "RELEASE a", "(ROLLBACK)", "SET WRITE_BRANCH 'a'", "RESET WRITE_BRANCH",
+		"RESET SNAPSHOT_PROPERTIES",
+	} {
+		if statements, err := EditorStatements(d, sql); err != nil || len(statements) != 1 {
+			t.Errorf("%q: %q, %v", sql, statements, err)
+		}
+		if ForbiddenInEditor(d, sql) {
+			t.Errorf("%q forbidden", sql)
+		}
+	}
+	for _, sql := range []string{"END", "ABORT", "RESET WRITE_BRANCH"} {
+		if !ForbiddenInEditor(trino, sql) {
+			t.Errorf("trino: %q allowed", sql)
+		}
+	}
+	if _, err := EditorStatements(d, "SELECT 'open"); err == nil {
+		t.Error("a script that cannot be split was accepted")
+	}
+}
