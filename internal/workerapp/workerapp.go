@@ -35,7 +35,11 @@ const TaskQueue = "baleia-task-queue"
 // Lens monitor is injected because its Trino client belongs to the command's
 // wiring site.
 func New(core *app.Core, cfg *config.Config, logger *slog.Logger, lens *monitor.Monitor) (worker.Worker, *activities.Activities, error) {
-	w := worker.New(core.Temporal, TaskQueue, worker.Options{Interceptors: obs.WorkerInterceptors()})
+	w := worker.New(core.Temporal, TaskQueue, worker.Options{
+		Interceptors: obs.WorkerInterceptors(),
+		// The default holds heartbeats back for 80% of the heartbeat timeout.
+		MaxHeartbeatThrottleInterval: activities.HeartbeatInterval,
+	})
 	act, err := wireActivities(core, cfg, logger, lens)
 	if err != nil {
 		return nil, nil, err
