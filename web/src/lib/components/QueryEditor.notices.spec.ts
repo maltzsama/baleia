@@ -1,9 +1,11 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { components } from '#lib/api/schema.js';
 import { clearEnginesCache } from '#lib/engines/client.js';
 import { clearMetadataCache } from '#lib/metadata/client.js';
 import { editor } from '#lib/stores/editor.svelte.js';
+import { catalogAccessStore } from '#lib/stores/catalogAccess.svelte.js';
 import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { http, server } from '../../test/server';
 import { makeEngine, makeWorkspace, makeWorkspaceTarget } from '../../test/factories';
@@ -196,7 +198,7 @@ describe('QueryEditor notices', () => {
 		});
 		await open();
 		const why =
-			'Catalog sales is not on engine lake because it has data policies. Use it on warehouse.';
+			'Catalog sales is not on engine lake: it has data policies that the engine does not apply, or they could not be read. Use it on warehouse.';
 
 		editor.addTab({
 			savedId: 'q1',
@@ -220,13 +222,17 @@ describe('QueryEditor notices', () => {
 	});
 
 	it('names no engine that the workspace cannot run the catalog on', async () => {
+		// One catalog, left out of two engines.
 		serve({ targets: [], withheld: [withheldSales, { ...withheldSales, binding_id: 'x' }] });
 		editor.setTarget(editor.activeId, withheldSales.binding_id, '');
 		render(QueryEditor);
 
-		expect(await screen.findByText('2 catalogs left out')).toBeTruthy();
+		expect(await screen.findByText('1 catalog left out')).toBeTruthy();
+		expect(screen.getAllByRole('listitem')).toHaveLength(2);
 		await waitFor(() =>
-			expect(shown()).toBe('Catalog sales is not on engine lake because it has data policies.')
+			expect(shown()).toBe(
+				'Catalog sales is not on engine lake: it has data policies that the engine does not apply, or they could not be read.'
+			)
 		);
 	});
 
@@ -238,6 +244,64 @@ describe('QueryEditor notices', () => {
 		expect(await screen.findByText(/Saved target is not available/)).toBeTruthy();
 		await fireEvent.change(select('Engine'), { target: { value: SQE } });
 		await waitFor(() => expect(shown()).toBe(''));
+	});
+
+	it('stops saying it once the saved target is back', async () => {
+		serve({ targets: [onTrino(1)] });
+		await open();
+		editor.addTab({ bindingId: target(2).binding_id, savedBindingId: target(2).binding_id });
+		expect(await screen.findByText(/Saved target is not available/)).toBeTruthy();
+
+		serve({ targets: [onTrino(1), target(2)] });
+		catalogAccessStore.changed();
+		await waitFor(() => expect(shown()).toBe(''));
+	});
+
+	it('says when it cannot read what is left out, and tries again', async () => {
+		serve();
+		server.use(
+			http.get('/workspaces/{id}/withheld-catalogs', () =>
+				HttpResponse.json({ code: 'internal', message: 'boom' }, { status: 500 })
+			)
+		);
+		await open();
+		expect(await screen.findByText(/Could not check which catalogs are left out/)).toBeTruthy();
+		expect(select('Catalog').value).toBe(target(1).binding_id);
+
+		serve({ withheld: [withheldSales] });
+		await fireEvent.click(screen.getByRole('button', { name: /Retry|Try again/ }));
+		expect(await screen.findByText('1 catalog left out')).toBeTruthy();
+		expect(screen.queryByText(/Could not check which catalogs/)).toBeNull();
+	});
+
+	it('says when the engine could not be asked about, and asks again', async () => {
+		serve();
+		server.use(
+			http.get('/engines/{id}/readiness', () =>
+				HttpResponse.json({ code: 'internal', message: 'boom' }, { status: 500 })
+			)
+		);
+		await open();
+		const text = 'Could not check whether you can use engine lake.';
+		expect(await screen.findByText(text)).toBeTruthy();
+
+		const asked = serve();
+		await fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+		await waitFor(() => expect(screen.queryByText(text)).toBeNull());
+		expect(asked).toEqual([SQE]);
+	});
+
+	it('still says that an engine is blocked when the engines cannot be listed', async () => {
+		serve({ readiness: { state: 'blocked' } });
+		server.use(
+			http.get('/engines', () =>
+				HttpResponse.json({ code: 'internal', message: 'boom' }, { status: 500 })
+			)
+		);
+		await open();
+		expect(await screen.findByText(/Nobody can use engine lake/)).toBeTruthy();
+		await settle();
+		expect(screen.queryByText(/Could not check/)).toBeNull();
 	});
 
 	it('forgets what a tab lost when the workspace changes', async () => {

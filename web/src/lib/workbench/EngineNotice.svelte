@@ -17,17 +17,20 @@
 	// Blocked engines whose page the user may open.
 	let viewable = $state<Record<string, boolean>>({});
 	const asked: Record<string, true> = {};
+	// Engines whose last question got no answer from Baleia.
+	let unanswered = $state<Record<string, boolean>>({});
 
 	async function check(id: string) {
 		asked[id] = true;
 		checking[id] = true;
 		try {
 			answers[id] = await engineReadiness(id);
+			unanswered[id] = false;
 			if (answers[id].state !== 'blocked') return;
-			// GET /engines lists only what the user may open.
-			viewable[id] = (await loadEngines()).some((e) => e.id === id);
+			// GET /engines lists only what the user may open; without it, no link.
+			viewable[id] = (await loadEngines().catch(() => [])).some((e) => e.id === id);
 		} catch {
-			// No answer, no notice: a run still says why it fails.
+			unanswered[id] = true;
 		} finally {
 			checking[id] = false;
 		}
@@ -42,33 +45,35 @@
 	const code = $derived(answer?.state === 'not_checked' ? answer.code : undefined);
 	const about = $derived(code?.startsWith('user_') ? describeError(code) : null);
 	const failed = $derived(
-		code === 'unreachable'
-			? m.workbench_engine_unreachable({ engine })
-			: code === 'timeout'
-				? m.workbench_engine_timeout({ engine })
-				: code === 'refused'
-					? m.workbench_engine_refused({ engine })
-					: ''
+		unanswered[engineId]
+			? m.workbench_engine_check_failed({ engine })
+			: code === 'unreachable'
+				? m.workbench_engine_unreachable({ engine })
+				: code === 'timeout'
+					? m.workbench_engine_timeout({ engine })
+					: code === 'refused'
+						? m.workbench_engine_refused({ engine })
+						: ''
 	);
 </script>
 
 <div role="status">
-	{#if answer?.state === 'blocked' || about || failed}
+	{#if failed || about || answer?.state === 'blocked'}
 		<div
 			class="flex flex-wrap items-center gap-2 border-b border-border bg-bg-toolbar px-3 py-1 text-[11px]"
 		>
 			<TriangleAlertIcon class="size-3.5 shrink-0" aria-hidden="true" />
-			{#if about}
+			{#if failed}
+				<p>{failed}</p>
+				<Button loading={checking[engineId]} onclick={() => check(engineId)}>
+					{m.engines_readiness_check_again()}
+				</Button>
+			{:else if about}
 				<p>
 					<strong>{about.title}.</strong>
 					{about.explanation}
 					{about.remediation}
 				</p>
-			{:else if failed}
-				<p>{failed}</p>
-				<Button loading={checking[engineId]} onclick={() => check(engineId)}>
-					{m.engines_readiness_check_again()}
-				</Button>
 			{:else}
 				<p>{m.workbench_engine_blocked({ engine })}</p>
 				{#if viewable[engineId]}

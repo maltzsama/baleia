@@ -255,8 +255,18 @@
 	const selectedTarget = $derived(targets.find((t) => t.binding_id === activeTab.bindingId));
 	const activeEngineId = $derived(selectedTarget?.engine_id ?? '');
 	const selectedEngine = $derived(engines.find((e) => e.id === activeEngineId));
-	const withheld = $derived(leftOut.workspaceId === workspaceId ? leftOut.items : []);
+	let leftOutFailed = $state(false);
+	let leftOutRetry = $state(0);
+	// One that is a target by now is not left out, whatever the last answer says.
+	const withheld = $derived(
+		leftOut.workspaceId === workspaceId
+			? leftOut.items.filter((item) => !targets.some((t) => t.binding_id === item.binding_id))
+			: []
+	);
 	const lostTarget = $derived(lostTargets[activeTab.id]);
+	const savedTargetGone = $derived(
+		!!lostTarget?.saved && !targets.some((t) => t.binding_id === activeTab.savedBindingId)
+	);
 	const withheldTarget = $derived(
 		withheld.find((item) => item.binding_id === (lostTarget?.bindingId ?? activeTab.bindingId))
 	);
@@ -336,15 +346,20 @@
 	$effect(() => {
 		const wid = workspaceId;
 		void catalogAccessStore.version;
+		void leftOutRetry;
+		leftOutFailed = false;
 		if (!wid) return;
 		let cancelled = false;
 		client
 			.GET('/workspaces/{id}/withheld-catalogs', { params: { path: { id: wid } } })
 			.then(({ data }) => {
-				if (!cancelled && data) leftOut = { workspaceId: wid, items: data };
+				if (cancelled) return;
+				if (data) leftOut = { workspaceId: wid, items: data };
+				else leftOutFailed = true;
 			})
-			// It only explains an absence: the targets work without it.
-			.catch(() => {});
+			.catch(() => {
+				if (!cancelled) leftOutFailed = true;
+			});
 		return () => {
 			cancelled = true;
 		};
@@ -2311,7 +2326,7 @@
 				<details class="relative text-[11px]">
 					<summary class="cursor-pointer whitespace-nowrap">
 						{plural(
-							withheld.length,
+							new Set(withheld.map((item) => item.catalog_id)).size,
 							m.workbench_catalogs_left_out_one,
 							m.workbench_catalogs_left_out_other
 						)}
@@ -2337,6 +2352,11 @@
 			<ErrorState message={namespacesError} onretry={() => namespacesRetry++} />
 		</div>
 	{/if}
+	{#if leftOutFailed}
+		<div class="border-b border-border px-3 py-2">
+			<ErrorState message={m.workbench_catalogs_left_out_failed()} onretry={() => leftOutRetry++} />
+		</div>
+	{/if}
 
 	{#if activeTab.readOnly}
 		<div
@@ -2349,7 +2369,7 @@
 		</div>
 	{/if}
 	<div role="status">
-		{#if withheldTarget || lostTarget?.saved}
+		{#if withheldTarget || savedTargetGone}
 			<p
 				class="border-b border-border bg-bg-toolbar px-3 py-1 text-[11px] text-slate-600 dark:text-slate-300"
 			>
