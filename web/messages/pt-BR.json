@@ -153,7 +153,7 @@
 	"common_catalog": "Catálogo",
 	"connections_catalog_or_warehouse_name": "Nome do catálogo ou warehouse",
 	"connections_connectionwizard_connection_name_not_usable_as_engine": "Este nome de conexão não pode ser usado como nome do motor. Escolha um nome que possa ser usado como um identificador SQL.",
-	"connections_status_experimental": "Prévia",
+	"connections_status_experimental": "Experimental",
 	"connections_status_planned": "Planejado",
 	"connections_status_unsupported": "Não suportado",
 	"connections_status_not_applicable": "Não se aplica",
@@ -4208,5 +4208,16 @@
 	"errors_catalog_worker_lost_remediation": "Execute a query novamente; se a instrução grava dados, confira a tabela antes. Se continuar acontecendo, avise um administrador.",
 	"errors_catalog_statement_not_supported_title": "Não suportado pelo motor",
 	"errors_catalog_statement_not_supported_explanation": "Este motor não consegue executar este tipo de instrução ou um dos recursos dela.",
-	"errors_catalog_statement_not_supported_remediation": "Leia a mensagem do motor abaixo e escreva a instrução de outra forma ou use outro motor."
+	"errors_catalog_statement_not_supported_remediation": "Leia a mensagem do motor abaixo e escreva a instrução de outra forma ou use outro motor.",
+	"connections_providerform_user_token_unencrypted": "Sem TLS, o token de acesso de cada usuário trafega pela rede sem criptografia: quem puder ler o tráfego pode agir como esse usuário.",
+	"engines_experimental_may_change": "Experimental: pode mudar.",
+	"engines_catalog_connection": "Conexão de catálogo",
+	"engines_choose_a_catalog_connection": "Escolha a conexão de catálogo.",
+	"engines_no_catalog_connection": "Nenhuma conexão que você possa alterar pode fornecer os catálogos a este motor.",
+	"engines_add_a_connection": "Adicionar uma conexão",
+	"engines_loading_connections": "Carregando conexões",
+	"engines_could_not_load_connections": "Não foi possível carregar as conexões",
+	"errors_catalog_registration_name_taken": "Já existe um motor ou uma conexão com este nome.",
+	"errors_catalog_registration_refused": "Registro recusado",
+	"errors_catalog_registration_values_refused": "O servidor não aceitou um dos valores."
 }

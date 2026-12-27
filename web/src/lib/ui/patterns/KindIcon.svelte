@@ -12,6 +12,7 @@
 	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
 	import TargetIcon from '@lucide/svelte/icons/target';
 	import WavesHorizontalIcon from '@lucide/svelte/icons/waves-horizontal';
+	import ZapIcon from '@lucide/svelte/icons/zap';
 	import { appearanceFor, type KindGlyph } from './kindIcon';
 
 	let {
@@ -42,7 +43,8 @@
 		gauge: GaugeIcon,
 		bars: ChartNoAxesColumnIcon,
 		void: TargetIcon,
-		sliders: SlidersHorizontalIcon
+		sliders: SlidersHorizontalIcon,
+		bolt: ZapIcon
 	};
 
 	// A vendored dark mark (an image, so it cannot be recoloured) gets a light chip

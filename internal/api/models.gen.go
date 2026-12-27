@@ -2728,6 +2728,9 @@ type ConnectionProvider struct {
 	// Capabilities Declared capabilities per access mode (ADR 0021 D.6)
 	Capabilities *map[string]map[string]ConnectionProviderCapabilities `json:"capabilities,omitempty"`
 
+	// CatalogConnectionTypes Connection types an engine of this type takes its catalogs from (ADR 0032). When present, registering it requires catalog_connection_id
+	CatalogConnectionTypes *[]string `json:"catalog_connection_types,omitempty"`
+
 	// CatalogSchema The values one catalog of the connection takes (its registration options, ADR 0021/0029), sent as a catalog's config. Never secret; empty for types whose catalogs take none.
 	CatalogSchema []ConnectionProviderField `json:"catalog_schema"`
 
@@ -2792,6 +2795,9 @@ type ConnectionProviderField struct {
 	// Secret Sent in credentials, stored sealed, never returned
 	Secret bool                        `json:"secret"`
 	Type   ConnectionProviderFieldType `json:"type"`
+
+	// UserTokenExposedWhenOff A bool field that, turned off, sends each user's access token over the network unencrypted
+	UserTokenExposedWhenOff *bool `json:"user_token_exposed_when_off,omitempty"`
 }
 
 // ConnectionProviderFieldType defines model for ConnectionProviderField.Type.

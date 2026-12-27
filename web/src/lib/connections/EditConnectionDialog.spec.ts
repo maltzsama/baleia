@@ -138,3 +138,35 @@ describe('EditConnectionDialog test of unsaved changes (#1259)', () => {
 		await waitFor(() => expect(screen.queryByText(/port must be between/)).toBeNull());
 	});
 });
+
+// #1449: editing the engine's connection warns as registering it does.
+describe('EditConnectionDialog with TLS to protect a user token', () => {
+	it('warns when TLS is turned off', async () => {
+		render(EditConnectionDialog, {
+			props: {
+				open: true,
+				connection: makeConnection({ config: { tls: 'true' } }),
+				providers: [
+					makeProvider({
+						config_schema: [
+							{
+								key: 'tls',
+								label: 'TLS',
+								type: 'bool',
+								required: false,
+								secret: false,
+								user_token_exposed_when_off: true
+							}
+						]
+					})
+				],
+				onsaved: vi.fn()
+			}
+		});
+		expect(screen.queryByRole('alert', { hidden: true })).toBeNull();
+		await fireEvent.click(screen.getByRole('checkbox', { name: 'TLS', hidden: true }));
+		expect(screen.getByRole('alert', { hidden: true }).textContent).toContain(
+			'access token crosses the network unencrypted'
+		);
+	});
+});

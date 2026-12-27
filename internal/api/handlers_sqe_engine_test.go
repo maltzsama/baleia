@@ -392,3 +392,21 @@ func TestSQEEngine_FollowsTheConnectionCatalogs(t *testing.T) {
 	}
 	bound("deleted", "wh_sales")
 }
+
+// The registration form reads from the provider what it must ask and warn.
+func TestSQEProvider_TellsTheFormWhatToAsk(t *testing.T) {
+	t.Parallel()
+	got := providerToPublic(sqe.New(nil))
+	if got.CatalogConnectionTypes == nil || !slices.Equal(*got.CatalogConnectionTypes, []string{string(connections.KindPolaris)}) {
+		t.Errorf("catalog_connection_types = %v", got.CatalogConnectionTypes)
+	}
+	var exposing []string
+	for _, f := range got.ConfigSchema {
+		if f.UserTokenExposedWhenOff != nil && *f.UserTokenExposedWhenOff {
+			exposing = append(exposing, f.Key)
+		}
+	}
+	if !slices.Equal(exposing, []string{"tls"}) {
+		t.Errorf("fields that expose the user token when off = %v", exposing)
+	}
+}

@@ -294,6 +294,9 @@ type Field struct {
 	Default  string
 	Options  []string
 	Help     string
+	// ExposesUserTokenWhenOff marks a bool field that, turned off, sends each
+	// user's access token over the network unencrypted.
+	ExposesUserTokenWhenOff bool
 }
 
 // Secret reports whether the field is stored sealed and never returned.

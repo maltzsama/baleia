@@ -185,6 +185,39 @@ export const errorCatalog: Record<string, ErrorEntry> = {
 			return m.errors_catalog_pick_another_target_or_ask_an();
 		}
 	},
+	engine_unreachable: {
+		get title() {
+			return m.errors_catalog_engine_unreachable();
+		},
+		get explanation() {
+			return m.error_engine_unreachable();
+		},
+		get remediation() {
+			return m.errors_catalog_check_the_host_port_and_network();
+		}
+	},
+	'registration.conflict': {
+		get title() {
+			return m.errors_catalog_name_already_in_use();
+		},
+		get explanation() {
+			return m.errors_catalog_registration_name_taken();
+		},
+		get remediation() {
+			return m.errors_catalog_choose_a_different_name();
+		}
+	},
+	'registration.validation_error': {
+		get title() {
+			return m.errors_catalog_registration_refused();
+		},
+		get explanation() {
+			return m.errors_catalog_registration_values_refused();
+		},
+		get remediation() {
+			return m.errors_catalog_check_the_values_and_try_again();
+		}
+	},
 	name_conflict: {
 		get title() {
 			return m.errors_catalog_name_already_in_use();
@@ -947,7 +980,10 @@ export const errorCatalog: Record<string, ErrorEntry> = {
  * over the plain code: a statement's `not_found` is a missing table, not a
  * deleted resource.
  */
-export function describeError(error: unknown, scope?: 'statement' | 'retriever'): DescribedError {
+export function describeError(
+	error: unknown,
+	scope?: 'statement' | 'retriever' | 'registration'
+): DescribedError {
 	let code = 'internal';
 	let requestId: string | undefined;
 	let native: string | undefined;

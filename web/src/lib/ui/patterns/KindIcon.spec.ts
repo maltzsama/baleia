@@ -79,11 +79,16 @@ describe('KindIcon', () => {
 	});
 
 	it('keeps a line glyph for a kind without a brand', () => {
-		for (const kind of ['memory', 'blackhole', 'jmx', 'tpch', 'tpcds', 'system', 'hudi']) {
+		for (const kind of ['memory', 'blackhole', 'jmx', 'tpch', 'tpcds', 'system', 'hudi', 'sqe']) {
 			const { container, unmount } = render(KindIcon, { props: { kind } });
 			expect(container.querySelector('img')).toBeNull();
 			expect(container.querySelector('svg[stroke="currentColor"]')).not.toBeNull();
 			unmount();
 		}
+	});
+
+	// #1449: no brand mark, and not the glyph of an engine nobody knows.
+	it('gives SQE a glyph of its own', () => {
+		expect(appearanceFor('sqe', 'engine').glyph).not.toBe(appearanceFor('x', 'engine').glyph);
 	});
 });

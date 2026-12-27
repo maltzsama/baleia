@@ -200,8 +200,11 @@
 	let search = $state('');
 	const categoryLabel = (category: string | undefined) =>
 		categories.find((c) => c.category === category)?.label;
+	// An engine that needs a catalog connection is registered on the Engines page.
 	const visibleProviders = $derived(
-		providers.filter((p) => matchesProvider(p, search, categoryLabel(p.category)))
+		providers.filter(
+			(p) => !p.catalog_connection_types && matchesProvider(p, search, categoryLabel(p.category))
+		)
 	);
 
 	const groups = $derived.by(() => {

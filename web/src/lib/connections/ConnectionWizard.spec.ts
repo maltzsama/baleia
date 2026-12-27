@@ -73,6 +73,25 @@ describe('ConnectionWizard', () => {
 		mockApi();
 	});
 
+	// #1449: its catalog connection is asked for on the Engines page only.
+	it('does not offer an engine that takes its catalogs from a connection', async () => {
+		server.use(
+			http.get('/connection-providers', ({ response }) =>
+				response(200).json([
+					makeProvider(),
+					makeProvider({
+						kind: 'lakeengine',
+						label: 'Lake Engine',
+						catalog_connection_types: ['lakecatalog']
+					})
+				])
+			)
+		);
+		render(ConnectionWizard);
+		expect(await screen.findByText('Test Database')).toBeTruthy();
+		expect(screen.queryByText('Lake Engine')).toBeNull();
+	});
+
 	it('creates a connection only after a successful test', async () => {
 		render(ConnectionWizard);
 		await reachTestStep();

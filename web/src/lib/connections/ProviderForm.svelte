@@ -55,6 +55,7 @@
 <div class="flex flex-col gap-3" data-testid="provider-form">
 	{#each fields as field (field.key)}
 		{@const value = values[field.key] ?? ''}
+		{@const exposesToken = field.user_token_exposed_when_off && value === 'false'}
 		<div>
 			{#if field.type === 'bool'}
 				<Checkbox
@@ -64,6 +65,11 @@
 					onchange={(e) =>
 						setValue(field.key, (e.target as HTMLInputElement).checked ? 'true' : 'false')}
 				/>
+				{#if exposesToken}
+					<p class="mt-1 text-[11px] font-semibold text-danger" role="alert">
+						{m.connections_providerform_user_token_unencrypted()}
+					</p>
+				{/if}
 			{:else if field.type === 'select'}
 				<Select
 					label={field.label + (field.required ? ' *' : '')}
@@ -132,7 +138,8 @@
 					class={field.type === 'url' || field.type === 'file_path' ? 'font-mono' : ''}
 				/>
 			{/if}
-			{#if field.help}
+			<!-- The alert says what the help of such a field says. -->
+			{#if field.help && !exposesToken}
 				<p class="mt-1 text-[10px] leading-relaxed text-text-muted">{field.help}</p>
 			{/if}
 		</div>

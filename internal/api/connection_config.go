@@ -492,6 +492,13 @@ func providerToPublic(p connections.Provider) ConnectionProvider {
 		reason := st.Reason
 		cp.Status.Reason = &reason
 	}
+	if sources := connections.CatalogSourceKindsOf(p); len(sources) > 0 {
+		types := make([]string, len(sources))
+		for i, kind := range sources {
+			types[i] = string(kind)
+		}
+		cp.CatalogConnectionTypes = &types
+	}
 	cp.ConfigSchema = fieldsToPublic(p.ConfigSchema())
 	cp.CatalogSchema = fieldsToPublic(connections.CatalogSchemaOf(p))
 	return cp
@@ -507,6 +514,10 @@ func fieldsToPublic(fields []connections.Field) []ConnectionProviderField {
 			Type:     ConnectionProviderFieldType(f.Type),
 			Required: f.Required,
 			Secret:   f.Secret(),
+		}
+		if f.ExposesUserTokenWhenOff {
+			exposes := true
+			pf.UserTokenExposedWhenOff = &exposes
 		}
 		if f.Default != "" {
 			d := f.Default

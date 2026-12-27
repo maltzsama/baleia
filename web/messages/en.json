@@ -153,7 +153,7 @@
 	"common_catalog": "Catalog",
 	"connections_catalog_or_warehouse_name": "Catalog or warehouse name",
 	"connections_connectionwizard_connection_name_not_usable_as_engine": "This connection name cannot be used as an engine name. Choose a name that can be used as a SQL identifier.",
-	"connections_status_experimental": "Preview",
+	"connections_status_experimental": "Experimental",
 	"connections_status_planned": "Planned",
 	"connections_status_unsupported": "Unsupported",
 	"connections_status_not_applicable": "Not applicable",
@@ -4208,5 +4208,16 @@
 	"errors_catalog_worker_lost_remediation": "Run the query again; if the statement writes data, check the table first. If it keeps happening, tell an administrator.",
 	"errors_catalog_statement_not_supported_title": "Not supported by the engine",
 	"errors_catalog_statement_not_supported_explanation": "This engine cannot run this kind of statement or one of its features.",
-	"errors_catalog_statement_not_supported_remediation": "Read the engine message below, then write the statement another way or use another engine."
+	"errors_catalog_statement_not_supported_remediation": "Read the engine message below, then write the statement another way or use another engine.",
+	"connections_providerform_user_token_unencrypted": "Without TLS, each user's access token crosses the network unencrypted: whoever can read the traffic can act as that user.",
+	"engines_experimental_may_change": "Experimental: it may change.",
+	"engines_catalog_connection": "Catalog connection",
+	"engines_choose_a_catalog_connection": "Choose the catalog connection.",
+	"engines_no_catalog_connection": "No connection that you may change can serve this engine its catalogs.",
+	"engines_add_a_connection": "Add a connection",
+	"engines_loading_connections": "Loading connections",
+	"engines_could_not_load_connections": "Could not load connections",
+	"errors_catalog_registration_name_taken": "An engine or a connection already has this name.",
+	"errors_catalog_registration_refused": "Registration refused",
+	"errors_catalog_registration_values_refused": "The server did not accept one of the values."
 }
