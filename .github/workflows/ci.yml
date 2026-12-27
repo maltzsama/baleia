@@ -472,26 +472,34 @@ jobs:
             ah lint --kind helm --path /charts
       - name: Install kubeconform
         run: |
-          curl -sSLo /tmp/kubeconform.tgz https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
+          curl -fsSL --retry 5 --retry-all-errors -o /tmp/kubeconform.tgz https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
           tar -xzf /tmp/kubeconform.tgz -C /tmp
           sudo install -m 0755 /tmp/kubeconform /usr/local/bin/kubeconform
+      # Each schema is downloaded once and kept between runs, so a failed
+      # download does not fail the job every time.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/kubeconform
+          key: kubeconform-schemas-${{ hashFiles('deploy/helm/baleia/templates/**', 'deploy/dev/**') }}
+          restore-keys: kubeconform-schemas-
       - name: Validate rendered manifests
         run: |
+          mkdir -p ~/.cache/kubeconform
           helm template baleia deploy/helm/baleia \
             --set config.TRINO_URL=http://trino.example.com:8080 \
             --set secrets.create=true --set secrets.values.JWT_SECRET=abcdef0123456789abcdef --set secrets.values.BALEIA_ENCRYPTION_KEY=fedcba9876543210fedcba9876543210 --set secrets.values.DATABASE_URL=postgresql://b \
-            | kubeconform -strict -summary -ignore-missing-schemas
+            | kubeconform -cache ~/.cache/kubeconform -strict -summary -ignore-missing-schemas
           helm template baleia deploy/helm/baleia --set existingSecret=x --set config.TRINO_URL=http://trino.example.com:8080 \
-            | kubeconform -strict -summary -ignore-missing-schemas
+            | kubeconform -cache ~/.cache/kubeconform -strict -summary -ignore-missing-schemas
           helm template baleia deploy/helm/baleia --set existingSecret=x --set biGateway.enabled=false \
-            | kubeconform -strict -summary -ignore-missing-schemas
+            | kubeconform -cache ~/.cache/kubeconform -strict -summary -ignore-missing-schemas
           helm template baleia deploy/helm/baleia --set existingSecret=x \
             --set config.TRINO_URL=http://trino.example.com:8080 \
             --set biGateway.enabled=true --set biGateway.publicURL=https://bi.example.com \
             --set biGateway.ingress.enabled=true --set biGateway.ingress.className=nginx \
             --set 'biGateway.ingress.hosts[0]=bi.example.com' \
-            | kubeconform -strict -summary -ignore-missing-schemas
-          kubectl kustomize deploy/dev | kubeconform -strict -summary -ignore-missing-schemas
+            | kubeconform -cache ~/.cache/kubeconform -strict -summary -ignore-missing-schemas
+          kubectl kustomize deploy/dev | kubeconform -cache ~/.cache/kubeconform -strict -summary -ignore-missing-schemas
       - name: BI gateway chart wiring
         run: ./scripts/verify-bi-gateway-chart.sh
       - name: Engine setups (in-chart, external and no Trino)
