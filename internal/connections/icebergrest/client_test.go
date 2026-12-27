@@ -191,6 +191,11 @@ func TestViews(t *testing.T) {
 				"versions":[{"version-id":1,"schema-id":0},{"version-id":2,"schema-id":1,"representations":[{"type":"sql","sql":"SELECT 1","dialect":"spark"}]}]}}`))
 		case "/v1/namespaces/sales/views/v_noschema":
 			_, _ = w.Write([]byte(`{"metadata":{"current-version-id":1,"versions":[{"version-id":1,"schema-id":7}]}}`))
+		case "/v1/namespaces/sales/views/v_emptied":
+			_, _ = w.Write([]byte(`{"metadata":{"current-version-id":1,"versions":[{"version-id":1,"representations":[
+				{"type":"sql","sql":"SELECT 1","dialect":"spark"},{"type":"sql","sql":"","dialect":"trino"}]}]}}`))
+		case "/v1/namespaces/sales/views/v_unnamed":
+			_, _ = w.Write([]byte(`{"metadata":{"current-version-id":1,"versions":[{"version-id":1,"representations":[{"type":"sql","sql":"SELECT 1"}]}]}}`))
 		case "/v1/namespaces/sales/views/v_garbled":
 			_, _ = w.Write([]byte(`{"metadata": x`))
 		case "/v1/namespaces/sales/views/v_broken":
@@ -232,6 +237,12 @@ func TestViews(t *testing.T) {
 	invoker, err := vr.LoadView(ctx, "c", connections.Namespace{"sales"}, "v_invoker")
 	if err != nil || invoker.Owner != "" {
 		t.Fatalf("LoadView INVOKER = %+v, %v", invoker, err)
+	}
+	// v_noschema has no SQL at all: that says nothing about which engines run it.
+	for name, other := range map[string]bool{"v_spark": true, "v_noschema": false, "v_emptied": false, "v_unnamed": false} {
+		if v, err := vr.LoadView(ctx, "c", connections.Namespace{"sales"}, name); err == nil || errors.Is(err, connections.ErrViewOtherDialect) != other {
+			t.Errorf("LoadView(%s) = %+v, %v; want other dialect: %v", name, v, err, other)
+		}
 	}
 	if names, err := vr.ListViews(ctx, "c", connections.Namespace{"legacy"}); err != nil || len(names) != 0 {
 		t.Fatalf("ListViews without view endpoints = %v, %v", names, err)
