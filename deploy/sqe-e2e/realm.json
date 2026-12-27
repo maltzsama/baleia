@@ -2,7 +2,7 @@
   "realm": "sqe-e2e",
   "enabled": true,
   "accessTokenLifespan": 3600,
-  "roles": { "realm": [{ "name": "sqe_e2e_writer" }] },
+  "roles": { "realm": [{ "name": "sqe_e2e_writer" }, { "name": "sqe_e2e_reader" }] },
   "clients": [
     {
       "clientId": "baleia",
@@ -23,6 +23,17 @@
       "credentials": [{ "type": "password", "value": "sqe-e2e-password", "temporary": false }],
       "id": "00000000-0000-4000-8000-0000000a11ce",
       "realmRoles": ["sqe_e2e_writer", "offline_access"]
+    },
+    {
+      "username": "bob",
+      "email": "bob@sqe.e2e.test",
+      "emailVerified": true,
+      "firstName": "Bob",
+      "lastName": "Reader",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "sqe-e2e-password", "temporary": false }],
+      "id": "00000000-0000-4000-8000-000000000b0b",
+      "realmRoles": ["sqe_e2e_reader", "offline_access"]
     }
   ]
 }

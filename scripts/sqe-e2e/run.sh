@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Runs the SQE e2e suite (tests/sqe) on minikube, in the baleia-sqe-e2e
 # namespace only, once for each setup: SQE alone, Trino and SQE on one Polaris
-# catalog, and Trino alone. See README.md.
+# catalog, SQE with a scope it does not apply, and Trino alone. See README.md.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 profile="${K8S_PROFILE:-baleia}"
 ns=baleia-sqe-e2e
-setups="${SQE_E2E_SETUPS:-sqe both trino}"
+setups="${SQE_E2E_SETUPS:-sqe both union trino}"
 kubectl=(kubectl --context "$profile" -n "$ns")
 
 for command in curl docker go helm kubectl minikube openssl; do
@@ -23,11 +23,20 @@ stop_forwards() {
     forwards=()
   fi
 }
+
+apply_stack() { # SQE's catalog scope mode
+  kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/sqe-e2e |
+    sed "s/^\( *\)mode = \"binding\"/\1mode = \"$1\"/" | kubectl --context "$profile" apply -f -
+}
+# Set while SQE runs in union mode, so that a failed run does not leave it.
+union=""
 # SQE goes on computing a cancelled query (ADR 0032), so it restarts after a
 # run of the tests, also a failed one.
 sqe_used=""
 restart_sqe() {
-  [[ -n "$sqe_used" ]] || return 0
+  [[ -n "$union$sqe_used" ]] || return 0
+  [[ -z "$union" ]] || apply_stack binding
+  union=""
   sqe_used=""
   "${kubectl[@]}" rollout restart deployment/sqe
 }
@@ -49,7 +58,7 @@ kubectl --context "$profile" apply -f deploy/sqe-e2e/namespace.yaml
 K8S_PROFILE="$profile" scripts/sqe-e2e/secrets.sh
 # Polaris keeps its catalog in memory: the job that makes it runs every time.
 "${kubectl[@]}" delete job polaris-setup --ignore-not-found
-kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/sqe-e2e | kubectl --context "$profile" apply -f -
+apply_stack binding
 "${kubectl[@]}" rollout status statefulset/postgres --timeout=5m
 for deployment in rustfs keycloak polaris temporal; do
   "${kubectl[@]}" rollout status "deployment/$deployment" --timeout=5m
@@ -58,6 +67,7 @@ done
 
 "${kubectl[@]}" get secret sqe-e2e-tls -o jsonpath='{.data.ca\.crt}' | base64 -d >"$workdir/ca.crt"
 "${kubectl[@]}" get secret sqe-e2e-scope-key -o jsonpath='{.data.scope\.pem}' | base64 -d >"$workdir/scope.pem"
+"${kubectl[@]}" get secret sqe-e2e-policy-key -o jsonpath='{.data.policy\.pem}' | base64 -d >"$workdir/policy.pem"
 
 forward() { # service local-port remote-port
   "${kubectl[@]}" port-forward "svc/$1" "$2:$3" >"$workdir/forward-$1.log" 2>&1 &
@@ -82,7 +92,7 @@ for setup in $setups; do
     args+=(--set-string config.BALEIA_SQE_ENABLED=true
       --set-file "secrets.values.BALEIA_SQE_SCOPE_KEY=$workdir/scope.pem")
   fi
-  if [[ "$setup" != sqe ]]; then
+  if [[ "$setup" == both || "$setup" == trino ]]; then
     args+=(--set trino.enabled=true
       --set "trino.plugin.version=$plugin_version"
       --set "trino.plugin.image=baleia-plugins:$plugin_version"
@@ -91,7 +101,18 @@ for setup in $setups; do
       --set trino.resources.requests.memory=2Gi
       --set trino.resources.limits.memory=4Gi)
   fi
+  if [[ "$setup" == both ]]; then
+    # Lets policies be published, with no OPA to enforce them.
+    args+=(--set-string config.BALEIA_DATA_POLICIES=opa
+      --set-string secrets.values.BALEIA_OPA_TOKEN=sqe-e2e-opa-token-not-for-production
+      --set-file "secrets.values.BALEIA_DATA_POLICY_SIGNING_KEY=$workdir/policy.pem")
+  fi
   "${kubectl[@]}" scale deployment/sqe --replicas="$sqe_replicas"
+  if [[ "$setup" == union ]]; then
+    union=yes
+    apply_stack union
+    "${kubectl[@]}" rollout restart deployment/sqe
+  fi
   helm upgrade --install baleia deploy/helm/baleia --kube-context "$profile" -n "$ns" \
     -f deploy/sqe-e2e/values.yaml "${args[@]}" --wait --wait-for-jobs --timeout 10m
   # The image tag does not change when the image does.

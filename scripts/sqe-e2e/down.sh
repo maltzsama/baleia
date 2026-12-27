@@ -13,5 +13,5 @@ kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/sqe-e2e |
     { doc = doc $0 "\n" }
     END { if (doc !~ /\nkind: Namespace\n/) printf "%s", doc }' |
   kubectl --context "$profile" delete --ignore-not-found -f -
-kubectl --context "$profile" -n "$ns" delete secret sqe-e2e-tls sqe-e2e-scope-key --ignore-not-found
+kubectl --context "$profile" -n "$ns" delete secret sqe-e2e-tls sqe-e2e-scope-key sqe-e2e-policy-key --ignore-not-found
 kubectl --context "$profile" -n "$ns" delete pvc --all

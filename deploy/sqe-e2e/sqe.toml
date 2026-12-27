@@ -42,6 +42,11 @@ polaris_url = "http://polaris:8181/api/catalog"
 warehouse = "lake"
 require_vended_credentials = true
 
+[catalogs.vault]
+polaris_url = "http://polaris:8181/api/catalog"
+warehouse = "vault"
+require_vended_credentials = true
+
 # Read by /readyz only.
 [catalog]
 polaris_url = "http://polaris:8181"

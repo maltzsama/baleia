@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Throwaway CA, server certificates and scope key, made at run time and kept
+# Throwaway CA, server certificates, scope key and policy signing key, made at run time and kept
 # only in Secrets of the e2e namespace.
 set -euo pipefail
 
@@ -26,4 +26,9 @@ fi
 if ! "${kubectl[@]}" get secret sqe-e2e-scope-key >/dev/null 2>&1; then
   openssl ecparam -name prime256v1 -genkey -noout -out "$dir/scope.pem"
   "${kubectl[@]}" create secret generic sqe-e2e-scope-key --from-file="$dir/scope.pem"
+fi
+
+if ! "${kubectl[@]}" get secret sqe-e2e-policy-key >/dev/null 2>&1; then
+  openssl genrsa -out "$dir/policy.pem" 2048 2>/dev/null
+  "${kubectl[@]}" create secret generic sqe-e2e-policy-key --from-file="$dir/policy.pem"
 fi
