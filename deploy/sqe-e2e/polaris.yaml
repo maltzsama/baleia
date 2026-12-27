@@ -1,0 +1,79 @@
+# Polaris with Keycloak (OIDC) beside its own tokens. It vends the storage
+# credentials of each table through the STS of RustFS.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: polaris
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: polaris }
+  template:
+    metadata:
+      labels: { app: polaris }
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: polaris
+          image: apache/polaris:1.9.0
+          env:
+            - { name: POLARIS_PERSISTENCE_TYPE, value: in-memory }
+            - { name: POLARIS_BOOTSTRAP_CREDENTIALS, value: "POLARIS,root,sqe-e2e-polaris-secret" }
+            - { name: POLARIS_PRODUCTION_READINESS_CHECKS_ENABLED, value: "false" }
+            - { name: polaris.realm-context.realms, value: POLARIS }
+            - { name: polaris.realm-context.default-realm, value: POLARIS }
+            - { name: polaris.realm-context.require-header, value: "false" }
+            - { name: polaris.authentication.type, value: mixed }
+            - { name: quarkus.oidc.tenant-enabled, value: "true" }
+            - { name: quarkus.oidc.auth-server-url, value: "http://keycloak:8080/realms/sqe-e2e" }
+            - { name: quarkus.oidc.token.issuer, value: "https://keycloak:8443/realms/sqe-e2e" }
+            - { name: quarkus.oidc.client-id, value: baleia }
+            - { name: quarkus.oidc.roles.role-claim-path, value: realm_access/roles }
+            - { name: polaris.oidc.principal-mapper.name-claim-path, value: preferred_username }
+            - { name: polaris.oidc.principal-roles-mapper.filter, value: "sqe_e2e_.*" }
+            - { name: 'polaris.oidc.principal-roles-mapper.mappings[0].regex', value: "(.+)" }
+            - { name: 'polaris.oidc.principal-roles-mapper.mappings[0].replacement', value: "PRINCIPAL_ROLE:$$1" }
+            - { name: AWS_REGION, value: us-east-1 }
+            - { name: AWS_ACCESS_KEY_ID, value: rustfsadmin }
+            - { name: AWS_SECRET_ACCESS_KEY, value: rustfsadmin }
+            - { name: AWS_ENDPOINT_URL_S3, value: "http://rustfs:9000" }
+            - { name: JAVA_OPTS_APPEND, value: "-Daws.s3UsePathStyle=true" }
+          ports:
+            - { containerPort: 8181 }
+          readinessProbe:
+            httpGet: { path: /q/health, port: 8182 }
+            periodSeconds: 3
+            failureThreshold: 80
+          resources:
+            requests: { cpu: 200m, memory: 512Mi }
+            limits: { memory: 1.5Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: polaris
+spec:
+  selector: { app: polaris }
+  ports:
+    - { name: api, port: 8181 }
+---
+# The catalog, its grants and the principals. Polaris keeps them in memory, so
+# the job runs again whenever the stack is started.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: polaris-setup
+spec:
+  backoffLimit: 8
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: setup
+          image: curlimages/curl:8.23.0
+          command: ["sh", "/scripts/polaris-setup.sh"]
+          volumeMounts:
+            - { name: scripts, mountPath: /scripts }
+      volumes:
+        - name: scripts
+          configMap: { name: polaris-setup }

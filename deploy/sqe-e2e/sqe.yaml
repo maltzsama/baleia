@@ -1,0 +1,48 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sqe
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: sqe }
+  template:
+    metadata:
+      labels: { app: sqe }
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: sqe
+          image: baleia-sqe:0.59.1
+          imagePullPolicy: Never
+          args: ["--config", "/config/sqe.toml"]
+          env:
+            - { name: RUST_LOG, value: info }
+          ports:
+            - { containerPort: 50051 }
+            - { containerPort: 9090 }
+          readinessProbe:
+            httpGet: { path: /readyz, port: 9091 }
+            periodSeconds: 3
+            failureThreshold: 80
+          resources:
+            requests: { cpu: 200m, memory: 512Mi }
+            limits: { memory: 4Gi }
+          volumeMounts:
+            - { name: config, mountPath: /config }
+            - { name: tls, mountPath: /tls, readOnly: true }
+      volumes:
+        - name: config
+          configMap: { name: sqe-config }
+        - name: tls
+          secret: { secretName: sqe-e2e-tls }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sqe
+spec:
+  selector: { app: sqe }
+  ports:
+    - { name: flight, port: 50051 }
+    - { name: metrics, port: 9090 }

@@ -1,0 +1,69 @@
+# One SQE coordinator. It holds no storage key that works: every file is read
+# and written with the credentials Polaris vends for the table.
+[coordinator]
+flight_sql_port = 50051
+# Above this plus 2GB of headroom the container limit must hold.
+memory_limit = "1GB"
+
+[coordinator.tls]
+cert_file = "/tls/sqe.crt"
+key_file = "/tls/sqe.key"
+
+[worker]
+memory_limit = "1GB"
+spill_dir = "/tmp/sqe-spill"
+
+[auth]
+keycloak_url = "http://keycloak:8080"
+realm = "sqe-e2e"
+client_id = "baleia"
+client_secret = ""
+ssl_verification = false
+
+[[auth.providers]]
+type = "bearer_token"
+jwks_url = "http://keycloak:8080/realms/sqe-e2e/protocol/openid-connect/certs"
+issuer = "https://keycloak:8443/realms/sqe-e2e"
+user_claim = "preferred_username"
+roles_claim = "realm_access.roles"
+allow_unbounded_audience = true
+allow_insecure_jwks = true
+
+[session.catalog_scope]
+mode = "binding"
+client_id = "baleia"
+# Baleia's PUBLIC_URL, which the suite reaches through a port-forward.
+issuer = "http://localhost:18080"
+jwks_url = "http://baleia-api:8080/api/v1/sqe/scope/jwks.json"
+allow_insecure_jwks = true
+
+[catalogs.lake]
+polaris_url = "http://polaris:8181/api/catalog"
+warehouse = "lake"
+require_vended_credentials = true
+
+# Read by /readyz only.
+[catalog]
+polaris_url = "http://polaris:8181"
+warehouse = "lake"
+require_vended_credentials = true
+
+[storage]
+s3_endpoint = "http://rustfs:9000"
+s3_region = "us-east-1"
+# Deliberately not a key of the store.
+s3_access_key = "sqe-has-no-key"
+s3_secret_key = "sqe-has-no-key"
+s3_path_style = true
+s3_allow_http = true
+
+# File functions stay closed: they would read the store outside Polaris.
+[storage.tvf]
+allow_inline_credentials = false
+allow_all_object_stores = false
+
+[policy]
+engine = "passthrough"
+
+[metrics]
+prometheus_port = 9090
