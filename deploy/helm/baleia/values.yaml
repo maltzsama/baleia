@@ -246,6 +246,9 @@ trino:
   #                                   put any fresh UUID there.
   # The coordinator must not be reachable by end users, nor the catalog manager
   # and the storage of restricted tables (docs/data-policies.md).
+  # For an OPA you run yourself, leave this off and set
+  # config.BALEIA_DATA_POLICIES=opa: BALEIA_DATA_POLICY_SIGNING_KEY and
+  # BALEIA_OPA_TOKEN are then required, and neither is generated.
   dataPolicies:
     enabled: false
     # PEM public key of BALEIA_DATA_POLICY_SIGNING_KEY. OPA refuses a bundle

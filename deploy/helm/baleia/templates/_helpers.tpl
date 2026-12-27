@@ -201,6 +201,12 @@ sidecar (ADR 0028). */}}
 {{- if and .Values.trino.enabled .Values.trino.dataPolicies.enabled }}true{{ end }}
 {{- end }}
 
+{{/* Non-empty when config turns data policies on for an OPA the chart does not
+run (ADR 0028). Without a Trino, baleia.validateTrino refuses the render. */}}
+{{- define "baleia.externalOPA" -}}
+{{- if and (not (include "baleia.dataPolicies" .)) (include "baleia.hasTrino" .) (eq (toString .Values.config.BALEIA_DATA_POLICIES) "opa") }}true{{ end }}
+{{- end }}
+
 {{/* BALEIA_DATA_POLICIES for the API and worker, when the chart renders it and
 config does not list it (the deployments already reference every config key). */}}
 {{- define "baleia.dataPoliciesEnv" -}}
@@ -218,7 +224,8 @@ OPA token given in secrets.values change: both are read from the environment
 once, at start, so a running pod would keep signing with the old key or
 checking the old token. With existingSecret, restart them yourself. */}}
 {{- define "baleia.dataPolicySecretsChecksum" -}}
-{{- if and (include "baleia.dataPolicies" .) .Values.secrets.create }}
+{{- $external := and (include "baleia.externalOPA" .) (not .Values.existingSecret) }}
+{{- if and (or (include "baleia.dataPolicies" .) $external) .Values.secrets.create }}
 checksum/data-policy-secrets: {{ printf "%s\n%s" (.Values.secrets.values.BALEIA_DATA_POLICY_SIGNING_KEY | default "") (.Values.secrets.values.BALEIA_OPA_TOKEN | default "") | sha256sum | quote }}
 {{- end }}
 {{- end }}
