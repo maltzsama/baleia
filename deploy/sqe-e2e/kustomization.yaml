@@ -1,0 +1,36 @@
+# The SQE e2e stack, in its own namespace. It reuses the dev manifests, which
+# are outside this directory: render with --load-restrictor LoadRestrictionsNone.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: baleia-sqe-e2e
+resources:
+  - namespace.yaml
+  - ../dev/postgres.yaml
+  - ../dev/temporal.yaml
+  - ../dev/rustfs.yaml
+  - keycloak.yaml
+  - polaris.yaml
+  - sqe.yaml
+configMapGenerator:
+  - name: keycloak-realm
+    files: [realm.json]
+  - name: polaris-setup
+    files: [polaris-setup.sh]
+  - name: sqe-config
+    files: [sqe.toml]
+patches:
+  # NodePort 30432 belongs to the dev stack.
+  - target: { kind: Service, name: postgres }
+    patch: |
+      - { op: replace, path: /spec/type, value: ClusterIP }
+      - { op: remove, path: /spec/ports/0/nodePort }
+  - patch: |
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: temporal-ui }
+  - patch: |
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata: { name: temporal-ui }

@@ -1,0 +1,54 @@
+# Throwaway identity provider. Baleia requires an https issuer; Polaris and SQE
+# read the same realm over plain HTTP inside the namespace.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: keycloak }
+  template:
+    metadata:
+      labels: { app: keycloak }
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.7.0
+          args: ["start-dev", "--import-realm"]
+          env:
+            - { name: KC_HTTP_ENABLED, value: "true" }
+            - { name: KC_HEALTH_ENABLED, value: "true" }
+            - { name: KC_HOSTNAME, value: "https://keycloak:8443" }
+            - { name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC, value: "true" }
+            - { name: KC_HTTPS_CERTIFICATE_FILE, value: /tls/keycloak.crt }
+            - { name: KC_HTTPS_CERTIFICATE_KEY_FILE, value: /tls/keycloak.key }
+          ports:
+            - { containerPort: 8080 }
+            - { containerPort: 8443 }
+          readinessProbe:
+            httpGet: { path: /health/ready, port: 9000, scheme: HTTPS }
+            periodSeconds: 3
+            failureThreshold: 80
+          resources:
+            requests: { cpu: 200m, memory: 512Mi }
+            limits: { memory: 1Gi }
+          volumeMounts:
+            - { name: realm, mountPath: /opt/keycloak/data/import }
+            - { name: tls, mountPath: /tls, readOnly: true }
+      volumes:
+        - name: realm
+          configMap: { name: keycloak-realm }
+        - name: tls
+          secret: { secretName: sqe-e2e-tls }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+spec:
+  selector: { app: keycloak }
+  ports:
+    - { name: http, port: 8080 }
+    - { name: https, port: 8443 }
