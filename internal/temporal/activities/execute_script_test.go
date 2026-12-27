@@ -364,6 +364,22 @@ func TestExecuteScript_RecordsUpdateCount(t *testing.T) {
 	}
 }
 
+// TestExecuteScript_RecordsEngineCodes: the codes of a distributed engine
+// reach the statement, and none of them runs it again.
+func TestExecuteScript_RecordsEngineCodes(t *testing.T) {
+	for _, code := range []queryengine.ErrorCode{queryengine.CodeWorkerLost, queryengine.CodeAlreadyExists, queryengine.CodeNotSupported} {
+		fake := &fakeEngine{Engine: testTrino, err: queryengine.NewError(code, "fake", "", "m")}
+		r, err := runScript(t, &Activities{dialects: dialect.NewRegistry(), store: newStatementStore(1), engines: fake, s3: &fakeS3{}, cfg: testActivitiesConfig()},
+			scriptParams("SELECT 1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := r.Statements[0].ErrorCode; got != string(code) || len(fake.sqls) != 1 {
+			t.Errorf("error code = %q after %d attempts, want %s after one", got, len(fake.sqls), code)
+		}
+	}
+}
+
 // TestExecuteScript_RecordsErrorPosition: the position the engine reported for
 // a failure is stored with the statement; half a position is not (#1204).
 func TestExecuteScript_RecordsErrorPosition(t *testing.T) {

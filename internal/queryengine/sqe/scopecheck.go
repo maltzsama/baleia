@@ -39,7 +39,9 @@ func (e *Engine) CheckScope(ctx context.Context, token string, catalogs []string
 	switch _, err := e.probe(ctx, token, "SELECT 1", nil); {
 	case err == nil:
 		return ScopeNotApplied, notApplied("the server answered a call without a catalog scope")
-	case queryengine.CodeOf(err) != queryengine.CodePermission:
+	// The status alone: the refusal of the server's door has no code of SQE,
+	// and no other code may decide it.
+	case !answered(err, codes.PermissionDenied, codes.Unauthenticated):
 		return ScopeNotChecked, fmt.Errorf("check the catalog scope: %w", err)
 	}
 	// An expired token is refused too, so only a listed call that succeeds
@@ -91,13 +93,13 @@ func notApplied(seen string) error {
 }
 
 // answered reports whether err is the server's answer with one of these codes.
-// A failure on this side has no native code, so it never matches.
+// A failure on this side has no status, so it never matches.
 func answered(err error, native ...codes.Code) bool {
 	var e *queryengine.Error
 	if !errors.As(err, &e) {
 		return false
 	}
-	return slices.ContainsFunc(native, func(c codes.Code) bool { return e.Native == c.String() })
+	return slices.ContainsFunc(native, func(c codes.Code) bool { return e.Status == c.String() })
 }
 
 type discard struct{}

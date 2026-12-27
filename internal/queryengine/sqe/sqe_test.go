@@ -63,6 +63,10 @@ type stub struct {
 	// named.
 	cancel    func(context.Context) error
 	cancelled []string
+	// failure is how the statement "FAIL" fails.
+	failure failure
+	// codes, when set, are SQE's codes of the statements answer refuses.
+	codes map[codes.Code]string
 }
 
 // word strips the SET that run puts before a statement of one word.
@@ -109,7 +113,13 @@ func (s *stub) GetFlightInfoStatement(ctx context.Context, q flightsql.Statement
 	auth := s.record(ctx, q.GetQuery())
 	sent := s.sent(word(q.GetQuery()))
 	if err := s.answer(q.GetQuery(), auth, sent[len(sent)-1]); err != nil {
+		if code, ok := s.codes[status.Code(err)]; ok {
+			_ = grpc.SetTrailer(ctx, metadata.Pairs("x-sqe-error-code", code))
+		}
 		return nil, err
+	}
+	if word(q.GetQuery()) == "FAIL" && s.failure.stage == atPlan {
+		return nil, s.failure.send(ctx)
 	}
 	switch word(q.GetQuery()) {
 	case "REFUSE":
@@ -132,7 +142,14 @@ func (s *stub) DoGetStatement(ctx context.Context, t flightsql.StatementQueryTic
 			return nil, nil, err
 		}
 	}
-	ch := make(chan flight.StreamChunk, 1)
+	if word(query) == "FAIL" && s.failure.stage == atRead {
+		return nil, nil, s.failure.send(ctx)
+	}
+	ch := make(chan flight.StreamChunk, 2)
+	if word(query) == "FAIL" && s.failure.stage == midStream {
+		ch <- flight.StreamChunk{Data: oneRow()}
+		ch <- flight.StreamChunk{Err: s.failure.send(ctx)}
+	}
 	switch word(query) {
 	case "ROWS", "HOLD":
 		ch <- flight.StreamChunk{Data: oneRow()}

@@ -655,6 +655,7 @@ const (
 const (
 	ErrorCodeAccountSuspended          ErrorCode = "account_suspended"
 	ErrorCodeAgentTokenNotAllowed      ErrorCode = "agent_token_not_allowed"
+	ErrorCodeAlreadyExists             ErrorCode = "already_exists"
 	ErrorCodeAssistantDisabled         ErrorCode = "assistant_disabled"
 	ErrorCodeBadRequest                ErrorCode = "bad_request"
 	ErrorCodeBindingBusy               ErrorCode = "binding_busy"
@@ -745,6 +746,7 @@ const (
 	ErrorCodeUserTokenUnsupported      ErrorCode = "user_token_unsupported"
 	ErrorCodeValidationError           ErrorCode = "validation_error"
 	ErrorCodeVersionConflict           ErrorCode = "version_conflict"
+	ErrorCodeWorkerLost                ErrorCode = "worker_lost"
 	ErrorCodeWorkspaceMemberNotInTeam  ErrorCode = "workspace_member_not_in_team"
 	ErrorCodeWorkspaceNotFound         ErrorCode = "workspace_not_found"
 	ErrorCodeWorkspaceOwnerRoleFixed   ErrorCode = "workspace_owner_role_fixed"
@@ -5208,7 +5210,7 @@ type QueryStatement struct {
 	// EngineQueryId The statement's id on its engine. Was trino_query_id
 	EngineQueryId *string `json:"engine_query_id"`
 
-	// ErrorCode Typed reason of a failed or cancelled statement: an engine code (syntax, not_found, permission_denied, timeout, cancelled, resource_exhausted, engine_unavailable, read_only_unsupported, conflict, storage_error, internal, user_sign_in_required, user_token_expired, user_token_client_mismatch, user_token_unsupported), `editor_rejected`, or `interrupted` when the worker stopped mid-statement (its outcome on the engine is unknown).
+	// ErrorCode Typed reason of a failed or cancelled statement: an engine code (syntax, not_found, permission_denied, timeout, cancelled, resource_exhausted, engine_unavailable, read_only_unsupported, conflict, storage_error, internal, user_sign_in_required, user_token_expired, user_token_client_mismatch, user_token_unsupported, already_exists, not_supported, worker_lost), `editor_rejected`, or `interrupted` when the worker stopped mid-statement (its outcome on the engine is unknown).
 	ErrorCode *string `json:"error_code"`
 
 	// ErrorColumn The 1-based column on `error_line`, in characters; null when the engine reported no position

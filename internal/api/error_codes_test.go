@@ -6,8 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/maltzsama/baleia/internal/queryengine"
 )
 
 // TestErrorCodesClosed enforces the closed error-code contract (#67):
@@ -64,6 +67,22 @@ func TestErrorCodesClosed(t *testing.T) {
 			if _, ok := messages["field_"+code]; !ok {
 				t.Errorf("%s.json is missing the field_%s message", locale, code)
 			}
+		}
+	}
+}
+
+// TestDistributedEngineCodesAreAPICodes: a handler passes an engine's code on
+// as an API code, so these have to be in the closed set.
+func TestDistributedEngineCodesAreAPICodes(t *testing.T) {
+	t.Parallel()
+	models, err := os.ReadFile("models.gen.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := enumValues(t, models, "ErrorCode")
+	for _, code := range []queryengine.ErrorCode{queryengine.CodeWorkerLost, queryengine.CodeAlreadyExists, queryengine.CodeNotSupported} {
+		if !slices.Contains(api, string(code)) {
+			t.Errorf("the engine code %s is not in the ErrorCode enum", code)
 		}
 	}
 }

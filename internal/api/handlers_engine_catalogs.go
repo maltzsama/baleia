@@ -60,9 +60,9 @@ func (h *CatalogHandlers) engineHasCatalog(ctx context.Context, b db.CatalogBind
 	if err == nil {
 		return true, nil
 	}
-	// The native code tells a missing catalog from a result that is gone.
+	// The status tells a missing catalog from a result that is gone.
 	var e *queryengine.Error
-	if errors.As(err, &e) && e.Code == queryengine.CodeNotFound && e.Native == codes.Internal.String() {
+	if errors.As(err, &e) && e.Code == queryengine.CodeNotFound && e.Status == codes.Internal.String() {
 		return false, nil
 	}
 	return false, err

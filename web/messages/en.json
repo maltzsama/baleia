@@ -4197,5 +4197,16 @@
 	"monitoring_worker_version": "Version",
 	"monitoring_worker_coordinator": "coordinator",
 	"monitoring_worker_unreachable": "The node's status could not be read.",
-	"monitoring_workers_as_of": "Sampled"
+	"monitoring_workers_as_of": "Sampled",
+	"error_already_exists": "What you tried to create already exists.",
+	"error_worker_lost": "A worker of the engine stopped during the query. Run it again.",
+	"errors_catalog_already_exists_title": "Already exists",
+	"errors_catalog_already_exists_explanation": "What the statement creates, such as a table, is already there. Nothing was changed.",
+	"errors_catalog_already_exists_remediation": "Use another name, or add IF NOT EXISTS to the statement.",
+	"errors_catalog_worker_lost_title": "A worker stopped",
+	"errors_catalog_worker_lost_explanation": "One of the machines of the engine stopped while it ran the query.",
+	"errors_catalog_worker_lost_remediation": "Run the query again; if the statement writes data, check the table first. If it keeps happening, tell an administrator.",
+	"errors_catalog_statement_not_supported_title": "Not supported by the engine",
+	"errors_catalog_statement_not_supported_explanation": "This engine cannot run this kind of statement or one of its features.",
+	"errors_catalog_statement_not_supported_remediation": "Read the engine message below, then write the statement another way or use another engine."
 }

@@ -29,6 +29,7 @@ import (
 	sqeengine "github.com/maltzsama/baleia/internal/queryengine/sqe"
 	"github.com/maltzsama/baleia/internal/sqescope"
 	openapi_types "github.com/oapi-codegen/runtime/types"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -64,6 +65,7 @@ func (s *sqeStub) GetFlightInfoStatement(ctx context.Context, q flightsql.Statem
 			return nil, status.Error(codes.NotFound, "Catalog '"+name+"' not found")
 		}
 		if !s.has[name] {
+			_ = grpc.SetTrailer(ctx, metadata.Pairs("x-sqe-error-code", "CATALOG_ERROR"))
 			return nil, status.Error(codes.Internal, "unknown catalog '"+name+"' in 3-part identifier; configured catalogs are [hidden_catalog]")
 		}
 	}
