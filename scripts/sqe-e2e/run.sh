@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Runs the SQE e2e suite (tests/sqe) on minikube, in the baleia-sqe-e2e
 # namespace only, once for each setup: SQE alone, Trino and SQE on one Polaris
-# catalog, SQE with a scope it does not apply, and Trino alone. See README.md.
+# catalog, the same with two SQE workers, SQE with a scope it does not apply, and
+# Trino alone. See README.md.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 profile="${K8S_PROFILE:-baleia}"
 ns=baleia-sqe-e2e
-setups="${SQE_E2E_SETUPS:-sqe both union trino}"
+setups="${SQE_E2E_SETUPS:-sqe both workers union trino}"
 kubectl=(kubectl --context "$profile" -n "$ns")
 
 for command in curl docker go helm kubectl minikube openssl; do
@@ -92,7 +93,7 @@ for setup in $setups; do
     args+=(--set-string config.BALEIA_SQE_ENABLED=true
       --set-file "secrets.values.BALEIA_SQE_SCOPE_KEY=$workdir/scope.pem")
   fi
-  if [[ "$setup" == both || "$setup" == trino ]]; then
+  if [[ "$setup" == both || "$setup" == workers || "$setup" == trino ]]; then
     args+=(--set trino.enabled=true
       --set "trino.plugin.version=$plugin_version"
       --set "trino.plugin.image=baleia-plugins:$plugin_version"
@@ -101,13 +102,22 @@ for setup in $setups; do
       --set trino.resources.requests.memory=2Gi
       --set trino.resources.limits.memory=4Gi)
   fi
-  if [[ "$setup" == both ]]; then
+  if [[ "$setup" == both || "$setup" == workers ]]; then
     # Lets policies be published, with no OPA to enforce them.
     args+=(--set-string config.BALEIA_DATA_POLICIES=opa
       --set-string secrets.values.BALEIA_OPA_TOKEN=sqe-e2e-opa-token-not-for-production
       --set-file "secrets.values.BALEIA_DATA_POLICY_SIGNING_KEY=$workdir/policy.pem")
   fi
   "${kubectl[@]}" scale deployment/sqe --replicas="$sqe_replicas"
+  # A worker secret is what makes the coordinator take workers.
+  workers=0
+  if [[ "$setup" == workers ]]; then
+    workers=2
+    "${kubectl[@]}" set env deployment/sqe --from=secret/sqe-e2e-worker-secret --prefix=SQE_COORDINATOR__
+  else
+    "${kubectl[@]}" set env deployment/sqe SQE_COORDINATOR__WORKER_SECRET-
+  fi
+  "${kubectl[@]}" scale statefulset/sqe-worker --replicas="$workers"
   if [[ "$setup" == union ]]; then
     union=yes
     apply_stack union
@@ -122,6 +132,7 @@ for setup in $setups; do
   done
   # A pass of SQE's readiness also shows it reaches Polaris.
   [[ "$sqe_replicas" == 0 ]] || "${kubectl[@]}" rollout status deployment/sqe --timeout=5m
+  [[ "$workers" == 0 ]] || "${kubectl[@]}" rollout status statefulset/sqe-worker --timeout=5m
 
   forward baleia-api 18080 8080
   forward keycloak 18443 8443
@@ -138,7 +149,8 @@ for setup in $setups; do
     SQE_E2E_CA_FILE="$workdir/ca.crt" \
     SQE_E2E_KEYCLOAK_ADDR=127.0.0.1:18443 \
     SQE_E2E_METRICS_ADDR=127.0.0.1:19090 \
-    go test -tags sqee2e -count=1 -timeout 10m -v ./tests/sqe
+    SQE_E2E_KUBE_CONTEXT="$profile" \
+    go test -tags sqee2e -count=1 -timeout 20m -v ./tests/sqe
   stop_forwards
   restart_sqe
 done

@@ -1,7 +1,10 @@
-# One SQE coordinator. It holds no storage key that works: every file is read
-# and written with the credentials Polaris vends for the table.
+# The coordinator, and the workers of the "workers" setup. None of them holds a
+# storage key that works: every file is read and written with the credentials
+# Polaris vends for the table.
 [coordinator]
 flight_sql_port = 50051
+# Workers get the table's vended credentials, never the key below.
+distributed_credentials = "vended"
 # Above this plus 2GB of headroom the container limit must hold.
 memory_limit = "1GB"
 
@@ -10,6 +13,7 @@ cert_file = "/tls/sqe.crt"
 key_file = "/tls/sqe.key"
 
 [worker]
+flight_port = 50052
 memory_limit = "1GB"
 spill_dir = "/tmp/sqe-spill"
 
@@ -46,6 +50,14 @@ require_vended_credentials = true
 polaris_url = "http://polaris:8181/api/catalog"
 warehouse = "vault"
 require_vended_credentials = true
+
+[query]
+# The suite's tables are small: distribute every scan of two files or more (one
+# small file stays on the coordinator), in tasks of about 1MB, so that a table
+# of a few files still gives both workers several.
+distribution_threshold = "0"
+distribution_file_threshold = 0
+target_task_size = "1MB"
 
 # Read by /readyz only.
 [catalog]

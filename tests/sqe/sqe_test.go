@@ -20,7 +20,7 @@ const (
 // cancelledQueries counts the queries SQE ended because they were cancelled.
 const cancelledQueries = `sqe_query_count_total{error_code="QUERY_CANCELLED",statement_type="query",status="cancelled"}`
 
-// TestSQE runs one of the four setups; run.sh installs each and names it.
+// TestSQE runs one of the five setups; run.sh installs each and names it.
 func TestSQE(t *testing.T) { //nolint:paralleltest // the tests share one stack
 	setup := env(t, "SQE_E2E_SETUP")
 	s := setUp(t)
@@ -40,6 +40,23 @@ func TestSQE(t *testing.T) { //nolint:paralleltest // the tests share one stack
 		checkTrino(t, s, trino)
 		s.seed(t, engine)
 		checkDataPolicy(t, s, engine, trino)
+	case "workers":
+		// Everything "sqe" and "both" check, with the scans on two workers.
+		engine := s.sqeEngine(t)
+		bothWorkers(t, s, s.target(engine))
+		checkSQE(t, s, engine)
+		// Before the rest is trusted: this setup proves nothing otherwise.
+		checkDistributed(t, s, s.target(engine))
+		s.seed(t, engine)
+		checkPolaris(t, s, engine)
+		checkScope(t, s, engine)
+		checkTabs(t, s, engine)
+		checkFileFunctions(t, s, engine)
+		trino := s.trinoEngine(t)
+		checkTrino(t, s, trino)
+		checkDataPolicy(t, s, engine, trino)
+		checkCancelledWorkers(t, s, s.target(engine))
+		checkLostWorker(t, s, s.target(engine))
 	case "union":
 		checkUnion(t, s, s.sqeEngine(t))
 	case "trino":
@@ -62,7 +79,11 @@ func checkSQE(t *testing.T, s stack, engineID string) { //nolint:thelper // a fa
 
 	// Written through SQE with vended credentials: its own key opens nothing.
 	s.user.run(s.workspace, "CREATE SCHEMA IF NOT EXISTS e2e", map[string]string{"catalog_id": s.catalog, "engine_id": engineID})
-	s.user.run(s.workspace, "CREATE TABLE IF NOT EXISTS numbers AS SELECT * FROM generate_series(1, 10000) AS g(n)", target)
+	// Two files at least: SQE keeps a single small one on the coordinator.
+	s.user.run(s.workspace, "CREATE TABLE IF NOT EXISTS numbers AS SELECT * FROM generate_series(1, 5000) AS g(n)", target)
+	if rows := s.user.query(s.workspace, "SELECT count(*) AS c FROM numbers", target); fmt.Sprint(rows) == "[map[c:5000]]" {
+		s.user.run(s.workspace, "INSERT INTO numbers SELECT * FROM generate_series(5001, 10000) AS g(n)", target)
+	}
 
 	browse(t, s)
 	sameRows(t, s, target)

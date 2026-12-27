@@ -363,6 +363,12 @@ func metric(t *testing.T, name string) string {
 	if err != nil {
 		t.Fatalf("SQE metrics: %v", err)
 	}
+	return series(t, body, name)
+}
+
+// series reads one gauge or counter of a metrics page.
+func series(t *testing.T, body []byte, name string) string {
+	t.Helper()
 	for line := range strings.Lines(string(body)) {
 		if value, ok := strings.CutPrefix(line, name+" "); ok {
 			return strings.TrimSpace(value)

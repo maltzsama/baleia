@@ -1,0 +1,73 @@
+# The two SQE workers of the "workers" setup; run.sh scales them up for it. A
+# StatefulSet gives each a name of its own, which the coordinator dials and the
+# certificate covers, and which its replacement keeps.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: sqe-worker
+spec:
+  replicas: 0
+  serviceName: sqe-worker
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: { app: sqe-worker }
+  template:
+    metadata:
+      labels: { app: sqe-worker }
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: sqe-worker
+          image: baleia-sqe:0.59.1
+          imagePullPolicy: Never
+          args: ["--mode", "worker", "--config", "/config/sqe.toml"]
+          env:
+            - { name: RUST_LOG, value: info }
+            - { name: SSL_CERT_FILE, value: /tls/ca.crt }
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - { name: SQE_WORKER__COORDINATOR_URL, value: "https://sqe:50051" }
+            - { name: SQE_WORKER__ADVERTISE_URL, value: "https://$(POD_NAME).sqe-worker:50052" }
+            # With the headroom, what the container limit must hold.
+            - { name: SQE_WORKER__MEMORY_LIMIT, value: 512MB }
+            - { name: SQE_WORKER__MEMORY__PROCESS_HEADROOM, value: 768MB }
+            - name: SQE_WORKER__WORKER_SECRET
+              valueFrom: { secretKeyRef: { name: sqe-e2e-worker-secret, key: WORKER_SECRET } }
+          ports:
+            - { containerPort: 50052 }
+            - { containerPort: 9090 }
+          readinessProbe:
+            httpGet: { path: /readyz, port: 9091 }
+            periodSeconds: 3
+            failureThreshold: 80
+          resources:
+            # The CPU limit keeps a scan of the suite's biggest table running
+            # long enough, on any machine, to lose a worker in the middle of it.
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: 200m, memory: 1.5Gi }
+          volumeMounts:
+            - { name: config, mountPath: /config }
+            - { name: tls, mountPath: /tls, readOnly: true }
+      volumes:
+        - name: config
+          configMap: { name: sqe-config }
+        - name: tls
+          secret:
+            secretName: sqe-e2e-tls
+            items:
+              - { key: ca.crt, path: ca.crt }
+              - { key: sqe-worker.crt, path: sqe.crt }
+              - { key: sqe-worker.key, path: sqe.key }
+---
+# Headless: each worker's name resolves to its pod, which is what the
+# coordinator compares a heartbeat's sender with, ready or not.
+apiVersion: v1
+kind: Service
+metadata:
+  name: sqe-worker
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: { app: sqe-worker }
+  ports:
+    - { name: flight, port: 50052 }
