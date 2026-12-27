@@ -246,7 +246,7 @@ func (h *CatalogHandlers) ListMetadataFunctions(ctx context.Context, request Lis
 			if !caller.Valid {
 				return ListMetadataFunctions422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeUserSignInRequired, "the engine is reached as a signed-in user")}, nil
 			}
-			user, err := h.trinoIdentityFor(ctx, caller)
+			user, err := h.trinoIdentityFor(rctx, caller)
 			if err != nil {
 				return nil, err
 			}
