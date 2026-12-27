@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -114,5 +115,23 @@ func TestEngineReadiness_Blocked(t *testing.T) {
 	got, ok = resp.(GetEngineReadiness200JSONResponse)
 	if err != nil || !ok || got.State != EngineReadinessStateBlocked || f.stub.statements.Load() != before {
 		t.Errorf("second readiness = %#v, %v, %d statements", resp, err, f.stub.statements.Load()-before)
+	}
+}
+
+// An engine that follows a connection keeps its bindings, so none offers
+// delete; another engine's still does.
+func TestBindingActions_FollowedEngine(t *testing.T) {
+	t.Parallel()
+	f := newWithheldFixture(t)
+	for engine, deletes := range map[openapi_types.UUID]bool{f.engine: false, openapi_types.UUID(f.trino.Bytes): true} {
+		listed, err := f.h.ListEngineBindings(f.admin, ListEngineBindingsRequestObject{Id: engine})
+		got, ok := listed.(ListEngineBindings200JSONResponse)
+		if err != nil || !ok || len(got) == 0 {
+			t.Fatalf("bindings = %#v, %v", listed, err)
+		}
+		acts := *got[0].AllowedActions
+		if slices.Contains(acts, CatalogBindingAllowedActionDelete) != deletes || !slices.Contains(acts, CatalogBindingAllowedActionUpdate) {
+			t.Errorf("actions of a binding of %s = %v", engine, acts)
+		}
 	}
 }

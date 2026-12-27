@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -161,11 +162,10 @@ func (h *CatalogHandlers) bindingResponses(ctx context.Context, list []db.Catalo
 	return out
 }
 
-// withheldFrom reports whether b's catalog is kept from b's engine. An engine
-// that cannot be read is taken to follow a connection.
-func (h *CatalogHandlers) withheldFrom(ctx context.Context, b db.CatalogBinding, read func(context.Context) func(uuid.UUID) bool) bool {
-	engine, err := h.topology.Engine(ctx, b.EngineID)
-	if err == nil && !engine.CatalogConnectionID.Valid {
+// withheldFrom reports whether b's catalog is kept from its engine, which
+// follows says is one that follows a connection.
+func withheldFrom(ctx context.Context, b db.CatalogBinding, follows bool, read func(context.Context) func(uuid.UUID) bool) bool {
+	if !follows {
 		return false
 	}
 	return read(ctx)(uuid.UUID(b.CatalogID.Bytes))
@@ -173,11 +173,20 @@ func (h *CatalogHandlers) withheldFrom(ctx context.Context, b db.CatalogBinding,
 
 func (h *CatalogHandlers) bindingResponseWith(ctx context.Context, b db.CatalogBinding, version string, read func(context.Context) func(uuid.UUID) bool) CatalogBinding {
 	out := bindingToPublic(h.logger, b)
-	if h.withheldFrom(ctx, b, read) {
+	// An engine that cannot be read is taken to follow a connection for what
+	// is withheld, and not for what may be done.
+	engine, err := h.topology.Engine(ctx, b.EngineID)
+	follows := err == nil && engine.CatalogConnectionID.Valid
+	if withheldFrom(ctx, b, follows || err != nil, read) {
 		reason := CatalogBindingWithheldReasonDataPolicies
 		out.WithheldReason = &reason
 	}
 	if acts := h.catalogBindingActions(ctx, dbCatalogBindingRef{catalogID: b.CatalogID}); acts != nil {
+		// The store keeps a binding per catalog of a followed connection, so
+		// DeleteCatalogBinding refuses these.
+		if follows {
+			acts = slices.DeleteFunc(acts, func(a CatalogBindingAllowedAction) bool { return a == CatalogBindingAllowedActionDelete })
+		}
 		out.AllowedActions = &acts
 	}
 	st, code, message := h.bindingSyncStatus(ctx, b)
