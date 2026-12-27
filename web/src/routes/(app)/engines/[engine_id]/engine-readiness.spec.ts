@@ -2,6 +2,7 @@ import { fireEvent, screen, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, server } from '../../../../test/server';
 import {
+	makeCatalog,
 	makeCatalogBinding,
 	makeConnection,
 	makeEngine,
@@ -187,35 +188,44 @@ describe('catalogs of an engine that follows a connection', () => {
 	const row = async (name: string) =>
 		(await screen.findByText(name, { selector: 'td' })).closest('tr') as HTMLElement;
 
+	let engineReads = 0;
+	beforeEach(() => (engineReads = 0));
+
 	function catalogs({ disabled = '' } = {}) {
 		server.use(
 			http.get('/catalogs/{catalog_id}', ({ params, response }) =>
 				response(200).json({
-					id: params.catalog_id,
-					name: 'c',
-					enabled: params.catalog_id !== disabled,
+					...makeCatalog({
+						id: String(params.catalog_id),
+						enabled: params.catalog_id !== disabled
+					}),
 					origin: 'source',
 					needs_attention: false,
 					table_health: false,
 					read_only: false,
-					allowed_actions: ['view'],
 					bindings: [
 						{
 							id: '00000000-0000-0000-0000-00000000d001',
-							engine: { id: '00000000-0000-0000-0000-00000000e001', name: 'warehouse' },
+							engine: {
+								id: '00000000-0000-0000-0000-00000000e001',
+								name: 'warehouse',
+								kind: 'testsql',
+								class: 'federated'
+							},
 							engine_catalog_name: 'c',
 							mode: 'managed',
 							lifecycle_state: 'active'
 						}
 					]
-				} as never)
+				})
 			),
-			http.get('/engines', ({ response }) =>
-				response(200).json([
+			http.get('/engines', ({ response }) => {
+				engineReads++;
+				return response(200).json([
 					followed,
 					makeEngine({ id: '00000000-0000-0000-0000-00000000e001', name: 'warehouse' })
-				])
-			)
+				]);
+			})
 		);
 	}
 
@@ -229,7 +239,8 @@ describe('catalogs of an engine that follows a connection', () => {
 				}),
 				binding('off_one', 3, { enabled: false, lifecycle_state: 'disabled' }),
 				binding('disabled_one', 4, { enabled: false, lifecycle_state: 'disabled' }),
-				binding('fine_one', 5)
+				binding('fine_one', 5),
+				binding('withheld_two', 6, { withheld_reason: 'data_policies' })
 			]
 		});
 		catalogs({ disabled: '00000000-0000-0000-0000-00000000c004' });
@@ -246,7 +257,34 @@ describe('catalogs of an engine that follows a connection', () => {
 		expect(await disabled.findByText('The catalog is disabled')).toBeTruthy();
 		expect(disabled.queryByRole('button', { name: /Put back/ })).toBeNull();
 		expect(within(await row('fine_one')).getByText('Available')).toBeTruthy();
-		expect(screen.queryByRole('button', { name: /Delete sales/ })).toBeNull();
+		const second = within(await row('withheld_two'));
+		expect(await second.findByText('It stays available on warehouse.')).toBeTruthy();
+		expect(engineReads).toBe(1);
+		for (const name of ['withheld_one', 'missing_one', 'off_one', 'disabled_one', 'fine_one']) {
+			expect(within(await row(name)).queryByRole('button', { name: /Delete/ }), name).toBeNull();
+		}
+	});
+
+	it('does not say who took a catalog off when it cannot tell, and tries again', async () => {
+		serve({ bindings: [binding('sales', 1, { enabled: false })] });
+		server.use(
+			http.get('/catalogs/{catalog_id}', ({ response }) =>
+				response(404).json({ code: 'not_found', message: 'catalog not found' })
+			)
+		);
+		open('catalogs');
+
+		const sales = within(await row('sales'));
+		expect(await sales.findByText('Could not load the details of this catalog.')).toBeTruthy();
+		expect(sales.getByText('Off this engine')).toBeTruthy();
+		expect(sales.queryByRole('button', { name: /Put back/ })).toBeNull();
+
+		catalogs();
+		await fireEvent.click(sales.getByRole('button', { name: 'Retry sales' }));
+		expect(
+			await within(await row('sales')).findByRole('button', { name: 'Put back sales' })
+		).toBeTruthy();
+		expect(screen.queryByText('Could not load the details of this catalog.')).toBeNull();
 	});
 
 	it('takes a catalog off only after saying what follows', async () => {

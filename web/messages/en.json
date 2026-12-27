@@ -4234,6 +4234,7 @@
 	"engines_catalog_taken_off": "Taken off this engine by an administrator",
 	"engines_catalog_disabled": "The catalog is disabled",
 	"engines_catalog_withheld": "Unavailable: the catalog has data policies that this engine does not apply",
+	"engines_catalog_details_failed": "Could not load the details of this catalog.",
 	"engines_catalog_available_on": "It stays available on {engines}.",
 	"engines_catalog_check": "Check",
 	"engines_catalog_check_unknown": "The engine could not say whether it has this catalog.",

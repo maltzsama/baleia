@@ -4234,6 +4234,7 @@
 	"engines_catalog_taken_off": "Retirado deste motor por um administrador",
 	"engines_catalog_disabled": "O catálogo está desativado",
 	"engines_catalog_withheld": "Indisponível: o catálogo tem políticas de dados que este motor não aplica",
+	"engines_catalog_details_failed": "Não foi possível carregar os detalhes deste catálogo.",
 	"engines_catalog_available_on": "Ele continua disponível em {engines}.",
 	"engines_catalog_check": "Verificar",
 	"engines_catalog_check_unknown": "O motor não soube dizer se tem este catálogo.",

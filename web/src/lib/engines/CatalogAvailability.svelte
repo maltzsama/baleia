@@ -2,21 +2,29 @@
 	import { untrack } from 'svelte';
 	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { can } from '#lib/authz/can.js';
-	import { bindingRemediation, getCatalog, updateBinding } from '#lib/catalogs/admin.js';
+	import {
+		bindingRemediation,
+		getCatalog,
+		updateBinding,
+		type CatalogSummary
+	} from '#lib/catalogs/admin.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import Button from '#lib/ui/Button.svelte';
 	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
-	import { checkEngineCatalog, listEngines, type CatalogBinding, type Engine } from './admin.js';
+	import { checkEngineCatalog, type CatalogBinding, type Engine } from './admin.js';
 
 	// Whether an engine that follows a connection (ADR 0032) can reach the
 	// catalog of a binding, why not, and what an administrator may do about it.
 	let {
 		engine,
 		binding,
+		engines,
 		onchanged
 	}: {
 		engine: Engine;
 		binding: CatalogBinding;
+		// Every engine, read once for all the rows; empty when none is withheld.
+		engines: Promise<Engine[]>;
 		onchanged: () => Promise<void>;
 	} = $props();
 
@@ -39,19 +47,37 @@
 	let confirmOpen = $state(false);
 	let checking = $state(false);
 	let checkError = $state('');
+	let detailsFailed = $state(false);
+	let retrying = $state(false);
+	let lookup = 0;
 
 	// Names the engines without a followed connection that still serve a
 	// withheld catalog.
 	async function explain(catalogId: string, isWithheld: boolean) {
-		const [catalog, engines] = await Promise.all([
-			getCatalog(catalogId),
-			isWithheld ? listEngines() : Promise.resolve([])
-		]);
-		catalogDisabled = catalog.enabled === false;
+		const current = ++lookup;
+		try {
+			const [catalog, all] = await Promise.all([
+				getCatalog(catalogId),
+				isWithheld ? engines : Promise.resolve([])
+			]);
+			if (current !== lookup) return;
+			detailsFailed = false;
+			catalogDisabled = catalog.enabled === false;
+			elsewhere = servedBy(catalog, all);
+		} catch {
+			if (current !== lookup) return;
+			// Not known: the row must not claim that somebody took it off.
+			detailsFailed = true;
+			catalogDisabled = null;
+			elsewhere = [];
+		}
+	}
+
+	function servedBy(catalog: CatalogSummary, all: Engine[]): string[] {
 		const others = new Set(
-			engines.filter((e) => e.enabled && !e.catalog_connection_id).map((e) => e.id)
+			all.filter((e) => e.enabled && !e.catalog_connection_id).map((e) => e.id)
 		);
-		elsewhere = catalog.bindings
+		return catalog.bindings
 			.filter((b) => b.lifecycle_state === 'active' && others.has(b.engine.id))
 			.map((b) => b.engine.name);
 	}
@@ -59,12 +85,26 @@
 	$effect(() => {
 		const id = binding.catalog_id;
 		const isWithheld = withheld;
-		if (binding.enabled && !isWithheld) return;
-		untrack(() => {
-			// Without the catalog the reason stands, with no more detail.
-			explain(id, isWithheld).catch(() => (catalogDisabled = false));
-		});
+		// An answer still on its way is about the binding as it was.
+		lookup++;
+		if (binding.enabled && !isWithheld) {
+			detailsFailed = false;
+			return;
+		}
+		untrack(() => void explain(id, isWithheld));
 	});
+
+	// Reads the page's data again, which starts the lookup of every row.
+	async function retry() {
+		retrying = true;
+		try {
+			await onchanged();
+		} catch {
+			detailsFailed = true;
+		} finally {
+			retrying = false;
+		}
+	}
 
 	async function check() {
 		checking = true;
@@ -114,10 +154,18 @@
 				: m.engines_catalog_not_checked()}
 		</p>
 	{/if}
+	{#if detailsFailed}
+		<p class="text-danger" role="alert">{m.engines_catalog_details_failed()}</p>
+	{/if}
 	{#if checkError}
 		<p class="text-danger" role="alert">{checkError}</p>
 	{/if}
 	<div class="flex gap-2">
+		{#if detailsFailed}
+			<Button loading={retrying} disabled={retrying} onclick={retry}>
+				{m.common_retry()} <span class="sr-only">{binding.engine_catalog_name}</span>
+			</Button>
+		{/if}
 		{#if maySync && binding.enabled && !withheld}
 			<Button loading={checking} disabled={checking} onclick={check}>
 				{m.engines_catalog_check()} <span class="sr-only">{binding.engine_catalog_name}</span>

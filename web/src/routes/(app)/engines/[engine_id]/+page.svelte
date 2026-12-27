@@ -14,6 +14,7 @@
 		deleteEngine,
 		discoverEngineCatalogs,
 		engineBindings,
+		listEngines,
 		engineImpact,
 		engineObservations,
 		getEngine,
@@ -79,6 +80,10 @@
 	let impact = $state<EngineImpact | null>(null);
 	let risk = $state<EngineRisk>({ experimental: false, plaintext: false });
 	let bindings = $state<CatalogBinding[]>([]);
+	// Read again whenever the bindings are, and only for a withheld catalog.
+	const allEngines = $derived(
+		bindings.some((b) => b.withheld_reason) ? listEngines() : Promise.resolve([])
+	);
 	let observations = $state<EngineObservation[]>([]);
 	let runs = $state<ReconcileRun[]>([]);
 	let loading = $state(true);
@@ -593,7 +598,12 @@
 									</td>
 									{#if engine.catalog_connection_id}
 										<td class="px-3 py-1.5">
-											<CatalogAvailability {engine} {binding} onchanged={refresh} />
+											<CatalogAvailability
+												{engine}
+												{binding}
+												engines={allEngines}
+												onchanged={refresh}
+											/>
 										</td>
 									{/if}
 									<td class="px-3 py-1.5 text-right">
