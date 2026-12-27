@@ -45,8 +45,9 @@ func (s *session) Execute(ctx context.Context, sql string, cb queryengine.Callba
 
 // cancelOnContext tells the server to cancel a statement whose context ended,
 // best effort (older servers lack CancelFlightInfo; tickets are not persisted).
-func (s *session) cancelOnContext(ctx context.Context, info *flight.FlightInfo) {
-	if ctx.Err() == nil || info == nil {
+// A sink that refused the result is not reported to these servers.
+func (s *session) cancelOnContext(ctx context.Context, info *flight.FlightInfo, refused bool) {
+	if refused || ctx.Err() == nil || info == nil {
 		return
 	}
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

@@ -177,8 +177,8 @@ The setting that enables SQE has no effect until the protections above are in pl
 - The data policy rule for SQE is in place: a catalog with published policies is left out of the scope,
   and `requireEnforcingEngines` skips SQE.
 - A test with vended credentials. The rig of #1401 gave SQE a storage key of its own.
-- Per-user tokens and the signed scope in the Flight SQL client, which has one credential per
-  connection, and `CancelQuery`, since it sends `CancelFlightInfo`.
+- Per-user tokens and the signed scope in the Flight SQL client are in place, and so is cancel: SQE is
+  told with `CancelQuery` when a statement is abandoned.
 - Completing short table names. The prototype of #1401 is not production code, its queries were mostly
   benchmarks, and it parsed SQL as Trino. It must be written and tested again with the `sqe` dialect.
 

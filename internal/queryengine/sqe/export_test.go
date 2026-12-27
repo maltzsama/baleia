@@ -20,3 +20,9 @@ func AgeScopeResults(e *Engine, d time.Duration) {
 func Complete(d queryengine.Dialect, catalog string, schema, scope []string, sql string) (string, error) {
 	return (&session{engine: &Engine{dialect: d}, catalog: catalog, schema: schema}).complete(sql, scope)
 }
+
+// SetCancelTimeout shortens how long e waits for the server to take a cancel.
+func SetCancelTimeout(e *Engine, d time.Duration) { e.cancelTimeout = d }
+
+// Ended is how a cancel decides that a statement's context is over.
+var Ended = ended

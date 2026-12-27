@@ -24,8 +24,10 @@ import (
 	"time"
 
 	"github.com/apache/arrow-go/v18/arrow"
+	"github.com/apache/arrow-go/v18/arrow/array"
 	"github.com/apache/arrow-go/v18/arrow/flight"
 	"github.com/apache/arrow-go/v18/arrow/flight/flightsql"
+	"github.com/apache/arrow-go/v18/arrow/memory"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/auth"
@@ -57,6 +59,10 @@ type stub struct {
 	answer func(query, authorization, scope string) error
 	// read, when set, may fail the reading of a planned statement.
 	read func(query, scope string) error
+	// cancel, when set, answers a CancelQuery; cancelled has what each one
+	// named.
+	cancel    func(context.Context) error
+	cancelled []string
 }
 
 // word strips the SET that run puts before a statement of one word.
@@ -127,6 +133,18 @@ func (s *stub) DoGetStatement(ctx context.Context, t flightsql.StatementQueryTic
 		}
 	}
 	ch := make(chan flight.StreamChunk, 1)
+	switch word(query) {
+	case "ROWS", "HOLD":
+		ch <- flight.StreamChunk{Data: oneRow()}
+	}
+	if word(query) == "HOLD" {
+		// The result never ends by itself.
+		go func() {
+			<-ctx.Done()
+			close(ch)
+		}()
+		return rowSchema, ch, nil
+	}
 	if word(query) == "BREAK" {
 		// Only signatures, of the token and of every scope so far, after the
 		// stream began.
@@ -137,7 +155,16 @@ func (s *stub) DoGetStatement(ctx context.Context, t flightsql.StatementQueryTic
 		ch <- flight.StreamChunk{Err: status.Error(codes.PermissionDenied, msg)}
 	}
 	close(ch)
-	return arrow.NewSchema([]arrow.Field{{Name: "n", Type: arrow.PrimitiveTypes.Int64}}, nil), ch, nil
+	return rowSchema, ch, nil
+}
+
+var rowSchema = arrow.NewSchema([]arrow.Field{{Name: "n", Type: arrow.PrimitiveTypes.Int64}}, nil)
+
+func oneRow() arrow.RecordBatch {
+	b := array.NewRecordBuilder(memory.DefaultAllocator, rowSchema)
+	defer b.Release()
+	b.Field(0).(*array.Int64Builder).Append(1)
+	return b.NewRecordBatch()
 }
 
 func signature(jws string) string { return jws[strings.LastIndex(jws, ".")+1:] }
@@ -336,10 +363,14 @@ func open(t *testing.T, e queryengine.Engine, spec queryengine.SessionSpec) quer
 
 // run executes sql; one word, which names a test call, is sent as SET word.
 func run(s queryengine.Session, sql string, out sink) error {
+	return runWith(context.Background(), s, sql, out)
+}
+
+func runWith(ctx context.Context, s queryengine.Session, sql string, out queryengine.RecordSink) error {
 	if !strings.Contains(sql, " ") {
 		sql = "SET " + sql
 	}
-	return s.Execute(context.Background(), sql, queryengine.Callbacks{}, out)
+	return s.Execute(ctx, sql, queryengine.Callbacks{}, out)
 }
 
 // wantCalls asserts the statement made its GetFlightInfo and both DoGet calls,
@@ -365,17 +396,24 @@ func wantScopes(t *testing.T, server *stub, sql, jti, mode string, catalogs ...s
 	if len(scopes) != 3 || len(slices.Compact(slices.Sorted(slices.Values(scopes)))) != 3 {
 		t.Fatalf("%s sent scopes %q, want three different ones", sql, scopes)
 	}
-	_, key := scopeKeys().SigningKey()
 	for _, scope := range scopes {
-		claims := jwt.MapClaims{}
-		token, err := jwt.ParseWithClaims(scope, claims, func(*jwt.Token) (any, error) { return &key.PublicKey, nil },
-			jwt.WithValidMethods([]string{"ES256"}), jwt.WithExpirationRequired())
-		if err != nil {
-			t.Fatalf("%s: scope does not verify: %v", sql, err)
-		}
-		if token.Header["kid"] != scopeKeys().Public()[0].Kid || claims["sub"] != "user-"+jti || claims["jti"] != jti || !reflect.DeepEqual(claims["catalogs"], want) {
-			t.Errorf("%s: scope %v %v, want token %s and catalogs %v", sql, token.Header, claims, jti, want)
-		}
+		wantScope(t, scope, jti, want)
+	}
+}
+
+// wantScope asserts that scope was signed with the published key, for the token
+// called jti and the catalogs of want.
+func wantScope(t *testing.T, scope, jti string, want map[string]any) {
+	t.Helper()
+	_, key := scopeKeys().SigningKey()
+	claims := jwt.MapClaims{}
+	token, err := jwt.ParseWithClaims(scope, claims, func(*jwt.Token) (any, error) { return &key.PublicKey, nil },
+		jwt.WithValidMethods([]string{"ES256"}), jwt.WithExpirationRequired())
+	if err != nil {
+		t.Fatalf("scope does not verify: %v", err)
+	}
+	if token.Header["kid"] != scopeKeys().Public()[0].Kid || claims["sub"] != "user-"+jti || claims["jti"] != jti || !reflect.DeepEqual(claims["catalogs"], want) {
+		t.Errorf("scope %v %v, want token %s and catalogs %v", token.Header, claims, jti, want)
 	}
 }
 
@@ -557,7 +595,7 @@ func TestLaterCallIsNotSentWithoutCredentials(t *testing.T) {
 			return ctx, nil
 		},
 		MapError: func(error) error { return errors.New("mapped as the server's answer") },
-		Abandon:  func(context.Context, *flight.FlightInfo) { abandoned++ },
+		Abandon:  func(context.Context, *flight.FlightInfo, bool) { abandoned++ },
 	}.Stream(context.Background(), "later", queryengine.Callbacks{}, sink{})
 	if !errors.Is(err, failure) || abandoned != 1 || len(server.seen("later")) != 2 {
 		t.Errorf("Stream = %v after %d calls, %d abandoned; want %v after 2 and 1", err, len(server.seen("later")), abandoned, failure)

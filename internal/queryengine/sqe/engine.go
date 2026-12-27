@@ -30,6 +30,10 @@ const Kind = "sqe"
 
 const pingTimeout = 30 * time.Second
 
+// cancelTimeout bounds telling the server to cancel, which the caller of the
+// statement waits for.
+const cancelTimeout = 5 * time.Second
+
 // Spec is the kind's entry for a queryengine.Registry. Without a signer no
 // engine is built; logger nil discards.
 func Spec(dl queryengine.Dialect, signer *sqescope.Signer, logger *slog.Logger) queryengine.KindSpec {
@@ -58,7 +62,10 @@ func newEngine(dl queryengine.Dialect, signer *sqescope.Signer, logger *slog.Log
 		if err != nil {
 			return nil, mapError(err)
 		}
-		return &Engine{dialect: dl, id: row.ID, client: client, signer: signer, gate: newScopeGate()}, nil
+		return &Engine{
+			dialect: dl, id: row.ID, client: client, signer: signer, gate: newScopeGate(),
+			logger: logger, cancelTimeout: cancelTimeout,
+		}, nil
 	}
 }
 
@@ -80,6 +87,9 @@ type Engine struct {
 	client  *flightsql.Client
 	signer  *sqescope.Signer
 	gate    *scopeGate
+	logger  *slog.Logger
+
+	cancelTimeout time.Duration
 }
 
 func (e *Engine) ID() string                   { return e.id }

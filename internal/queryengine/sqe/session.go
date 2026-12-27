@@ -8,10 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/apache/arrow-go/v18/arrow/flight"
 	"github.com/maltzsama/baleia/internal/queryengine"
 	flightengine "github.com/maltzsama/baleia/internal/queryengine/flightsql"
 	"github.com/maltzsama/baleia/internal/sqescope"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 )
 
 // scopeHeader carries the signed catalog scope; SQE wants one on every call.
@@ -78,7 +80,38 @@ func (s *session) Execute(ctx context.Context, sql string, cb queryengine.Callba
 	if err != nil {
 		return err
 	}
-	return s.engine.statement(token, s.engine.signing(token, catalogs, s.readOnly)).Stream(ctx, text, cb, sink)
+	st := s.engine.statement(token, s.engine.signing(token, catalogs, s.readOnly))
+	st.Abandon = s.engine.canceller(st.Outgoing)
+	return st.Stream(ctx, text, cb, sink)
+}
+
+// canceller tells SQE to cancel a statement that this side gave up on, with
+// the credentials of outgoing: the statement's token and a new scope. One that
+// SQE ended or finished needs no cancel. Best effort.
+func (e *Engine) canceller(outgoing func(context.Context) (context.Context, error)) func(context.Context, *flight.FlightInfo, bool) {
+	return func(ctx context.Context, info *flight.FlightInfo, refused bool) {
+		if !refused && !ended(ctx) {
+			return
+		}
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), e.cancelTimeout)
+		defer cancel()
+		out, err := outgoing(cctx)
+		if err == nil {
+			// SQE does not know CancelFlightInfo (ADR 0032).
+			_, err = e.client.CancelQuery(out, info) //nolint:staticcheck // SA1019: the replacement is CancelFlightInfo.
+		}
+		if err != nil {
+			// The code alone: the message may echo a header.
+			e.logger.DebugContext(cctx, "sqe did not cancel a statement", "engine_id", e.id, "code", status.Code(err).String())
+		}
+	}
+}
+
+// ended reports that ctx was cancelled or its deadline passed. The server can
+// end a stream for the deadline before ctx says so.
+func ended(ctx context.Context) bool {
+	deadline, ok := ctx.Deadline()
+	return ctx.Err() != nil || ok && !time.Now().Before(deadline)
 }
 
 // deadline bounds ctx by the statement's timeout.
