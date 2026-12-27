@@ -275,8 +275,8 @@ Data policies hold only if the deployment closes the paths around Trino:
   user cannot be read at all, because Trino runs it without the reader's
   credentials. The SQL editor therefore creates views as `SECURITY INVOKER`
   unless the statement names a mode ([workbench](guides/workbench.md#run)).
-  A view made by another engine, such as Spark, does not affect a publish:
-  Trino does not run it.
+  A view that has SQL only for other engines, such as Spark, does not affect
+  a publish: Trino does not run it.
 - **Revision changes during a statement.** Trino asks OPA separately for the
   access check, the row filters and the masks of one statement. A statement
   analyzed while a new revision activates can take its filters from one
