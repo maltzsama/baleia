@@ -260,7 +260,14 @@ describe('catalogs of an engine that follows a connection', () => {
 		const second = within(await row('withheld_two'));
 		expect(await second.findByText('It stays available on warehouse.')).toBeTruthy();
 		expect(engineReads).toBe(1);
-		for (const name of ['withheld_one', 'missing_one', 'off_one', 'disabled_one', 'fine_one']) {
+		for (const name of [
+			'withheld_one',
+			'missing_one',
+			'off_one',
+			'disabled_one',
+			'fine_one',
+			'withheld_two'
+		]) {
 			expect(within(await row(name)).queryByRole('button', { name: /Delete/ }), name).toBeNull();
 		}
 	});
