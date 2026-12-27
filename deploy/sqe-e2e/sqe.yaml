@@ -18,6 +18,8 @@ spec:
           args: ["--config", "/config/sqe.toml"]
           env:
             - { name: RUST_LOG, value: info }
+            # The CA the coordinator trusts the workers' certificate with.
+            - { name: SSL_CERT_FILE, value: /tls/ca.crt }
           ports:
             - { containerPort: 50051 }
             - { containerPort: 9090 }

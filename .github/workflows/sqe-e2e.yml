@@ -1,0 +1,66 @@
+name: SQE E2E
+
+# Baleia against a real SQE 0.59.1 on minikube (#1453-#1455, ADR 0032): every
+# setup of tests/sqe, with and without workers. Not per-PR: it is heavyweight,
+# so it runs nightly and on demand. One job holds the biggest setup, "workers"
+# (scripts/sqe-e2e/README.md has the memory it takes).
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+# Jobs that need more than reading the repository declare it themselves.
+permissions:
+  contents: read
+
+jobs:
+  sqe:
+    name: SQE on minikube
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      K8S_PROFILE: baleia
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: ./.github/actions/setup-minikube
+
+      # Not k8s-up: the suite needs none of the dev stack.
+      - name: Start minikube
+        run: >-
+          minikube start -p "$K8S_PROFILE" --driver=docker
+          --container-runtime=docker --cpus=4 --memory=12g
+
+      - name: Run the suite
+        run: make e2e-sqe
+
+      # No describe and no environment: both would print the stack's secrets.
+      - name: Dump cluster state on failure
+        if: failure()
+        run: |
+          kubectl -n baleia-sqe-e2e get pods -o wide || true
+          kubectl -n baleia-sqe-e2e get events --sort-by=.lastTimestamp | tail -30 || true
+          for target in deploy/baleia-api deploy/baleia-worker deploy/sqe \
+            pod/sqe-worker-0 pod/sqe-worker-1; do
+            echo "--- $target"
+            kubectl -n baleia-sqe-e2e logs "$target" --tail=500 |
+              grep -E '"level":"(ERROR|WARN)"' | tail -30 || true
+          done
+
+  # Scheduled runs only: a manual run's failure is visible where it was started.
+  report:
+    name: Report nightly failure
+    needs: sqe
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/report-nightly-failure
