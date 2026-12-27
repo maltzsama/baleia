@@ -1,7 +1,6 @@
 package sqe
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
@@ -11,8 +10,7 @@ import (
 
 // checkShow refuses a SHOW that names a catalog outside scope. SQE answers
 // some of them for its default catalog, when that is the one named, with
-// another catalog's objects and no error. The statement is only read: what is
-// sent keeps its bytes.
+// another catalog's objects and no error.
 func checkShow(sql string, scope []string) error {
 	c, err := sqesql.NewCursor(sql)
 	if err != nil {
@@ -35,7 +33,7 @@ func checkShow(sql string, scope []string) error {
 	}
 	// A shorter name starts with no catalog; it is left to the server.
 	if object != 0 && len(parts) >= int(object) && !slices.Contains(scope, parts[0].Value) {
-		return queryengine.NewError(queryengine.CodeNotFound, Kind, "", fmt.Sprintf("Catalog '%s' does not exist", parts[0].Value))
+		return unknownCatalog(parts[0].Value)
 	}
 	return nil
 }

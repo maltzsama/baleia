@@ -88,8 +88,6 @@ func ExtractResolved(d dialect.Dialect, defaultSchema, sql string) Reference {
 func sqeTables(defaultSchema, sql string) []Table {
 	var tables []Table
 	a := sqesql.Analyze(sql)
-	// SQE lower-cases unquoted names, but not in these statements.
-	verbatim := a.Form == "CALL" || a.Form == "SHOW" || a.Form == "ANALYZE" || a.Form == "COMMENT"
 	for _, name := range a.Names {
 		if name.Object != sqesql.Table {
 			continue
@@ -98,12 +96,8 @@ func sqeTables(defaultSchema, sql string) []Table {
 		if len(name.Parts) == 1 && defaultSchema != "" {
 			path = []string{defaultSchema}
 		}
-		for _, part := range name.Parts {
-			value := part.Value
-			if !verbatim && !part.Quoted && !name.Argument {
-				value = strings.ToLower(value)
-			}
-			path = append(path, value)
+		for i := range name.Parts {
+			path = append(path, a.Value(name, i))
 		}
 		table := Table{Path: path, Alias: name.Alias, Kind: "read"}
 		if table.Alias == "" {

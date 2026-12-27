@@ -18,6 +18,12 @@ type Name struct {
 	// Argument marks a name given in strings to CALL or a table function. Its
 	// parts may then come in another order in the text.
 	Argument bool
+	// Rename marks the new name of ALTER ... RENAME TO, which SQE puts in the
+	// catalog of the old one when it names none.
+	Rename bool
+	// Wildcards are the offsets of the qualifiers of name.* that stand for this
+	// table, which SQE matches only when they spell the table as FROM does.
+	Wildcards []int
 	// Metadata is the suffix of a metadata table ("snapshots" in t$snapshots),
 	// which Parts leave out. The bytes of the last part still hold it.
 	Metadata string
@@ -36,6 +42,29 @@ type Analysis struct {
 }
 
 var unknown = Analysis{Write: true}
+
+// Value is what SQE reads for part i of n: it lower-cases the unquoted names of
+// the sources of a query, and keeps the case of the names a statement writes,
+// of string arguments and of the names in CALL, SHOW, ANALYZE and COMMENT ON.
+func (a Analysis) Value(n Name, i int) string {
+	p := n.Parts[i]
+	verbatim := p.Quoted || n.Write || n.Argument ||
+		a.Form == "CALL" || a.Form == "SHOW" || a.Form == "ANALYZE" || a.Form == "COMMENT"
+	if verbatim {
+		return p.Value
+	}
+	return lower(p.Value)
+}
+
+// lower folds ASCII letters only, as SQE does.
+func lower(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, s)
+}
 
 // Analyze reads one statement. A form it does not know is a write of unknown
 // objects. Values keep the case of the text, which SQE folds in some
@@ -84,6 +113,9 @@ func (c *Cursor) analyze(sql string) Analysis {
 		return c.comment()
 	case c.Take("EXPLAIN"):
 		for c.Take("ANALYZE", "VERBOSE", "FULL") {
+		}
+		if c.Take("FORMAT") {
+			c.i++
 		}
 		return c.inner(sql, "EXPLAIN")
 	case c.Take("DESCRIBE", "DESC"):
@@ -181,8 +213,13 @@ func (c *Cursor) create(sql string) Analysis {
 	if object != Table || !a.Complete {
 		return a
 	}
+	// The dialect cannot read every table clause, such as TBLPROPERTIES.
+	alone := word == "TABLE" && c.onlyDefines()
 	// What the new table or view is made from.
 	body := c.tree(sql, a.Form)
+	if !body.Complete && alone {
+		return a
+	}
 	for _, n := range body.Names {
 		if n.Parts[len(n.Parts)-1].Start != a.Names[0].Parts[len(a.Names[0].Parts)-1].Start {
 			a.Names = append(a.Names, n)
@@ -190,6 +227,18 @@ func (c *Cursor) create(sql string) Analysis {
 	}
 	a.Complete = body.Complete
 	return a
+}
+
+// onlyDefines reports a column list and clauses in which nothing can bring in
+// another table, or another statement.
+func (c *Cursor) onlyDefines() bool {
+	if c.i >= len(c.toks) || c.toks[c.i].TokenType != tokens.L_PAREN {
+		return false
+	}
+	return !slices.ContainsFunc(c.toks[c.i:], func(t tokens.Token) bool {
+		return t.TokenType == tokens.SEMICOLON || t.TokenType != tokens.STRING &&
+			slices.Contains([]string{"AS", "SELECT", "FROM", "LIKE", "CLONE", "REFERENCES", "INHERITS"}, strings.ToUpper(t.Text))
+	})
 }
 
 func (c *Cursor) drop() Analysis {
@@ -218,6 +267,9 @@ func (c *Cursor) alter() Analysis {
 	a := c.one("ALTER "+word, object, true)
 	if a.Complete && c.Take("RENAME") && c.Take("TO") {
 		to := c.one(a.Form, object, true)
+		for i := range to.Names {
+			to.Names[i].Rename = true
+		}
 		a.Names, a.Complete = append(a.Names, to.Names...), to.Complete
 	}
 	return a
@@ -255,6 +307,9 @@ func (c *Cursor) inner(sql, form string) Analysis {
 		for i := range n.Parts {
 			n.Parts[i].Start += offset
 			n.Parts[i].End += offset
+		}
+		for i := range n.Wildcards {
+			n.Wildcards[i] += offset
 		}
 	}
 	a.Form = form

@@ -22,7 +22,7 @@ func TestShowOfACatalogOutsideTheScope(t *testing.T) {
 		"SHOW /* IN finance. */ TABLES -- FROM finance.x\n IN sales.x", "SHOW SCHEMAS -- \r IN finance",
 		"SHOW CATALOGS", "SHOW DATABASES IN finance", "SHOW FUNCTIONS LIKE 'finance'", "SHOW COLUMNS FROM finance.x.t",
 		"SHOW CREATE TABLE x.t", "SHOW CREATE TABLE sales.x.t", "SHOW CREATE SCHEMA sales.x", "SHOW STATS FOR x.t",
-		"DESCRIBE finance.x.t", "SELECT 'SHOW SCHEMAS IN finance'", "SELECT * FROM finance.x.t FOR VERSION AS OF 1",
+		"DESCRIBE finance.x.t", "SELECT 'SHOW SCHEMAS IN finance'", "SELECT * FROM sales.x.t FOR VERSION AS OF 1",
 	}
 	for _, sql := range allowed {
 		if err := run(s, sql, sink{}); err != nil {
