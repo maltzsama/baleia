@@ -58,8 +58,9 @@ var errorCodes = map[string]queryengine.ErrorCode{
 var (
 	// A catalog the session does not have: reading, then some DDL.
 	missingCatalog = regexp.MustCompile(`^(?:unknown catalog '|Catalog '[^']*' did not build for this session$)`)
-	// A worker that was lost with no other to take over.
-	workerLost = regexp.MustCompile(`^(?:Execution error: )?(?:Failed to connect to worker https?://\S+: |Worker https?://\S+ (?:do_get|stream) failed: )`)
+	// A worker that was lost with no other to take over, or that restarted and
+	// cannot take work before its first heartbeat.
+	workerLost = regexp.MustCompile(`^(?:Execution error: )?(?:Failed to connect to worker https?://\S+: |Worker https?://\S+ (?:do_get|stream) failed(?:: | \(principal_denied\): Coordinator ticket-signing key not pinned yet))`)
 	// The other failures of a worker keep their own text, without its address.
 	workerAddress = regexp.MustCompile(`^((?:Execution error: |External error: )?)Worker https?://\S+ `)
 	rowLimit      = regexp.MustCompile(`^(?:Execution error: )?Query result exceeds maximum allowed rows \(`)

@@ -138,12 +138,13 @@ func TestErrorsReadFromTheAnswer(t *testing.T) {
 	e, server, st := managedEngine(t)
 	s := open(t, e, st.user("oidc", userToken("answers")))
 	const (
-		connect  = "Execution error: Failed to connect to worker http://sqe-dist-worker-1:50052: transport error"
-		doGet    = "Execution error: Worker http://sqe-dist-worker-2:50052 do_get failed: status: Unavailable"
-		stream   = "Worker https://10.1.2.3:50052 stream failed: broken pipe"
-		tooMany  = "Query result exceeds maximum allowed rows (1007616 > 1000000). Use LIMIT."
-		noBuild  = "Catalog 'finance' did not build for this session"
-		notThere = "unknown catalog 'x' in 3-part identifier; configured catalogs are [y]"
+		connect   = "Execution error: Failed to connect to worker http://sqe-dist-worker-1:50052: transport error"
+		doGet     = "Execution error: Worker http://sqe-dist-worker-2:50052 do_get failed: status: Unavailable"
+		stream    = "Worker https://10.1.2.3:50052 stream failed: broken pipe"
+		notPinned = "Worker https://10.1.2.3:50052 do_get failed (principal_denied): Coordinator ticket-signing key not pinned yet; retry after the next heartbeat"
+		tooMany   = "Query result exceeds maximum allowed rows (1007616 > 1000000). Use LIMIT."
+		noBuild   = "Catalog 'finance' did not build for this session"
+		notThere  = "unknown catalog 'x' in 3-part identifier; configured catalogs are [y]"
 	)
 	tests := []struct {
 		name    string
@@ -159,6 +160,8 @@ func TestErrorsReadFromTheAnswer(t *testing.T) {
 		{"worker unreachable", codes.Internal, "EXECUTION_FAILED", connect, queryengine.CodeWorkerLost, "EXECUTION_FAILED"},
 		{"worker refused", codes.Internal, "EXECUTION_FAILED", doGet, queryengine.CodeWorkerLost, "EXECUTION_FAILED"},
 		{"worker stream, no code", codes.Internal, "", stream, queryengine.CodeWorkerLost, "Internal"},
+		{"worker that restarted", codes.Internal, "EXECUTION_FAILED", notPinned, queryengine.CodeWorkerLost, "EXECUTION_FAILED"},
+		{"worker that refuses the coordinator", codes.Internal, "EXECUTION_FAILED", "Worker http://w:1 do_get failed (principal_denied): Invalid ticket signature", queryengine.CodeInternal, "EXECUTION_FAILED"},
 		{"worker words of another code", codes.InvalidArgument, "SEMANTIC_ERROR", connect, queryengine.CodeSyntax, "SEMANTIC_ERROR"},
 		{"worker words inside a message", codes.Internal, "EXECUTION_FAILED", "Cannot cast value '" + connect + "'", queryengine.CodeInternal, "EXECUTION_FAILED"},
 		{"a name like a worker", codes.Internal, "EXECUTION_FAILED", "Execution error: Worker health do_get failed: x", queryengine.CodeInternal, "EXECUTION_FAILED"},
