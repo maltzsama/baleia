@@ -333,6 +333,15 @@ type IcebergOperation struct {
 	CleanExpiredMetadata *bool
 }
 
+// ExpressionTyper is an adapter that returns the type of each expression over
+// table (catalog, schema and table) for the data policy type check (ADR 0028).
+// It reads no rows. catalogToken is the bearer token the table's catalog
+// manager receives, "" for none. Callers use the ExpressionTypes of the
+// Manager's engine, which supplies the token.
+type ExpressionTyper interface {
+	ExpressionTypes(ctx context.Context, catalogToken string, table, exprs []string) ([]string, error)
+}
+
 // QueryResourcesReader reads what one query used, by its engine-side id
 // (#407). Engines with monitoring implement it; an id the engine no longer
 // knows is ErrQueryUnknown.

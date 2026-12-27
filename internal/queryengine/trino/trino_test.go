@@ -14,6 +14,7 @@ import (
 
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/maltzsama/baleia/internal/connections"
+	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/dialect"
 	"github.com/maltzsama/baleia/internal/queryengine"
 	trinoclient "github.com/maltzsama/baleia/internal/trino"
@@ -813,7 +814,7 @@ func TestExpressionTypes(t *testing.T) {
 		}
 	}}
 	e := testEngine(t, f)
-	types, err := e.ExpressionTypes(context.Background(), []string{"sales", "public", "orders"}, []string{"region = 'EU'", `"email"`})
+	types, err := e.ExpressionTypes(context.Background(), "", []string{"sales", "public", "orders"}, []string{"region = 'EU'", `"email"`})
 	if err != nil {
 		t.Fatalf("ExpressionTypes: %v", err)
 	}
@@ -826,7 +827,108 @@ func TestExpressionTypes(t *testing.T) {
 	if user := f.last().Get("X-Trino-User"); user != "adm" {
 		t.Fatalf("ran as %q, want the admin identity", user)
 	}
-	if _, err := e.ExpressionTypes(context.Background(), []string{"t"}, nil); err == nil {
+	if got := f.last().Get("X-Trino-Extra-Credential"); got != "" {
+		t.Fatalf("extra credential = %q without a token", got)
+	}
+	if _, err := e.ExpressionTypes(context.Background(), "", []string{"t"}, nil); err == nil {
 		t.Fatal("ExpressionTypes without expressions returned no error")
+	}
+}
+
+// engineStore holds the one Trino engine row the manager builds.
+type engineStore struct{ url string }
+
+func (s engineStore) GetEngineWithConnection(context.Context, db.UUID) (db.GetEngineWithConnectionRow, error) {
+	return db.GetEngineWithConnectionRow{
+		Engine:            db.Engine{ID: db.UUID{Bytes: [16]byte{1}, Valid: true}, Name: "t", Kind: Kind, Enabled: true},
+		CatalogConnection: db.CatalogConnection{Type: Kind, Config: []byte(`{"url":"` + s.url + `","admin_user":"adm"}`)},
+	}, nil
+}
+
+func (engineStore) GetDefaultTrinoEngine(context.Context) (db.GetDefaultTrinoEngineRow, error) {
+	return db.GetDefaultTrinoEngineRow{}, errors.New("not used")
+}
+
+// catalogCreds answers token for the catalog "sales" only.
+type catalogCreds struct {
+	token string
+	err   error
+}
+
+func (c catalogCreds) CatalogToken(_ context.Context, _ string, spec queryengine.SessionSpec) (string, error) {
+	if spec.Catalog != "sales" || spec.Identity != (queryengine.Identity{}) {
+		return "", fmt.Errorf("asked for %+v", spec)
+	}
+	return c.token, c.err
+}
+
+func (catalogCreds) UserToken(context.Context, queryengine.SessionSpec) (string, error) {
+	return "", errors.New("not used")
+}
+
+// TestExpressionTypes_CatalogToken: the type check of the manager's engine
+// carries the token of the table's catalog, and does not run without it.
+func TestExpressionTypes_CatalogToken(t *testing.T) {
+	t.Parallel()
+	down := errors.New("token endpoint down")
+	tests := []struct {
+		name       string
+		creds      catalogCreds
+		wantHeader string
+		wantErr    error
+	}{
+		{name: "per-user catalog", creds: catalogCreds{token: "a=b"}, wantHeader: "token=a%3Db"},
+		{name: "catalog without per-user identity"},
+		{name: "token source fails", creds: catalogCreds{err: down}, wantErr: down},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := &fakeCoordinator{respond: func(string) (http.Header, map[string]any) {
+				return nil, map[string]any{
+					"id":      "q1",
+					"columns": []map[string]any{{"name": "_col0", "type": "boolean"}},
+					"stats":   map[string]any{"state": "FINISHED"},
+				}
+			}}
+			srv := httptest.NewServer(f)
+			t.Cleanup(srv.Close)
+			d, err := connections.NewDialer(connections.DialerOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			kinds, err := queryengine.NewRegistry(Spec(dialect.NewRegistry().MustGet(dialect.Trino), nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := queryengine.NewManager(engineStore{url: srv.URL}, nil, nil, d, kinds)
+			m.SetCatalogCredentials(tt.creds)
+			eng, err := m.Get(context.Background(), db.UUID{Bytes: [16]byte{1}, Valid: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			typer, ok := queryengine.As[interface {
+				ExpressionTypes(context.Context, []string, []string) ([]string, error)
+			}](eng)
+			if !ok {
+				t.Fatal("the engine cannot type expressions")
+			}
+			_, err = typer.ExpressionTypes(context.Background(), []string{"sales", "public", "orders"}, []string{"true"})
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tt.wantErr)
+			}
+			if tt.wantErr != nil {
+				if len(f.requests) != 0 {
+					t.Fatal("the statement ran without a token")
+				}
+				return
+			}
+			if got := f.last().Get("X-Trino-Extra-Credential"); got != tt.wantHeader {
+				t.Errorf("extra credential = %q, want %q", got, tt.wantHeader)
+			}
+			if user := f.last().Get("X-Trino-User"); user != "adm" {
+				t.Errorf("ran as %q, want the admin identity", user)
+			}
+		})
 	}
 }

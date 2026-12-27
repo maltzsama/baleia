@@ -122,8 +122,8 @@ func (h *DataPolicyHandlers) catalogNames(ctx context.Context, cat db.Catalog, c
 	return slices.Compact(slices.Sorted(slices.Values(names))), enforced, nil
 }
 
-// expressionTypes is what an engine needs to type-check a policy; the Trino
-// engine implements it.
+// expressionTypes is what an engine needs to type-check a policy; the
+// manager's engines implement it.
 type expressionTypes interface {
 	ExpressionTypes(ctx context.Context, table []string, exprs []string) ([]string, error)
 }
@@ -141,8 +141,8 @@ func (h *DataPolicyHandlers) checkPolicy(ctx context.Context, p *datapolicy.Poli
 			h.logger.WarnContext(ctx, "data policy type check: engine unavailable", "engine_id", binding.EngineID, "err", err)
 			continue
 		}
-		// The manager wraps every engine; the Trino adapter behind it types
-		// the expressions.
+		// The manager's wrapper adds the catalog token; the Trino adapter
+		// behind it types the expressions.
 		typer, ok := queryengine.As[expressionTypes](eng)
 		if !ok {
 			h.logger.WarnContext(ctx, "data policy type check: the engine cannot type expressions", "engine_id", binding.EngineID)

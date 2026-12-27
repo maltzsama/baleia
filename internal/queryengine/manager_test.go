@@ -455,3 +455,22 @@ func TestManager_CatalogToken(t *testing.T) {
 		t.Fatal("want the credentials error")
 	}
 }
+
+func TestManager_ExpressionTypesUnsupported(t *testing.T) {
+	t.Parallel()
+	m, _ := newManager(t, &store{row: engineRow(fake.Kind, time.Unix(1, 0), false)})
+	e, err := m.Get(context.Background(), engineID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	typer, ok := queryengine.As[interface {
+		ExpressionTypes(context.Context, []string, []string) ([]string, error)
+	}](e)
+	if !ok {
+		t.Fatal("the manager's engine has no ExpressionTypes")
+	}
+	_, err = typer.ExpressionTypes(context.Background(), []string{"c", "s", "t"}, []string{"true"})
+	if queryengine.CodeOf(err) != queryengine.CodeNotSupported {
+		t.Fatalf("err = %v, want not_supported", err)
+	}
+}

@@ -408,7 +408,7 @@ func trinoDuration(d time.Duration) string {
 // statement is "SELECT e1, e2, ... FROM table WHERE false", and the types
 // come from the result's columns. exprs must already have passed
 // datapolicy.Compile; they are written into the statement as they are.
-func (e *Engine) ExpressionTypes(ctx context.Context, table []string, exprs []string) ([]string, error) {
+func (e *Engine) ExpressionTypes(ctx context.Context, catalogToken string, table, exprs []string) ([]string, error) {
 	if len(exprs) == 0 {
 		return nil, errors.New("no expression to type")
 	}
@@ -417,7 +417,11 @@ func (e *Engine) ExpressionTypes(ctx context.Context, table []string, exprs []st
 		return nil, fmt.Errorf("invalid table name: %w", err)
 	}
 	sql := fmt.Sprintf("SELECT %s FROM %s WHERE false", strings.Join(exprs, ", "), name)
-	res, err := e.admin.Execute(ctx, sql, "", "")
+	var opts trinoclient.ExecuteOptions
+	if catalogToken != "" {
+		opts.ExtraCredentials = map[string]string{catalogTokenCredential: catalogToken}
+	}
+	res, err := e.admin.ExecuteWithOptions(ctx, sql, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -431,6 +435,7 @@ func (e *Engine) ExpressionTypes(ctx context.Context, table []string, exprs []st
 	return types, nil
 }
 
+var _ queryengine.ExpressionTyper = (*Engine)(nil)
 var _ queryengine.QueryResourcesReader = (*Engine)(nil)
 var _ queryengine.QueryPlanReader = (*Engine)(nil)
 var _ queryengine.IcebergSnapshotReader = (*Engine)(nil)

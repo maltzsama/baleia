@@ -2,6 +2,7 @@ package queryengine
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"sync"
 	"time"
@@ -96,6 +97,28 @@ func (m *managed) tokenSource(spec SessionSpec) func(context.Context) (string, e
 		return func(ctx context.Context) (string, error) { return creds.CatalogToken(ctx, engineID, spec) }
 	}
 	return nil
+}
+
+// ExpressionTypes asks the adapter to type exprs over table. It opens no
+// session, so the catalog token is taken here, for the table's catalog and no
+// user.
+func (m *managed) ExpressionTypes(ctx context.Context, table, exprs []string) ([]string, error) {
+	typer, ok := As[ExpressionTyper](m.Engine)
+	if !ok {
+		return nil, NewError(CodeNotSupported, m.Kind(), "", "the engine cannot type expressions")
+	}
+	var spec SessionSpec
+	if len(table) > 0 {
+		spec.Catalog = table[0]
+	}
+	token := ""
+	if source := m.tokenSource(spec); source != nil {
+		var err error
+		if token, err = source(ctx); err != nil {
+			return nil, fmt.Errorf("catalog token: %w", err)
+		}
+	}
+	return typer.ExpressionTypes(ctx, token, table, exprs)
 }
 
 // ProxyClient delegates to a Trino engine; other kinds report no proxy.
