@@ -1,9 +1,9 @@
 #!/bin/sh
-# The "lake" catalog on the rustfs bucket, with vended credentials, and what
-# alice may do in it. Safe to run again.
+# The "lake" and "vault" catalogs, each on its own prefix of the rustfs bucket,
+# with vended credentials: alice writes both, bob only reads "lake". Safe to run
+# again.
 set -eu
 POLARIS=http://polaris:8181
-CATALOG=lake
 
 until TOKEN=$(curl -sf -X POST "$POLARIS/api/catalog/v1/oauth/tokens" \
   -d 'grant_type=client_credentials&client_id=root&client_secret=sqe-e2e-polaris-secret&scope=PRINCIPAL_ROLE:ALL' |
@@ -21,14 +21,33 @@ api() { # method path body
   esac
 }
 
-api POST /catalogs "{\"catalog\":{\"name\":\"$CATALOG\",\"type\":\"INTERNAL\",
-  \"properties\":{\"default-base-location\":\"s3://baleia/$CATALOG/\"},
-  \"storageConfigInfo\":{\"storageType\":\"S3\",\"allowedLocations\":[\"s3://baleia/$CATALOG/\"],
-    \"endpoint\":\"http://rustfs:9000\",\"endpointInternal\":\"http://rustfs:9000\",\"pathStyleAccess\":true}}}"
-api POST "/catalogs/$CATALOG/catalog-roles" '{"catalogRole":{"name":"writer"}}'
-api PUT "/catalogs/$CATALOG/catalog-roles/writer/grants" '{"grant":{"type":"catalog","privilege":"CATALOG_MANAGE_CONTENT"}}'
-api POST /principal-roles '{"principalRole":{"name":"sqe_e2e_writer"}}'
-api PUT "/principal-roles/sqe_e2e_writer/catalog-roles/$CATALOG" '{"catalogRole":{"name":"writer"}}'
-api POST /principals '{"principal":{"name":"alice","type":"USER"}}'
-api PUT /principals/alice/principal-roles '{"principalRole":{"name":"sqe_e2e_writer"}}'
-echo "catalog $CATALOG is ready"
+principal() { # name principal-role
+  api POST /principal-roles "{\"principalRole\":{\"name\":\"$2\"}}"
+  api POST /principals "{\"principal\":{\"name\":\"$1\",\"type\":\"USER\"}}"
+  api PUT "/principals/$1/principal-roles" "{\"principalRole\":{\"name\":\"$2\"}}"
+}
+# A role of the catalog with these privileges, given to a principal role.
+role() { # catalog name principal-role privilege...
+  catalog=$1 name=$2 principal_role=$3
+  shift 3
+  api POST "/catalogs/$catalog/catalog-roles" "{\"catalogRole\":{\"name\":\"$name\"}}"
+  for privilege; do
+    api PUT "/catalogs/$catalog/catalog-roles/$name/grants" "{\"grant\":{\"type\":\"catalog\",\"privilege\":\"$privilege\"}}"
+  done
+  api PUT "/principal-roles/$principal_role/catalog-roles/$catalog" "{\"catalogRole\":{\"name\":\"$name\"}}"
+}
+
+principal alice sqe_e2e_writer
+principal bob sqe_e2e_reader
+for catalog in lake vault; do
+  api POST /catalogs "{\"catalog\":{\"name\":\"$catalog\",\"type\":\"INTERNAL\",
+    \"properties\":{\"default-base-location\":\"s3://baleia/$catalog/\"},
+    \"storageConfigInfo\":{\"storageType\":\"S3\",\"allowedLocations\":[\"s3://baleia/$catalog/\"],
+      \"endpoint\":\"http://rustfs:9000\",\"endpointInternal\":\"http://rustfs:9000\",\"pathStyleAccess\":true}}}"
+  role "$catalog" writer sqe_e2e_writer CATALOG_MANAGE_CONTENT
+done
+role lake reader sqe_e2e_reader CATALOG_READ_PROPERTIES NAMESPACE_LIST NAMESPACE_READ_PROPERTIES \
+  TABLE_LIST TABLE_READ_PROPERTIES TABLE_READ_DATA VIEW_LIST VIEW_READ_PROPERTIES
+# The connection's own account reads lake too: Trino types a data policy as it.
+api PUT /principal-roles/service_admin/catalog-roles/lake '{"catalogRole":{"name":"writer"}}'
+echo "catalogs lake and vault are ready"

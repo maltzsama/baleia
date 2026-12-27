@@ -15,6 +15,7 @@ const (
 	userName      = "alice"
 	userPassword  = "sqe-e2e-password"
 	lake          = "lake"
+	vault         = "vault"
 )
 
 type named struct {
@@ -32,20 +33,21 @@ func find(items []named, name string) string {
 	return items[i].ID
 }
 
-// stack is what the tests work on: a user signed in through Keycloak, with the
-// lake catalog of Polaris granted to their workspace.
+// stack is what the tests work on: alice (user) and bob, signed in through
+// Keycloak, and two workspaces. workspace has the lake catalog of Polaris only,
+// and alice; both has lake and vault, and the two of them.
 type stack struct {
-	admin, user *client
-	workspace   string
-	connection  string
-	catalog     string
+	admin, user, bob *client
+	workspace, both  string
+	connection       string
+	catalog, vault   string
 }
 
 // setUp creates, over the API, what is not there yet, so the suite runs again
 // on the database of an earlier run.
 func setUp(t *testing.T) stack {
 	t.Helper()
-	s := stack{admin: newClient(t), user: newClient(t)}
+	s := stack{admin: newClient(t), user: newClient(t), bob: newClient(t)}
 
 	var session struct{ Token string }
 	status, _ := s.admin.call(http.MethodPost, "/setup/admin", map[string]string{"name": "Admin", "email": adminEmail, "password": adminPassword})
@@ -72,12 +74,10 @@ func setUp(t *testing.T) stack {
 	}
 
 	s.user.signInWithKeycloak(provider, userName, userPassword)
+	s.bob.signInWithKeycloak(provider, "bob", userPassword)
 	// A sign-in through the provider gives no workspace of its own.
-	var mine []named
-	s.user.do(http.MethodGet, "/workspaces", nil, &mine)
-	if s.workspace = find(mine, "sqe-e2e"); s.workspace == "" {
-		s.workspace = s.shareWorkspace(t)
-	}
+	s.workspace = s.shareWorkspace(t, "sqe-e2e", s.user)
+	s.both = s.shareWorkspace(t, "sqe-e2e-vault", s.user, s.bob)
 
 	registration := map[string]any{"catalogs": []map[string]string{{"name": lake}}, "warehouse": lake}
 	var connections []named
@@ -103,18 +103,37 @@ func setUp(t *testing.T) stack {
 		t.Fatalf("the connection has no %s catalog: %v", lake, catalogs)
 	}
 
-	var grants []struct {
-		CatalogID string `json:"catalog_id"`
+	// Another warehouse of the same Polaris is a registration of its own.
+	if s.vault = find(catalogs, vault); s.vault == "" {
+		var created []named
+		s.admin.do(http.MethodPost, "/connections/"+s.connection+"/catalogs",
+			map[string]any{"catalogs": []map[string]string{{"name": vault}}, "warehouse": vault}, &created)
+		s.vault = find(created, vault)
 	}
-	s.admin.do(http.MethodGet, "/workspaces/"+s.workspace+"/catalog-access", nil, &grants)
-	if len(grants) == 0 {
-		s.admin.do(http.MethodPost, "/workspaces/"+s.workspace+"/catalog-access", map[string]string{"catalog_id": s.catalog}, nil)
-	}
+
+	s.grant(t, s.workspace, s.catalog)
+	s.grant(t, s.both, s.catalog)
+	s.grant(t, s.both, s.vault)
 	return s
 }
 
-// shareWorkspace puts the user in the shared workspace of the suite.
-func (s stack) shareWorkspace(t *testing.T) string {
+// grant gives a workspace a catalog it does not have yet.
+func (s stack) grant(t *testing.T, workspaceID, catalogID string) {
+	t.Helper()
+	var grants []struct {
+		CatalogID string `json:"catalog_id"`
+	}
+	s.admin.do(http.MethodGet, "/workspaces/"+workspaceID+"/catalog-access", nil, &grants)
+	for _, g := range grants {
+		if g.CatalogID == catalogID {
+			return
+		}
+	}
+	s.admin.do(http.MethodPost, "/workspaces/"+workspaceID+"/catalog-access", map[string]string{"catalog_id": catalogID}, nil)
+}
+
+// shareWorkspace puts the users in the shared workspace of this name.
+func (s stack) shareWorkspace(t *testing.T, name string, users ...*client) string {
 	t.Helper()
 	var teams, workspaces []named
 	s.admin.do(http.MethodGet, "/teams", nil, &teams)
@@ -124,22 +143,30 @@ func (s stack) shareWorkspace(t *testing.T) string {
 		s.admin.do(http.MethodPost, "/teams", map[string]string{"name": "sqe-e2e"}, &created)
 		team = created.ID
 	}
-	var me struct{ ID string }
-	s.user.do(http.MethodGet, "/auth/me", nil, &me)
-	// A run that stopped halfway leaves the user in the team.
-	status, body := s.admin.call(http.MethodPost, "/teams/"+team+"/members", map[string]string{"user_id": me.ID, "role": "member"})
-	if status != http.StatusCreated && status != http.StatusConflict {
-		t.Fatalf("add the user to the team: HTTP %d: %s", status, body)
-	}
 	s.admin.do(http.MethodGet, "/workspaces", nil, &workspaces)
-	id := find(workspaces, "sqe-e2e")
-	if id == "" {
-		var created named
-		s.admin.do(http.MethodPost, "/workspaces", map[string]string{"name": "sqe-e2e", "type": "shared", "owner_team_id": team}, &created)
-		id = created.ID
+	id := find(workspaces, name)
+	for _, user := range users {
+		var mine []named
+		user.do(http.MethodGet, "/workspaces", nil, &mine)
+		if found := find(mine, name); found != "" {
+			id = found
+			continue
+		}
+		var me struct{ ID, Email string }
+		user.do(http.MethodGet, "/auth/me", nil, &me)
+		// The user may be in the team for another workspace.
+		status, body := s.admin.call(http.MethodPost, "/teams/"+team+"/members", map[string]string{"user_id": me.ID, "role": "member"})
+		if status != http.StatusCreated && status != http.StatusConflict {
+			t.Fatalf("add the user to the team: HTTP %d: %s", status, body)
+		}
+		if id == "" {
+			var created named
+			s.admin.do(http.MethodPost, "/workspaces", map[string]string{"name": name, "type": "shared", "owner_team_id": team}, &created)
+			id = created.ID
+		}
+		s.admin.do(http.MethodPost, "/workspaces/"+id+"/members",
+			map[string]string{"email": me.Email, "role": "editor"}, nil)
 	}
-	s.admin.do(http.MethodPost, "/workspaces/"+id+"/members",
-		map[string]string{"email": userName + "@sqe.e2e.test", "role": "editor"}, nil)
 	return id
 }
 

@@ -20,7 +20,7 @@ const (
 // cancelledQueries counts the queries SQE ended because they were cancelled.
 const cancelledQueries = `sqe_query_count_total{error_code="QUERY_CANCELLED",statement_type="query",status="cancelled"}`
 
-// TestSQE runs one of the three setups; run.sh installs each and names it.
+// TestSQE runs one of the four setups; run.sh installs each and names it.
 func TestSQE(t *testing.T) { //nolint:paralleltest // the tests share one stack
 	setup := env(t, "SQE_E2E_SETUP")
 	s := setUp(t)
@@ -28,10 +28,20 @@ func TestSQE(t *testing.T) { //nolint:paralleltest // the tests share one stack
 	case "sqe":
 		engine := s.sqeEngine(t)
 		checkSQE(t, s, engine)
+		s.seed(t, engine)
+		checkPolaris(t, s, engine)
+		checkScope(t, s, engine)
+		checkTabs(t, s, engine)
+		checkFileFunctions(t, s, engine)
 	case "both":
 		engine := s.sqeEngine(t)
 		checkSQE(t, s, engine)
-		checkTrino(t, s, s.trinoEngine(t))
+		trino := s.trinoEngine(t)
+		checkTrino(t, s, trino)
+		s.seed(t, engine)
+		checkDataPolicy(t, s, engine, trino)
+	case "union":
+		checkUnion(t, s, s.sqeEngine(t))
 	case "trino":
 		checkSQEOff(t, s)
 		checkTrino(t, s, s.trinoEngine(t))
@@ -121,11 +131,7 @@ func checkTrino(t *testing.T, s stack, engineID string) { //nolint:thelper // a 
 	target := s.target(engineID)
 	eventually(t, "Trino to load the catalog", func() bool {
 		e := s.user.submit(s.workspace, "SELECT 1 FROM numbers LIMIT 1", target)
-		eventually(t, "the probe to end", func() bool {
-			s.user.do(http.MethodGet, "/workspaces/"+s.workspace+"/executions/"+e.ID, nil, &e)
-			return e.terminal()
-		})
-		return e.Status == "finished"
+		return s.user.ended(s.workspace, e.ID).Status == "finished"
 	})
 	sameRows(t, s, target)
 }

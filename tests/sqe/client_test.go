@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"fmt"
 	"html"
 	"io"
 	"net"
@@ -102,7 +103,8 @@ func (c *client) call(method, path string, in any) (int, []byte) {
 		}
 		body = bytes.NewReader(raw)
 	}
-	req, err := http.NewRequestWithContext(c.t.Context(), method, baseURL+"/api/v1"+path, body)
+	// Cleanups call the API after the test's context ends.
+	req, err := http.NewRequestWithContext(context.WithoutCancel(c.t.Context()), method, baseURL+"/api/v1"+path, body)
 	if err != nil {
 		c.t.Fatalf("%s %s: %v", method, path, err)
 	}
@@ -251,20 +253,84 @@ func (c *client) run(workspaceID, sql string, target map[string]string) executio
 // query runs sql and returns the rows of its first statement.
 func (c *client) query(workspaceID, sql string, target map[string]string) []map[string]any {
 	c.t.Helper()
-	e := c.run(workspaceID, sql, target)
-	status, body := c.call(http.MethodGet, "/workspaces/"+workspaceID+"/executions/"+e.ID+"/statements/1/results?format=jsonl", nil)
+	return c.rows(workspaceID, c.run(workspaceID, sql, target).ID, 1)
+}
+
+// rows reads the result of one statement of a finished execution.
+func (c *client) rows(workspaceID, executionID string, statement int) []map[string]any {
+	c.t.Helper()
+	status, body := c.call(http.MethodGet, fmt.Sprintf("/workspaces/%s/executions/%s/statements/%d/results?format=jsonl",
+		workspaceID, executionID, statement), nil)
 	if status != http.StatusOK {
-		c.t.Fatalf("results of %q: HTTP %d: %s", sql, status, body)
+		c.t.Fatalf("results of statement %d: HTTP %d: %s", statement, status, body)
 	}
 	var rows []map[string]any
 	for dec := json.NewDecoder(bytes.NewReader(body)); dec.More(); {
 		row := map[string]any{}
 		if err := dec.Decode(&row); err != nil {
-			c.t.Fatalf("results of %q: %v", sql, err)
+			c.t.Fatalf("results of statement %d: %v", statement, err)
 		}
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// ended waits for an execution to end, however it does.
+func (c *client) ended(workspaceID, executionID string) execution {
+	c.t.Helper()
+	var e execution
+	eventually(c.t, "execution "+executionID+" to end", func() bool {
+		c.do(http.MethodGet, "/workspaces/"+workspaceID+"/executions/"+executionID, nil, &e)
+		return e.terminal()
+	})
+	return e
+}
+
+// outcome runs sql, however it ends, and returns the error code of a failure
+// ("" for a success) and what Baleia says of it: the rows of its first
+// statement, the refusal, or the statements of a failed run.
+func (c *client) outcome(workspaceID, sql string, target map[string]string) (code, said string) {
+	c.t.Helper()
+	status, body := c.call(http.MethodPost, "/workspaces/"+workspaceID+"/executions",
+		map[string]any{"workspace_id": workspaceID, "sql": sql, "target": target})
+	if status < 200 || status > 299 {
+		var refusal struct{ Code string }
+		if err := json.Unmarshal(body, &refusal); err != nil {
+			c.t.Fatalf("%q: HTTP %d: %s", sql, status, body)
+		}
+		return refusal.Code, string(body)
+	}
+	var e execution
+	if err := json.Unmarshal(body, &e); err != nil {
+		c.t.Fatalf("%q: %v: %s", sql, err, body)
+	}
+	if e = c.ended(workspaceID, e.ID); e.Status == "finished" {
+		// A CALL or a USE has no result to read.
+		status, body = c.call(http.MethodGet, "/workspaces/"+workspaceID+"/executions/"+e.ID+"/statements/1/results?format=jsonl", nil)
+		if status != http.StatusOK && status != http.StatusNotFound {
+			c.t.Fatalf("results of %q: HTTP %d: %s", sql, status, body)
+		}
+		if status == http.StatusNotFound {
+			return "", ""
+		}
+		return "", string(body)
+	}
+	if e.Status != "failed" {
+		c.t.Fatalf("%q ended %s", sql, e.Status)
+	}
+	_, body = c.call(http.MethodGet, "/workspaces/"+workspaceID+"/executions/"+e.ID+"/statements", nil)
+	var statements []struct {
+		Code string `json:"error_code"`
+	}
+	if err := json.Unmarshal(body, &statements); err != nil {
+		c.t.Fatalf("%q: %v: %s", sql, err, body)
+	}
+	for _, s := range statements {
+		if s.Code != "" {
+			return s.Code, string(body)
+		}
+	}
+	return e.ErrorCode, string(body)
 }
 
 // eventually polls ok for up to two minutes.
