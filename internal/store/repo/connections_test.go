@@ -449,12 +449,27 @@ func TestConnectionsAndCatalogsRoundTrip(t *testing.T) {
 	}
 
 	// ── grants and requests ────────────────────────────────────────────────
+	// A member of the workspace sees the engines of its granted catalogs only.
+	member := PGUUID(string(createAPIKeyUser(t, gdb, "topology-member@example.test").ID))
+	if _, err := NewTeams(gdb).AddTeamMember(ctx, db.AddTeamMemberParams{TeamID: team.ID, UserID: member, Role: "member"}); err != nil {
+		t.Fatalf("AddTeamMember: %v", err)
+	}
+	seesEngine := func(when string, user db.UUID, want bool) {
+		t.Helper()
+		engines, err := r.ListEnginesVisibleToUser(ctx, user)
+		if err != nil || containsEngine(engines, engine.ID) != want || len(engines) > 1 {
+			t.Errorf("%s: %d engines, %v; want the engine listed: %v", when, len(engines), err, want)
+		}
+	}
+	seesEngine("member before the grant", member, false)
 	grant, err := r.UpsertWorkspaceCatalogGrant(ctx, db.UpsertWorkspaceCatalogGrantParams{
 		WorkspaceID: ws.ID, CatalogID: catalog.ID, GrantedBy: ownerID,
 	})
 	if err != nil || grant.WorkspaceID != ws.ID {
 		t.Fatalf("UpsertWorkspaceCatalogGrant = %+v, %v", grant, err)
 	}
+	seesEngine("member with the grant", member, true)
+	seesEngine("outsider with the grant", outsiderID, false)
 	wsGrants, err := r.ListWorkspaceCatalogGrants(ctx, ws.ID)
 	if err != nil || len(wsGrants) != 1 || wsGrants[0].CatalogName != trinoNext {
 		t.Fatalf("ListWorkspaceCatalogGrants = %+v, %v", wsGrants, err)
@@ -472,6 +487,7 @@ func TestConnectionsAndCatalogsRoundTrip(t *testing.T) {
 	if n, err := r.DeleteWorkspaceCatalogGrant(ctx, db.DeleteWorkspaceCatalogGrantParams{WorkspaceID: ws.ID, CatalogID: catalog.ID}); err != nil || n != 1 {
 		t.Fatalf("DeleteWorkspaceCatalogGrant = %d, %v", n, err)
 	}
+	seesEngine("member after the grant is gone", member, false)
 	if n, err := r.DeleteWorkspaceCatalogGrant(ctx, db.DeleteWorkspaceCatalogGrantParams{WorkspaceID: ws.ID, CatalogID: catalog.ID}); err != nil || n != 0 {
 		t.Errorf("second DeleteWorkspaceCatalogGrant = %d, %v", n, err)
 	}

@@ -62,14 +62,29 @@ func (r *Repo) ListEngines(ctx context.Context) ([]db.Engine, error) {
 	return out, nil
 }
 
-// ListEnginesVisibleToUser lists the engines on connections the user owns.
+// ListEnginesVisibleToUser lists the engines on connections the user owns and
+// those hosting a catalog granted to one of the user's workspaces.
 func (r *Repo) ListEnginesVisibleToUser(ctx context.Context, userID db.UUID) ([]db.Engine, error) {
+	workspaces, err := r.ListWorkspacesByUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	tx := r.Users.db.WithContext(ctx)
+	var catalogs []string
+	for _, w := range workspaces {
+		ids, err := grantedCatalogIDs(tx, w.ID)
+		if err != nil {
+			return nil, err
+		}
+		catalogs = append(catalogs, ids...)
+	}
+	hosting := tx.Model(&model.CatalogBinding{}).Select("engine_id").Where("catalog_id IN ?", catalogs)
 	var rows []model.Engine
-	if err := r.Users.db.WithContext(ctx).
+	if err := tx.
 		Table("engines AS e").
 		Select("e.*").
 		Joins("JOIN catalog_connections c ON c.id = e.connection_id").
-		Where("c.created_by = ?", uuidText(userID)).
+		Where("c.created_by = ? OR e.id IN (?)", uuidText(userID), hosting).
 		Order("e.name").
 		Find(&rows).Error; err != nil {
 		return nil, err
