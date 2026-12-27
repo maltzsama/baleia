@@ -141,7 +141,7 @@ func isCTE(table expressions.Expression) bool {
 			if cte == child && !recursive {
 				break
 			}
-			if strings.EqualFold(cte.Alias(), table.Name()) {
+			if alias, ok := cte.Arg("alias").(expressions.Expression); ok && folded(alias.This()) == folded(table.This()) {
 				return true
 			}
 			if cte == child {
@@ -150,6 +150,27 @@ func isCTE(table expressions.Expression) bool {
 		}
 	}
 	return false
+}
+
+// folded is what SQE reads for an identifier of a query.
+func folded(id expressions.Expression) string {
+	if id == nil {
+		return ""
+	}
+	if quoted, _ := id.Arg("quoted").(bool); quoted {
+		return id.Name()
+	}
+	return lower(id.Name())
+}
+
+// lower folds ASCII letters only, as SQE does.
+func lower(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, s)
 }
 
 // isTarget reports the table a statement writes.

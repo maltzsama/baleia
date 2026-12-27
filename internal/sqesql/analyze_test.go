@@ -63,6 +63,8 @@ func TestAnalyze(t *testing.T) {
 		`SELECT * FROM table_snapshots('s', 't')`:    `QUERY read | s . t`,
 		`SELECT * FROM table_files('s', 't', 'c') f`: `QUERY read | c . s . t`,
 		`SELECT * FROM table_refs(concat('s'), 't')`: `QUERY read?`,
+		`WITH "T" AS (SELECT 1) SELECT * FROM "t"`:   `QUERY read | "t"`,
+		`WITH T AS (SELECT 1) SELECT * FROM t, "t"`:  `QUERY read`,
 		`SELECT "cost$eur" FROM s."cost$eur"`:        `QUERY read | s . "cost$eur"`,
 		// DML.
 		`INSERT INTO c.s.t (a) SELECT * FROM u`:                 `INSERT write | +c . s . t | u`,
