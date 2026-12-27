@@ -658,7 +658,8 @@ stays and the reconciler repairs it (see [Binding reconciliation](#binding-recon
 ([ADR 0029](adr/0029-connection-access-modes-determine-engine-and-catalog-lifecycle.md)). The
 **Register engine** button on the Engines page sends this one request. The body is the engine's
 `name` (lowercase letters, digits, `-` and `_`) and a `connection` holding the engine kind's
-`type`, `config` and `credentials`; the kinds on offer come from the provider registry (Trino today).
+`type`, `config` and `credentials`; the kinds on offer come from the provider registry (Trino, and SQE
+where it is enabled).
 
 The endpoint is pinged with `SELECT 1` through the connection dialer before the transaction opens,
 so an unreachable or refused endpoint answers `422 engine_unreachable` and writes nothing. One
