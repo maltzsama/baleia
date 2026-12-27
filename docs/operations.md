@@ -164,8 +164,8 @@ with the restart above.
 
 ## Rotating the SQE scope key
 
-SQE is experimental and Baleia does not offer it yet (ADR 0032). The keys are
-already loaded and published.
+SQE is experimental and off unless `BALEIA_SQE_ENABLED` is `true` (ADR 0032).
+The keys are loaded and published whenever they are set.
 
 Baleia signs the catalog scope with `BALEIA_SQE_SCOPE_KEY`. It publishes the
 public keys at `<Baleia URL>/api/v1/sqe/scope/jwks.json`. The second key,
@@ -658,7 +658,8 @@ stays and the reconciler repairs it (see [Binding reconciliation](#binding-recon
 ([ADR 0029](adr/0029-connection-access-modes-determine-engine-and-catalog-lifecycle.md)). The
 **Register engine** button on the Engines page sends this one request. The body is the engine's
 `name` (lowercase letters, digits, `-` and `_`) and a `connection` holding the engine kind's
-`type`, `config` and `credentials`; the kinds on offer come from the provider registry (Trino today).
+`type`, `config` and `credentials`; the kinds on offer come from the provider registry (Trino, and SQE
+where it is enabled).
 
 The endpoint is pinged with `SELECT 1` through the connection dialer before the transaction opens,
 so an unreachable or refused endpoint answers `422 engine_unreachable` and writes nothing. One
@@ -672,8 +673,8 @@ federated data source names it in `engine_ids` (see above).
 | `409` | the engine or connection name is taken (the connection takes the engine's name) |
 | `422` | invalid name or settings; a `type` that is not a federated engine kind (`engine_unsupported`); `engine_ids` or `catalog_registration` in the body; an unreachable endpoint (`engine_unreachable`) |
 
-SQE ([ADR 0032](adr/0032-sqe-experimental-engine.md)) is experimental and not offered yet. Its
-body also names `catalog_connection_id`, the Polaris connection whose catalogs it uses; every other
+SQE ([ADR 0032](adr/0032-sqe-experimental-engine.md)) is experimental: it is offered only with
+`BALEIA_SQE_ENABLED=true`, which also needs `BALEIA_SQE_SCOPE_KEY`. Its body also names `catalog_connection_id`, the Polaris connection whose catalogs it uses; every other
 type refuses the field. A missing, unusable or non-Polaris connection is a `422`, and that
 connection cannot be deleted (`409 connection_in_use`) while the engine uses it. Testing an SQE
 engine only checks that the server answers, because a session needs a user's own token.

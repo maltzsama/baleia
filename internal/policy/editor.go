@@ -37,7 +37,12 @@ func ForbiddenInEditor(d dialect.Dialect, sql string) bool {
 func EditorStatements(d dialect.Dialect, sql string) ([]string, error) {
 	stmts, err := d.SplitStatements(sql)
 	if err != nil {
-		return nil, err
+		// The parser cannot split every spelling of a transaction. The engine
+		// refuses the whole text and says why.
+		if !changesShared(d, sql) {
+			return nil, err
+		}
+		stmts = []string{sql}
 	}
 	for _, s := range stmts {
 		if statementForbiddenWithDialect(d, s) {
@@ -125,6 +130,11 @@ func statementForbiddenWithDialect(d dialect.Dialect, sql string) bool {
 	if strings.TrimSpace(sql) == "" {
 		return false
 	}
+	// Let through for the engine to refuse with its reason; nothing of it is
+	// sent.
+	if changesShared(d, sql) {
+		return false
+	}
 	expr, err := dialect.ParseStatement(d, sql)
 	if err != nil || expr == nil {
 		return true // fail-closed: an unreadable statement cannot be judged safe
@@ -158,6 +168,12 @@ func statementForbiddenWithDialect(d dialect.Dialect, sql string) bool {
 	default:
 		return !allowedStatementKinds[expr.Kind()]
 	}
+}
+
+// changesShared reports a text the sqe engine refuses because of state that SQE
+// keeps per token.
+func changesShared(d dialect.Dialect, sql string) bool {
+	return d.Name() == dialect.SQE && sqesql.Analyze(sql).Shared != 0
 }
 
 // setSessionAuthorization reports whether a statement is

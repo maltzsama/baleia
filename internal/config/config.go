@@ -353,8 +353,8 @@ type Config struct {
 	// AgentsEnabled mounts the agent management API and /mcp (#59). Off by
 	// default: no agent token exists until an administrator enables it.
 	AgentsEnabled bool
-	// SQEEnabled is BALEIA_SQE_ENABLED, off by default (ADR 0032). Ask
-	// SQEOffered whether it has any effect.
+	// SQEEnabled is BALEIA_SQE_ENABLED, off by default: it offers the
+	// experimental SQE engine (ADR 0032).
 	SQEEnabled bool
 	// SQEScopeKey is the PEM EC P-256 private key that signs the SQE catalog
 	// scope (BALEIA_SQE_SCOPE_KEY), and SQEScopeKeySecondary a key that is
@@ -600,14 +600,6 @@ func (c *Config) ValidateRegistryKey() error {
 	return nil
 }
 
-// isSQEReady stays false until the protections of ADR 0032 are in place;
-// #1448 turns it on.
-const isSQEReady = false
-
-// SQEOffered reports whether the SQE engine is offered: BALEIA_SQE_ENABLED is
-// set and this version is ready for it.
-func (c *Config) SQEOffered() bool { return c.SQEEnabled && isSQEReady }
-
 // Values of BALEIA_DATA_POLICIES.
 const (
 	DataPoliciesOff = "off"
@@ -652,6 +644,9 @@ func (c *Config) Validate() error {
 	}
 	if err := c.validateDataPolicies(); err != nil {
 		return err
+	}
+	if c.SQEEnabled && c.SQEScopeKey == "" {
+		return errors.New("BALEIA_SQE_SCOPE_KEY must be set when BALEIA_SQE_ENABLED=true: Baleia signs the SQE catalog scope with it")
 	}
 	if c.DefaultEngineID != "" {
 		// The nil UUID would turn the default engine's OPA reports off.

@@ -260,6 +260,10 @@ func (g *Gate) checkRunQuery(ctx context.Context, p authz.Principal, c Call, eff
 	if policy.ForbiddenInEditor(d, *c.SQL) {
 		return refuse(ReasonStatement, "catalog management and session authorization are not allowed"), nil
 	}
+	// The editor lets these through for the engine to explain; an agent stops here.
+	if d.Name() == dialect.SQE && sqesql.Analyze(*c.SQL).Shared != 0 {
+		return refuse(ReasonStatement, "transactions, write branches and snapshot properties are not allowed"), nil
+	}
 	// MCP follows the owner's workspace role, like a person (#653): a viewer
 	// agent only reads; an editor or admin agent may also write (create
 	// tables, load data), and the catalog manager still decides what it may

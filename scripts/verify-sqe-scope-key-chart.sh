@@ -138,4 +138,16 @@ refuses_secondary "secondary named in config" --set "config.$secondary=@baleia-s
 # config wins over secrets.values, so an empty value there unsets the primary.
 refuses_secondary "primary emptied in config" "${two[@]}" --set-string "config.$primary="
 
+# SQE turned on: a chart that creates the Secret needs the key, from the values
+# or a reference; of an existing Secret it cannot tell.
+enabled=(--set-string config.BALEIA_SQE_ENABLED=true)
+if out="$(render "${created[@]}" "${enabled[@]}" 2>&1)"; then
+  fail "SQE was enabled without a key"
+fi
+[ "$(count "$out" "config\.BALEIA_SQE_ENABLED needs $primary")" -eq 1 ] || fail "unclear failure without a key: $out"
+render "${created[@]}" --set-string config.BALEIA_SQE_ENABLED=false >/dev/null
+render "${created[@]}" "${enabled[@]}" "${one[@]}" >/dev/null
+render "${created[@]}" "${enabled[@]}" --set "config.$primary=@baleia-secret[file:sqe]" >/dev/null
+render "${existing[@]}" "${enabled[@]}" >/dev/null
+
 echo "ok: the SQE scope keys reach the API and worker through the Secret only"

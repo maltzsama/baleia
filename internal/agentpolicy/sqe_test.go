@@ -22,6 +22,10 @@ func TestStatementRules_SQE(t *testing.T) {
 		{"viewer", "SET CATALOG c", false},
 		{"viewer", "EXPLAIN USE s", false},
 		{"editor", "SET CATALOG c", true},
+		{"editor", "BEGIN", false},
+		{"editor", "START TRANSACTION", false},
+		{"editor", "SET WRITE_BRANCH 'a'", false},
+		{"editor", "RESET SNAPSHOT_PROPERTIES", false},
 	} {
 		f := newFixture()
 		f.store.engine.Kind = "sqe"
