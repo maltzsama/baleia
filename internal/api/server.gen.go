@@ -450,6 +450,9 @@ type ServerInterface interface {
 	// Set capacities, timeouts and the engine ceiling
 	// (PUT /engines/{id}/queues)
 	PutEngineQueues(w http.ResponseWriter, r *http.Request, id PathId)
+	// Whether the caller can use the engine
+	// (GET /engines/{id}/readiness)
+	GetEngineReadiness(w http.ResponseWriter, r *http.Request, id PathId)
 	// Repair the engine's managed catalog drift and report the rest — admins
 	// (POST /engines/{id}/reconcile)
 	ReconcileEngine(w http.ResponseWriter, r *http.Request, id PathId, params ReconcileEngineParams)
@@ -1803,6 +1806,12 @@ func (_ Unimplemented) GetEngineQueues(w http.ResponseWriter, r *http.Request, i
 // Set capacities, timeouts and the engine ceiling
 // (PUT /engines/{id}/queues)
 func (_ Unimplemented) PutEngineQueues(w http.ResponseWriter, r *http.Request, id PathId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Whether the caller can use the engine
+// (GET /engines/{id}/readiness)
+func (_ Unimplemented) GetEngineReadiness(w http.ResponseWriter, r *http.Request, id PathId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -7780,6 +7789,39 @@ func (siw *ServerInterfaceWrapper) PutEngineQueues(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PutEngineQueues(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetEngineReadiness operation middleware
+func (siw *ServerInterfaceWrapper) GetEngineReadiness(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetEngineReadiness(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -15355,6 +15397,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/engines/{id}/queues", wrapper.PutEngineQueues)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/engines/{id}/readiness", wrapper.GetEngineReadiness)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/engines/{id}/reconcile", wrapper.ReconcileEngine)
 	})
 	r.Group(func(r chi.Router) {
@@ -22277,6 +22322,41 @@ type PutEngineQueues422JSONResponse struct {
 func (response PutEngineQueues422JSONResponse) VisitPutEngineQueuesResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetEngineReadinessRequestObject struct {
+	Id PathId `json:"id"`
+}
+
+type GetEngineReadinessResponseObject interface {
+	VisitGetEngineReadinessResponse(w http.ResponseWriter) error
+}
+
+type GetEngineReadiness200JSONResponse EngineReadiness
+
+func (response GetEngineReadiness200JSONResponse) VisitGetEngineReadinessResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetEngineReadiness401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetEngineReadiness401JSONResponse) VisitGetEngineReadinessResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetEngineReadiness404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetEngineReadiness404JSONResponse) VisitGetEngineReadinessResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -30020,6 +30100,9 @@ type StrictServerInterface interface {
 	// Set capacities, timeouts and the engine ceiling
 	// (PUT /engines/{id}/queues)
 	PutEngineQueues(ctx context.Context, request PutEngineQueuesRequestObject) (PutEngineQueuesResponseObject, error)
+	// Whether the caller can use the engine
+	// (GET /engines/{id}/readiness)
+	GetEngineReadiness(ctx context.Context, request GetEngineReadinessRequestObject) (GetEngineReadinessResponseObject, error)
 	// Repair the engine's managed catalog drift and report the rest — admins
 	// (POST /engines/{id}/reconcile)
 	ReconcileEngine(ctx context.Context, request ReconcileEngineRequestObject) (ReconcileEngineResponseObject, error)
@@ -34563,6 +34646,32 @@ func (sh *strictHandler) PutEngineQueues(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutEngineQueuesResponseObject); ok {
 		if err := validResponse.VisitPutEngineQueuesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetEngineReadiness operation middleware
+func (sh *strictHandler) GetEngineReadiness(w http.ResponseWriter, r *http.Request, id PathId) {
+	var request GetEngineReadinessRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetEngineReadiness(ctx, request.(GetEngineReadinessRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetEngineReadiness")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetEngineReadinessResponseObject); ok {
+		if err := validResponse.VisitGetEngineReadinessResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

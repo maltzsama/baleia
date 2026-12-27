@@ -651,6 +651,26 @@ const (
 	EngineQueueClassInteractive EngineQueueClass = "interactive"
 )
 
+// Defines values for EngineReadinessCode.
+const (
+	EngineReadinessCodeNoCatalog               EngineReadinessCode = "no_catalog"
+	EngineReadinessCodeRefused                 EngineReadinessCode = "refused"
+	EngineReadinessCodeTimeout                 EngineReadinessCode = "timeout"
+	EngineReadinessCodeUnreachable             EngineReadinessCode = "unreachable"
+	EngineReadinessCodeUserSignInRequired      EngineReadinessCode = "user_sign_in_required"
+	EngineReadinessCodeUserTokenClientMismatch EngineReadinessCode = "user_token_client_mismatch"
+	EngineReadinessCodeUserTokenExpired        EngineReadinessCode = "user_token_expired"
+	EngineReadinessCodeUserTokenUnsupported    EngineReadinessCode = "user_token_unsupported"
+)
+
+// Defines values for EngineReadinessState.
+const (
+	EngineReadinessStateBlocked       EngineReadinessState = "blocked"
+	EngineReadinessStateNotApplicable EngineReadinessState = "not_applicable"
+	EngineReadinessStateNotChecked    EngineReadinessState = "not_checked"
+	EngineReadinessStateReady         EngineReadinessState = "ready"
+)
+
 // Defines values for ErrorCode.
 const (
 	ErrorCodeAccountSuspended          ErrorCode = "account_suspended"
@@ -3763,6 +3783,21 @@ type EngineQueues struct {
 	// TrinoResourceGroupsEnabled When on, Trino's resource groups hold the queue instead of Baleia's (#600)
 	TrinoResourceGroupsEnabled *bool `json:"trino_resource_groups_enabled,omitempty"`
 }
+
+// EngineReadiness defines model for EngineReadiness.
+type EngineReadiness struct {
+	// Code Why the state is not_checked.
+	Code *EngineReadinessCode `json:"code,omitempty"`
+
+	// State blocked: the server does not apply the catalog scope, so nobody can use the engine.
+	State EngineReadinessState `json:"state"`
+}
+
+// EngineReadinessCode Why the state is not_checked.
+type EngineReadinessCode string
+
+// EngineReadinessState blocked: the server does not apply the catalog scope, so nobody can use the engine.
+type EngineReadinessState string
 
 // Error defines model for Error.
 type Error struct {

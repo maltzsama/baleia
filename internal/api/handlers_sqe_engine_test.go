@@ -37,6 +37,8 @@ type sqeStub struct {
 	mu         sync.Mutex
 	has        map[string]bool
 	fail       bool
+	// ignoresScope makes the server answer a call that has no catalog scope.
+	ignoresScope atomic.Bool
 	// during, when set, runs while a statement waits for its answer.
 	during atomic.Pointer[func()]
 	scope  []string

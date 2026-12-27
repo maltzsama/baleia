@@ -488,6 +488,7 @@ var operationAccess = map[string]access{
 	"DeleteCatalogBinding":        checked("managedBinding"),
 	"SyncCatalogBinding":          checked("managedBinding"),
 	"GetEngineBindingSupport":     checked("Engine"),
+	"GetEngineReadiness":          checked("PrincipalFromContext", "Engine"),
 	"ListCatalogs":                checked("Connection"),
 	"CreateCatalog":               checked("Connection"),
 	"GetCatalog":                  checked("CatalogOfConnection"),

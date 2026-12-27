@@ -47,10 +47,10 @@ func (s *sqeStub) GetFlightInfoStatement(ctx context.Context, q flightsql.Statem
 		Catalogs map[string]string `json:"catalogs"`
 	}
 	parts := strings.Split(strings.Join(md.Get("x-sqe-catalog-scope"), ""), ".")
-	if len(parts) != 3 {
+	if len(parts) != 3 && !s.ignoresScope.Load() {
 		return nil, status.Error(codes.PermissionDenied, "a catalog scope is required")
 	}
-	payload, _ := base64.RawURLEncoding.DecodeString(parts[1])
+	payload, _ := base64.RawURLEncoding.DecodeString(parts[min(1, len(parts)-1)])
 	_ = json.Unmarshal(payload, &scope)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -95,15 +95,16 @@ func (s *sqeStub) lastScope() []string {
 	return s.scope
 }
 
-// userTokens is the signed-in user's token; "" is a user without one.
-type userTokens struct{ token string }
+// userTokens is the signed-in user's token; "" is a user without one. local
+// names a principal who never has one.
+type userTokens struct{ token, local string }
 
 func (u *userTokens) CatalogToken(context.Context, string, queryengine.SessionSpec) (string, error) {
 	return "", nil
 }
 
-func (u *userTokens) UserToken(context.Context, queryengine.SessionSpec) (string, error) {
-	if u.token == "" {
+func (u *userTokens) UserToken(_ context.Context, spec queryengine.SessionSpec) (string, error) {
+	if u.token == "" || spec.Identity.Principal == u.local {
 		return "", queryengine.NewUserTokenError(queryengine.CodeUserSignInRequired, "sqe")
 	}
 	return u.token, nil

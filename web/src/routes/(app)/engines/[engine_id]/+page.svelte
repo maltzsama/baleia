@@ -43,6 +43,8 @@
 	import StatusBadge from '#lib/ui/patterns/StatusBadge.svelte';
 	import { describeGuarantees } from '#lib/engines/guarantees.js';
 	import EngineSettings from '#lib/engines/EngineSettings.svelte';
+	import EngineReadiness from '#lib/engines/EngineReadiness.svelte';
+	import { engineRisk, type EngineRisk } from '#lib/engines/risk.js';
 	import { hasEngineSettings } from '#lib/ui/patterns/kindIcon.js';
 
 	type Tab = 'overview' | 'catalogs' | 'observed' | 'reconcile' | 'settings' | 'activity';
@@ -74,6 +76,7 @@
 	const mayDelete = $derived(can(engine, 'delete'));
 	const mayReconcile = $derived(can(engine, 'reconcile'));
 	let impact = $state<EngineImpact | null>(null);
+	let risk = $state<EngineRisk>({ experimental: false, plaintext: false });
 	let bindings = $state<CatalogBinding[]>([]);
 	let observations = $state<EngineObservation[]>([]);
 	let runs = $state<ReconcileRun[]>([]);
@@ -112,6 +115,7 @@
 		generation++;
 		engine = null;
 		impact = null;
+		risk = { experimental: false, plaintext: false };
 		bindings = [];
 		observations = [];
 		runs = [];
@@ -173,6 +177,14 @@
 				if (gen !== generation) return;
 			}
 			engine = nextEngine;
+			// Not awaited: the warnings must not hold the page back. One that
+			// cannot be read is not shown.
+			engineRisk(nextEngine).then(
+				(next) => {
+					if (gen === generation) risk = next;
+				},
+				() => undefined
+			);
 			impact = nextImpact;
 			bindings = nextBindings;
 			observations = nextObservations;
@@ -389,6 +401,9 @@
 			<div>
 				<div class="flex items-center gap-2">
 					<EngineBadge {engine} />
+					{#if risk.experimental}
+						<Badge tone="warning">{m.connections_status_experimental()}</Badge>
+					{/if}
 					<StatusBadge kind="engine" status={healthStatus(engine)} />
 					{#if !engine.enabled}
 						<Badge tone="neutral">{m.engines_detail_disabled()}</Badge>
@@ -424,6 +439,15 @@
 			</div>
 		</div>
 
+		{#if risk.plaintext}
+			<p
+				class="mb-4 rounded-lg border border-danger bg-bg-panel p-3 text-[12px] font-semibold text-danger"
+				role="alert"
+			>
+				{m.engines_detail_without_tls()}
+			</p>
+		{/if}
+
 		<div
 			class="mb-4 flex gap-1 border-b border-border"
 			role="tablist"
@@ -445,6 +469,9 @@
 		</div>
 
 		{#if tab === 'overview'}
+			{#if engine.identity_mode === 'per_user'}
+				<EngineReadiness {engineId} />
+			{/if}
 			<div class="grid gap-4 lg:grid-cols-2">
 				<div class="rounded-lg border border-border bg-bg-panel p-4">
 					<h2 class="text-[13px] font-semibold">{m.engines_detail_details()}</h2>

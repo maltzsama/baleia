@@ -46,7 +46,7 @@ func (e *Engine) CheckScope(ctx context.Context, token string, catalogs []string
 	}
 	// An expired token is refused too, so only a listed call that succeeds
 	// shows that the refusal was about the scope.
-	unchecked := errors.New("check the catalog scope: no catalog to check it with")
+	unchecked := fmt.Errorf("check the catalog scope: %w", queryengine.ErrNothingToCheck)
 	for _, catalog := range catalogs {
 		name, err := e.dialect.QuoteIdent(catalog)
 		if err != nil {
@@ -58,7 +58,7 @@ func (e *Engine) CheckScope(ctx context.Context, token string, catalogs []string
 		_, err = e.probe(ctx, token, sql, e.signing(token, []string{catalog}, true))
 		// The server lacks this catalog, or it is broken: another one can tell.
 		if answered(err, codes.NotFound, codes.Internal) {
-			unchecked = fmt.Errorf("check the catalog scope: no catalog to check it with: %w", err)
+			unchecked = fmt.Errorf("check the catalog scope: %w: %w", queryengine.ErrNothingToCheck, err)
 			continue
 		}
 		if err != nil {

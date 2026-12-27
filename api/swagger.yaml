@@ -3402,6 +3402,21 @@ components:
             not_found, interrupted (the worker stopped mid-pass), cancelled or
             sync_failed. The source's own message stays in the worker's logs.
 
+    EngineReadiness:
+      type: object
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [ready, blocked, not_checked, not_applicable]
+          x-enum-varnames: [EngineReadinessStateReady, EngineReadinessStateBlocked, EngineReadinessStateNotChecked, EngineReadinessStateNotApplicable]
+          description: "blocked: the server does not apply the catalog scope, so nobody can use the engine."
+        code:
+          type: string
+          enum: [user_sign_in_required, user_token_expired, user_token_client_mismatch, user_token_unsupported, no_catalog, refused, unreachable, timeout]
+          x-enum-varnames: [EngineReadinessCodeUserSignInRequired, EngineReadinessCodeUserTokenExpired, EngineReadinessCodeUserTokenClientMismatch, EngineReadinessCodeUserTokenUnsupported, EngineReadinessCodeNoCatalog, EngineReadinessCodeRefused, EngineReadinessCodeUnreachable, EngineReadinessCodeTimeout]
+          description: "Why the state is not_checked."
+
     CatalogBinding:
       type: object
       required: [id, catalog_id, engine_id, engine_catalog_name, mode, enabled, allowed_actions]
@@ -9751,6 +9766,29 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/UnprocessableEntity" }
+
+  /engines/{id}/readiness:
+    parameters:
+      - $ref: "#/components/parameters/PathId"
+    get:
+      tags: [Engines]
+      operationId: getEngineReadiness
+      summary: "Whether the caller can use the engine"
+      description: >-
+        For an engine that serves nobody until its server passes a check (SQE,
+        ADR 0032), runs that check with the caller's own token and the catalogs
+        of the caller's workspaces, through the cache that sessions use. Nothing
+        is stored. Answers not_applicable for any other engine. Allowed to
+        whoever may view the engine or reaches a catalog on it through a
+        workspace.
+      responses:
+        "200":
+          description: "The state, for this caller"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EngineReadiness" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /engines/{id}/bindings:
     parameters:

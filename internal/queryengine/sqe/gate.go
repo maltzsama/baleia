@@ -45,30 +45,51 @@ func newScopeGate() *scopeGate {
 	return &scopeGate{checking: make(chan struct{}, 1), results: map[oauthClient]scopeResult{}}
 }
 
+// CheckReadiness asks the gate that every session passes, cache included.
+func (e *Engine) CheckReadiness(ctx context.Context, token string, catalogs []string) (bool, error) {
+	verdict, err := e.scopeVerdict(ctx, token, catalogs)
+	return verdict == ScopeNotApplied, err
+}
+
 // requireScope lets a statement go on only if the server applies the scope to
 // the OAuth client of token.
 func (e *Engine) requireScope(ctx context.Context, token string, catalogs []string) error {
+	_, err := e.scopeVerdict(ctx, token, catalogs)
+	return err
+}
+
+// scopeVerdict is CheckScope through the cache; the error is nil only for
+// ScopeApplied.
+func (e *Engine) scopeVerdict(ctx context.Context, token string, catalogs []string) (ScopeVerdict, error) {
 	azp, _, _ := auth.AccessTokenClaims(token)
 	client := oauthClient{issuer: auth.TokenIssuer(token), azp: azp}
 	if client.issuer == "" || client.azp == "" {
-		return queryengine.NewUserTokenError(queryengine.CodeUserTokenUnsupported, Kind)
+		return ScopeNotChecked, queryengine.NewUserTokenError(queryengine.CodeUserTokenUnsupported, Kind)
 	}
 	if known, err := e.gate.result(client); known {
-		return err
+		return cached(err)
 	}
 	select {
 	case e.gate.checking <- struct{}{}:
 	case <-ctx.Done():
-		return fmt.Errorf("wait for the catalog scope check: %w", ctx.Err())
+		return ScopeNotChecked, fmt.Errorf("wait for the catalog scope check: %w", ctx.Err())
 	}
 	defer func() { <-e.gate.checking }()
 	// The check that was waited for may have answered for this client.
 	if known, err := e.gate.result(client); known {
-		return err
+		return cached(err)
 	}
 	verdict, err := e.CheckScope(ctx, token, catalogs)
 	e.gate.record(client, verdict, err)
-	return err
+	return verdict, err
+}
+
+// cached is the verdict behind a kept result: only passes and refusals are kept.
+func cached(refusal error) (ScopeVerdict, error) {
+	if refusal != nil {
+		return ScopeNotApplied, refusal
+	}
+	return ScopeApplied, nil
 }
 
 // result is what still stands for client; known is false when it must be checked.
