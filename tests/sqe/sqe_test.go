@@ -38,6 +38,7 @@ func TestSQE(t *testing.T) { //nolint:paralleltest // the tests share one stack
 		checkSQE(t, s, engine)
 		trino := s.trinoEngine(t)
 		checkTrino(t, s, trino)
+		s.seed(t, engine)
 		checkDataPolicy(t, s, engine, trino)
 	case "union":
 		checkUnion(t, s, s.sqeEngine(t))
