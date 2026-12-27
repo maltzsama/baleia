@@ -120,13 +120,27 @@ func (c *Cursor) one(form string, object Object, write bool) Analysis {
 
 var metadataTables = []string{"snapshots", "manifests", "history", "files", "partitions", "refs"}
 
+// IsMetadataTable reports a name such as t$snapshots, which reads the metadata
+// of a table and not the table.
+func IsMetadataTable(name string) bool {
+	_, suffix := cutMetadata(name)
+	return suffix != ""
+}
+
+func cutMetadata(name string) (table, suffix string) {
+	if i := strings.LastIndexByte(name, '$'); i > 0 {
+		if s := strings.ToLower(name[i+1:]); slices.Contains(metadataTables, s) {
+			return name[:i], s
+		}
+	}
+	return name, ""
+}
+
 func named(object Object, parts []Part, write bool) Name {
 	n := Name{Object: object, Parts: parts, Write: write}
 	last := &n.Parts[len(parts)-1]
-	if i := strings.LastIndexByte(last.Value, '$'); object == Table && i > 0 {
-		if suffix := strings.ToLower(last.Value[i+1:]); slices.Contains(metadataTables, suffix) {
-			last.Value, n.Metadata = last.Value[:i], suffix
-		}
+	if object == Table {
+		last.Value, n.Metadata = cutMetadata(last.Value)
 	}
 	return n
 }

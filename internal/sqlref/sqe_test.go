@@ -29,6 +29,9 @@ func TestExtractResolved_sqeTables(t *testing.T) {
 			t.Errorf("%q: %s, want %s", sql, got, want)
 		}
 	}
+	if columns := ExtractResolved(d, "def", `SELECT c FROM s."cost$eur"`).Columns; len(columns) != 1 || columns[0].Table != "s.cost$eur" && columns[0].Table != "cost$eur" {
+		t.Errorf("columns of cost$eur = %+v", columns)
+	}
 	for _, column := range ExtractResolved(d, "def", `SELECT snapshot_id FROM s."t$snapshots"`).Columns {
 		if column.Table != "" {
 			t.Errorf("column of a metadata table: %+v", column)

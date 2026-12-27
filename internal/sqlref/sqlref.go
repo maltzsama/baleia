@@ -81,7 +81,7 @@ func ExtractResolved(d dialect.Dialect, defaultSchema, sql string) Reference {
 	}
 	ref.Tables = sqeTables(defaultSchema, sql)
 	// The columns of a metadata table are not columns of its table.
-	ref.Columns = slices.DeleteFunc(ref.Columns, func(c Column) bool { return strings.Contains(c.Table, "$") })
+	ref.Columns = slices.DeleteFunc(ref.Columns, func(c Column) bool { return sqesql.IsMetadataTable(c.Table) })
 	return ref
 }
 
