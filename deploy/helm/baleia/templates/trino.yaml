@@ -247,7 +247,7 @@ spec:
           command: ["/bin/sh", "-ec"]
           args:
             - |
-              REGISTRY_URL="postgresql://baleia_trino:${BALEIA_TRINO_DB_PASSWORD}@postgres.baleia-dev.svc:5432/baleia?sslmode=disable"
+              REGISTRY_URL="postgresql://baleia_trino:${BALEIA_TRINO_DB_PASSWORD}@postgres:5432/baleia?sslmode=disable"
               until psql "$REGISTRY_URL" -tAc 'SELECT 1 FROM trino_catalog_registry LIMIT 1' >/dev/null 2>&1; do echo waiting for registry; sleep 3; done
           env:
             - name: BALEIA_TRINO_DB_PASSWORD

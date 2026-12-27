@@ -79,6 +79,8 @@ for secrets in existing created; do
   expect "$m" 'name: BALEIA_TRINO_PASSWORD' "$label: no Trino password"
   expect "$m" 'name: BALEIA_TRINO_CA_FILE' "$label: no in-chart CA"
   expect "$m" 'BALEIA_BI_GATEWAY_ADDR' "$label: no BI gateway"
+  # The wait for the registry asks the host that the catalog store reads.
+  expect "$m" '@postgres:5432/baleia' "$label: the registry wait is not on the release's Postgres"
   check_trino_url_refs "$m" "$label"
   check_refs "$m" "$label"
 done
