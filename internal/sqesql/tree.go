@@ -193,7 +193,8 @@ func (c *Cursor) tableFunctions(a Analysis) Analysis {
 		if !ok || !slices.Contains(metadataTables, metadata) || c.toks[i].TokenType == tokens.STRING || c.toks[i+1].TokenType != tokens.L_PAREN {
 			continue
 		}
-		at := Cursor{text: c.text, toks: c.toks, at: c.at, i: i + 1}
+		at := *c
+		at.i = i + 1
 		args, ok := at.arguments()
 		var parts []Part
 		for _, arg := range args {
@@ -208,7 +209,16 @@ func (c *Cursor) tableFunctions(a Analysis) Analysis {
 		if len(parts) == 3 {
 			parts = []Part{parts[2], parts[0], parts[1]}
 		}
-		a.Names = append(a.Names, Name{Object: Table, Parts: parts, Argument: true, Metadata: metadata})
+		a.Names = append(a.Names, Name{Object: Table, Parts: parts, Argument: true, Metadata: metadata, Alias: at.alias()})
 	}
 	return a
+}
+
+// alias reads the alias that may follow a source of a query, or "".
+func (c *Cursor) alias() string {
+	if !c.Take("AS") && (c.End() || c.toks[c.i].TokenType != tokens.VAR && c.toks[c.i].TokenType != tokens.IDENTIFIER) {
+		return ""
+	}
+	p, _ := c.part()
+	return p.Value
 }
