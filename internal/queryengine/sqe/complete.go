@@ -113,12 +113,12 @@ func (s *session) completeName(sql string, a sqesql.Analysis, name sqesql.Name, 
 	if err != nil {
 		return nil, err
 	}
-	at := name.Parts[0].Start
+	at, glue := name.Parts[0].Start, ""
 	// ANALYZE"t" would glue an unquoted prefix to the word before it.
 	if bare && at > 0 && !strings.ContainsRune(" \t\r\n(,", rune(sql[at-1])) {
-		return []insertion{{at: at, text: " " + prefix}}, nil
+		glue = " "
 	}
-	inserts := []insertion{{at: at, text: prefix}}
+	inserts := []insertion{{at: at, text: glue + prefix}}
 	for _, at := range name.Wildcards {
 		inserts = append(inserts, insertion{at: at, text: prefix})
 	}
