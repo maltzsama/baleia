@@ -171,8 +171,9 @@ func TestResultKeyFor(t *testing.T) {
 // TestExportCSV_OneMillionRows streams a million rows through the CSV writer in
 // batches and checks the count stays bounded: the converter never materializes
 // the result.
+//
+//nolint:paralleltest // reads the heap of the whole process
 func TestExportCSV_OneMillionRows(t *testing.T) {
-	t.Parallel()
 	if testing.Short() {
 		t.Skip("million-row export in short mode")
 	}
