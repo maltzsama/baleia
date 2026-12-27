@@ -56,12 +56,12 @@ helm upgrade <release> <chart> -n <ns> -f values.yaml \
 With `existingSecret`, add the key `BALEIA_SQE_SCOPE_KEY` to that Secret, then
 upgrade and restart the API and worker.
 
-Without the chart, set these for both the API and the worker:
+Without the chart, set these in the environment of both the API and the worker:
 
 ```bash
-PUBLIC_URL=https://baleia.example.com
-BALEIA_SQE_ENABLED=true
-BALEIA_SQE_SCOPE_KEY="$(cat sqe.pem)"
+export PUBLIC_URL=https://baleia.example.com
+export BALEIA_SQE_ENABLED=true
+export BALEIA_SQE_SCOPE_KEY="$(cat sqe.pem)"
 ```
 
 The key can also be an [`@baleia-secret` reference](secrets.md). With SQE on and
@@ -166,14 +166,17 @@ a PEM file that holds that CA, and every other CA that SQE needs.
 
 ## Add workers
 
-Workers share the reading of large tables. Add this to the same file, and use it
-for the coordinator and the workers. `distributed_credentials` goes under
-`[coordinator]`.
+Workers share the reading of large tables. The coordinator and the workers use
+the same file. Add this line to its `[coordinator]` section, after
+`memory_limit`:
 
 ```toml
-[coordinator]
 distributed_credentials = "vended"
+```
 
+Then add these sections at the end of the file:
+
+```toml
 [coordinator.transport]
 http2_keepalive_timeout_secs = 300
 
@@ -338,7 +341,7 @@ Keep **TLS** on. Every statement carries the user's access token.
 | **SQE has no catalog with this name** | SQE has no `[catalogs.<name>]` with that exact name. | Add it, restart SQE and press **Check**. |
 | `Invalid or expired bearer token`, or **The server refused the check for your account** | SQE refuses the token. | Check `issuer`, `audience` and `jwks_url` in SQE, and SQE's log. |
 | Permission errors on a table | Polaris grants. | Grant the user in Polaris. |
-| A query fails with `worker_lost` | A worker stopped. | Run it again. |
+| A query fails with `worker_lost` | A worker stopped. | Run it again. If the statement wrote data, check the table first. |
 | SQE stops answering | A heavy join. | Restart SQE. |
 | SQE's `/readyz` says `"polaris": "unreachable"` | `[catalog] polaris_url` ends in `/api/catalog`, or SQE cannot reach Polaris. | Remove the path, check the address. |
 | SQE does not start: `worker.coordinator_url is set but worker.worker_secret is empty` | `coordinator_url` is in the file the coordinator reads. | Set it with `SQE_WORKER__COORDINATOR_URL` on the workers. |
