@@ -7431,6 +7431,8 @@ export interface components {
             default?: string;
             options?: string[];
             help?: string;
+            /** @description A bool field that, turned off, sends each user's access token over the network unencrypted */
+            user_token_exposed_when_off?: boolean;
         };
         ConnectionProvider: {
             kind: string;
@@ -7464,6 +7466,8 @@ export interface components {
             roles: ("metadata" | "direct_engine" | "federated_engine")[];
             /** @description Query-engine kind when the connection can be an engine */
             engine_kind?: string;
+            /** @description Connection types an engine of this type takes its catalogs from (ADR 0032). When present, registering it requires catalog_connection_id */
+            catalog_connection_types?: string[];
             status: {
                 /** @enum {string} */
                 state: "supported" | "experimental" | "planned" | "unsupported" | "not_applicable";

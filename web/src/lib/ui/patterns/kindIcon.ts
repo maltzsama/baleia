@@ -59,7 +59,8 @@ export type KindGlyph =
 	| 'gauge'
 	| 'bars'
 	| 'void'
-	| 'sliders';
+	| 'sliders'
+	| 'bolt';
 
 export type KindAppearance = {
 	color: string;
@@ -158,6 +159,8 @@ const appearances: Record<string, KindAppearance> = {
 	clickhouse: simpleMark(siClickhouse, 'text-yellow-600', 'database'),
 	flightsql: { color: 'text-violet-600', glyph: 'engine', brand: flightsqlMark, contrast: true },
 	trino: simpleMark(siTrino, 'text-pink-600', 'engine'),
+	// SQE has no brand mark.
+	sqe: { color: 'text-violet-700 dark:text-violet-400', glyph: 'bolt' },
 	doris: simpleMark(siApachedoris, 'text-cyan-700', 'engine'),
 	starrocks: { color: 'text-emerald-700', glyph: 'engine', brand: starrocksMark },
 	bigquery: simpleMark(siGooglebigquery, 'text-blue-500', 'database'),

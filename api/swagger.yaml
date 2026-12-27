@@ -3884,6 +3884,9 @@ components:
         default: { type: string }
         options: { type: array, items: { type: string } }
         help: { type: string }
+        user_token_exposed_when_off:
+          type: boolean
+          description: "A bool field that, turned off, sends each user's access token over the network unencrypted"
 
     ConnectionProvider:
       type: object
@@ -3926,6 +3929,10 @@ components:
           type: array
           items: { type: string, enum: [metadata, direct_engine, federated_engine] }
         engine_kind: { type: string, description: "Query-engine kind when the connection can be an engine" }
+        catalog_connection_types:
+          type: array
+          description: "Connection types an engine of this type takes its catalogs from (ADR 0032). When present, registering it requires catalog_connection_id"
+          items: { type: string }
         status:
           type: object
           required: [state]

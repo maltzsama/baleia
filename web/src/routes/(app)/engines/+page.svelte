@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { apiErrorMessage } from '#lib/api/errors.js';
+	import CatalogConnectionSelect from '#lib/engines/CatalogConnectionSelect.svelte';
+	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { m } from '#lib/paraglide/messages.js';
@@ -31,7 +33,13 @@
 		normalizeEngineName,
 		type ConnectionProvider
 	} from '#lib/connections/providers.js';
-	import { createEngine, listEngines, readOnlyGuarantee, type Engine } from '#lib/engines/admin.js';
+	import {
+		createEngine,
+		EngineAdminError,
+		listEngines,
+		readOnlyGuarantee,
+		type Engine
+	} from '#lib/engines/admin.js';
 
 	let engines = $state<Engine[]>([]);
 	let providers = $state<ConnectionProvider[]>([]);
@@ -79,8 +87,11 @@
 	let registerName = $state('');
 	let registerValues = $state<Record<string, string>>({});
 	let registerSecrets = $state<Record<string, string>>({});
+	let registerSource = $state('');
 	let registering = $state(false);
 	let registerError = $state('');
+	// What the server refused, shown by its code.
+	let registerRefusal = $state<{ code?: string; message?: string } | null>(null);
 
 	const kinds = $derived([...new Set(engines.map((engine) => engine.kind))].sort());
 	const filtered = $derived(
@@ -102,6 +113,13 @@
 	);
 	const registerProvider = $derived(
 		engineProviders.find((provider) => provider.kind === registerProviderKind)
+	);
+	const experimentalKinds = $derived(
+		new Set(
+			providers
+				.filter((provider) => provider.status.state === 'experimental')
+				.map((provider) => provider.engine_kind ?? provider.kind)
+		)
 	);
 	// The empty state carries its own call to action, so the header one would repeat it.
 	const emptyList = $derived(!loading && !error && engines.length === 0);
@@ -211,6 +229,8 @@
 	function openRegister() {
 		registerName = '';
 		registerError = '';
+		registerRefusal = null;
+		registerSource = '';
 		registerProviderKind = engineProviders[0]?.kind ?? '';
 		registerValues = engineProviders[0] ? initialValues(engineProviders[0]) : {};
 		registerSecrets = {};
@@ -218,6 +238,8 @@
 	}
 
 	async function submitRegister() {
+		registerError = '';
+		registerRefusal = null;
 		if (!registerProvider || !registerName.trim()) {
 			registerError = m.engines_choose_a_kind_and_name_the_engine();
 			return;
@@ -226,13 +248,18 @@
 			registerError = m.connections_providerform_required();
 			return;
 		}
+		const needsSource = Boolean(registerProvider.catalog_connection_types);
+		if (needsSource && !registerSource) {
+			registerError = m.engines_choose_a_catalog_connection();
+			return;
+		}
 		registering = true;
-		registerError = '';
 		try {
 			// An engine is not a data source: its backing connection takes the engine's name.
 			const name = normalizeEngineName(registerName.trim());
 			const engine = await createEngine({
 				name,
+				catalog_connection_id: needsSource ? registerSource : undefined,
 				connection: {
 					name,
 					type: registerProvider.kind,
@@ -244,7 +271,10 @@
 			registerOpen = false;
 			void goto(resolve(`engines/${engine.id}`));
 		} catch (e) {
-			registerError = apiErrorMessage(e);
+			registerRefusal =
+				e instanceof EngineAdminError
+					? { code: e.code, message: e.detail }
+					: { message: apiErrorMessage(e) };
 		} finally {
 			registering = false;
 		}
@@ -380,6 +410,9 @@
 				{@const engine = row as unknown as Engine}
 				{#if column.key === 'name'}
 					<EngineBadge {engine} />
+					{#if experimentalKinds.has(engine.kind)}
+						<Badge tone="warning">{m.connections_status_experimental()}</Badge>
+					{/if}
 				{:else if column.key === 'version'}
 					<span class="font-mono">{engine.version ?? '—'}</span>
 				{:else if column.key === 'health'}
@@ -423,14 +456,23 @@
 			bind:value={registerProviderKind}
 			options={engineProviders.map((provider) => ({
 				value: provider.kind,
-				label: provider.label,
+				label:
+					provider.status.state === 'experimental'
+						? `${provider.label} (${m.connections_status_experimental()})`
+						: provider.label,
 				kind: provider.kind
 			}))}
 			onchange={() => {
 				registerValues = registerProvider ? initialValues(registerProvider) : {};
 				registerSecrets = {};
+				registerSource = '';
+				registerError = '';
+				registerRefusal = null;
 			}}
 		/>
+		{#if registerProvider?.status.state === 'experimental'}
+			<p class="text-warning">{m.engines_experimental_may_change()}</p>
+		{/if}
 		<Input
 			label={m.engines_engine_name()}
 			bind:value={registerName}
@@ -444,6 +486,18 @@
 				bind:secrets={registerSecrets}
 				disabled={registering}
 			/>
+			{#if registerProvider.catalog_connection_types}
+				{#key registerProvider.kind}
+					<CatalogConnectionSelect
+						types={registerProvider.catalog_connection_types}
+						bind:value={registerSource}
+						disabled={registering}
+					/>
+				{/key}
+			{/if}
+		{/if}
+		{#if registerRefusal}
+			<ErrorPanel error={registerRefusal} scope="registration" open />
 		{/if}
 		{#if registerError}
 			<p class="text-danger" role="alert">{registerError}</p>

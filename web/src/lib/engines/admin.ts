@@ -20,7 +20,9 @@ export class EngineAdminError extends Error {
 	constructor(
 		message: string,
 		readonly status?: number,
-		readonly code?: string
+		readonly code?: string,
+		/** The server's own words, which name the reason within the code. */
+		readonly detail?: string
 	) {
 		super(message);
 		this.name = 'EngineAdminError';
@@ -29,11 +31,13 @@ export class EngineAdminError extends Error {
 
 function fail<T>(result: Result<T>, fallback: string): T {
 	if (result.error || result.data === undefined) {
-		const body = result.error as { code?: string } | undefined;
+		const body = result.error as
+			{ code?: string; message?: string; errors?: { message?: string }[] } | undefined;
 		throw new EngineAdminError(
 			apiErrorMessage(result.error, fallback),
 			result.response?.status,
-			body?.code
+			body?.code,
+			body?.errors?.[0]?.message ?? body?.message
 		);
 	}
 	return result.data;
