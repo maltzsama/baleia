@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/maltzsama/baleia/internal/dialect"
+	"github.com/maltzsama/baleia/internal/sqesql"
 	"github.com/maltzsama/sqlglot-go/expressions"
 )
 
@@ -105,6 +106,17 @@ var allowedCommands = map[string]bool{
 	"USE":      true,
 }
 
+// sqeCommands are the statements of SQE the editor lets through however the
+// parser reads them, opaque or not (ADR 0032). SQE and the catalog decide.
+// Catalog management is not among them, so it stays refused.
+var sqeCommands = map[string]bool{
+	"CALL": true, "ALTER TABLE": true, "ALTER SCHEMA": true, "ANALYZE": true,
+	"COMMENT": true, "EXPLAIN": true, "SHOW": true, "DESCRIBE": true, "TRUNCATE": true,
+	"CREATE TABLE": true, "CREATE VIEW": true, "CREATE SCHEMA": true,
+	"DROP TABLE": true, "DROP VIEW": true, "DROP SCHEMA": true,
+	"GRANT": true, "REVOKE": true, "USE": true,
+}
+
 // statementForbiddenWithDialect reports whether one statement must be rejected
 // by the SQL editor. Classification is an allow-list over AST node kinds,
 // fail-closed: a statement the parser cannot read, or whose kind is not
@@ -116,6 +128,9 @@ func statementForbiddenWithDialect(d dialect.Dialect, sql string) bool {
 	expr, err := dialect.ParseStatement(d, sql)
 	if err != nil || expr == nil {
 		return true // fail-closed: an unreadable statement cannot be judged safe
+	}
+	if d.Name() == dialect.SQE && sqeCommands[sqesql.Analyze(sql).Form] {
+		return false
 	}
 	switch expr.Kind() {
 	case expressions.KindCommand:

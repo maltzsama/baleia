@@ -15,6 +15,7 @@ import (
 	"github.com/maltzsama/baleia/internal/dialect"
 	"github.com/maltzsama/baleia/internal/policy"
 	"github.com/maltzsama/baleia/internal/queryengine"
+	"github.com/maltzsama/baleia/internal/sqesql"
 	"golang.org/x/time/rate"
 )
 
@@ -267,7 +268,9 @@ func (g *Gate) checkRunQuery(ctx context.Context, p authz.Principal, c Call, eff
 	if err != nil {
 		return Decision{}, err
 	}
-	if !writer && !readOnlyKeyword(leadingKeyword(*c.SQL)) {
+	// A keyword does not tell that EXPLAIN or WITH writes; the analysis of SQE does.
+	writes := d.Name() == dialect.SQE && sqesql.Analyze(*c.SQL).Write
+	if !writer && (writes || !readOnlyKeyword(leadingKeyword(*c.SQL))) {
 		return refuse(ReasonStatement, "a viewer agent may only run read statements"), nil
 	}
 	if len(eff.Engines) > 0 && !eff.Engines[uuidString(engine.ID)] {
