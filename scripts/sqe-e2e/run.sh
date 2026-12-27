@@ -23,7 +23,15 @@ stop_forwards() {
     forwards=()
   fi
 }
-trap 'stop_forwards; rm -rf "$workdir"' EXIT
+# SQE goes on computing a cancelled query (ADR 0032), so it restarts after a
+# run of the tests, also a failed one.
+sqe_used=""
+restart_sqe() {
+  [[ -n "$sqe_used" ]] || return 0
+  sqe_used=""
+  "${kubectl[@]}" rollout restart deployment/sqe
+}
+trap 'stop_forwards; restart_sqe || true; rm -rf "$workdir"' EXIT
 
 echo "sqe-e2e: building the images in the minikube node"
 (
@@ -97,15 +105,20 @@ for setup in $setups; do
   forward baleia-api 18080 8080
   forward keycloak 18443 8443
   [[ "$sqe_replicas" == 0 ]] || forward sqe 19090 9090
-  until curl -fsS --max-time 2 http://localhost:18080/readyz >/dev/null 2>&1; do sleep 1; done
+  ready=""
+  for _ in $(seq 1 60); do
+    curl -fsS --max-time 2 http://localhost:18080/readyz >/dev/null 2>&1 && { ready=yes; break; }
+    sleep 1
+  done
+  [[ -n "$ready" ]] || { echo "sqe-e2e: the API is not ready: $(cat "$workdir/forward-baleia-api.log")" >&2; exit 1; }
 
+  [[ "$sqe_replicas" == 0 ]] || sqe_used=yes
   SQE_E2E_SETUP="$setup" \
     SQE_E2E_CA_FILE="$workdir/ca.crt" \
     SQE_E2E_KEYCLOAK_ADDR=127.0.0.1:18443 \
     SQE_E2E_METRICS_ADDR=127.0.0.1:19090 \
     go test -tags sqee2e -count=1 -timeout 10m -v ./tests/sqe
   stop_forwards
-  # SQE goes on computing a cancelled query (ADR 0032).
-  [[ "$sqe_replicas" == 0 ]] || "${kubectl[@]}" rollout restart deployment/sqe
+  restart_sqe
 done
 echo "sqe-e2e: every setup passed: $setups"

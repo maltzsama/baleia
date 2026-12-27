@@ -126,7 +126,11 @@ func (s stack) shareWorkspace(t *testing.T) string {
 	}
 	var me struct{ ID string }
 	s.user.do(http.MethodGet, "/auth/me", nil, &me)
-	s.admin.do(http.MethodPost, "/teams/"+team+"/members", map[string]string{"user_id": me.ID, "role": "member"}, nil)
+	// A run that stopped halfway leaves the user in the team.
+	status, body := s.admin.call(http.MethodPost, "/teams/"+team+"/members", map[string]string{"user_id": me.ID, "role": "member"})
+	if status != http.StatusCreated && status != http.StatusConflict {
+		t.Fatalf("add the user to the team: HTTP %d: %s", status, body)
+	}
 	s.admin.do(http.MethodGet, "/workspaces", nil, &workspaces)
 	id := find(workspaces, "sqe-e2e")
 	if id == "" {

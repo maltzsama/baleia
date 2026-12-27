@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -137,7 +138,7 @@ func checkSQEOff(t *testing.T, s stack) { //nolint:thelper // a failure points a
 		t.Fatal("SQE is offered while it is off")
 	}
 	status, body := s.admin.call(http.MethodPost, "/engines", sqeRegistration(t, s.connection))
-	if status != http.StatusUnprocessableEntity {
+	if status != http.StatusUnprocessableEntity || !strings.Contains(string(body), "provider_unsupported") {
 		t.Fatalf("registering SQE while it is off: HTTP %d: %s", status, body)
 	}
 }
