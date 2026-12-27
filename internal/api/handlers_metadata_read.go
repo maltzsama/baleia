@@ -230,17 +230,23 @@ func (h *CatalogHandlers) ListMetadataFunctions(ctx context.Context, request Lis
 	if h.engines == nil {
 		return ListMetadataFunctions422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeEngineUnavailable, "no engine is available")}, nil
 	}
+	rctx, cancel := context.WithTimeout(ctx, functionsTimeout)
+	defer cancel()
+	eng, err := h.engines.Get(rctx, target.EngineID)
+	if err != nil {
+		return ListMetadataFunctions422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeEngineUnavailable, "the engine is not available")}, nil
+	}
+	// A list read as one user is not another's, and a cached one would answer a
+	// user whose sign-in has ended.
+	perUser := slices.Contains(eng.Capabilities().IdentityModes, queryengine.IdentityPerUser)
 	key := idString(target.BindingID)
-	refs, ok := h.functionsCache.Get(key)
-	if !ok {
-		rctx, cancel := context.WithTimeout(ctx, functionsTimeout)
-		defer cancel()
-		eng, err := h.engines.Get(rctx, target.EngineID)
-		if err != nil {
-			return ListMetadataFunctions422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeEngineUnavailable, "the engine is not available")}, nil
-		}
+	var refs []metadata.FunctionReference
+	cached := false
+	if !perUser {
+		refs, cached = h.functionsCache.Get(key)
+	}
+	if !cached {
 		spec := queryengine.SessionSpec{Catalog: target.EngineCatalog}
-		perUser := slices.Contains(eng.Capabilities().IdentityModes, queryengine.IdentityPerUser)
 		if perUser {
 			caller := callerID(ctx)
 			if !caller.Valid {
@@ -265,7 +271,9 @@ func (h *CatalogHandlers) ListMetadataFunctions(ctx context.Context, request Lis
 		// Sort before caching: a shared slice must not be sorted concurrently by
 		// overlapping requests reading it from the cache.
 		sort.Slice(refs, func(i, j int) bool { return strings.ToLower(refs[i].Name) < strings.ToLower(refs[j].Name) })
-		h.functionsCache.Set(key, refs)
+		if !perUser {
+			h.functionsCache.Set(key, refs)
+		}
 	}
 	out := make(ListMetadataFunctions200JSONResponse, 0, len(refs))
 	for _, r := range refs {

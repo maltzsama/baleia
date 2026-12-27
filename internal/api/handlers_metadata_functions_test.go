@@ -139,9 +139,27 @@ func TestListMetadataFunctions_Failures(t *testing.T) {
 	}
 }
 
+func TestListMetadataFunctions_Cache(t *testing.T) {
+	t.Parallel()
+	for identity, sessions := range map[string]int{"connection": 1, queryengine.IdentityPerUser: 2} {
+		f := newFunctionsFixture(t, identity)
+		f.list(t, f.owner)
+		f.list(t, f.owner)
+		if got := len(f.engine.specs); got != sessions {
+			t.Errorf("%s: %d sessions for two lists, want %d", identity, got, sessions)
+		}
+	}
+	f := newFunctionsFixture(t, queryengine.IdentityPerUser)
+	f.list(t, f.owner)
+	f.engine.openErr = queryengine.NewUserTokenError(queryengine.CodeUserTokenExpired, "sqe")
+	if res, ok := f.list(t, f.owner).(ListMetadataFunctions422JSONResponse); !ok || res.Code != ErrorCodeUserTokenExpired {
+		t.Errorf("after the sign-in ended: %+v, want a refusal", res)
+	}
+}
+
 func TestListMetadataFunctions_CacheNeedsAccess(t *testing.T) {
 	t.Parallel()
-	f := newFunctionsFixture(t, queryengine.IdentityPerUser)
+	f := newFunctionsFixture(t, "connection")
 	f.list(t, f.owner)
 	res, err := f.h.ListMetadataFunctions(f.as(f.stranger), ListMetadataFunctionsRequestObject{
 		Id: f.strangerWS, Params: ListMetadataFunctionsParams{CatalogId: f.lake, BindingId: &f.binding},
