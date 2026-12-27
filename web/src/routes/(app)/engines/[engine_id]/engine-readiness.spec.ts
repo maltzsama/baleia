@@ -302,6 +302,21 @@ describe('catalogs of an engine that follows a connection', () => {
 		).toBeTruthy();
 	});
 
+	it('says to sign in when a local account checks a catalog', async () => {
+		serve({ bindings: [binding('sales', 1)] });
+		server.use(
+			http.post('/bindings/{id}/sync', ({ response }) =>
+				response(409).json(binding('sales', 1, { last_error_code: 'user_sign_in_required' }))
+			)
+		);
+		open('catalogs');
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Check sales' }));
+		expect((await screen.findByRole('alert')).textContent).toContain(
+			'Sign in with an account of the identity provider'
+		);
+	});
+
 	it('offers no action to who may not change the engine', async () => {
 		serve({
 			engine: { ...followed, allowed_actions: ['view'] },

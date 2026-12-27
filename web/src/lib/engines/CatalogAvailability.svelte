@@ -20,6 +20,14 @@
 		onchanged: () => Promise<void>;
 	} = $props();
 
+	// Why the engine was not asked, when the reason is the caller's own account.
+	const accountCodes = [
+		'user_sign_in_required',
+		'user_token_expired',
+		'user_token_client_mismatch',
+		'user_token_unsupported'
+	];
+
 	const withheld = $derived(!!binding.withheld_reason);
 	const missing = $derived(binding.last_error_code === 'catalog_not_on_engine');
 	// Writing a binding takes write access to its engine as well.
@@ -64,8 +72,11 @@
 		try {
 			const checked = await checkEngineCatalog(binding.id ?? '');
 			await onchanged();
-			if (checked.last_error_code && checked.last_error_code !== 'catalog_not_on_engine') {
-				checkError = m.engines_catalog_check_unknown();
+			const code = checked.last_error_code;
+			if (code && code !== 'catalog_not_on_engine') {
+				checkError = accountCodes.includes(code)
+					? apiErrorMessage({ code })
+					: m.engines_catalog_check_unknown();
 			}
 		} catch (e) {
 			checkError = apiErrorMessage(e);
