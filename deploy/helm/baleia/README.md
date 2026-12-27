@@ -42,6 +42,8 @@ Without a Trino the BI gateway, data policies (`trino.dataPolicies`, `config.BAL
 
 To use an OPA that you run yourself, set `config.BALEIA_DATA_POLICIES=opa` and leave `trino.dataPolicies.enabled` off. The Secret then needs `BALEIA_DATA_POLICY_SIGNING_KEY` and `BALEIA_OPA_TOKEN` ([data policies](https://github.com/maltzsama/baleia/blob/main/docs/data-policies.md#an-external-trino)).
 
+The chart does not run SQE (experimental). To use one that you run, set `config.BALEIA_SQE_ENABLED: "true"` and add `BALEIA_SQE_SCOPE_KEY` to the Secret ([SQE](https://github.com/maltzsama/baleia/blob/main/docs/sqe.md)).
+
 ## Install
 
 Put the credentials in a Secret (`JWT_SECRET`, `BALEIA_ENCRYPTION_KEY`, `DATABASE_URL`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `BALEIA_BI_GATEWAY_SECRET`) and name it in `existingSecret`. `SMTP_PASSWORD` and `BALEIA_TRINO_DB_PASSWORD` are optional; add them when you use SMTP or the in-chart Trino. `BALEIA_BI_GATEWAY_SECRET` is needed only while the BI gateway is on:

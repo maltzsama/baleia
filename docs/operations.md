@@ -673,15 +673,15 @@ federated data source names it in `engine_ids` (see above).
 | `409` | the engine or connection name is taken (the connection takes the engine's name) |
 | `422` | invalid name or settings; a `type` that is not a federated engine kind (`engine_unsupported`); `engine_ids` or `catalog_registration` in the body; an unreachable endpoint (`engine_unreachable`) |
 
-SQE ([ADR 0032](adr/0032-sqe-experimental-engine.md)) is experimental: it is offered only with
-`BALEIA_SQE_ENABLED=true`, which also needs `BALEIA_SQE_SCOPE_KEY`. Its body also names `catalog_connection_id`, the Polaris connection whose catalogs it uses; every other
-type refuses the field. A missing, unusable or non-Polaris connection is a `422`, and that
-connection cannot be deleted (`409 connection_in_use`) while the engine uses it. Testing an SQE
-engine only checks that the server answers, because a session needs a user's own token.
+SQE is experimental and offered only with `BALEIA_SQE_ENABLED=true`; [SQE](sqe.md) has its settings. Its
+body also names `catalog_connection_id`, the Polaris connection whose catalogs it uses; every other type
+refuses the field. A missing, unusable or non-Polaris connection is a `422`, and that connection cannot be
+deleted (`409 connection_in_use`) while the engine uses it.
 
-Keep `tls` on for SQE, which is the default. With `"tls": "false"` each user's access token crosses the
-network unencrypted, and whoever can read the traffic can act as that user. Baleia accepts it and logs
-a warning. A private certificate needs its PEM bundle in `ca_cert`.
+To check an engine after registering it, open its page as a user signed in through the identity provider:
+**Test** only checks that the server answers, and the readiness line says whether SQE can be used. The
+**Catalogs** tab says which catalogs SQE lacks, and takes one off the engine or puts it back
+([Catalogs on the engine](sqe.md#catalogs-on-the-engine)).
 
 A Trino that needs HTTPS and a login takes `username` and `password`, and a private or self-signed
 certificate needs its PEM bundle in `ca_cert`. There is no option to skip certificate verification.

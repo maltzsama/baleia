@@ -13,6 +13,8 @@ Baleia does not install, what the deployment must guarantee, and the
   - the editor, saved queries, the semantic layer, retrievers, agents and the
     BI gateway;
   - any other client that reaches the coordinator with a user identity.
+- [SQE](sqe.md) (experimental) does not apply them. Baleia leaves a catalog with
+  a published policy off SQE; it stays available on Trino.
 - They do **not** apply to a path that skips Trino. Examples: Spark or
   PyIceberg reading the catalog manager directly, or a client reading the
   table files in object storage. Closing those paths is a deployment

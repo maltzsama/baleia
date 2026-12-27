@@ -15,7 +15,7 @@ Baleia is a **control plane**. It manages connections, catalogs and engines, run
 ## What you can do
 
 - **Write and run SQL** in the [workbench](guides/workbench.md): tabs, autocomplete from your catalogs, join suggestions from your team's history, a function reference, formatting, EXPLAIN, scripts, and large results you can page through or export.
-- **Query many engines from one place**: Trino, plus PostgreSQL, MySQL/MariaDB, SQL Server, Oracle, ClickHouse, SQLite and Arrow Flight SQL directly.
+- **Query many engines from one place**: Trino, plus PostgreSQL, MySQL/MariaDB, SQL Server, Oracle, ClickHouse, SQLite and Arrow Flight SQL directly, and [SQE](sqe.md) for Iceberg on Polaris (experimental).
 - **Connect your lakehouse**: register Polaris, Nessie, Lakekeeper, Iceberg REST, Unity, AWS Glue or Hive Metastore, and Baleia sets up the matching Trino catalog ([connections](connections.md)).
 - **Find and document your data** in the [data explorer](guides/data.md): [search](guides/search.md) with filters and synonyms, see the most-read tables, follow lineage from a table to the queries and models that use it, and open a table in Tableau or Power BI.
 - **Share and reuse** saved queries, metrics and semantic models in team [spaces](guides/content.md), with version history and export to Git-friendly bundles, and build questions in [Explore](guides/explore.md) without writing SQL.
