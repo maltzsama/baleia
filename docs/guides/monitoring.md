@@ -5,7 +5,7 @@ description: "Monitor Trino from Baleia: cluster load, running queries and Icebe
 
 # Monitoring and maintenance
 
-**Monitoring** shows, per engine, the cluster load, the queries running on it and the health of Iceberg tables. It covers federated engines such as Trino.
+**Monitoring** shows, per engine, the cluster load, the queries running on it and the health of Iceberg tables. It covers Trino. It does not cover [SQE](../sqe.md).
 
 ## Cluster
 

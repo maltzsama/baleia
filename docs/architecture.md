@@ -37,7 +37,7 @@ flowchart LR
 | **Redis** | The shared real-time, cache and rate-limit backbone ([ADR 0022](adr/0022-shared-realtime-backbone.md)): it relays execution status to the WebSocket across replicas, backs the shared cache and the distributed rate limiter, and carries monitoring and assistant events. |
 | **Object storage** | Any S3-compatible store (RustFS in the dev stacks) holding each statement's result as an Arrow file, and the cold copies of the audit trail and query history, offloaded one UTC day at a time as gzip NDJSON objects and a manifest per day to a configured S3-compatible bucket ([ADR 0024](adr/0024-cold-storage-and-retention.md), [ADR 0026](adr/0026-daily-partitions-and-retention-cadence.md)). |
 | **Temporal** | Durable workflows for everything long-running. It carries ids and statuses, never result rows. |
-| **Engines** | Where SQL runs: Trino (federated) and the direct engines PostgreSQL, MySQL/MariaDB, SQL Server, Oracle, SQLite, ClickHouse and Arrow Flight SQL ([ADR 0006](adr/0006-multi-engine-scope.md)). |
+| **Engines** | Where SQL runs: Trino and, experimentally, [SQE](sqe.md) (federated), and the direct engines PostgreSQL, MySQL/MariaDB, SQL Server, Oracle, SQLite, ClickHouse and Arrow Flight SQL ([ADR 0006](adr/0006-multi-engine-scope.md)). |
 | **Catalog managers** | Polaris, Nessie, Lakekeeper, Iceberg REST, Unity, Glue and Hive Metastore, reached by Baleia for metadata and bound into Trino as catalogs ([connections.md](connections.md)). |
 
 ## How a query runs

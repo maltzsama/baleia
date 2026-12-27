@@ -170,22 +170,21 @@ one user never affect each other, and Baleia does not use the state SQE keeps pe
 
 The setting that enables SQE (`BALEIA_SQE_ENABLED`) takes effect since #1448, when the protections
 above were in place; with it, the API and worker do not start without `BALEIA_SQE_SCOPE_KEY`. The
-steps of #1400 follow this record, one issue and one PR each. What the code must do, besides the
-engine itself:
+steps of #1400 followed this record, one issue and one PR each. Besides the engine itself:
 
-- Binding the catalogs of a connection to an engine that already has them. Baleia does this in the
-  store, on the existing logical catalog, and not through adoption
-  (`internal/bindings/lifecycle.go`), which would split one warehouse in two (#1440).
-- Iceberg catalogs without Trino. Execution, workspace grants and metadata already work from bindings and
-  connections, and a catalog can be registered from its connection alone, updated and deleted without an
-  engine. It has no Trino definition of its own to sync; binding it adds an ordinary binding.
-- The data policy rule for SQE is in place: a catalog with published policies is left out of the scope,
-  and `requireEnforcingEngines` skips SQE.
-- A test with vended credentials. The rig of #1401 gave SQE a storage key of its own.
-- Per-user tokens and the signed scope in the Flight SQL client are in place, and so is cancel: SQE is
-  told with `CancelQuery` when a statement is abandoned.
-- Completing short table names. The prototype of #1401 is not production code, its queries were mostly
-  benchmarks, and it parsed SQL as Trino. It must be written and tested again with the `sqe` dialect.
+- The catalogs of a connection are bound to an engine that follows it in the store, on the existing
+  logical catalog, and not through adoption (`internal/bindings/lifecycle.go`), which would split one
+  warehouse in two (#1440).
+- Iceberg catalogs work without Trino. A catalog can be registered from its connection alone, updated
+  and deleted without an engine. It has no Trino definition of its own to sync; binding it adds an
+  ordinary binding.
+- A catalog with published policies is left out of the scope, and `requireEnforcingEngines` skips SQE.
+- The end-to-end suite runs SQE with vended credentials (`scripts/sqe-e2e`).
+- The Flight SQL client sends per-user tokens and the signed scope, and tells SQE with `CancelQuery`
+  when a statement is abandoned.
+- Short table names are completed with the `sqe` dialect.
+
+The [SQE guide](../sqe.md) covers the setup.
 
 ## Alternatives considered
 

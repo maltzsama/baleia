@@ -63,7 +63,7 @@ The interface is available in English and Brazilian Portuguese.
 
 | | |
 |---|---|
-| **Federated engine** | Trino, with catalogs Baleia creates and keeps in sync |
+| **Federated engines** | Trino, with catalogs Baleia creates and keeps in sync; [SQE](docs/sqe.md) for Iceberg on Polaris (experimental) |
 | **Direct engines** | PostgreSQL, MySQL/MariaDB, SQL Server, Oracle, ClickHouse, Arrow Flight SQL, and SQLite files under `BALEIA_SQLITE_ROOT` |
 | **Lakehouse catalogs** | Polaris, Nessie, Lakekeeper, Iceberg REST, Unity Catalog, AWS Glue, Hive Metastore |
 | **Object storage** | Any S3-compatible store (AWS S3, RustFS, MinIO, Ceph, GCS, OCI) |
@@ -118,7 +118,7 @@ Everything is at **https://baleia.galileostd.io/**, built from [`docs/`](docs/):
 |---|---|
 | **Start** | [Quick start](docs/quick-start.md) · [Install](docs/install.md) · [Concepts](docs/concepts.md) |
 | **Use** | [Workbench](docs/guides/workbench.md) · [Data explorer](docs/guides/data.md) · [Explore](docs/guides/explore.md) · [Content and retrievers](docs/guides/content.md) · [Monitoring](docs/guides/monitoring.md) · [Workload](docs/guides/workload.md) · [Administration](docs/guides/administration.md) |
-| **Run** | [Configuration](docs/configuration.md) · [Operations](docs/operations.md) · [Connections](docs/connections.md) · [Secrets](docs/secrets.md) · [Observability](docs/observability.md) · [LDAP](docs/ldap.md) |
+| **Run** | [Configuration](docs/configuration.md) · [Operations](docs/operations.md) · [Connections](docs/connections.md) · [Secrets](docs/secrets.md) · [Observability](docs/observability.md) · [LDAP](docs/ldap.md) · [SQE](docs/sqe.md) |
 | **AI** | [Assistant](docs/assistant.md) · [MCP server](docs/mcp.md) |
 | **Build** | [Architecture](docs/architecture.md) · [Development](docs/development.md) · [Releasing](docs/releasing.md) · [Decision records](docs/adr/README.md) |
 
