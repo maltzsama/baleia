@@ -85,10 +85,13 @@ type heartbeatDetails struct {
 	Handle   queryengine.QueryHandle
 }
 
-// heartbeatInterval is how often the script heartbeats while it runs, also
-// while an engine blocks without reporting progress; the workflow's
-// heartbeat timeout is 3x this interval. A var so tests can shrink it.
-var heartbeatInterval = 10 * time.Second
+// HeartbeatInterval is how often a script heartbeats while it runs, also while
+// an engine blocks without reporting progress. A cancel reaches the script with
+// a heartbeat, so the worker must not hold them back for longer than this.
+const HeartbeatInterval = 5 * time.Second
+
+// heartbeatInterval is a var so tests can shrink it.
+var heartbeatInterval = HeartbeatInterval
 
 // recordHeartbeat is activity.RecordHeartbeat; tests count calls through it.
 var recordHeartbeat = activity.RecordHeartbeat
