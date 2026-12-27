@@ -61,7 +61,9 @@ printf '%s\n' "$manifest" | grep -E 'image: docker.io/openpolicyagent/opa:[^ ]+@
 # The chart job installs kubeconform before this runs; a workstation without it
 # skips the schema check only.
 if command -v kubeconform >/dev/null; then
-  printf '%s\n' "$manifest" | kubeconform -strict -summary -ignore-missing-schemas >/dev/null \
+  schemas="${XDG_CACHE_HOME:-$HOME/.cache}/kubeconform"
+  mkdir -p "$schemas"
+  printf '%s\n' "$manifest" | kubeconform -cache "$schemas" -strict -summary -ignore-missing-schemas >/dev/null \
     || fail "the manifests with data policies do not validate"
 else
   echo "skip: kubeconform is not installed" >&2
