@@ -2834,6 +2834,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/engines/{id}/readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Whether the caller can use the engine
+         * @description For an engine that serves nobody until its server passes a check (SQE, ADR 0032), runs that check with the caller's own token and the catalogs of the caller's workspaces, through the cache that sessions use. Nothing is stored. Answers not_applicable for any other engine. Allowed to whoever may view the engine or reaches a catalog on it through a workspace.
+         */
+        get: operations["getEngineReadiness"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/engines/{id}/bindings": {
         parameters: {
             query?: never;
@@ -7036,6 +7058,18 @@ export interface components {
             tables_removed?: number | null;
             /** @description Why a pass failed: an engine code (engine_unavailable, timeout, …), not_found, interrupted (the worker stopped mid-pass), cancelled or sync_failed. The source's own message stays in the worker's logs. */
             error_code?: string | null;
+        };
+        EngineReadiness: {
+            /**
+             * @description blocked: the server does not apply the catalog scope, so nobody can use the engine.
+             * @enum {string}
+             */
+            state: "ready" | "blocked" | "not_checked" | "not_applicable";
+            /**
+             * @description Why the state is not_checked.
+             * @enum {string}
+             */
+            code?: "user_sign_in_required" | "user_token_expired" | "user_token_client_mismatch" | "user_token_unsupported" | "no_catalog" | "refused" | "unreachable" | "timeout";
         };
         CatalogBinding: {
             readonly allowed_actions: components["schemas"]["CatalogBindingAllowedAction"][];
@@ -14101,6 +14135,30 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    getEngineReadiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The state, for this caller */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineReadiness"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     listEngineBindings: {

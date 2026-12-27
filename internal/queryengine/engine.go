@@ -236,6 +236,18 @@ type Versioner interface {
 	Version(ctx context.Context) (string, error)
 }
 
+// ReadinessChecker is implemented by engines that serve nobody until their
+// server passes a check.
+type ReadinessChecker interface {
+	// CheckReadiness asks with a user's token and the catalogs the user
+	// reaches. A nil error means ready; blocked says the server failed the
+	// check, and any other error that the answer is not known.
+	CheckReadiness(ctx context.Context, token string, catalogs []string) (blocked bool, err error)
+}
+
+// ErrNothingToCheck: a readiness check had no catalog to check with.
+var ErrNothingToCheck = errors.New("no catalog to check it with")
+
 // Dialect is how an engine spells SQL (internal/dialect).
 type Dialect = dialect.Dialect
 

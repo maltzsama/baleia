@@ -9,6 +9,7 @@ export type EngineImpact = components['schemas']['EngineImpact'];
 export type EngineObservation = components['schemas']['EngineObservation'];
 export type DiscoverResult = components['schemas']['DiscoverResult'];
 export type CatalogBinding = components['schemas']['CatalogBinding'];
+export type EngineReadiness = components['schemas']['EngineReadiness'];
 export type ReconcileRun = components['schemas']['ReconcileRun'];
 export type ReconcileAction = components['schemas']['ReconcileAction'];
 export type TestResult = components['schemas']['TestCatalogConnectionResult'];
@@ -105,6 +106,13 @@ export async function engineBindings(id: string): Promise<CatalogBinding[]> {
 	return fail(
 		await client.GET('/engines/{id}/bindings', { params: { path: { id } } }),
 		'Could not load the engine catalogs'
+	);
+}
+
+export async function engineReadiness(id: string): Promise<EngineReadiness> {
+	return fail(
+		await client.GET('/engines/{id}/readiness', { params: { path: { id } } }),
+		m.engines_readiness_load_failed()
 	);
 }
 

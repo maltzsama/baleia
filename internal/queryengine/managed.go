@@ -121,6 +121,17 @@ func (m *managed) ExpressionTypes(ctx context.Context, table, exprs []string) ([
 	return typer.ExpressionTypes(ctx, token, table, exprs)
 }
 
+// SessionToken is the token that a session of spec on e would carry, "" for an
+// engine that gets none. It refuses as OpenSession does.
+func SessionToken(ctx context.Context, e Engine, spec SessionSpec) (string, error) {
+	if m, ok := As[*managed](e); ok {
+		if source := m.tokenSource(spec); source != nil {
+			return source(ctx)
+		}
+	}
+	return "", nil
+}
+
 // ProxyClient delegates to a Trino engine; other kinds report no proxy.
 func (m *managed) ProxyClient() (string, *http.Client) {
 	if p, ok := m.Engine.(TrinoProxy); ok {

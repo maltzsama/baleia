@@ -1,0 +1,20 @@
+meta {
+  name: Engine Readiness
+  type: http
+  seq: 20
+}
+
+get {
+  url: {{base_url}}/engines/{{trino_engine_id}}/readiness
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.state: eq not_applicable
+}
