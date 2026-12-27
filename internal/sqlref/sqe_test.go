@@ -21,6 +21,7 @@ func TestExtractResolved_sqeTables(t *testing.T) {
 		`SELECT * FROM table_files('s', 't') "F" JOIN table_refs('s', 'u') ON true`: "[{[s t] F read} {[s u] u read}]",
 		"SELECT 1 -- \r, x\n FROM \"a\r\"\"b\"":                                     "[{[def a\r\"b] a\r\"b read}]",
 		"CALL system.drop_table(table => 's.a\rb')":                                 "[{[s a\rb] a\rb write}]",
+		`SELECT * FROM a JOIN read_csv('x') ON true JOIN b ON true`:                 "[{[def a] a read} {[def b] b read}]",
 		`INSERT INTO a SELECT * FROM b`:                                             "[{[def a] a write} {[def b] b read}]",
 		`CREATE SCHEMA c.s`:                                                         "[]",
 		`GRANT SELECT ON sales TO ROLE r`:                                           "[]",

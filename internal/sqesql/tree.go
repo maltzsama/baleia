@@ -64,16 +64,16 @@ func (c *Cursor) tree(sql, form string) Analysis {
 	}
 
 	a.Complete = len(found) == len(tables)
+	if !a.Complete {
+		tables = nil
+	}
 	for i, t := range tables {
-		if !a.Complete {
-			break
-		}
 		if this := t.This(); this != nil && this.Kind() != expressions.KindIdentifier && this.Kind() != expressions.KindDot {
 			// A table function. The table_* ones are read from the tokens below,
-			// and another one SQE has not listed may read anything.
+			// and another one SQE has not listed may read anything. The tables next
+			// to it are still reported, for lineage.
 			if !listedFunction(this) {
 				a.Complete = false
-				break
 			}
 			continue
 		}
@@ -88,7 +88,7 @@ func (c *Cursor) tree(sql, form string) Analysis {
 		}
 		if chain < 0 || chain >= len(chains) {
 			a.Complete = false
-			break
+			continue
 		}
 		n := named(Table, slices.Clone(chains[chain]), isTarget(t))
 		n.Alias = t.Alias()
