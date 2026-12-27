@@ -120,13 +120,11 @@ func (c *Cursor) call() Analysis {
 		return a
 	}
 	a.Form = "CALL"
-	if p.optional && c.End() {
-		a.Write, a.Complete = false, true
-		return a
-	}
-	args, ok := c.arguments()
-	if !ok || !c.End() {
-		return a
+	var args []argument
+	if !p.optional || !c.End() {
+		if args, ok = c.arguments(); !ok || !c.End() {
+			return a
+		}
 	}
 	a.Write = !p.read
 	a.Complete = true

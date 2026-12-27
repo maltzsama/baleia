@@ -214,6 +214,7 @@ func TestWhatIsNotCompletedIsRefused(t *testing.T) {
 		{"lake", nil, `CALL system.drop_table(table => 'finance.s.t')`, queryengine.CodeNotFound, "'finance'"},
 		{"lake", nil, `CALL system.rollback_to_snapshot('finance.s', 't', 1)`, queryengine.CodeNotFound, "'finance'"},
 		{"lake", nil, `CALL system.reproject_column_tags(catalog => 'finance')`, queryengine.CodeNotFound, "'finance'"},
+		{"lake", nil, `CALL finance.system.refresh_catalog_cache`, queryengine.CodeNotFound, "'finance'"},
 		{"lake", nil, `CALL finance.system.refresh_catalog_cache()`, queryengine.CodeNotFound, "'finance'"},
 		{"lake", nil, `CALL finance.system.drop_table(table => 's.t')`, queryengine.CodeNotFound, "'finance'"},
 		{"finance", []string{"s"}, `SHOW SCHEMAS`, queryengine.CodeNotFound, "'finance'"},
