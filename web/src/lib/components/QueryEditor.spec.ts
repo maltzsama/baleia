@@ -2262,6 +2262,9 @@ describe('QueryEditor on an SQE binding (#1451)', () => {
 	const OTHER = '00000000-0000-0000-0000-0000000000b2';
 
 	beforeEach(() => {
+		workspaceStore.select(
+			makeWorkspace({ id: WS, default_binding_id: BINDING, default_schema: 'sales' })
+		);
 		clearEnginesCache();
 		clearMetadataCache();
 		localStorage.clear();
@@ -2468,6 +2471,92 @@ describe('QueryEditor on an SQE binding (#1451)', () => {
 		expect(announced()).toBe('');
 	});
 
+	it('leaves a tab whose target was changed and put back while it ran', async () => {
+		const seen = serve();
+		await start();
+		await run();
+		await fireEvent.change(screen.getByLabelText('Schema'), { target: { value: '' } });
+		await fireEvent.change(screen.getByLabelText('Schema'), { target: { value: 'sales' } });
+
+		end('finished');
+
+		await waitFor(() => expect(seen.reads).toBe(1));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect([editor.activeTab.bindingId, editor.activeTab.schema]).toEqual([BINDING, 'sales']);
+	});
+
+	it('follows a rerun from a tab that an earlier run had moved', async () => {
+		serve();
+		await start();
+		await run();
+		FakeWebSocket.instances.at(-1)!.push({
+			type: 'snapshot',
+			execution_id: EXECUTION,
+			seq: 2,
+			ts: '2026-01-01T00:00:01Z',
+			execution: { ...execution('finished'), status: 'failed' },
+			statements: [
+				{
+					id: 's-1',
+					execution_id: EXECUTION,
+					position: 1,
+					sql: 'USE other.gone',
+					status: 'failed',
+					error_code: 'not_found',
+					error_message: 'not_found: nope'
+				},
+				{
+					id: 's-2',
+					execution_id: EXECUTION,
+					position: 2,
+					sql: 'SELECT 1',
+					status: 'skipped'
+				}
+			]
+		} as never);
+		await waitFor(() => expect(editor.activeTab.schema).toBe('ops'));
+
+		// The rerun starts at the target of the first run, not at the tab's.
+		server.use(
+			http.get('/workspaces/{id}/executions/{execution_id}', ({ response }) =>
+				response(200).json({
+					...execution('finished'),
+					session_end: { engine_catalog: 'other', schema: 'later', binding_id: OTHER }
+				})
+			)
+		);
+		const opened = FakeWebSocket.instances.length;
+		await fireEvent.click(await screen.findByRole('button', { name: 'Re-run from statement 1' }));
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(opened + 1));
+		end('finished');
+
+		await waitFor(() => expect(editor.activeTab.schema).toBe('later'));
+	});
+
+	it('does not start a run that waited in the workspace the user went to', async () => {
+		const seen = serve();
+		let release = () => {};
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		server.use(
+			http.get('/workspaces/{id}/executions/{execution_id}', async ({ response }) => {
+				await gate;
+				return response(200).json(execution('finished'));
+			})
+		);
+		await start();
+		await run();
+		end('finished');
+		await runWholeScript();
+
+		workspaceStore.select(makeWorkspace({ id: '00000000-0000-0000-0000-0000000000a9' }));
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		release();
+
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(seen.targets).toHaveLength(1);
+		expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+	});
+
 	it('leaves the tab when the caller has no binding for where the run ended', async () => {
 		const seen = serve({ engine_catalog: 'gone', schema: 'ops' } as never);
 		await start();
@@ -2529,6 +2618,36 @@ describe('QueryEditor on an SQE binding (#1451)', () => {
 		end('finished');
 
 		await waitFor(() => expect(editor.activeTab.bindingId).toBe(OTHER));
+	});
+
+	it('moves the tab when the run ends before the targets are loaded', async () => {
+		serve();
+		let release = () => {};
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		let status: 'running' | 'finished' = 'running';
+		server.use(
+			http.get('/workspaces/{id}/targets', async ({ response }) => {
+				await gate;
+				return response(200).json([target(BINDING, 'lake'), target(OTHER, 'other')]);
+			}),
+			http.get('/workspaces/{id}/executions/{execution_id}', ({ response }) =>
+				response(200).json({
+					...execution(status),
+					session_end: { engine_catalog: 'other', schema: 'ops', binding_id: OTHER }
+				})
+			)
+		);
+		vi.mocked(loadDrafts).mockResolvedValue([restored]);
+		render(QueryEditor);
+		await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1), { timeout: 5000 });
+		status = 'finished';
+		end('finished');
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(editor.activeTab.bindingId).toBe(BINDING);
+
+		release();
+		await waitFor(() => expect(editor.activeTab.bindingId).toBe(OTHER));
+		expect(editor.activeTab.schema).toBe('ops');
 	});
 
 	it('does not move a tab when an old run is loaded again', async () => {
