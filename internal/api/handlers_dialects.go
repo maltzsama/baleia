@@ -37,18 +37,23 @@ const (
 // describeParallelism at a time.
 func (h *core) describeEngines(ctx context.Context, engines []db.Engine) []Engine {
 	out := make([]Engine, len(engines))
+	inParallel(len(engines), func(i int) { out[i] = h.describeEngine(ctx, engines[i]) })
+	return out
+}
+
+// inParallel calls fn for every index below n, at most describeParallelism at
+// a time.
+func inParallel(n int, fn func(int)) {
 	sem := make(chan struct{}, describeParallelism)
 	var wg sync.WaitGroup
-	for i, e := range engines {
-		wg.Add(1)
+	for i := range n {
 		sem <- struct{}{}
-		go func() {
-			defer func() { <-sem; wg.Done() }()
-			out[i] = h.describeEngine(ctx, e)
-		}()
+		wg.Go(func() {
+			defer func() { <-sem }()
+			fn(i)
+		})
 	}
 	wg.Wait()
-	return out
 }
 
 func dialectToPublic(d dialect.Dialect) *EngineDialect {
@@ -101,9 +106,11 @@ func (h *core) describeEngine(ctx context.Context, e db.Engine) Engine {
 	if acts := h.engineActions(ctx, e.ID); acts != nil {
 		out.AllowedActions = &acts
 	}
-	if d, ok := h.dialects.ForEngineKind(e.Kind); ok {
-		out.Dialect = dialectToPublic(d)
-	}
+	rt := h.engineRuntime(ctx, e)
+	out.Dialect = rt.Dialect
+	out.Capabilities = rt.Capabilities
+	out.Version = rt.Probe.Version
+	out.Health = &rt.Probe.Health
 	if conn, err := h.topology.Connection(ctx, e.ConnectionID); err == nil {
 		out.Connection = &EngineConnectionRef{Id: openapi_types.UUID(conn.ID.Bytes), Name: conn.Name}
 		readOnly := conn.CredentialsReadOnly
@@ -117,20 +124,35 @@ func (h *core) describeEngine(ctx context.Context, e db.Engine) Engine {
 		n := len(seen)
 		out.CatalogCount = &n
 	}
+	return out
+}
+
+// engineRuntime is what an engine's adapter says about it: how to write its
+// SQL, what it can do, and the last probe.
+type engineRuntime struct {
+	Dialect      *EngineDialect
+	Capabilities *EngineCapabilities
+	Probe        engineProbe
+}
+
+// engineRuntime fills what is known of e. Capabilities and version stay nil and
+// health unknown when its adapter is not available.
+func (h *core) engineRuntime(ctx context.Context, e db.Engine) engineRuntime {
+	var out engineRuntime
+	if d, ok := h.dialects.ForEngineKind(e.Kind); ok {
+		out.Dialect = dialectToPublic(d)
+	}
 	now := time.Now()
+	out.Probe.Health = EngineHealth{Status: "unknown", CheckedAt: &now}
 	if h.engines == nil {
-		out.Health = &EngineHealth{Status: "unknown", CheckedAt: &now}
 		return out
 	}
 	eng, err := h.engines.Get(ctx, e.ID)
 	if err != nil {
-		out.Health = &EngineHealth{Status: "unknown", CheckedAt: &now}
 		return out
 	}
-	probe := h.engineProbeFor(ctx, e, eng)
 	out.Capabilities = capabilitiesToPublic(eng.Capabilities())
-	out.Version = probe.Version
-	out.Health = &probe.Health
+	out.Probe = h.engineProbeFor(ctx, e, eng)
 	return out
 }
 

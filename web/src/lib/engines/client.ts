@@ -25,6 +25,7 @@ import {
 } from '@maltzsama/lang-sql';
 
 export type Engine = components['schemas']['Engine'];
+export type WorkspaceEngine = components['schemas']['WorkspaceEngine'];
 export type EngineDialect = components['schemas']['EngineDialect'];
 export type EngineCapabilities = components['schemas']['EngineCapabilities'];
 export type Dialect = components['schemas']['Dialect'];
@@ -78,6 +79,18 @@ export function loadEngines(): Promise<Engine[]> {
 		});
 	enginesCache.set(key, pending);
 	return pending;
+}
+
+/**
+ * The engines of a workspace's targets, for its members: `GET /engines` lists
+ * only the caller's own. Not cached, like the targets they belong to.
+ */
+export async function loadWorkspaceEngines(workspaceId: string): Promise<WorkspaceEngine[]> {
+	const { data, error, response } = await client.GET('/workspaces/{id}/engines', {
+		params: { path: { id: workspaceId } }
+	});
+	if (error || !data) fail(error, response?.status, 'Failed to load engines');
+	return data;
 }
 
 /**

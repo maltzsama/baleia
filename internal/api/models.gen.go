@@ -1561,6 +1561,13 @@ const (
 	WorkspaceBIStatusStateReady   WorkspaceBIStatusState = "ready"
 )
 
+// Defines values for WorkspaceEngineIdentityMode.
+const (
+	Connection    WorkspaceEngineIdentityMode = "connection"
+	Impersonation WorkspaceEngineIdentityMode = "impersonation"
+	PerUser       WorkspaceEngineIdentityMode = "per_user"
+)
+
 // Defines values for WorkspaceMemberSource.
 const (
 	WorkspaceMemberSourceOwner  WorkspaceMemberSource = "owner"
@@ -6770,6 +6777,27 @@ type WorkspaceCatalogAccess struct {
 	CatalogName *string            `json:"catalog_name,omitempty"`
 	GrantedAt   time.Time          `json:"granted_at"`
 }
+
+// WorkspaceEngine What the SQL editor needs to know about an engine of a workspace
+type WorkspaceEngine struct {
+	// Capabilities What the engine can do; null when no adapter for its kind is available yet
+	Capabilities *EngineCapabilities `json:"capabilities"`
+
+	// Dialect How to write SQL for it; keyword and function lists are at GET /dialects/{name}
+	Dialect      *EngineDialect              `json:"dialect"`
+	Id           openapi_types.UUID          `json:"id"`
+	IdentityMode WorkspaceEngineIdentityMode `json:"identity_mode"`
+
+	// Kind Query-engine kind: trino, postgresql, mysql, …
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+
+	// Version Server version reported by the engine (cached 5 minutes); null when unknown or unreachable
+	Version *string `json:"version"`
+}
+
+// WorkspaceEngineIdentityMode defines model for WorkspaceEngine.IdentityMode.
+type WorkspaceEngineIdentityMode string
 
 // WorkspaceImpact defines model for WorkspaceImpact.
 type WorkspaceImpact struct {

@@ -1,0 +1,25 @@
+meta {
+  name: List Workspace Engines
+  type: http
+  seq: 16
+}
+
+get {
+  url: {{base_url}}/workspaces/{{workspace_id}}/engines
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 200
+  res.body: isArray
+}
+
+docs {
+  The engines of the workspace's targets: dialect, capabilities and version,
+  for every member. Nothing about connections, health or settings.
+}

@@ -1918,6 +1918,28 @@ components:
         mode: { type: string, enum: [managed, adopted, native] }
         is_default: { type: boolean }
 
+    WorkspaceEngine:
+      type: object
+      description: "What the SQL editor needs to know about an engine of a workspace"
+      required: [id, name, kind, identity_mode]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        kind: { type: string, description: "Query-engine kind: trino, postgresql, mysql, …" }
+        identity_mode: { type: string, enum: [impersonation, connection, per_user] }
+        version:
+          type: string
+          nullable: true
+          description: "Server version reported by the engine (cached 5 minutes); null when unknown or unreachable"
+        capabilities:
+          allOf: [{ $ref: "#/components/schemas/EngineCapabilities" }]
+          nullable: true
+          description: "What the engine can do; null when no adapter for its kind is available yet"
+        dialect:
+          allOf: [{ $ref: "#/components/schemas/EngineDialect" }]
+          nullable: true
+          description: "How to write SQL for it; keyword and function lists are at GET /dialects/{name}"
+
     # ── Catalogs ─────────────────────────────────────────────────
     Catalog:
       type: object
@@ -9078,6 +9100,25 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /workspaces/{id}/engines:
+    parameters:
+      - $ref: "#/components/parameters/PathId"
+    get:
+      tags: [Workspaces]
+      operationId: listWorkspaceEngines
+      summary: "The engines the workspace can run queries on — workspace members"
+      description: "Each engine that serves at least one of the targets of the workspace, once."
+      responses:
+        "200":
+          description: "Engines, ordered by name"
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/WorkspaceEngine" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /workspaces/{id}/catalog-access:
     parameters:
       - $ref: "#/components/parameters/PathId"
@@ -9480,7 +9521,7 @@ paths:
     get:
       tags: [Engines]
       operationId: listEngines
-      summary: "Engines the caller may see: all for an admin; else those on connections they own or hosting a catalog granted to one of their workspaces"
+      summary: "Engines the caller may see: all for an admin; else those on connections they own"
       responses:
         "200":
           description: "Engines, ordered by name"

@@ -4,6 +4,7 @@ import { delay, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { editor } from '#lib/stores/editor.svelte.js';
 import { authStore } from '#lib/stores/auth.svelte.js';
+import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { hashText } from '#lib/util/hash.js';
 import { catalogAccessStore } from '#lib/stores/catalogAccess.svelte.js';
 import { loadDrafts } from '#lib/workbench/drafts.js';
@@ -83,20 +84,15 @@ function mockWorkbench() {
 				}
 			])
 		),
-		http.get('/engines', ({ response }) =>
+		http.get('/engines', ({ response }) => response(200).json([])),
+		http.get('/workspaces/{id}/engines', ({ response }) =>
 			response(200).json([
 				{
 					id: ENGINE,
 					name: 'trino',
 					kind: 'trino',
-					class: 'federated',
-					connection_id: '00000000-0000-0000-0000-000000000005',
 					identity_mode: 'connection',
-					enabled: true,
-					data_policies: false,
-					created_at: '2026-01-01T00:00:00Z',
 					version: '483',
-					allowed_actions: ['view'],
 					dialect: { name: 'trino', formatter_language: 'trino', codemirror_base: 'StandardSQL' },
 					capabilities: {
 						dialect: 'trino',
@@ -171,6 +167,58 @@ describe('QueryEditor', () => {
 		const schema = screen.getByLabelText('Schema') as HTMLSelectElement;
 		await waitFor(() => expect(schema.value).toBe('sales'));
 		expect(screen.getByText('Ln 1, Col 1')).toBeTruthy();
+	});
+
+	it('gives a member who cannot list engines the schema picker and the dialect (#1484)', async () => {
+		mockWorkbench(); // GET /engines answers []
+		const dialects: string[] = [];
+		server.use(
+			http.get('/dialects/{name}', ({ params, response }) => {
+				dialects.push(params.name as string);
+				return response(200).json({
+					name: 'trino',
+					formatter_language: 'trino',
+					codemirror_base: 'StandardSQL'
+				});
+			})
+		);
+		render(QueryEditor);
+
+		const schema = (await screen.findByLabelText('Schema')) as HTMLSelectElement;
+		await waitFor(() => expect(schema.value).toBe('sales'));
+		await waitFor(() => expect(dialects).toEqual(['trino']));
+	});
+
+	it('keeps the engines of the selected workspace when the one before answers late (#1484)', async () => {
+		mockWorkbench();
+		const other = '00000000-0000-0000-0000-000000000002';
+		const asked: string[] = [];
+		server.use(
+			http.get('/workspaces/{id}/engines', async ({ params, response }) => {
+				asked.push(params.id as string);
+				const late = params.id === WS;
+				if (late) await delay(200);
+				return response(200).json([
+					{
+						id: ENGINE,
+						name: 'trino',
+						kind: 'trino',
+						identity_mode: 'connection',
+						version: late ? 'before' : 'selected'
+					}
+				]);
+			})
+		);
+		render(QueryEditor);
+		await waitFor(() => expect(asked).toContain(WS));
+
+		workspaceStore.select(makeWorkspace({ id: other }));
+		expect(await screen.findByText('selected')).toBeTruthy();
+		await delay(300);
+		expect(screen.getByText('selected')).toBeTruthy();
+		expect(screen.queryByText('before')).toBeNull();
+		expect(asked).toContain(other);
+		workspaceStore.select(makeWorkspace({ id: WS }));
 	});
 
 	it('retries a failed target load from the error surface', async () => {
@@ -604,7 +652,7 @@ describe('QueryEditor', () => {
 
 		let engineCalls = 0;
 		server.use(
-			http.get('/engines', ({ response }) => {
+			http.get('/workspaces/{id}/engines', ({ response }) => {
 				engineCalls += 1;
 				return response(200).json([]);
 			})
@@ -894,11 +942,11 @@ describe('QueryEditor', () => {
 		});
 	});
 
-	it('offers Save as view to a person who cannot list engines, by the target kind (#1214)', async () => {
+	it('offers Save as view when the engines cannot be read, by the target kind (#1214)', async () => {
 		mockWorkbench();
 		server.use(
 			http.get(
-				'/engines',
+				'/workspaces/{id}/engines',
 				() => HttpResponse.json({ code: 'forbidden', message: 'no' }, { status: 403 }) as never
 			)
 		);
