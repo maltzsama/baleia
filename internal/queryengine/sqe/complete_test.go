@@ -80,10 +80,15 @@ func TestShortNamesAreCompleted(t *testing.T) {
 		`SELECT * FROM table_snapshots('x', 't')`:        `SELECT * FROM table_snapshots('x', 't', 'lake')`,
 		`SELECT * FROM table_files('x','t','sales') f`:   `SELECT * FROM table_files('x','t','sales') f`,
 		// SQE takes no quotes off these names.
-		`ANALYZE TABLE t`:                `ANALYZE TABLE lake.s.t`,
-		`ANALYZE x."T"`:                  `ANALYZE lake.x."T"`,
-		`ANALYZE"t"`:                     `ANALYZE lake.s."t"`,
-		`ALTER TABLE t EXECUTE optimize`: `ALTER TABLE lake.s.t EXECUTE optimize`,
+		`ANALYZE TABLE t`:                          `ANALYZE TABLE lake.s.t`,
+		`ANALYZE x."T"`:                            `ANALYZE lake.x."T"`,
+		`ANALYZE"t"`:                               `ANALYZE lake.s."t"`,
+		`ALTER TABLE t EXECUTE optimize`:           `ALTER TABLE lake.s.t EXECUTE optimize`,
+		`SELECT t.* FROM/**/t FOR VERSION AS OF 1`: `SELECT lake.s.t.* FROM/**/ lake.s.t FOR VERSION AS OF 1`,
+		// Names like the ones the analysis marks tables with.
+		`SELECT __sqesql999.* FROM t`:                      `SELECT __sqesql999.* FROM {}t`,
+		`SELECT __SQESQL0.*, "__sqesql_0".* FROM t`:        `SELECT __SQESQL0.*, "__sqesql_0".* FROM {}t`,
+		`SELECT __sqesql0.* FROM __sqesql0`:                `SELECT {}__sqesql0.* FROM {}__sqesql0`,
 		`SELECT * FROM t FOR VERSION AS OF 1 JOIN u ON 1`:  `SELECT * FROM lake.s.t FOR VERSION AS OF 1 JOIN {}u ON 1`,
 		`SELECT * FROM t for timestamp as of '2026-01-01'`: `SELECT * FROM lake.s.t for timestamp as of '2026-01-01'`,
 		`SELECT * FROM x.t FOR SYSTEM_TIME AS OF 1`:        `SELECT * FROM lake.x.t FOR SYSTEM_TIME AS OF 1`,
@@ -229,6 +234,7 @@ func FuzzComplete(f *testing.F) {
 	}
 	f.Add("WITH t AS (SELECT t.* FROM t) SELECT * FROM t, table_refs('s','t')")
 	f.Add(`ANALYZE"é"`)
+	f.Add(`SELECT __sqesql1.* FROM t`)
 	pieces := []string{`"lake"."s".`, `"lake".`, "lake.s.", "lake.", " ", ", 'lake'"}
 	f.Fuzz(func(t *testing.T, sql string) {
 		if len(sql) > 500 {

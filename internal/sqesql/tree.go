@@ -12,7 +12,14 @@ import (
 
 var dml = []expressions.Kind{expressions.KindInsert, expressions.KindUpdate, expressions.KindDelete, expressions.KindMerge}
 
-const marker = "__sqesql"
+// markerFor is a start of a name that text does not have.
+func markerFor(text string) string {
+	marker, text := "__sqesql", strings.ToLower(text)
+	for strings.Contains(text, marker) {
+		marker += "_"
+	}
+	return marker
+}
 
 // tree reads the tables of a query, of DML and of the body of CREATE. The
 // parser says which names are tables but not where they are, so the text is
@@ -36,6 +43,7 @@ func (c *Cursor) tree(sql, form string) Analysis {
 		}
 	}
 
+	marker := markerFor(string(c.text))
 	var chains [][]Part
 	var marked strings.Builder
 	copied := 0
@@ -83,7 +91,7 @@ func (c *Cursor) tree(sql, form string) Analysis {
 		if !isTarget(t) && isCTE(t) {
 			continue
 		}
-		chain := markerIn(found[i].This())
+		chain := markerIn(found[i].This(), marker)
 		// The dots around the marker must be those of the name: in FROM .t the
 		// word before the dot is not a part of it.
 		if chain < 0 || chain >= len(chains) || len(chains[chain]) != written(t) {
@@ -96,7 +104,7 @@ func (c *Cursor) tree(sql, form string) Analysis {
 		a.Names = append(a.Names, n)
 	}
 	if a.Complete {
-		wildcards(again, chains, a.Names, nameOf)
+		wildcards(again, marker, chains, a.Names, nameOf)
 	}
 	return c.tableFunctions(a)
 }
@@ -137,7 +145,7 @@ func identifiers(table expressions.Expression) []string {
 }
 
 // markerIn is the number of the marker inside node, or -1.
-func markerIn(node expressions.Expression) int {
+func markerIn(node expressions.Expression, marker string) int {
 	n := -1
 	if node == nil {
 		return n
@@ -152,7 +160,7 @@ func markerIn(node expressions.Expression) int {
 
 // wildcards gives each table the qualified wildcards of its own SELECT that
 // spell it in full.
-func wildcards(root expressions.Expression, chains [][]Part, names []Name, named map[int]int) {
+func wildcards(root expressions.Expression, marker string, chains [][]Part, names []Name, named map[int]int) {
 	same := func(x, y Part) bool {
 		fold := func(p Part) string {
 			if p.Quoted {
@@ -166,7 +174,7 @@ func wildcards(root expressions.Expression, chains [][]Part, names []Name, named
 		if column.This() == nil || column.This().Kind() != expressions.KindStar {
 			continue
 		}
-		wildcard := markerIn(column)
+		wildcard := markerIn(column, marker)
 		scope := column.Parent()
 		for scope != nil && scope.Kind() != expressions.KindSelect {
 			scope = scope.Parent()
@@ -178,7 +186,7 @@ func wildcards(root expressions.Expression, chains [][]Part, names []Name, named
 			source := table.Parent()
 			own := source != nil && source.Parent() == scope &&
 				(source.Kind() == expressions.KindFrom || source.Kind() == expressions.KindJoin)
-			chain := markerIn(table.This())
+			chain := markerIn(table.This(), marker)
 			i, ok := named[chain]
 			if own && ok && table.Alias() == "" && slices.EqualFunc(chains[chain], chains[wildcard], same) {
 				names[i].Wildcards = append(names[i].Wildcards, chains[wildcard][0].Start)
