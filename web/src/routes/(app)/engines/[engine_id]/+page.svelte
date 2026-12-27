@@ -44,6 +44,7 @@
 	import { describeGuarantees } from '#lib/engines/guarantees.js';
 	import EngineSettings from '#lib/engines/EngineSettings.svelte';
 	import EngineReadiness from '#lib/engines/EngineReadiness.svelte';
+	import CatalogAvailability from '#lib/engines/CatalogAvailability.svelte';
 	import { engineRisk, type EngineRisk } from '#lib/engines/risk.js';
 	import { hasEngineSettings } from '#lib/ui/patterns/kindIcon.js';
 
@@ -570,6 +571,9 @@
 								<th class="px-3 py-2">{m.engines_detail_mode()}</th>
 								<th class="px-3 py-2">{m.engines_detail_status()}</th>
 								<th class="px-3 py-2">{m.engines_detail_enabled()}</th>
+								{#if engine.catalog_connection_id}
+									<th class="px-3 py-2">{m.engines_detail_availability()}</th>
+								{/if}
 								<th class="px-3 py-2 text-right">{m.engines_detail_data()}</th>
 							</tr>
 						</thead>
@@ -587,6 +591,11 @@
 									<td class="px-3 py-1.5">
 										{binding.enabled ? m.engines_detail_yes() : m.engines_detail_no()}
 									</td>
+									{#if engine.catalog_connection_id}
+										<td class="px-3 py-1.5">
+											<CatalogAvailability {engine} {binding} onchanged={refresh} />
+										</td>
+									{/if}
 									<td class="px-3 py-1.5 text-right">
 										<button
 											type="button"

@@ -116,6 +116,16 @@ export async function engineReadiness(id: string): Promise<EngineReadiness> {
 	);
 }
 
+/**
+ * Asks an engine that follows a connection whether it has a binding's catalog.
+ * A 409 is an answer too: the binding, with why the catalog is not confirmed.
+ */
+export async function checkEngineCatalog(id: string): Promise<CatalogBinding> {
+	const result = await client.POST('/bindings/{id}/sync', { params: { path: { id } } });
+	const refused = result.error as CatalogBinding | undefined;
+	return refused?.engine_catalog_name ? refused : fail(result, m.engines_catalog_check_unknown());
+}
+
 export async function reconcileEngine(id: string, dryRun: boolean): Promise<ReconcileRun> {
 	return fail(
 		await client.POST('/engines/{id}/reconcile', {
