@@ -187,7 +187,27 @@ when each subject attribute reaches the engines.
 ## An external Trino
 
 For a Trino that Baleia does not install, the operator deploys OPA and the
-plugin configuration. Take the files from the `opa/` directory of the
+plugin configuration.
+
+With the Helm chart, set `config.BALEIA_DATA_POLICIES=opa`, leave
+`trino.dataPolicies.enabled` off, and give the API and worker the signing key
+and the token that your OPA sends:
+
+```bash
+openssl rand -hex 32 > opa-token
+helm upgrade baleia ./deploy/helm/baleia --reset-then-reuse-values \
+  --set config.BALEIA_DATA_POLICIES=opa \
+  --set-file secrets.values.BALEIA_DATA_POLICY_SIGNING_KEY=data-policy.pem \
+  --set secrets.values.BALEIA_OPA_TOKEN="$(cat opa-token)"
+```
+
+With `secrets.create` both values are required, and a change to either rolls the
+API and worker. With `existingSecret`, add the two keys to that Secret and
+restart them after you change one.
+`config.BALEIA_DATA_POLICY_SIGNING_KEY` may name the key with an
+[`@baleia-secret` reference](secrets.md) instead.
+
+For OPA itself, take the files from the `opa/` directory of the
 `+trino484` plugin release tarball, which its `.sha256` covers:
 
 | File | Use |

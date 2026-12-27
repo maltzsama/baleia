@@ -3,7 +3,8 @@
 # the coordinator runs OPA as a loopback-only sidecar pinned by digest, gated on
 # its bundles, with the Rego and the OPA properties installed from the plugin
 # release; OPA is Trino's third access control; the API and worker run with
-# BALEIA_DATA_POLICIES=opa. Rendering with `helm template` needs no cluster.
+# BALEIA_DATA_POLICIES=opa. With an OPA the chart does not run, the Secret gets
+# the token and the signing key. Rendering with `helm template` needs no cluster.
 set -euo pipefail
 
 chart="${1:-deploy/helm/baleia}"
@@ -81,5 +82,50 @@ if render --set trino.dataPolicies.enabled=true \
   --set-file trino.dataPolicies.publicKey="$work/key.pub" >/dev/null 2>&1; then
   fail "data policies render without BALEIA_DATA_POLICY_SIGNING_KEY"
 fi
+
+# An OPA the chart does not run (config.BALEIA_DATA_POLICIES=opa): the Secret
+# gets the given token and signing key, and no sidecar.
+external() {
+  helm template baleia "$chart" \
+    --set secrets.create=true \
+    --set secrets.values.JWT_SECRET=abcdef0123456789abcdef \
+    --set secrets.values.BALEIA_ENCRYPTION_KEY=fedcba9876543210fedcba9876543210 \
+    --set secrets.values.DATABASE_URL=postgresql://b \
+    --set config.TRINO_URL=http://trino.example.com:8080 \
+    --set config.BALEIA_DATA_POLICIES=opa \
+    "$@"
+}
+token=(--set secrets.values.BALEIA_OPA_TOKEN=opa-token-0123456789)
+key=(--set-file secrets.values.BALEIA_DATA_POLICY_SIGNING_KEY="$work/key.pem")
+
+manifest="$(external "${token[@]}" "${key[@]}")"
+has 'BALEIA_OPA_TOKEN: "opa-token-0123456789"' "the Secret has no OPA token for an external OPA"
+has 'BALEIA_DATA_POLICY_SIGNING_KEY: "-----BEGIN' "the Secret has no signing key for an external OPA"
+has 'checksum/data-policy-secrets:' "a change to the external OPA's token does not roll the pods"
+if printf '%s\n' "$manifest" | grep -E 'opa-access-control|name: opa$' >/dev/null; then
+  fail "an external OPA still renders the sidecar"
+fi
+
+refused() {
+  local want="$1" out
+  shift
+  if out="$(external "$@" 2>&1)"; then
+    fail "an external OPA renders without $want"
+  fi
+  [[ "$out" == *"secrets.values.$want is required"* ]] || fail "the error does not name $want: $out"
+}
+refused BALEIA_OPA_TOKEN "${key[@]}"
+refused BALEIA_DATA_POLICY_SIGNING_KEY "${token[@]}"
+
+# A signing key named by reference in config needs no value in the Secret.
+ref=(--set 'config.BALEIA_DATA_POLICY_SIGNING_KEY=@baleia-secret[file:data-policy-key]')
+external "${token[@]}" "${ref[@]}" >/dev/null || fail "a referenced signing key still needs a value"
+manifest="$(external "${token[@]}" "${ref[@]}" "${key[@]}")"
+if printf '%s\n' "$manifest" | grep -F -- '-----BEGIN' >/dev/null; then
+  fail "a referenced signing key is also written to the Secret"
+fi
+
+# With existingSecret the keys live there.
+external --set existingSecret=x >/dev/null || fail "an external OPA with existingSecret is refused"
 
 echo "ok: data policies render OPA as a gated, loopback-only sidecar of the coordinator"
