@@ -39,17 +39,23 @@ type Analysis struct {
 	// Complete is false when the statement may name objects Names do not hold.
 	Complete bool
 	Names    []Name
+	// Listed is what a SHOW lists without naming where: Catalog for its
+	// schemas, Schema for its tables or views. "IN name" goes at offset At.
+	Listed Object
+	At     int
 }
 
 var unknown = Analysis{Write: true}
 
 // Value is what SQE reads for part i of n: it lower-cases the unquoted names of
 // the sources of a query, and keeps the case of the names a statement writes,
-// of string arguments and of the names in CALL, SHOW, ANALYZE and COMMENT ON.
+// of string arguments and of the names in CALL, SHOW, DESCRIBE, ANALYZE and
+// COMMENT ON.
 func (a Analysis) Value(n Name, i int) string {
 	p := n.Parts[i]
 	verbatim := p.Quoted || n.Write || n.Argument ||
-		a.Form == "CALL" || a.Form == "SHOW" || a.Form == "ANALYZE" || a.Form == "COMMENT"
+		a.Form == "CALL" || a.Form == "DESCRIBE" || a.Form == "ANALYZE" || a.Form == "COMMENT" ||
+		strings.HasPrefix(a.Form, "SHOW")
 	if verbatim {
 		return p.Value
 	}
@@ -312,7 +318,8 @@ func (c *Cursor) inner(sql, form string) Analysis {
 			n.Wildcards[i] += offset
 		}
 	}
-	a.Form = form
+	// SQE explains only queries, so no name is filled in for a SHOW.
+	a.Form, a.Listed = form, 0
 	return a
 }
 
@@ -321,53 +328,15 @@ func (c *Cursor) describe(sql string) Analysis {
 	case c.Take("OUTPUT", "INPUT"):
 		// The name of a prepared statement.
 		return Analysis{Form: "DESCRIBE", Complete: true}
-	case c.Word() == "SELECT" || c.Word() == "WITH":
-		return c.inner(sql, "DESCRIBE")
+	case c.Word() == "SELECT" || c.Word() == "WITH" || c.first() == '(':
+		// SQE explains the query.
+		return c.inner(sql, "EXPLAIN")
 	}
 	c.Take("TABLE")
-	return c.one("DESCRIBE", Table, false)
-}
-
-func (c *Cursor) show() Analysis {
-	a := Analysis{Form: "SHOW", Complete: true}
-	c.SkipShowModifiers()
-	switch {
-	case c.End() || c.Take("CATALOGS", "DATABASES", "FUNCTIONS", "SECRETS", "SESSION", "VARIABLES", "STATUS", "COLLATION", "MASKING", "LIKE"):
-		return a
-	case c.Take("GRANTS"):
-		// ON takes a namespace or a table, which the text does not tell apart.
-		a.Complete = !c.Take("ON")
-		return a
-	case c.Word() == "EFFECTIVE" && c.i+1 < len(c.toks) && strings.EqualFold(c.toks[c.i+1].Text, "GRANTS"):
-		return a
-	case c.Take("COLUMNS", "FIELDS"):
-		if !c.Take("FROM", "IN") {
-			a.Complete = false
-			return a
-		}
-		a = c.one("SHOW", Table, false)
-		// FROM t FROM s is s.t, which is not read here.
-		a.Complete = a.Complete && !c.Take("FROM", "IN")
-		return a
-	case c.Take("PARTITIONS"):
-		return c.one("SHOW", Table, false)
-	}
-	switch c.Word() {
-	case "SCHEMAS", "TABLES", "VIEWS", "MATERIALIZED", "CREATE", "STATS", "TAGS", "EFFECTIVE":
-	default:
-		return unknown
-	}
-	parts, object, ok := c.ShowName()
-	switch {
-	case !ok || slices.ContainsFunc(parts, func(p Part) bool { return c.quotedByString(p) }):
-		a.Complete = false
-	case object != 0:
-		a.Names = []Name{named(object, parts, false)}
+	a := c.one("DESCRIBE", Table, false)
+	if !c.End() {
+		// What was read is not the name, as in DESCRIBE EXTENDED t.
+		a.Complete, a.Names = false, nil
 	}
 	return a
-}
-
-func (c *Cursor) quotedByString(p Part) bool {
-	i, _ := slices.BinarySearch(c.at, p.Start)
-	return c.text[i] == '\''
 }

@@ -120,9 +120,11 @@ func (c *Cursor) call() Analysis {
 		return a
 	}
 	a.Form = "CALL"
-	args, ok := c.arguments()
-	if !ok || !c.End() {
-		return a
+	var args []argument
+	if !p.optional || !c.End() {
+		if args, ok = c.arguments(); !ok || !c.End() {
+			return a
+		}
 	}
 	a.Write = !p.read
 	a.Complete = true
@@ -135,7 +137,8 @@ func (c *Cursor) call() Analysis {
 		}
 		a.Write = !dryRun
 	}
-	if len(name) == 3 {
+	// SQE documents sqe.system.reproject_column_tags: that sqe is no catalog.
+	if len(name) == 3 && (proc != "reproject_column_tags" || !strings.EqualFold(name[0].Value, "sqe")) {
 		a.Names = append(a.Names, Name{Object: Catalog, Parts: name[:1], Write: a.Write})
 	}
 	found := false
@@ -144,9 +147,9 @@ func (c *Cursor) call() Analysis {
 			a.Complete = false
 			return
 		}
-		n := named(object, parts, a.Write)
-		n.Argument, found = true, true
-		a.Names = append(a.Names, n)
+		// Not named: in a string of CALL, t$files is no metadata table.
+		a.Names = append(a.Names, Name{Object: object, Parts: parts, Write: a.Write, Argument: true})
+		found = true
 	}
 	for i, arg := range args {
 		object := argumentObjects[arg.name]
@@ -159,9 +162,12 @@ func (c *Cursor) call() Analysis {
 		case proc == "rollback_to_snapshot" && len(args) == 3:
 			// (schema, table, snapshot id)
 			if i == 0 {
+				// SQE joins the two with a dot and cuts that.
 				schema, ok1 := c.literal(arg.value)
 				table, ok2 := c.literal(args[1].value)
-				add(Table, []Part{schema, table}, ok1 && ok2)
+				first, cut1 := split(schema)
+				last, cut2 := split(table)
+				add(Table, append(first, last...), ok1 && ok2 && cut1 && cut2)
 			}
 		default:
 			a.Complete = false

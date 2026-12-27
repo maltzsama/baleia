@@ -74,9 +74,6 @@ func (s *session) Execute(ctx context.Context, sql string, cb queryengine.Callba
 	if err != nil {
 		return err
 	}
-	if err := checkShow(sql, catalogs); err != nil {
-		return err
-	}
 	text, err := s.complete(sql, catalogs)
 	if err != nil {
 		return err

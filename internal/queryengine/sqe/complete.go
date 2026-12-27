@@ -33,22 +33,40 @@ type insertion struct {
 // told: SQE would take its own default, or for some statements write to another
 // catalog than the one named (ADR 0032).
 func (s *session) complete(sql string, scope []string) (string, error) {
-	// SHOW has checkShow, SQE checks CALL and DESCRIBE, and it refuses GRANT and
-	// REVOKE in a scoped session with its own message.
-	if c, err := sqesql.NewCursor(sql); err == nil && c.Take("CALL", "SHOW", "DESCRIBE", "DESC", "GRANT", "REVOKE") {
+	// SQE refuses GRANT and REVOKE in a scoped session with its own message.
+	if c, err := sqesql.NewCursor(sql); err == nil && c.Take("GRANT", "REVOKE") {
 		return sql, nil
 	}
 	a := sqesql.Analyze(sql)
-	if !a.Complete {
+	if !a.Complete || isCut(sql, a) {
 		return "", refusedName(unread)
 	}
 	var inserts []insertion
-	for _, name := range a.Names {
-		// An argument of CALL, under EXPLAIN. Only table functions have a suffix.
-		if name.Argument && name.Metadata == "" {
-			continue
+	if a.Listed != 0 {
+		in, err := s.completeListing(a, scope)
+		if err != nil {
+			return "", err
 		}
-		added, err := s.completeName(sql, a, name, scope)
+		inserts = append(inserts, in)
+	}
+	// The catalog written before the procedure of a CALL, which comes first.
+	before := ""
+	for _, name := range a.Names {
+		var added []insertion
+		var err error
+		switch {
+		// A string of CALL; only table functions have a suffix. Under EXPLAIN it
+		// is left: SQE explains no CALL.
+		case name.Argument && name.Metadata == "":
+			if a.Form == "CALL" {
+				added, err = s.completeArgument(a, name, before, scope)
+			}
+		default:
+			if a.Form == "CALL" {
+				before = a.Value(name, 0)
+			}
+			added, err = s.completeName(sql, a, name, scope)
+		}
 		if err != nil {
 			return "", err
 		}
@@ -72,13 +90,14 @@ func (s *session) complete(sql string, scope []string) (string, error) {
 }
 
 const unread = "cannot tell which tables and catalogs this statement names, so it is not sent; " +
-	"write it in a plainer form, such as SELECT ... FROM catalog.schema.table"
+	"write it in a plainer form, with names as catalog.schema.table"
 
 // namesInFull reports an analysis in which no name lacks its catalog. The new
-// name of RENAME TO and an argument of CALL may.
+// name of RENAME TO may.
 func namesInFull(a sqesql.Analysis) bool {
-	return a.Complete && !slices.ContainsFunc(a.Names, func(n sqesql.Name) bool {
-		return len(n.Parts) < int(n.Object) && !n.Rename && !n.Argument
+	return a.Complete && a.Listed == 0 && !slices.ContainsFunc(a.Names, func(n sqesql.Name) bool {
+		// The third argument of a table function is read apart from the others.
+		return len(n.Parts) < int(n.Object) && !n.Rename && !(n.Argument && n.Metadata != "")
 	})
 }
 
@@ -90,6 +109,12 @@ func (s *session) completeName(sql string, a sqesql.Analysis, name sqesql.Name, 
 	}
 	written := strings.Join(values, ".")
 	missing := int(name.Object) - len(name.Parts)
+	if a.Form == "SHOW CREATE SCHEMA" {
+		if missing <= 0 && !slices.Contains(scope, values[0]) {
+			return nil, unknownCatalog(values[0])
+		}
+		return nil, refusedName("SQE answers SHOW CREATE SCHEMA from its own default catalog, whatever catalog is written, so it is not sent")
+	}
 	switch {
 	case missing < 0:
 		return nil, refusedName(fmt.Sprintf("cannot tell the catalog of %q: write it as catalog.schema.table, "+
@@ -108,6 +133,10 @@ func (s *session) completeName(sql string, a sqesql.Analysis, name sqesql.Name, 
 	}
 	if !slices.Contains(scope, catalog) {
 		return nil, unknownCatalog(catalog)
+	}
+	// SHOW SCHEMAS, TABLES and VIEWS cut their name at every dot.
+	if a.Form == "SHOW" && name.Object != sqesql.Table && !plain(append(values, catalog)...) {
+		return nil, refusedName(unlistable)
 	}
 	if missing == 0 {
 		return nil, nil
