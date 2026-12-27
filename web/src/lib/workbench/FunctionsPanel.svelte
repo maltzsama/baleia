@@ -120,6 +120,8 @@
 				return m.workbench_completion_kind_window();
 			case 'operator':
 				return m.workbench_completion_kind_operator();
+			case 'table':
+				return m.workbench_completion_kind_table();
 			default:
 				return value;
 		}

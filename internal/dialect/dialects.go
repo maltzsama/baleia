@@ -65,19 +65,20 @@ func newTrino() *spec {
 			TypeDate: "DATE", TypeTimestamp: "TIMESTAMP(6)", TypeTimestampTZ: "TIMESTAMP(6) WITH TIME ZONE",
 			TypeBinary: "VARBINARY", TypeJSON: "JSON",
 		},
-		decimalTyp:    func(p, s int) string { return fmt.Sprintf("DECIMAL(%d,%d)", p, s) },
-		boolLit:       trueFalse,
-		dateLit:       prefixed("DATE "),
-		tsLit:         prefixed("TIMESTAMP "),
-		tsTZLit:       func(s string) string { return "TIMESTAMP '" + s + " UTC'" },
-		binaryLit:     xHex,
-		jsonLit:       func(q string) string { return "JSON " + q },
-		timeTrunc:     dateTrunc,
-		approxCount:   func(e string) string { return "approx_distinct(" + e + ")" },
-		floatCast:     "DOUBLE",
-		metadata:      ansiInformationSchema,
-		functionQuery: "SHOW FUNCTIONS",
-		formatter:     "trino", codemirror: "Trino",
+		decimalTyp:     func(p, s int) string { return fmt.Sprintf("DECIMAL(%d,%d)", p, s) },
+		boolLit:        trueFalse,
+		dateLit:        prefixed("DATE "),
+		tsLit:          prefixed("TIMESTAMP "),
+		tsTZLit:        func(s string) string { return "TIMESTAMP '" + s + " UTC'" },
+		binaryLit:      xHex,
+		jsonLit:        func(q string) string { return "JSON " + q },
+		timeTrunc:      dateTrunc,
+		approxCount:    func(e string) string { return "approx_distinct(" + e + ")" },
+		floatCast:      "DOUBLE",
+		metadata:       ansiInformationSchema,
+		functionQuery:  "SHOW FUNCTIONS",
+		typedFunctions: true,
+		formatter:      "trino", codemirror: "Trino",
 		view: viewSpec{create: "CREATE VIEW %s SECURITY INVOKER AS\n%s", replace: "CREATE OR REPLACE VIEW %s SECURITY INVOKER AS\n%s"},
 	}
 }
@@ -430,7 +431,7 @@ func newFlightSQL() *spec {
 }
 
 // newSQE is the dialect of SQE: DataFusion 55 planning with sqlparser's DuckDB
-// dialect. Its function query is #1443.
+// dialect.
 func newSQE() *spec {
 	return &spec{
 		name: SQE,
@@ -469,5 +470,9 @@ func newSQE() *spec {
 		floatCast:   "DOUBLE",
 		metadata:    ansiInformationSchema,
 		formatter:   "sql", codemirror: "DuckDB",
+		// SHOW FUNCTIONS answers Trino's columns, with the types left empty.
+		functionQuery:  "SHOW FUNCTIONS",
+		typedFunctions: true,
+		tableFunctions: sqeTableFunctions,
 	}
 }

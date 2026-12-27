@@ -4,17 +4,21 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5/middleware"
 	"github.com/maltzsama/baleia/internal/connections"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/dialect"
+	"github.com/maltzsama/baleia/internal/execscope"
 	"github.com/maltzsama/baleia/internal/metadata"
 	"github.com/maltzsama/baleia/internal/metadata/browse"
 	"github.com/maltzsama/baleia/internal/metadata/typemap"
 	"github.com/maltzsama/baleia/internal/metrics"
+	"github.com/maltzsama/baleia/internal/queryengine"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
@@ -29,6 +33,9 @@ const (
 	maxSearchOffset = 10000
 	minSearchQuery  = 2
 	maxSearchQuery  = 200
+	// functionsTimeout bounds the one metadata read that calls an engine, under
+	// the 15 seconds the editor's panel waits.
+	functionsTimeout = 10 * time.Second
 )
 
 // metadataWorkspace checks the caller is a member of the workspace. notFound
@@ -223,21 +230,50 @@ func (h *CatalogHandlers) ListMetadataFunctions(ctx context.Context, request Lis
 	if h.engines == nil {
 		return ListMetadataFunctions422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeEngineUnavailable, "no engine is available")}, nil
 	}
+	rctx, cancel := context.WithTimeout(ctx, functionsTimeout)
+	defer cancel()
+	eng, err := h.engines.Get(rctx, target.EngineID)
+	if err != nil {
+		return ListMetadataFunctions422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeEngineUnavailable, "the engine is not available")}, nil
+	}
+	// A list read as one user is not another's, and a cached one would answer a
+	// user whose sign-in has ended.
+	perUser := slices.Contains(eng.Capabilities().IdentityModes, queryengine.IdentityPerUser)
 	key := idString(target.BindingID)
-	refs, ok := h.functionsCache.Get(key)
-	if !ok {
-		eng, err := h.engines.Get(ctx, target.EngineID)
-		if err != nil {
-			return ListMetadataFunctions422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeEngineUnavailable, "the engine is not available")}, nil
+	var refs []metadata.FunctionReference
+	cached := false
+	if !perUser {
+		refs, cached = h.functionsCache.Get(key)
+	}
+	if !cached {
+		spec := queryengine.SessionSpec{Catalog: target.EngineCatalog}
+		if perUser {
+			caller := callerID(ctx)
+			if !caller.Valid {
+				return ListMetadataFunctions422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeUserSignInRequired, "the engine is reached as a signed-in user")}, nil
+			}
+			user, err := h.trinoIdentityFor(rctx, caller)
+			if err != nil {
+				return nil, err
+			}
+			spec.Identity = queryengine.Identity{UserID: user, Principal: idString(caller)}
+			spec.Tags.RequestID = middleware.GetReqID(ctx)
+			spec.AllowedCatalogsSource = execscope.For(h.queries, ws, target.EngineID)
 		}
-		refs, err = metadata.Functions(ctx, eng, target.EngineCatalog)
+		refs, err = metadata.Functions(rctx, eng, spec)
 		if err != nil {
-			return ListMetadataFunctions422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeEngineUnavailable, "the function catalog is unavailable")}, nil
+			code, message := ErrorCodeEngineUnavailable, "the function catalog is unavailable"
+			if perUser {
+				code, message = functionsFailure(err)
+			}
+			return ListMetadataFunctions422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(code, message)}, nil
 		}
 		// Sort before caching: a shared slice must not be sorted concurrently by
 		// overlapping requests reading it from the cache.
 		sort.Slice(refs, func(i, j int) bool { return strings.ToLower(refs[i].Name) < strings.ToLower(refs[j].Name) })
-		h.functionsCache.Set(key, refs)
+		if !perUser {
+			h.functionsCache.Set(key, refs)
+		}
 	}
 	out := make(ListMetadataFunctions200JSONResponse, 0, len(refs))
 	for _, r := range refs {
@@ -257,6 +293,21 @@ func (h *CatalogHandlers) ListMetadataFunctions(ctx context.Context, request Lis
 		out = append(out, fn)
 	}
 	return out, nil
+}
+
+// functionsFailure is the code of a read made as the caller, the one a query
+// gets, without the engine's own message.
+func functionsFailure(err error) (ErrorCode, string) {
+	switch code := queryengine.CodeOf(err); code {
+	case queryengine.CodeUserSignInRequired, queryengine.CodeUserTokenExpired,
+		queryengine.CodeUserTokenClientMismatch, queryengine.CodeUserTokenUnsupported:
+		return ErrorCode(code), "the engine does not accept your sign-in"
+	case queryengine.CodePermission:
+		return ErrorCodePermissionDenied, "the engine does not let you list its functions"
+	case queryengine.CodeTimeout, queryengine.CodeCancelled:
+		return ErrorCodeTimeout, "listing the functions took too long"
+	}
+	return ErrorCodeEngineUnavailable, "the function catalog is unavailable"
 }
 
 // GetMetadataTable — GET /workspaces/{id}/metadata/tables/{table_id}

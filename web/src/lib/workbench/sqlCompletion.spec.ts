@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CompletionContext, type Completion } from '@codemirror/autocomplete';
 import { EditorState } from '@codemirror/state';
-import { MySQL, StandardSQL, sql } from '@maltzsama/lang-sql';
+import { DuckDB, MySQL, StandardSQL, sql } from '@maltzsama/lang-sql';
 import { clearMetadataCache } from '#lib/metadata/client.js';
 import { http, server } from '../../test/server';
 import { makeSearchResult, makeTableDetail } from '../../test/factories';
@@ -369,6 +369,58 @@ describe('sqlCompletionSources', () => {
 	it('suggests nothing inside a string or a comment', async () => {
 		expect(await complete("SELECT * FROM nation WHERE name = 'na|")).toBeNull();
 		expect(await complete('SELECT 1 -- na|')).toBeNull();
+	});
+});
+
+describe('sqe dialect', () => {
+	const sqe = () => scope({ dialect: 'sqe', cmDialect: DuckDB });
+	const duckdb = () => scope({ dialect: 'duckdb', cmDialect: DuckDB });
+	const words = async (text: string, on: CompletionScope) =>
+		labels((await complete(text, { scope: on, explicit: true }))?.options);
+
+	it('adds the keywords SQE reads, only for sqe', async () => {
+		const text = 'SELECT * FROM nation WHERE tb|';
+		expect(await words(text, sqe())).toContain('TBLPROPERTIES');
+		expect(await words(text, duckdb())).not.toContain('TBLPROPERTIES');
+		expect(await words('t|', sqe())).toContain('TRUNCATE');
+		expect(await words('t|', duckdb())).not.toContain('TRUNCATE');
+	});
+
+	it('drops the words that start a statement SQE refuses, only for sqe', async () => {
+		const text = 'SELECT * FROM nation WHERE pra|';
+		expect(await words(text, sqe())).not.toContain('PRAGMA');
+		expect(await words(text, duckdb())).toContain('PRAGMA');
+		expect(await words('gr|', sqe())).not.toContain('GRANT');
+		expect(await words('gr|', duckdb())).toContain('GRANT');
+		expect(await words('SELECT * FROM nation WHERE su|', sqe())).not.toContain('SUMMARIZE');
+	});
+
+	it('offers table functions where a table is expected, and only there', async () => {
+		server.use(
+			http.get('/workspaces/{id}/metadata/functions', ({ response }) =>
+				response(200).json([
+					{ name: 'range', kind: 'scalar', call: true },
+					{ name: 'range', kind: 'table', call: true, signature: 'range(start, stop)' },
+					{ name: 'table_files', kind: 'table', call: true }
+				])
+			)
+		);
+		const on = { ...sqe(), bindingId: '00000000-0000-0000-0000-0000000000b2' };
+		expect(await words('SELECT * FROM ra|', on)).toContain('RANGE · range(start, stop)');
+		expect(await words('SELECT * FROM ta|', on)).toContain('TABLE_FILES · table function');
+		const column = await words('SELECT ra| FROM nation', on);
+		expect(column).toContain('RANGE · function');
+		expect(column).not.toContain('RANGE · range(start, stop)');
+		expect(await words('SELECT ta| FROM nation', on)).not.toContain('TABLE_FILES · table function');
+		for (const source of ['SELECT * FROM a JOIN ra|', 'SELECT * FROM a, ra|']) {
+			expect(await words(source, on), source).toContain('RANGE · range(start, stop)');
+		}
+		for (const target of ['UPDATE ra|', 'INSERT INTO ra|', 'DELETE FROM ra|', 'DROP TABLE ra|']) {
+			expect(await words(target, on), target).not.toContain('RANGE · range(start, stop)');
+		}
+		const nested = 'INSERT INTO a SELECT * FROM (SELECT * FROM ra|';
+		expect(await words(nested, on)).toContain('RANGE · range(start, stop)');
+		expect(await words('SELECT * FROM tiny.ta|', on)).toEqual([]);
 	});
 });
 

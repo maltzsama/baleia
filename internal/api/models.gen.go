@@ -3532,7 +3532,7 @@ type DialectFunction struct {
 	Call        bool    `json:"call"`
 	Description *string `json:"description,omitempty"`
 
-	// Kind function, aggregate or operator
+	// Kind function, scalar, aggregate, window, operator or table (used where a table is expected)
 	Kind string `json:"kind"`
 	Name string `json:"name"`
 
