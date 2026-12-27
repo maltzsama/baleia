@@ -238,6 +238,8 @@
 	}
 
 	async function submitRegister() {
+		registerError = '';
+		registerRefusal = null;
 		if (!registerProvider || !registerName.trim()) {
 			registerError = m.engines_choose_a_kind_and_name_the_engine();
 			return;
@@ -252,8 +254,6 @@
 			return;
 		}
 		registering = true;
-		registerError = '';
-		registerRefusal = null;
 		try {
 			// An engine is not a data source: its backing connection takes the engine's name.
 			const name = normalizeEngineName(registerName.trim());

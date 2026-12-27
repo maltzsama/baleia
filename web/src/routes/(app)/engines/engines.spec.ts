@@ -375,6 +375,26 @@ describe('registering an engine over a catalog connection', () => {
 		);
 	});
 
+	it('drops the refusal of the last attempt when a field is missing', async () => {
+		server.use(
+			http.post('/engines', ({ response }) =>
+				response.untyped(Response.json({ code: 'conflict', message: 'taken' }, { status: 409 }))
+			)
+		);
+		await openForm();
+		await fireEvent.change(await screen.findByLabelText('Catalog connection *'), {
+			target: { value: source.id }
+		});
+		await fill();
+		await register();
+		await screen.findByText('Name already in use');
+
+		await fireEvent.input(screen.getByLabelText('Host *'), { target: { value: '' } });
+		await register();
+		expect(screen.queryByText('Name already in use')).toBeNull();
+		expect(screen.getAllByRole('alert', { hidden: true })).toHaveLength(1);
+	});
+
 	it('asks another provider for no connection and sends none', async () => {
 		let submitted: Record<string, unknown> | undefined;
 		server.use(
