@@ -477,6 +477,9 @@ var (
 	ErrViewsUnlisted = errors.New("views_unlisted")
 	// ErrViewFailed means the server failed on one view, now or always.
 	ErrViewFailed = errors.New("view_failed")
+	// ErrViewOtherDialect means the view has SQL, but none for Trino: another
+	// engine made it, and Trino refuses to run it.
+	ErrViewOtherDialect = errors.New("view_other_dialect")
 )
 
 // Registry maps kinds to providers. It is built once at the wiring sites

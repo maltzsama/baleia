@@ -472,6 +472,9 @@ func (h *DataPolicyHandlers) catalogViews(ctx context.Context, catalogID db.UUID
 			}
 			for _, name := range viewNames {
 				v, err := vr.LoadView(ctx, ref, ns, name)
+				if errors.Is(err, connections.ErrViewOtherDialect) {
+					continue // Trino cannot run it, so it shows nobody the table
+				}
 				if err != nil {
 					return err
 				}

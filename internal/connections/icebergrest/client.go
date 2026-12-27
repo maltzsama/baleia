@@ -458,16 +458,25 @@ func (r *reader) LoadView(ctx context.Context, catalog string, ns connections.Na
 		return connections.View{}, err
 	}
 	view := connections.View{Namespace: ns, Name: name, Owner: out.Metadata.Properties[trinoRunAsOwner]}
+	otherDialects := false // every representation is SQL that names another dialect
 	for _, v := range out.Metadata.Versions {
 		if v.VersionID != out.Metadata.CurrentVersionID {
 			continue
 		}
 		view.DefaultCatalog, view.DefaultSchema = v.DefaultCatalog, v.DefaultNamespace
+		otherDialects = len(v.Representations) > 0
 		for _, rep := range v.Representations {
-			if rep.Type == "sql" && strings.EqualFold(rep.Dialect, "trino") {
+			trino := strings.EqualFold(rep.Dialect, "trino")
+			if rep.Type == "sql" && trino {
 				view.SQL = rep.SQL
 			}
+			if rep.Type != "sql" || rep.Dialect == "" || trino {
+				otherDialects = false
+			}
 		}
+	}
+	if otherDialects {
+		return connections.View{}, fmt.Errorf("%w: view %s", connections.ErrViewOtherDialect, name)
 	}
 	if view.SQL == "" {
 		return connections.View{}, fmt.Errorf("view %s has no Trino SQL in its current version", name)

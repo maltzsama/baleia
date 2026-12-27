@@ -124,7 +124,8 @@ type ViewReader interface {
 	// ListViews returns the names of a namespace's views. An error that wraps
 	// ErrViewsUnlisted says this principal or server cannot list them.
 	ListViews(ctx context.Context, catalog string, ns Namespace) ([]string, error)
-	// LoadView fails for a view without Trino SQL.
+	// LoadView fails for a view without Trino SQL, with ErrViewOtherDialect when
+	// it has SQL for other engines.
 	LoadView(ctx context.Context, catalog string, ns Namespace, name string) (View, error)
 	// LoadViewMeta returns the columns and comment of a view of any SQL
 	// dialect; its metadata_location property changes with the view. A view

@@ -609,8 +609,8 @@ func TestDataPolicies_Status(t *testing.T) {
 
 // TestDataPolicies_InspectViews reads a catalog's views through its Polaris
 // connection: a DEFINER view comes back with its owner and what it reads,
-// and a catalog bound through a view-capable connector whose views cannot be
-// read is reported.
+// a view with SQL for another engine only is left out, and a catalog bound
+// through a view-capable connector whose views cannot be read is reported.
 func TestDataPolicies_InspectViews(t *testing.T) {
 	t.Parallel()
 	f := newDataPolicyFixture(t)
@@ -626,7 +626,10 @@ func TestDataPolicies_InspectViews(t *testing.T) {
 		case r.URL.Path == "/api/catalog/v1/wh/namespaces":
 			_, _ = io.WriteString(w, `{"namespaces":[]}`)
 		case r.URL.Path == "/api/catalog/v1/wh/namespaces/sales/views":
-			_, _ = io.WriteString(w, `{"identifiers":[{"namespace":["sales"],"name":"v_all"}]}`)
+			_, _ = io.WriteString(w, `{"identifiers":[{"namespace":["sales"],"name":"v_spark"},{"namespace":["sales"],"name":"v_all"}]}`)
+		case r.URL.Path == "/api/catalog/v1/wh/namespaces/sales/views/v_spark":
+			_, _ = io.WriteString(w, `{"metadata":{"current-version-id":1,"versions":[{"version-id":1,
+				"representations":[{"type":"sql","sql":"SELECT * FROM orders","dialect":"spark"}]}]}}`)
 		case r.URL.Path == "/api/catalog/v1/wh/namespaces/sales/views/v_all":
 			_, _ = io.WriteString(w, `{"metadata":{"current-version-id":1,"properties":{"trino.run-as-owner":"baleia_admin"},
 				"versions":[{"version-id":1,"default-catalog":"lake","default-namespace":["sales"],
