@@ -160,6 +160,7 @@ redis:
   image:
     repository: docker.io/library/redis
     tag: "7-alpine"
+    pullPolicy: IfNotPresent
   persistence:
     enabled: true
     size: 1Gi

@@ -44,7 +44,7 @@ spec:
       containers:
         - name: redis
           image: "{{ .Values.redis.image.repository }}:{{ .Values.redis.image.tag }}"
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          imagePullPolicy: {{ .Values.redis.image.pullPolicy }}
           args: ["redis-server", "--appendonly", "yes", "--dir", "/data"]
           securityContext:
             allowPrivilegeEscalation: false
