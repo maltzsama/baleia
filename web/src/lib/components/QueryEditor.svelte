@@ -45,6 +45,9 @@
 	import { assistantUi, type ContextOffer } from '#lib/assistant/ui.svelte.js';
 	import { mayCreateRetriever, startRetriever } from '#lib/retrievers/start.js';
 	import SaveQueryDialog from '#lib/workbench/SaveQueryDialog.svelte';
+	import EngineNotice from '#lib/workbench/EngineNotice.svelte';
+	import { withheldText, type WithheldCatalog } from '#lib/workbench/withheld.js';
+	import { plural } from '#lib/i18n/plural.js';
 	import SplitHandle from '#lib/workbench/SplitHandle.svelte';
 	import ParametersPanel from '#lib/workbench/ParametersPanel.svelte';
 	import {
@@ -237,7 +240,14 @@
 	let paletteOpen = $state(false);
 	let paletteMode = $state<'commands' | 'quick'>('commands');
 	let shortcutsOpen = $state(false);
-	let targetFallback = $state('');
+	// The target a tab had before the workspace stopped offering it, and whether
+	// its saved query pointed to one that is gone.
+	let lostTargets = $state<Record<string, { bindingId: string; saved: boolean }>>({});
+	// Catalogs left out of the targets, kept with the workspace they were read for.
+	let leftOut = $state<{ workspaceId: string; items: WithheldCatalog[] }>({
+		workspaceId: '',
+		items: []
+	});
 	let hydratedFor = $state('');
 	const userId = $derived(authStore.user?.id ?? '');
 
@@ -245,6 +255,21 @@
 	const selectedTarget = $derived(targets.find((t) => t.binding_id === activeTab.bindingId));
 	const activeEngineId = $derived(selectedTarget?.engine_id ?? '');
 	const selectedEngine = $derived(engines.find((e) => e.id === activeEngineId));
+	let leftOutFailed = $state(false);
+	let leftOutRetry = $state(0);
+	// One that is a target by now is not left out, whatever the last answer says.
+	const withheld = $derived(
+		leftOut.workspaceId === workspaceId
+			? leftOut.items.filter((item) => !targets.some((t) => t.binding_id === item.binding_id))
+			: []
+	);
+	const lostTarget = $derived(lostTargets[activeTab.id]);
+	const savedTargetGone = $derived(
+		!!lostTarget?.saved && !targets.some((t) => t.binding_id === activeTab.savedBindingId)
+	);
+	const withheldTarget = $derived(
+		withheld.find((item) => item.binding_id === (lostTarget?.bindingId ?? activeTab.bindingId))
+	);
 	// A query saved from Explore re-opens there (#121).
 	const exploreLink = $derived(exploreLinkOf(activeTab?.sql ?? ''));
 
@@ -289,6 +314,8 @@
 		targetsReady = false;
 		targets = [];
 		targetError = '';
+		// Tab ids repeat from one workspace to the next.
+		lostTargets = {};
 		if (!wid) return;
 		try {
 			const [{ data, error }, loadedEngines] = await Promise.all([
@@ -313,6 +340,29 @@
 
 	$effect(() => {
 		targetsLoading = loadTargets(workspaceId);
+	});
+
+	// Read again after a catalog access change, as the targets are.
+	$effect(() => {
+		const wid = workspaceId;
+		void catalogAccessStore.version;
+		void leftOutRetry;
+		leftOutFailed = false;
+		if (!wid) return;
+		let cancelled = false;
+		client
+			.GET('/workspaces/{id}/withheld-catalogs', { params: { path: { id: wid } } })
+			.then(({ data }) => {
+				if (cancelled) return;
+				if (data) leftOut = { workspaceId: wid, items: data };
+				else leftOutFailed = true;
+			})
+			.catch(() => {
+				if (!cancelled) leftOutFailed = true;
+			});
+		return () => {
+			cancelled = true;
+		};
 	});
 
 	/**
@@ -397,9 +447,9 @@
 		const tab = activeTab;
 		if (!tab || targets.length === 0) return;
 		if (tab.bindingId && targets.some((t) => t.binding_id === tab.bindingId)) return;
-		if (tab.savedBindingId && !targets.some((t) => t.binding_id === tab.savedBindingId)) {
-			targetFallback = m.components_queryeditor_saved_target_is_not_available_in_this_work();
-		}
+		const saved = !!tab.savedBindingId && !targets.some((t) => t.binding_id === tab.savedBindingId);
+		const bindingId = tab.bindingId || (saved ? (tab.savedBindingId ?? '') : '');
+		if (bindingId) lostTargets[tab.id] = { bindingId, saved };
 		const ws = workspaceStore.current;
 		const pick = targets.find((t) => t.binding_id === ws?.default_binding_id) ?? targets[0];
 		editor.setTarget(tab.id, pick.binding_id, tab.schema || ws?.default_schema || '');
@@ -460,12 +510,12 @@
 		const pick =
 			candidates.find((t) => t.catalog_name === selectedTarget?.catalog_name) ?? candidates[0];
 		if (pick) pickTarget(pick.binding_id, '');
-		targetFallback = '';
+		delete lostTargets[editor.activeId];
 	}
 
 	function selectCatalog(bindingId: string) {
 		pickTarget(bindingId, workspaceStore.current?.default_schema ?? '');
-		targetFallback = '';
+		delete lostTargets[editor.activeId];
 	}
 
 	function selectSchema(schema: string) {
@@ -2271,6 +2321,25 @@
 					</span>
 				{/if}
 			{/if}
+
+			{#if withheld.length > 0}
+				<details class="relative text-[11px]">
+					<summary class="cursor-pointer whitespace-nowrap">
+						{plural(
+							new Set(withheld.map((item) => item.catalog_id)).size,
+							m.workbench_catalogs_left_out_one,
+							m.workbench_catalogs_left_out_other
+						)}
+					</summary>
+					<ul
+						class="absolute right-0 z-20 mt-1 w-72 rounded border border-border bg-bg-panel p-2 shadow-md"
+					>
+						{#each withheld as item (item.binding_id)}
+							<li>{withheldText(item, targets)}</li>
+						{/each}
+					</ul>
+				</details>
+			{/if}
 		</div>
 	</div>
 
@@ -2281,6 +2350,11 @@
 	{:else if namespacesError}
 		<div class="border-b border-border px-3 py-2">
 			<ErrorState message={namespacesError} onretry={() => namespacesRetry++} />
+		</div>
+	{/if}
+	{#if leftOutFailed}
+		<div class="border-b border-border px-3 py-2">
+			<ErrorState message={m.workbench_catalogs_left_out_failed()} onretry={() => leftOutRetry++} />
 		</div>
 	{/if}
 
@@ -2294,13 +2368,21 @@
 			</button>
 		</div>
 	{/if}
-	{#if targetFallback}
-		<p
-			class="border-b border-border bg-bg-toolbar px-3 py-1 text-[11px] text-slate-600 dark:text-slate-300"
-		>
-			{targetFallback}
-		</p>
-	{/if}
+	<div role="status">
+		{#if withheldTarget || savedTargetGone}
+			<p
+				class="border-b border-border bg-bg-toolbar px-3 py-1 text-[11px] text-slate-600 dark:text-slate-300"
+			>
+				{withheldTarget
+					? withheldText(withheldTarget, targets)
+					: m.components_queryeditor_saved_target_is_not_available_in_this_work()}
+			</p>
+		{/if}
+	</div>
+	<EngineNotice
+		engineId={selectedEngine?.identity_mode === 'per_user' ? activeEngineId : ''}
+		engine={selectedTarget?.engine_name ?? ''}
+	/>
 	{#if activeTab.sql.length > MAX_DRAFT_SQL}
 		<p class="border-b border-border bg-bg-toolbar px-3 py-1 text-[11px] text-amber-700">
 			{m.components_queryeditor_too_large_to_keep_as_a_draft()}

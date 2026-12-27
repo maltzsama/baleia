@@ -2411,6 +2411,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/workspaces/{id}/withheld-catalogs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Catalogs an engine leaves out because of data policies — workspace members
+         * @description Enabled bindings that GET /workspaces/{id}/targets omits because the catalog has data policies the engine does not apply, or they could not be read. None of them can run a query.
+         */
+        get: operations["listWorkspaceWithheldCatalogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workspaces/{id}/catalog-access": {
         parameters: {
             query?: never;
@@ -5856,6 +5878,17 @@ export interface components {
             capabilities?: components["schemas"]["EngineCapabilities"] | null;
             /** @description How to write SQL for it; keyword and function lists are at GET /dialects/{name} */
             dialect?: components["schemas"]["EngineDialect"] | null;
+        };
+        /** @description A catalog of the workspace left out of an engine's targets because of data policies */
+        WithheldCatalog: {
+            /** Format: uuid */
+            binding_id: string;
+            /** Format: uuid */
+            catalog_id: string;
+            catalog_name: string;
+            /** Format: uuid */
+            engine_id: string;
+            engine_name: string;
         };
         Catalog: {
             readonly allowed_actions: components["schemas"]["CatalogAllowedAction"][];
@@ -13394,6 +13427,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkspaceEngine"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listWorkspaceWithheldCatalogs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Withheld bindings, ordered by catalog then engine */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WithheldCatalog"][];
                 };
             };
             401: components["responses"]["Unauthorized"];

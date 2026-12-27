@@ -522,6 +522,8 @@ var operationAccess = map[string]access{
 	"ListRequestableCatalogs":    checked("PrincipalFromContext", "workspaceAdmin"),
 	"SetCatalogDiscoverable":     checked("PrincipalFromContext", "catalogOwner"),
 
+	"ListWorkspaceWithheldCatalogs": {kind: kindChecked, calls: wsMember},
+
 	// ── workspace members (query editor, retrievers)
 	"ListExecutions":      {kind: kindChecked, calls: wsMember},
 	"RunQuery":            checked("requireWorkspaceAccess", "requireSpace"),

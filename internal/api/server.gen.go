@@ -933,6 +933,9 @@ type ServerInterface interface {
 	// Delete a webhook
 	// (DELETE /workspaces/{id}/webhooks/{webhook_id})
 	DeleteWebhook(w http.ResponseWriter, r *http.Request, id PathId, webhookId openapi_types.UUID)
+	// Catalogs an engine leaves out because of data policies — workspace members
+	// (GET /workspaces/{id}/withheld-catalogs)
+	ListWorkspaceWithheldCatalogs(w http.ResponseWriter, r *http.Request, id PathId)
 	// Issue a single-use WebSocket ticket (30 seconds)
 	// (POST /ws-tickets)
 	IssueWsTicket(w http.ResponseWriter, r *http.Request)
@@ -2772,6 +2775,12 @@ func (_ Unimplemented) CreateWebhook(w http.ResponseWriter, r *http.Request, id 
 // Delete a webhook
 // (DELETE /workspaces/{id}/webhooks/{webhook_id})
 func (_ Unimplemented) DeleteWebhook(w http.ResponseWriter, r *http.Request, id PathId, webhookId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Catalogs an engine leaves out because of data policies — workspace members
+// (GET /workspaces/{id}/withheld-catalogs)
+func (_ Unimplemented) ListWorkspaceWithheldCatalogs(w http.ResponseWriter, r *http.Request, id PathId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -14769,6 +14778,39 @@ func (siw *ServerInterfaceWrapper) DeleteWebhook(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// ListWorkspaceWithheldCatalogs operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkspaceWithheldCatalogs(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWorkspaceWithheldCatalogs(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // IssueWsTicket operation middleware
 func (siw *ServerInterfaceWrapper) IssueWsTicket(w http.ResponseWriter, r *http.Request) {
 
@@ -15878,6 +15920,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/workspaces/{id}/webhooks/{webhook_id}", wrapper.DeleteWebhook)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/workspaces/{id}/withheld-catalogs", wrapper.ListWorkspaceWithheldCatalogs)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/ws-tickets", wrapper.IssueWsTicket)
@@ -29613,6 +29658,41 @@ func (response DeleteWebhook404JSONResponse) VisitDeleteWebhookResponse(w http.R
 	return json.NewEncoder(w).Encode(response)
 }
 
+type ListWorkspaceWithheldCatalogsRequestObject struct {
+	Id PathId `json:"id"`
+}
+
+type ListWorkspaceWithheldCatalogsResponseObject interface {
+	VisitListWorkspaceWithheldCatalogsResponse(w http.ResponseWriter) error
+}
+
+type ListWorkspaceWithheldCatalogs200JSONResponse []WithheldCatalog
+
+func (response ListWorkspaceWithheldCatalogs200JSONResponse) VisitListWorkspaceWithheldCatalogsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListWorkspaceWithheldCatalogs401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListWorkspaceWithheldCatalogs401JSONResponse) VisitListWorkspaceWithheldCatalogsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListWorkspaceWithheldCatalogs404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ListWorkspaceWithheldCatalogs404JSONResponse) VisitListWorkspaceWithheldCatalogsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type IssueWsTicketRequestObject struct {
 	Body *IssueWsTicketJSONRequestBody
 }
@@ -30583,6 +30663,9 @@ type StrictServerInterface interface {
 	// Delete a webhook
 	// (DELETE /workspaces/{id}/webhooks/{webhook_id})
 	DeleteWebhook(ctx context.Context, request DeleteWebhookRequestObject) (DeleteWebhookResponseObject, error)
+	// Catalogs an engine leaves out because of data policies — workspace members
+	// (GET /workspaces/{id}/withheld-catalogs)
+	ListWorkspaceWithheldCatalogs(ctx context.Context, request ListWorkspaceWithheldCatalogsRequestObject) (ListWorkspaceWithheldCatalogsResponseObject, error)
 	// Issue a single-use WebSocket ticket (30 seconds)
 	// (POST /ws-tickets)
 	IssueWsTicket(ctx context.Context, request IssueWsTicketRequestObject) (IssueWsTicketResponseObject, error)
@@ -39256,6 +39339,32 @@ func (sh *strictHandler) DeleteWebhook(w http.ResponseWriter, r *http.Request, i
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeleteWebhookResponseObject); ok {
 		if err := validResponse.VisitDeleteWebhookResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListWorkspaceWithheldCatalogs operation middleware
+func (sh *strictHandler) ListWorkspaceWithheldCatalogs(w http.ResponseWriter, r *http.Request, id PathId) {
+	var request ListWorkspaceWithheldCatalogsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListWorkspaceWithheldCatalogs(ctx, request.(ListWorkspaceWithheldCatalogsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListWorkspaceWithheldCatalogs")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListWorkspaceWithheldCatalogsResponseObject); ok {
+		if err := validResponse.VisitListWorkspaceWithheldCatalogsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
