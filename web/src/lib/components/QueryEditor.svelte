@@ -157,6 +157,16 @@
 	let rerunStartingTabs = $state<Record<string, boolean>>({});
 	// Not state: the streams never feed the template.
 	const streams: Record<string, ExecutionStream> = {};
+	// Runs started here, or found still going, whose end may move their tab (#1451),
+	// and the move under way per tab, which the next run waits for.
+	// Each keeps the target the tab had when the run started, and how many times
+	// the user had picked one: picking another and then the same again is a change.
+	type RunStart = { bindingId: string; schema: string; picks: number };
+	const followed: Record<string, RunStart> = {};
+	const settling: Record<string, Promise<void>> = {};
+	const picks: Record<string, number> = {};
+	// Read out by screen readers: a select changed by code is not.
+	let targetMoved = $state('');
 	const executing = $derived(!!executingTabs[activeTab.id]);
 	// Only the run of the tab's current execution, never a stale one.
 	const runState = $derived.by(() => {
@@ -271,6 +281,8 @@
 	let targetsRequest = 0;
 	// Whether the current workspace has loaded its targets at least once.
 	let targetsReady = false;
+	// The request that fills `targets`, for what must wait for them.
+	let targetsLoading: Promise<void> = Promise.resolve();
 
 	async function loadTargets(wid: string) {
 		const request = ++targetsRequest;
@@ -300,7 +312,7 @@
 	});
 
 	$effect(() => {
-		void loadTargets(workspaceId);
+		targetsLoading = loadTargets(workspaceId);
 	});
 
 	/**
@@ -330,7 +342,7 @@
 		}
 		// The refresh failed. It may have invalidated a first load still in flight:
 		// with no targets yet, load them the full way so the editor is not left bare.
-		if (!targetsReady) void loadTargets(wid);
+		if (!targetsReady) await loadTargets(wid);
 	}
 
 	// Only a change after this editor mounted refreshes: the mount loads its own.
@@ -339,7 +351,7 @@
 		const version = catalogAccessStore.version;
 		if (version === seenAccessVersion) return;
 		seenAccessVersion = version;
-		void refreshTargets(untrack(() => workspaceId));
+		targetsLoading = refreshTargets(untrack(() => workspaceId));
 	});
 
 	// Drafts are per user × workspace (#112).
@@ -436,26 +448,28 @@
 		};
 	});
 
+	/** The user chose where the tab runs. */
+	function pickTarget(bindingId: string, schema: string) {
+		const id = editor.activeId;
+		picks[id] = (picks[id] ?? 0) + 1;
+		editor.setTarget(id, bindingId, schema, true);
+	}
+
 	function selectEngine(engineId: string) {
 		const candidates = targets.filter((t) => t.engine_id === engineId);
 		const pick =
 			candidates.find((t) => t.catalog_name === selectedTarget?.catalog_name) ?? candidates[0];
-		if (pick) editor.setTarget(editor.activeId, pick.binding_id, '', true);
+		if (pick) pickTarget(pick.binding_id, '');
 		targetFallback = '';
 	}
 
 	function selectCatalog(bindingId: string) {
-		editor.setTarget(
-			editor.activeId,
-			bindingId,
-			workspaceStore.current?.default_schema ?? '',
-			true
-		);
+		pickTarget(bindingId, workspaceStore.current?.default_schema ?? '');
 		targetFallback = '';
 	}
 
 	function selectSchema(schema: string) {
-		editor.setTarget(editor.activeId, activeTab.bindingId, schema, true);
+		pickTarget(activeTab.bindingId, schema);
 	}
 
 	function switchTab(idx: number) {
@@ -1181,6 +1195,7 @@
 		tab.errorMsg = '';
 		tab.results = [];
 		tab.statusText = m.components_queryeditor_running();
+		targetMoved = '';
 		clearMark(tab.id);
 		// Where the text sits in the tab, for placing an engine error. An Explain
 		// runs SQL that is not in the tab, so it has no place to mark.
@@ -1194,10 +1209,13 @@
 				? null
 				: opts.docFrom + (sqlText.length - sqlText.trimStart().length);
 		try {
+			const wid = workspaceId;
+			if (!(await settled(tab, wid))) return;
+			const from = runStart(tab);
 			const { data, error } = await client.POST('/workspaces/{id}/executions', {
-				params: { path: { id: workspaceId } },
+				params: { path: { id: wid } },
 				body: {
-					workspace_id: workspaceId,
+					workspace_id: wid,
 					sql: text,
 					target: {
 						binding_id: tab.bindingId,
@@ -1229,6 +1247,7 @@
 					dialect: dialectAtRun
 				};
 			}
+			if (mayMove(data.sql)) followed[data.id] = from;
 			connectWS(data.id, tab);
 		} catch (e) {
 			if (!isOpen(tab.id)) return;
@@ -1474,6 +1493,13 @@
 			tab.runStatus = runStatusOf(data.status);
 			if (tab.runStatus === 'queued' || tab.runStatus === 'running') {
 				executingTabs[tabId] = true;
+				if (mayMove(data.sql)) {
+					followed[execId] = {
+						bindingId: data.target?.binding_id ?? '',
+						schema: data.target?.schema ?? '',
+						picks: picks[tabId] ?? 0
+					};
+				}
 				attachRun(tab);
 			} else if (tabId === editor.activeId) {
 				attachRun(tab);
@@ -1641,6 +1667,11 @@
 					tab.statusText = executionStatusText(done);
 					executingTabs[tab.id] = false;
 					notifyBackground(done);
+					const from = followed[execId];
+					if (from) {
+						delete followed[execId];
+						settling[tab.id] = followSession(tab.id, execId, from);
+					}
 					return;
 				}
 				if (event.type === 'execution_status') tab.statusText = executionStatusText(event.status);
@@ -1651,6 +1682,79 @@
 			}
 		});
 		streams[tab.id] = stream;
+	}
+
+	/** Whether a script may hold USE or SET CATALOG; the API reads it for real. */
+	const mayMove = (sql: string) => /\b(use|catalog)\b/i.test(sql);
+
+	const runStart = (tab: EditorTab): RunStart => ({
+		bindingId: tab.bindingId,
+		schema: tab.schema,
+		picks: picks[tab.id] ?? 0
+	});
+
+	/**
+	 * Waits until the tab knows where its last run left it, since the next one
+	 * starts there. False when the workspace or the tabs changed meanwhile: that
+	 * run belongs to the workspace that was left, and must not start in this one.
+	 */
+	async function settled(tab: EditorTab, wid: string): Promise<boolean> {
+		const generation = editor.generation;
+		await settling[tab.id];
+		if (workspaceId === wid && editor.generation === generation && isOpen(tab.id)) return true;
+		tab.statusText = '';
+		// The tab that has this id now may have a run of its own.
+		const status = editor.tabs.find((item) => item.id === tab.id)?.runStatus;
+		executingTabs[tab.id] = status === 'queued' || status === 'running';
+		return false;
+	}
+
+	/** Waits for the targets, also when a newer request replaces the one under way. */
+	async function targetsLoaded() {
+		let waited: Promise<void> | undefined;
+		while (waited !== targetsLoading) {
+			waited = targetsLoading;
+			await waited;
+		}
+	}
+
+	/**
+	 * USE moves the session of a run, and the next run starts at the tab's target:
+	 * the tab takes where the session ended, unless its target changed meanwhile.
+	 */
+	async function followSession(tabId: string, execId: string, from: RunStart) {
+		const generation = editor.generation;
+		const current = () => {
+			const tab = editor.tabs.find((item) => item.id === tabId);
+			return !unmounted && editor.generation === generation && tab?.executionId === execId
+				? tab
+				: null;
+		};
+		try {
+			const { data, error } = await client.GET('/workspaces/{id}/executions/{execution_id}', {
+				params: { path: { id: workspaceId, execution_id: execId } }
+			});
+			await targetsLoaded();
+			const tab = current();
+			if (!tab) return;
+			if (!data) {
+				tab.errorMsg = apiErrorMessage(error, m.components_queryeditor_target_not_checked());
+				return;
+			}
+			const end = data.session_end;
+			if (!end?.binding_id || (picks[tabId] ?? 0) !== from.picks) return;
+			if (tab.bindingId !== from.bindingId || tab.schema !== from.schema) return;
+			const target = targets.find((item) => item.binding_id === end.binding_id);
+			if (!target) return;
+			editor.setTarget(tabId, end.binding_id, end.schema, true);
+			const values = { tab: tab.name, catalog: targetLabel(target), schema: end.schema };
+			targetMoved = end.schema
+				? m.components_queryeditor_target_moved_schema(values)
+				: m.components_queryeditor_target_moved(values);
+		} catch (e) {
+			const tab = current();
+			if (tab) tab.errorMsg = apiErrorMessage(e, m.components_queryeditor_target_not_checked());
+		}
 	}
 
 	async function rerun(fromPosition: number) {
@@ -1669,10 +1773,13 @@
 		const ranFrom = tab.runSqlHash;
 		const source = origins[tab.id];
 		try {
+			const wid = workspaceId;
+			if (!(await settled(tab, wid))) return;
+			const from = runStart(tab);
 			const { data, error } = await client.POST('/workspaces/{id}/executions', {
-				params: { path: { id: workspaceId } },
+				params: { path: { id: wid } },
 				body: {
-					workspace_id: workspaceId,
+					workspace_id: wid,
 					sql: rerunSql,
 					rerun: { execution_id: tab.executionId, from_position: fromPosition }
 				}
@@ -1690,6 +1797,7 @@
 			if (source) {
 				origins[tab.id] = { ...source, executionId: data.id };
 			}
+			if (mayMove(data.sql)) followed[data.id] = from;
 			connectWS(data.id, tab);
 		} catch (e) {
 			executingTabs[tab.id] = false;
@@ -2146,6 +2254,10 @@
 					class="border border-border rounded py-0.5 px-1.5 text-[11px] bg-bg-panel cursor-pointer max-w-[150px]"
 				>
 					<option value="">{m.components_queryeditor_default_schema()}</option>
+					<!-- USE takes a schema as written, listed or not. -->
+					{#if activeTab.schema && !namespaces.some((path) => path.join('.') === activeTab.schema)}
+						<option value={activeTab.schema}>{activeTab.schema}</option>
+					{/if}
 					{#each namespaces as path (path.join('.'))}
 						<option value={path.join('.')}>{path.join('.')}</option>
 					{/each}
@@ -2194,6 +2306,8 @@
 			{m.components_queryeditor_too_large_to_keep_as_a_draft()}
 		</p>
 	{/if}
+
+	<p class="sr-only" role="status" data-testid="target-moved">{targetMoved}</p>
 
 	<div bind:this={editorEl} class="flex-1 overflow-auto min-h-0"></div>
 

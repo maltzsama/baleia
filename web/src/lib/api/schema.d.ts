@@ -8056,6 +8056,18 @@ export interface components {
             /** @description Where the run came from: editor, agent, explore, retriever, metadata, maintenance, export, download or bi */
             origin?: string;
             queue?: components["schemas"]["ExecutionQueue"];
+            session_end?: components["schemas"]["ExecutionSessionEnd"];
+        };
+        /** @description Where the session of a finished, failed or cancelled run was left, when its finished statements (USE, SET CATALOG) moved it from the target it started on. Only the read of one execution has it. */
+        ExecutionSessionEnd: {
+            engine_catalog: string;
+            /** @description Empty when the session has none */
+            schema: string;
+            /**
+             * Format: uuid
+             * @description The workspace's binding of that catalog on the run's engine; absent when the caller cannot use one
+             */
+            binding_id?: string;
         };
         /** @description The workload queue of a run (#399). Present while the execution is `queued`; `position` is only the caller's own position. */
         ExecutionQueue: {

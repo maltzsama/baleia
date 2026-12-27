@@ -4582,6 +4582,21 @@ components:
           type: string
           description: "Where the run came from: editor, agent, explore, retriever, metadata, maintenance, export, download or bi"
         queue: { $ref: "#/components/schemas/ExecutionQueue" }
+        session_end: { $ref: "#/components/schemas/ExecutionSessionEnd" }
+
+    ExecutionSessionEnd:
+      type: object
+      description: >
+        Where the session of a finished, failed or cancelled run was left, when its finished statements
+        (USE, SET CATALOG) moved it from the target it started on. Only the read of one execution has it.
+      required: [engine_catalog, schema]
+      properties:
+        engine_catalog: { type: string }
+        schema: { type: string, description: "Empty when the session has none" }
+        binding_id:
+          type: string
+          format: uuid
+          description: "The workspace's binding of that catalog on the run's engine; absent when the caller cannot use one"
 
     ExecutionQueue:
       type: object

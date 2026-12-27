@@ -817,7 +817,11 @@ func (h *QueryHandlers) GetExecution(ctx context.Context, request GetExecutionRe
 		return GetExecution404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "execution not found"}}, nil
 	}
 
-	return GetExecution200JSONResponse(dbExecutionToPublic(execution)), nil
+	out := dbExecutionToPublic(execution)
+	if out.SessionEnd, err = h.sessionEnd(ctx, execution); err != nil {
+		return nil, err
+	}
+	return GetExecution200JSONResponse(out), nil
 }
 
 // agentOwnsExecution enforces that an agent sees only the executions it

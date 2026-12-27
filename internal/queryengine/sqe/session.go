@@ -131,6 +131,15 @@ func (s *session) use(to *sqesql.Switch, scope []string, cb queryengine.Callback
 	return nil
 }
 
+// sessionMove reads a statement as Execute does, for who asks later where the
+// session of a run ended.
+func sessionMove(statement string) (catalog, schema string) {
+	if to := sqesql.Analyze(statement).Switch; to != nil {
+		return to.Catalog, to.Schema
+	}
+	return "", ""
+}
+
 // canceller tells SQE to cancel a statement that this side gave up on, with
 // the credentials of outgoing: the statement's token and a new scope. One that
 // SQE ended or finished needs no cancel. Best effort.
