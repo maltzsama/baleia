@@ -25,8 +25,6 @@ type Part struct {
 
 // Cursor walks the tokens of one statement.
 type Cursor struct {
-	// text is sql with a space for each carriage return.
-	sql  string
 	text []rune
 	toks []tokens.Token
 	// at holds the byte offset of each rune of text, and the length of the text.
@@ -41,12 +39,26 @@ func NewCursor(sql string) (*Cursor, error) {
 		return nil, err
 	}
 	// SQE ends a -- comment at a line feed only.
-	text := strings.ReplaceAll(sql, "\r", " ")
+	c, err := newCursor(strings.ReplaceAll(sql, "\r", " "), name)
+	if err != nil || !strings.Contains(sql, "\r") {
+		return c, err
+	}
+	// Inside quotes a carriage return is part of the value.
+	written, text := []rune(sql), slices.Clone(c.text)
+	for _, t := range c.toks {
+		if first := text[t.Start]; first == '"' || first == '\'' {
+			copy(text[t.Start:t.End+1], written[t.Start:t.End+1])
+		}
+	}
+	return newCursor(string(text), name)
+}
+
+func newCursor(text string, name dialects.DialectType) (*Cursor, error) {
 	toks, err := sqlglot.Tokenize(text, name)
 	if err != nil {
 		return nil, err
 	}
-	c := &Cursor{sql: sql, text: []rune(text), toks: toks}
+	c := &Cursor{text: []rune(text), toks: toks}
 	c.openCommand(name)
 	for i := range text {
 		c.at = append(c.at, i)
@@ -117,11 +129,7 @@ func (c *Cursor) first() rune {
 }
 
 func (c *Cursor) partAt(t tokens.Token) Part {
-	p := Part{Value: t.Text, Start: c.at[t.Start], End: c.at[t.End+1], Quoted: c.text[t.Start] == '"'}
-	if written := c.sql[p.Start:p.End]; p.Quoted && strings.Contains(written, "\r") {
-		p.Value = strings.ReplaceAll(written[1:len(written)-1], `""`, `"`)
-	}
-	return p
+	return Part{Value: t.Text, Start: c.at[t.Start], End: c.at[t.End+1], Quoted: c.text[t.Start] == '"'}
 }
 
 // part reads one part of a name, with its case as written. A string is taken

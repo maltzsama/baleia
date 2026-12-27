@@ -87,8 +87,7 @@ func (c *Cursor) literal(t *tokens.Token) (Part, bool) {
 	if t == nil || string(c.text[t.Start:t.End+1]) != "'"+t.Text+"'" {
 		return Part{}, false
 	}
-	start, end := c.at[t.Start+1], c.at[t.End]
-	return Part{Value: c.sql[start:end], Start: start, End: end}, true
+	return Part{Value: t.Text, Start: c.at[t.Start+1], End: c.at[t.End]}, true
 }
 
 // split cuts the dotted name SQE reads in a CALL argument. It does not take
