@@ -14,6 +14,14 @@ import (
 // unquotable is a name that reads the same with and without quotes.
 var unquotable = regexp.MustCompile(`^[a-z_][a-z0-9_]*$`)
 
+var (
+	// comments are the blanks and comments at the start of a text.
+	comments = regexp.MustCompile(`^(?:\s+|--[^\n]*(?:\n|$)|/\*(?s:.*?)\*/)+`)
+	// unquotedAlter is what follows the table in the ALTER TABLE statements that
+	// SQE reads before its parser.
+	unquotedAlter = regexp.MustCompile(`^(?:EXECUTE|CREATE|DROP\s+(?:BRANCH|TAG))\b`)
+)
+
 type insertion struct {
 	at   int
 	text string
@@ -113,24 +121,25 @@ func (s *session) completeName(sql string, a sqesql.Analysis, name sqesql.Name, 
 	if err != nil {
 		return nil, err
 	}
-	at, glue := name.Parts[0].Start, ""
-	// ANALYZE"t" would glue an unquoted prefix to the word before it.
-	if bare && at > 0 && !strings.ContainsRune(" \t\r\n(,", rune(sql[at-1])) {
-		glue = " "
-	}
-	inserts := []insertion{{at: at, text: glue + prefix}}
-	for _, at := range name.Wildcards {
-		inserts = append(inserts, insertion{at: at, text: prefix})
+	var inserts []insertion
+	for _, at := range append([]int{name.Parts[0].Start}, name.Wildcards...) {
+		text := prefix
+		// ANALYZE"t" would glue an unquoted prefix to the word before it.
+		if bare && at > 0 && !strings.ContainsRune(" \t\r\n(,", rune(sql[at-1])) {
+			text = " " + prefix
+		}
+		inserts = append(inserts, insertion{at: at, text: text})
 	}
 	return inserts, nil
 }
 
 // takesNoQuotes reports a name that SQE 0.59.1 reads as text, quotes included:
-// that of ANALYZE, of ALTER TABLE ... EXECUTE and before a time travel clause.
+// that of ANALYZE, of ALTER TABLE with EXECUTE, a branch or a tag, and before a
+// time travel clause.
 func takesNoQuotes(sql string, a sqesql.Analysis, name sqesql.Name) bool {
-	rest := strings.ToUpper(strings.TrimLeft(sql[name.Parts[len(name.Parts)-1].End:], " \t\r\n"))
+	rest := strings.ToUpper(comments.ReplaceAllString(sql[name.Parts[len(name.Parts)-1].End:], ""))
 	return a.Form == "ANALYZE" ||
-		a.Form == "ALTER TABLE" && strings.HasPrefix(rest, "EXECUTE") ||
+		a.Form == "ALTER TABLE" && unquotedAlter.MatchString(rest) ||
 		slices.ContainsFunc([]string{"FOR VERSION AS OF ", "FOR TIMESTAMP AS OF ", "FOR SYSTEM_TIME AS OF "},
 			func(clause string) bool { return strings.HasPrefix(rest, clause) })
 }
