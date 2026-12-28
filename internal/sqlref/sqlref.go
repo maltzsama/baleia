@@ -34,6 +34,8 @@ type Table struct {
 // and Table are both empty when the reference is unqualified and ambiguous or
 // unresolved.
 type Column struct {
+	// Catalog is set only when the statement names the table with one.
+	Catalog   string
 	Namespace string
 	Table     string
 	Name      string
@@ -154,7 +156,7 @@ func extract(d dialect.Dialect, defaultSchema, sql string) Reference {
 		}
 		column := Column{Name: name}
 		if physical, ok := res.column(scope, columnExpr); ok {
-			column = Column{Namespace: tableNamespace(physical.table), Table: tableName(physical.table), Name: physical.column}
+			column = Column{Catalog: tableCatalog(physical.table), Namespace: tableNamespace(physical.table), Table: tableName(physical.table), Name: physical.column}
 		}
 		if seenColumns[column] {
 			continue
@@ -478,6 +480,14 @@ func ambiguousAliases(tables []Table) map[string]bool {
 		pathOf[alias] = path
 	}
 	return ambiguous
+}
+
+// tableCatalog is the catalog the statement wrote, "" when it wrote none.
+func tableCatalog(t Table) string {
+	if len(t.Path) >= 3 {
+		return t.Path[len(t.Path)-3]
+	}
+	return ""
 }
 
 func tableNamespace(t Table) string {

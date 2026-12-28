@@ -126,6 +126,10 @@ type script struct {
 	execID db.UUID
 	eng    queryengine.Engine
 
+	// catalogs are the workspace's on this engine, by the engine's name for
+	// them; read once, when the first statement finishes.
+	catalogs map[string]db.UUID
+
 	mu      sync.Mutex // guards current
 	current heartbeatDetails
 	res     ExecuteScriptResult
@@ -347,6 +351,9 @@ func (s *script) run(sess queryengine.Session, st StatementRef) (stop bool, err 
 		return true, s.finish(StatementOutcome{Position: st.Position, Status: "failed", ErrorCode: codeEditorRejected, Error: policy.ErrForbiddenInEditor.Error()})
 	}
 
+	// Before it runs: the statement itself may move the session.
+	at := locate(sess)
+
 	start := time.Now()
 	var handle queryengine.QueryHandle
 	accepted := false
@@ -451,13 +458,14 @@ func (s *script) run(sess queryengine.Session, st StatementRef) (stop bool, err 
 		outcome = metrics.StatementTruncated
 	}
 	observe(outcome, nil, sink.rows, o.ResultBytes)
-	s.persistReferences(st)
+	s.persistReferences(st, at)
 	return false, s.finish(o)
 }
 
 // persistReferences stores the tables and equi-joins of a finished statement
-// (#538). Best effort: extraction or a write failure never fails the run.
-func (s *script) persistReferences(st StatementRef) {
+// (#538) that ran with the session at a location. Best effort: extraction or a
+// write failure never fails the run.
+func (s *script) persistReferences(st StatementRef, at location) {
 	r, ok := s.a.store.(*repo.Repo)
 	if !ok {
 		return
@@ -471,12 +479,61 @@ func (s *script) persistReferences(st StatementRef) {
 			"execution_id", s.p.ExecutionID, "position", st.Position, "err", err)
 		return
 	}
+	target, err := s.referenceTarget(row.WorkspaceID, at)
+	if err != nil {
+		activity.GetLogger(s.ctx).Warn("could not load the catalogs for references",
+			"execution_id", s.p.ExecutionID, "position", st.Position, "err", err)
+		return
+	}
 	if err := r.TxWorkbench(s.bk, func(tx *repo.Repo) error {
-		return sqlref.PersistWithDialect(s.bk, tx, row.StatementID, row.WorkspaceID, s.p.Target.CatalogID, s.eng.Dialect(), s.p.Target.Schema, st.SQL)
+		return sqlref.PersistWithDialect(s.bk, tx, row.StatementID, target, s.eng.Dialect(), st.SQL)
 	}); err != nil {
 		activity.GetLogger(s.ctx).Warn("could not persist statement references",
 			"execution_id", s.p.ExecutionID, "position", st.Position, "err", err)
 	}
+}
+
+// location is where a session is; known is false when it cannot say.
+type location struct {
+	catalog, schema string
+	known           bool
+}
+
+func locate(sess queryengine.Session) (at location) {
+	if l, ok := sess.(queryengine.SessionLocator); ok {
+		at.catalog, at.schema, at.known = l.Location()
+	}
+	return at
+}
+
+// referenceTarget is where the names of a statement point when the session was
+// at a location (#1522): a catalog the workspace does not have on this engine
+// stores nothing. Unknown, every name is of the run's target.
+func (s *script) referenceTarget(workspaceID db.UUID, at location) (sqlref.Target, error) {
+	target := sqlref.Target{WorkspaceID: workspaceID, CatalogID: s.p.Target.CatalogID, Schema: s.p.Target.Schema}
+	if !at.known {
+		return target, nil
+	}
+	if s.catalogs == nil {
+		rows, err := s.a.store.ListWorkspaceTargets(s.bk, workspaceID)
+		if err != nil {
+			return sqlref.Target{}, err
+		}
+		s.catalogs = make(map[string]db.UUID, len(rows)+1)
+		for _, r := range rows {
+			if r.EngineID == s.p.Target.EngineID {
+				s.catalogs[r.EngineCatalogName] = r.CatalogID
+			}
+		}
+		if s.p.Target.CatalogID.Valid {
+			s.catalogs[s.p.Target.EngineCatalog] = s.p.Target.CatalogID
+		}
+	}
+	target.Schema, target.Catalogs = at.schema, s.catalogs
+	if at.catalog != s.p.Target.EngineCatalog {
+		target.Catalog = at.catalog
+	}
+	return target, nil
 }
 
 // persistHandle stores the statement's engine handle so the API, or the

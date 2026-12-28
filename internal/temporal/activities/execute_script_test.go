@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +15,9 @@ import (
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/dialect"
 	"github.com/maltzsama/baleia/internal/queryengine"
+	"github.com/maltzsama/baleia/internal/store/model"
+	"github.com/maltzsama/baleia/internal/store/repo"
+	"github.com/maltzsama/baleia/internal/testdb"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
@@ -949,5 +953,119 @@ func TestExecuteScript_AgentWriteRechecksRole(t *testing.T) {
 				t.Fatalf("read-only = %t, want %t", fake.lastSpec.ReadOnly, tc.readOnly)
 			}
 		})
+	}
+}
+
+// movingEngine opens sessions that USE catalog.schema moves, as Trino's do.
+type movingEngine struct{ *fakeEngine }
+
+func (e movingEngine) Get(context.Context, db.UUID) (queryengine.Engine, error) { return e, nil }
+
+func (e movingEngine) OpenSession(ctx context.Context, spec queryengine.SessionSpec) (queryengine.Session, error) {
+	s, err := e.fakeEngine.OpenSession(ctx, spec)
+	return &movingSession{Session: s, catalog: spec.Catalog, schema: spec.Schema[0]}, err
+}
+
+type movingSession struct {
+	queryengine.Session
+	catalog, schema string
+}
+
+func (s *movingSession) Location() (catalog, schema string, ok bool) {
+	return s.catalog, s.schema, true
+}
+
+func (s *movingSession) Execute(ctx context.Context, sql string, cb queryengine.Callbacks, sink queryengine.RecordSink) error {
+	if to, ok := strings.CutPrefix(sql, "USE "); ok {
+		s.catalog, s.schema, _ = strings.Cut(to, ".")
+	}
+	return s.Session.Execute(ctx, sql, cb, sink)
+}
+
+// TestExecuteScript_ReferencesFollowTheSession: each statement's tables are
+// stored under the catalog and schema it ran with, not those the run started
+// on (#1522).
+func TestExecuteScript_ReferencesFollowTheSession(t *testing.T) {
+	gdb := testdb.New(t)
+	store := repo.New(gdb)
+	ctx := context.Background()
+	user := seedUser(t, gdb, "refs", "refs@script.test")
+	conn := seedConnection(t, gdb, "refs-src", user)
+	engine := seedEngine(t, gdb, "refs-e", seedConnection(t, gdb, "refs-eng", user), user)
+	lake, _ := seedCatalogBinding(t, gdb, conn, engine, "lake")
+	vault, _ := seedCatalogBinding(t, gdb, conn, engine, "vault")
+	ungranted, _ := seedCatalogBinding(t, gdb, conn, engine, "ungranted")
+	ws, err := store.CreateWorkspace(ctx, db.CreateWorkspaceParams{Name: "refs", Type: "personal", PolarisCatalogName: "refs", OwnerUserID: user})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, catalog := range []db.UUID{lake, vault} {
+		if err := gdb.Create(&model.WorkspaceCatalogGrant{
+			WorkspaceID: model.UUID(repo.UUIDString(ws.ID)), CatalogID: model.UUID(repo.UUIDString(catalog)),
+			GrantedBy: model.UUID(repo.UUIDString(user)), GrantedAt: time.Now().UTC(),
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec, err := store.CreateQueryExecution(ctx, db.CreateQueryExecutionParams{WorkspaceID: ws.ID, UserID: user, Status: "running", Sql: "script"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := scriptParams(
+		"SELECT * FROM orders",
+		"SELECT * FROM vault.hr.people",
+		"USE vault.sales",
+		"SELECT * FROM orders",
+		"SELECT * FROM ungranted.s.t",
+		"USE ungranted.s",
+		"SELECT * FROM t",
+	)
+	p.ExecutionID = repo.UUIDString(exec.ID)
+	p.Target = queryengine.Target{EngineID: engine, EngineKind: "trino", EngineCatalog: "lake", CatalogID: lake, Schema: "s"}
+	for _, st := range p.Statements {
+		if _, err := store.CreateQueryStatement(ctx, db.CreateQueryStatementParams{ExecutionID: exec.ID, Position: st.Position, Sql: st.SQL, Status: "pending"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := &Activities{
+		dialects: dialect.NewRegistry(), store: store, s3: &fakeS3{}, cfg: testActivitiesConfig(),
+		engines: movingEngine{&fakeEngine{Engine: testTrino, noColumns: true}},
+	}
+	res, err := runScript(t, a, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range res.Statements {
+		if o.Status != "finished" {
+			t.Fatalf("statement %d: %+v", o.Position, o)
+		}
+	}
+	names := map[string]string{repo.UUIDString(lake): "lake", repo.UUIDString(vault): "vault", repo.UUIDString(ungranted): "ungranted"}
+	var refs []model.StatementReference
+	if err := gdb.Find(&refs).Error; err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		got = append(got, names[string(*ref.CatalogID)]+"."+string(ref.Namespace)+"."+string(ref.TableNameValue))
+	}
+	slices.Sort(got)
+	if want := []string{"lake.s.orders", "vault.hr.people", "vault.sales.orders"}; !slices.Equal(got, want) {
+		t.Errorf("references = %v, want %v", got, want)
+	}
+
+	// The backfill leaves the indexed statements alone: it does not know where
+	// the session was.
+	left, err := store.ListStatementsForReferenceBackfill(ctx, db.ListStatementsForReferenceBackfillParams{Lim: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := len(p.Statements) - len(refs); len(left) != want {
+		t.Errorf("the backfill lists %d statements, want the %d without references", len(left), want)
+	}
+	for _, row := range left {
+		if strings.HasSuffix(row.Sql, "orders") || strings.HasSuffix(row.Sql, "people") {
+			t.Errorf("the backfill lists the indexed %q", row.Sql)
+		}
 	}
 }

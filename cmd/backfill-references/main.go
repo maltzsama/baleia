@@ -1,7 +1,7 @@
 // Command backfill-references extracts the tables and equi-joins of finished
-// statements and stores them (B0, #530, #538). It is a one-off job: it walks
-// history in keyset order and is idempotent, because Persist replaces a
-// statement's rows, so it can be re-run safely.
+// statements that have none and stores them (B0, #530, #538). It is a one-off
+// job: it walks history in keyset order and leaves indexed statements alone, so
+// it can be re-run safely.
 package main
 
 import (

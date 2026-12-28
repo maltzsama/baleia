@@ -72,6 +72,10 @@ func TestUseMovesOneSessionOfAToken(t *testing.T) {
 	moves(t, server, moved, `USE CATALOG "sales"`)
 	sends(t, server, moved, `SHOW TABLES`, `SHOW TABLES IN "sales"."x"`)
 	sends(t, server, moved, `CALL system.table_health(table => 't')`, `CALL system.table_health(table => 'sales.x.t')`)
+	// Through the Manager's wrapper, as a run asks.
+	if catalog, schema, ok := moved.(queryengine.SessionLocator).Location(); catalog != "sales" || schema != "x" || !ok {
+		t.Errorf("Location = %q, %q, %t, want sales, x", catalog, schema, ok)
+	}
 	unmoved()
 }
 

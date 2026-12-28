@@ -2,11 +2,13 @@ package sqlref
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/db"
+	"github.com/maltzsama/baleia/internal/dialect"
 	"github.com/maltzsama/baleia/internal/store/model"
 	"github.com/maltzsama/baleia/internal/store/repo"
 	"github.com/maltzsama/baleia/internal/testdb"
@@ -121,4 +123,63 @@ func TestPersistColumns(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("columns = %v, want %v", got, want)
 	}
+}
+
+// TestPersistStoresTheCatalogOfEachName: a name points at the catalog it says,
+// or at the one the session is on, and one of an unknown catalog is not stored
+// (#1522).
+func TestPersistStoresTheCatalogOfEachName(t *testing.T) {
+	t.Parallel()
+	id := func(b byte) db.UUID { return db.UUID{Bytes: [16]byte{b}, Valid: true} }
+	catalogs := map[string]db.UUID{"lake": id(1), "vault": id(2)}
+	started := Target{CatalogID: id(1), Schema: "s", Catalogs: catalogs}
+	moved := Target{CatalogID: id(1), Schema: "x", Catalog: "vault", Catalogs: catalogs}
+	lost := Target{CatalogID: id(1), Schema: "x", Catalog: "gone", Catalogs: catalogs}
+	for _, tt := range []struct {
+		name   string
+		target Target
+		sql    string
+		want   []string
+	}{
+		{"where it started", started, "SELECT t.a FROM t", []string{"1 s.t", "1 s.t.a"}},
+		{"after a USE", moved, "SELECT t.a FROM t", []string{"2 x.t", "2 x.t.a"}},
+		{"with its catalog", started, "SELECT t.a FROM vault.y.t t", []string{"2 y.t", "2 y.t.a"}},
+		{"back with its catalog", moved, "SELECT t.a FROM lake.y.t t", []string{"1 y.t", "1 y.t.a"}},
+		{"two catalogs", started, "SELECT a.k, b.v FROM t a JOIN vault.s.t b ON a.k = b.k", []string{"1 s.t", "2 s.t", "1 s.t.k", "2 s.t.v", "2 s.t.k"}},
+		{"unknown catalog", started, "SELECT t.a FROM gone.y.t t", nil},
+		{"after a USE of an unknown catalog", lost, "SELECT t.a FROM t", nil},
+		{"catalogs not known", Target{CatalogID: id(1), Schema: "s"}, "SELECT t.a FROM vault.y.t t", []string{"1 y.t", "1 y.t.a"}},
+	} {
+		for _, name := range []string{dialect.Trino, dialect.SQE} {
+			t.Run(tt.name+"/"+name, func(t *testing.T) {
+				t.Parallel()
+				var got recorded
+				if err := PersistWithDialect(context.Background(), &got, id(9), tt.target, dialect.NewRegistry().MustGet(name), tt.sql); err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual([]string(got), tt.want) {
+					t.Errorf("stored %q, want %q", got, tt.want)
+				}
+			})
+		}
+	}
+}
+
+// recorded keeps what a Persist inserts, each with the first byte of its catalog.
+type recorded []string
+
+func (*recorded) DeleteStatementReferences(context.Context, db.UUID) error { return nil }
+func (*recorded) DeleteStatementJoins(context.Context, db.UUID) error      { return nil }
+func (*recorded) DeleteStatementColumns(context.Context, db.UUID) error    { return nil }
+
+func (*recorded) InsertStatementJoin(context.Context, db.InsertStatementJoinParams) error { return nil }
+
+func (r *recorded) InsertStatementReference(_ context.Context, p db.InsertStatementReferenceParams) error {
+	*r = append(*r, fmt.Sprintf("%d %s.%s", p.CatalogID.Bytes[0], p.Namespace, p.TableName))
+	return nil
+}
+
+func (r *recorded) InsertStatementColumn(_ context.Context, p db.InsertStatementColumnParams) error {
+	*r = append(*r, fmt.Sprintf("%d %s.%s.%s", p.CatalogID.Bytes[0], p.Namespace, p.TableName, p.ColumnName))
+	return nil
 }

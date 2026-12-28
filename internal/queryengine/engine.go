@@ -177,6 +177,13 @@ type Session interface {
 	Close() error
 }
 
+// SessionLocator is implemented by a session that knows its current catalog
+// and schema, which USE changes. The catalog is the engine's name for it. ok is
+// false when the session does not know.
+type SessionLocator interface {
+	Location() (catalog, schema string, ok bool)
+}
+
 // Introspector lists metadata as the engine sees it. The queries belong to
 // the dialect (#14).
 type Introspector interface {

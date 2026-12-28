@@ -945,15 +945,17 @@ func (r *Repo) MaxMetadataStalenessSeconds(ctx context.Context) (float64, error)
 	return maxAge, nil
 }
 
-// ListStatementsForReferenceBackfill pages finished statements for the one-off
-// reference backfill.
+// ListStatementsForReferenceBackfill pages the finished statements that have no
+// references yet, for the one-off reference backfill. Those a run recorded know
+// where its session was, which the backfill does not (#1522).
 func (r *Repo) ListStatementsForReferenceBackfill(ctx context.Context, arg db.ListStatementsForReferenceBackfillParams) ([]db.ListStatementsForReferenceBackfillRow, error) {
 	q := r.Users.db.WithContext(ctx).
 		Table("query_statements AS qs").
 		Select(`qs.id AS id, qs.sql AS sql, qe.workspace_id AS workspace_id,
 			qe.target_catalog_id AS target_catalog_id, COALESCE(qe.target_schema, '') AS target_schema`).
 		Joins("JOIN query_executions qe ON qe.id = qs.execution_id").
-		Where("qs.status = ?", "finished")
+		Where("qs.status = ?", "finished").
+		Where("NOT EXISTS (?)", r.Users.db.Model(&model.StatementReference{}).Select("1").Where("statement_id = qs.id"))
 	if arg.Cursor.Valid {
 		q = q.Where("qs.id > ?", UUIDString(arg.Cursor))
 	}

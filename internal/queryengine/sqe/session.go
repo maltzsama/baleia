@@ -67,6 +67,11 @@ func (e *Engine) OpenSession(ctx context.Context, spec queryengine.SessionSpec) 
 
 func (s *session) Close() error { return nil }
 
+// Location is what completes the next statement's short names.
+func (s *session) Location() (catalog, schema string, ok bool) {
+	return s.catalog, strings.Join(s.schema, "."), true
+}
+
 // sharedRefusals say why a statement that changes what SQE keeps per token is
 // not sent (ADR 0032).
 var sharedRefusals = map[sqesql.Shared]string{

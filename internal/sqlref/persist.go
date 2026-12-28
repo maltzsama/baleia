@@ -1,6 +1,7 @@
 package sqlref
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/maltzsama/baleia/internal/db"
@@ -18,18 +19,44 @@ type Store interface {
 	InsertStatementColumn(ctx context.Context, arg db.InsertStatementColumnParams) error
 }
 
+// Target is where a statement ran.
+type Target struct {
+	WorkspaceID db.UUID
+	// CatalogID and Schema are those of names that say none.
+	CatalogID db.UUID
+	Schema    string
+	// Catalog, when set, replaces CatalogID with the one of that name in
+	// Catalogs: the session moved there.
+	Catalog string
+	// Catalogs are the known catalogs, by the engine's name for them. A table
+	// of any other is not stored. Nil when they are not known: every
+	// table is then of CatalogID.
+	Catalogs map[string]db.UUID
+}
+
+// catalog is that of a table whose name says written; false when it is unknown.
+func (t Target) catalog(written string) (db.UUID, bool) {
+	name := cmp.Or(written, t.Catalog)
+	if name == "" || t.Catalogs == nil {
+		return t.CatalogID, true
+	}
+	id, ok := t.Catalogs[name]
+	return id, ok
+}
+
 // Persist replaces the stored references, columns and joins of one statement
 // with the extractor's result (#538, #625). It is idempotent: the old rows are
 // deleted first. The caller owns the transaction.
 func Persist(ctx context.Context, q Store, statementID, workspaceID, catalogID db.UUID, namespace, sql string) error {
-	return PersistWithDialect(ctx, q, statementID, workspaceID, catalogID, dialect.NewRegistry().MustGet(dialect.FlightSQL), namespace, sql)
+	target := Target{WorkspaceID: workspaceID, CatalogID: catalogID, Schema: namespace}
+	return PersistWithDialect(ctx, q, statementID, target, dialect.NewRegistry().MustGet(dialect.FlightSQL), sql)
 }
 
 // PersistWithDialect is Persist with the connection's dialect: table names are
-// resolved against the target's default schema (namespace) and through CTEs,
+// resolved against the target's catalog and default schema and through CTEs,
 // subqueries and derived tables by the fork's qualify pass.
-func PersistWithDialect(ctx context.Context, q Store, statementID, workspaceID, catalogID db.UUID, d dialect.Dialect, namespace, sql string) error {
-	ref := ExtractResolved(d, namespace, sql)
+func PersistWithDialect(ctx context.Context, q Store, statementID db.UUID, target Target, d dialect.Dialect, sql string) error {
+	ref := ExtractResolved(d, target.Schema, sql)
 	if err := q.DeleteStatementReferences(ctx, statementID); err != nil {
 		return err
 	}
@@ -43,13 +70,17 @@ func PersistWithDialect(ctx context.Context, q Store, statementID, workspaceID, 
 		if len(table.Path) == 0 {
 			continue
 		}
-		ns := namespace
+		catalogID, known := target.catalog(tableCatalog(table))
+		if !known {
+			continue
+		}
+		ns := target.Schema
 		if len(table.Path) >= 2 {
 			ns = table.Path[len(table.Path)-2]
 		}
 		if err := q.InsertStatementReference(ctx, db.InsertStatementReferenceParams{
 			StatementID: statementID,
-			WorkspaceID: workspaceID,
+			WorkspaceID: target.WorkspaceID,
 			CatalogID:   catalogID,
 			Namespace:   ns,
 			TableName:   table.Path[len(table.Path)-1],
@@ -60,12 +91,13 @@ func PersistWithDialect(ctx context.Context, q Store, statementID, workspaceID, 
 		}
 	}
 	for _, column := range ref.Columns {
-		if column.Table == "" || column.Name == "" {
+		catalogID, known := target.catalog(column.Catalog)
+		if !known || column.Table == "" || column.Name == "" {
 			continue
 		}
 		if err := q.InsertStatementColumn(ctx, db.InsertStatementColumnParams{
 			StatementID: statementID,
-			WorkspaceID: workspaceID,
+			WorkspaceID: target.WorkspaceID,
 			CatalogID:   catalogID,
 			Namespace:   column.Namespace,
 			TableName:   column.Table,
@@ -77,7 +109,7 @@ func PersistWithDialect(ctx context.Context, q Store, statementID, workspaceID, 
 	for _, join := range ref.Joins {
 		if err := q.InsertStatementJoin(ctx, db.InsertStatementJoinParams{
 			StatementID: statementID,
-			WorkspaceID: workspaceID,
+			WorkspaceID: target.WorkspaceID,
 			LeftAlias:   join.LeftAlias,
 			LeftColumn:  join.LeftColumn,
 			RightAlias:  join.RightAlias,
