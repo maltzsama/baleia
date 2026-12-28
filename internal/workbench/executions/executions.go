@@ -219,8 +219,6 @@ func (s *Service) Start(ctx context.Context, r Run) (db.QueryExecution, error) {
 	var runtimeTimeout time.Duration
 	trinoResourceGroups := false
 	if s.cfg.WorkloadEnabled && r.Target.EngineID.Valid {
-		resolved := s.ensureAdmissionWorkflow(ctx, r.Target)
-		runtimeTimeout = resolved[class].RuntimeTimeout
 		eng, err := s.store.GetEngineByID(ctx, r.Target.EngineID)
 		if err != nil {
 			// Without the engine row the admission authority is unknowable, so
@@ -234,6 +232,7 @@ func (s *Service) Start(ctx context.Context, r Run) (db.QueryExecution, error) {
 			}
 			return db.QueryExecution{}, err
 		}
+		runtimeTimeout = s.ensureAdmissionWorkflow(ctx, eng)[class].RuntimeTimeout
 		trinoResourceGroups = eng.TrinoResourceGroupsEnabled
 	}
 	// The script is split with the target engine's dialect; Trino when the
@@ -439,9 +438,9 @@ func uuidString(v db.UUID) string {
 // engine's own capacities; already running is the expected answer and ignored.
 // It returns the resolved per-class capacities, so the caller can pick the
 // run's runtime bound (#578).
-func (s *Service) ensureAdmissionWorkflow(ctx context.Context, target queryengine.Target) map[queryengine.WorkloadClass]workload.Capacity {
-	engineID := uuid.UUID(target.EngineID.Bytes).String()
-	state, resolved := s.capacitiesFor(ctx, target.EngineID, engineClassOf(target))
+func (s *Service) ensureAdmissionWorkflow(ctx context.Context, eng db.Engine) map[queryengine.WorkloadClass]workload.Capacity {
+	engineID := uuid.UUID(eng.ID.Bytes).String()
+	state, resolved := s.capacitiesFor(ctx, eng)
 	_, err := s.workflows.ExecuteWorkflow(ctx,
 		client.StartWorkflowOptions{ID: workflows.AdmissionWorkflowID(engineID), TaskQueue: TaskQueue},
 		workflows.AdmissionWorkflow, engineID, state)
@@ -451,22 +450,13 @@ func (s *Service) ensureAdmissionWorkflow(ctx context.Context, target queryengin
 	return resolved
 }
 
-// engineClassOf maps an engine kind to the capacity model's engine class.
-func engineClassOf(target queryengine.Target) string {
-	if target.EngineKind == "trino" {
-		return "federated"
-	}
-	return "direct"
-}
-
 // capacitiesFor is the admission workflow's initial state and the resolved
-// per-class capacities: the engine's own over the defaults, plus its optional
-// ceiling.
-func (s *Service) capacitiesFor(ctx context.Context, engineID db.UUID, engineClass string) (workflows.AdmissionState, map[queryengine.WorkloadClass]workload.Capacity) {
-	state := workflows.AdmissionState{Capacities: workflows.DefaultAdmissionCapacitiesFor(engineClass)}
-
+// per-class capacities: the engine's own over the defaults of its class, plus
+// its optional ceiling.
+func (s *Service) capacitiesFor(ctx context.Context, eng db.Engine) (workflows.AdmissionState, map[queryengine.WorkloadClass]workload.Capacity) {
+	var state workflows.AdmissionState
 	configured := map[queryengine.WorkloadClass]*workload.Capacity{}
-	if rows, err := s.store.ListEngineQueueCapacities(ctx, engineID); err == nil {
+	if rows, err := s.store.ListEngineQueueCapacities(ctx, eng.ID); err == nil {
 		for _, row := range rows {
 			capacity := &workload.Capacity{
 				MaxRunning:   int(row.MaxRunning),
@@ -487,7 +477,7 @@ func (s *Service) capacitiesFor(ctx context.Context, engineID db.UUID, engineCla
 	out := make([]workflows.AdmissionCapacity, 0, len(classes))
 	resolved := make(map[queryengine.WorkloadClass]workload.Capacity, len(classes))
 	for _, class := range classes {
-		capacity := workload.Resolve(engineClass, class, configured[class])
+		capacity := workload.Resolve(eng.Class, class, configured[class])
 		resolved[class] = capacity
 		out = append(out, workflows.AdmissionCapacity{
 			Class:        class,
@@ -498,7 +488,7 @@ func (s *Service) capacitiesFor(ctx context.Context, engineID db.UUID, engineCla
 	}
 	state.Capacities = out
 
-	if eng, err := s.store.GetEngineByID(ctx, engineID); err == nil && eng.MaxRunningTotal != nil {
+	if eng.MaxRunningTotal != nil {
 		state.MaxRunningTotal = int(*eng.MaxRunningTotal)
 	}
 	return state, resolved
