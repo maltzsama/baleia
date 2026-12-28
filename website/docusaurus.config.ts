@@ -79,6 +79,8 @@ const config: Config = {
         // Real git dates in <lastmod>; the ADRs stay out of the sitemap but
         // not behind a Disallow (a blocked URL cannot be de-indexed later).
         sitemap: { lastmod: 'date', ignorePatterns: ['/docs/adr/**'] },
+        // The blog feeds need cheerio, which does not work with the domutils 4
+        // override in package.json: check that override before enabling a blog.
         blog: false,
         theme: { customCss: './src/css/custom.css' }
       } satisfies Preset.Options
