@@ -532,6 +532,10 @@
 														<span class="text-text-muted">
 															{m.settings_agents_detail_agents_cannot_query_it_until_an()}
 														</span>
+													{:else if engine.status === 'engine_not_supported'}
+														<Badge tone="neutral">
+															{m.settings_agents_detail_engine_not_supported()}
+														</Badge>
 													{:else}
 														<Badge tone="neutral">
 															{m.settings_agents_detail_excluded_by_policy()}

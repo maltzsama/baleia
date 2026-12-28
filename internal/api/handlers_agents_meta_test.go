@@ -87,3 +87,13 @@ func TestAgentEligibilityReadOnlyNotEnforced(t *testing.T) {
 		t.Fatalf("status = %q, want read_only_not_enforced", got.Status)
 	}
 }
+
+// SQE runs no agent, also where the policy allows any engine (ADR 0032).
+func TestAgentEligibilitySQE(t *testing.T) {
+	t.Parallel()
+	h := testAPI(handlerFields{engines: fakeEngineSource{readOnly: queryengine.ReadOnlyEnforced}})
+	got := h.engineEligibility(t.Context(), agentpolicy.Effective{}, id(1), id(2), db.Engine{Name: "lake", Kind: "sqe", Enabled: true})
+	if got.Status != AgentEngineEligibilityStatusEngineNotSupported {
+		t.Fatalf("status = %q, want engine_not_supported", got.Status)
+	}
+}

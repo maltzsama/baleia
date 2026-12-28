@@ -38,6 +38,7 @@ const (
 
 // Defines values for AgentEngineEligibilityStatus.
 const (
+	AgentEngineEligibilityStatusEngineNotSupported  AgentEngineEligibilityStatus = "engine_not_supported"
 	AgentEngineEligibilityStatusExcludedByPolicy    AgentEngineEligibilityStatus = "excluded_by_policy"
 	AgentEngineEligibilityStatusOk                  AgentEngineEligibilityStatus = "ok"
 	AgentEngineEligibilityStatusReadOnlyNotEnforced AgentEngineEligibilityStatus = "read_only_not_enforced"
