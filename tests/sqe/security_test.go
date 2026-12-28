@@ -222,6 +222,20 @@ func checkTabs(t *testing.T, s stack, engineID string) {
 	if end := ended.SessionEnd; end == nil || end.EngineCatalog != vault || end.Schema != "e2e" || end.BindingID == "" {
 		t.Fatalf("session_end of the USE script = %+v, want vault.e2e and its binding", end)
 	}
+	// The history of each table has the runs that read it, wherever they began.
+	named := s.user.submit(s.both, "SELECT side FROM vault.e2e.marker", lakeTab)
+	if named = s.user.ended(s.both, named.ID); named.Status != "finished" {
+		t.Fatalf("a full name of vault ended %s %s", named.Status, named.ErrorCode)
+	}
+	lakeRuns, vaultRuns := s.history(t, s.catalog, "marker"), s.history(t, s.vault, "marker")
+	for _, e := range []execution{script, named} {
+		if !slices.Contains(vaultRuns, e.ID) || slices.Contains(lakeRuns, e.ID) {
+			t.Errorf("run %s read vault: in its history %t, in that of lake %t", e.ID, slices.Contains(vaultRuns, e.ID), slices.Contains(lakeRuns, e.ID))
+		}
+	}
+	if !slices.Contains(lakeRuns, other.ID) || slices.Contains(vaultRuns, other.ID) {
+		t.Errorf("run %s read lake, and the histories do not say so", other.ID)
+	}
 	// Where the editor moves that tab, and the next run of the other.
 	moved := map[string]string{"binding_id": ended.SessionEnd.BindingID, "schema": ended.SessionEnd.Schema}
 	if got := fmt.Sprint(s.user.query(s.both, short, moved)); got != side(vaultRow) {
@@ -230,6 +244,18 @@ func checkTabs(t *testing.T, s stack, engineID string) {
 	if got := fmt.Sprint(s.user.query(s.both, short, lakeTab)); got != side(lakeRow) {
 		t.Errorf("the other tab read %s after USE", got)
 	}
+}
+
+// history is the ids of the newest runs that used a table of the e2e schema.
+func (s stack) history(t *testing.T, catalogID, table string) []string {
+	t.Helper()
+	var page struct{ Data []execution }
+	s.user.do(http.MethodGet, "/workspaces/"+s.both+"/executions?limit=50&table_id="+s.table(t, s.both, catalogID, table), nil, &page)
+	ids := make([]string, len(page.Data))
+	for i, e := range page.Data {
+		ids[i] = e.ID
+	}
+	return ids
 }
 
 // checkFileFunctions: no file function reads a file of the bucket, with or

@@ -132,19 +132,26 @@ func sameRows(t *testing.T, s stack, target map[string]string) {
 // browse lists the schema and the table as the data explorer does.
 func browse(t *testing.T, s stack) {
 	t.Helper()
-	base := "/workspaces/" + s.workspace + "/metadata/catalogs/" + s.catalog
-	eventually(t, "the metadata of e2e.numbers", func() bool {
+	s.table(t, s.workspace, s.catalog, "numbers")
+}
+
+// table waits for the metadata of a table of the e2e schema and returns its id.
+func (s stack) table(t *testing.T, workspaceID, catalogID, name string) (id string) {
+	t.Helper()
+	base := "/workspaces/" + workspaceID + "/metadata/catalogs/" + catalogID
+	eventually(t, "the metadata of e2e."+name, func() bool {
 		var namespaces struct{ Items []struct{ Path []string } }
 		s.user.do(http.MethodGet, base+"/namespaces", nil, &namespaces)
 		var tables struct{ Items []named }
 		s.user.do(http.MethodGet, base+"/tables?ns=e2e", nil, &tables)
-		if find(tables.Items, "numbers") != "" && len(namespaces.Items) > 0 {
+		if id = find(tables.Items, name); id != "" && len(namespaces.Items) > 0 {
 			return true
 		}
 		// 409 while a pass runs.
-		s.admin.call(http.MethodPost, "/catalogs/"+s.catalog+"/metadata/sync", nil)
+		s.admin.call(http.MethodPost, "/catalogs/"+catalogID+"/metadata/sync", nil)
 		return false
 	})
+	return id
 }
 
 // checkTrino reads the rows that SQE wrote, once Trino has the catalog.
