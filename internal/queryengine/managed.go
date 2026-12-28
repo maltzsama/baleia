@@ -201,6 +201,14 @@ func (s *managedSession) Execute(ctx context.Context, sql string, cb Callbacks, 
 	return err
 }
 
+// Location is that of the adapter's session, when it knows one.
+func (s *managedSession) Location() (catalog, schema string, ok bool) {
+	if l, located := s.Session.(SessionLocator); located {
+		return l.Location()
+	}
+	return "", "", false
+}
+
 func (s *managedSession) Close() error {
 	err := s.Session.Close()
 	s.once.Do(s.owner.sessionDone)

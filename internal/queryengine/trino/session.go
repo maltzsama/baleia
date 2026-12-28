@@ -53,6 +53,13 @@ func newSession(e *Engine, spec queryengine.SessionSpec) *session {
 
 func (s *session) Close() error { return nil }
 
+// Location is where Trino last said the session is.
+func (s *session) Location() (catalog, schema string, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.catalog, s.schema, true
+}
+
 // options renders the session for one request.
 func (s *session) options(cb queryengine.Callbacks, onHeaders func(http.Header)) trinoclient.ExecuteOptions {
 	s.mu.Lock()

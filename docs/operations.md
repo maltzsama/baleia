@@ -102,7 +102,8 @@ separate, per-engine switch.
 Popular tables and join suggestions are built from query history, and lineage
 from each statement's references. New runs are indexed as they finish. To
 index the history from before the upgrade, run the one-off backfill from a
-checkout of the release tag; it is idempotent and can be re-run:
+checkout of the release tag; it skips statements that are already indexed and
+can be re-run:
 
 ```bash
 go run ./cmd/backfill-references --database-url "$DATABASE_URL"

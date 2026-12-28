@@ -235,6 +235,9 @@ func TestSessionAppliesResponseHeaders(t *testing.T) {
 			t.Fatalf("%s: %v", sql, err)
 		}
 	}
+	if catalog, schema, ok := s.(queryengine.SessionLocator).Location(); catalog != "sales" || schema != "public" || !ok {
+		t.Errorf("Location = %q, %q, %t, want where USE moved it", catalog, schema, ok)
+	}
 	h := f.last()
 	want := map[string]string{
 		"X-Trino-User":               "u_123",
