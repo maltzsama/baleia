@@ -24,8 +24,7 @@ type Capacity struct {
 }
 
 // Defaults returns the conservative capacity of every class for an engine
-// class ("direct" or "federated"). A federated engine is Trino today, so its
-// defaults are Trino's. A missing row in engine_queue_capacity means these.
+// class ("direct" or "federated"). A missing row in engine_queue_capacity means these.
 func Defaults(engineClass string) map[queryengine.WorkloadClass]Capacity {
 	if engineClass == "direct" {
 		return map[queryengine.WorkloadClass]Capacity{

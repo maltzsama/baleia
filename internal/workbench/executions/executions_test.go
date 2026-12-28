@@ -1,9 +1,11 @@
 package executions
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -25,6 +27,8 @@ type fakeStore struct {
 	owner   bool
 	// capacities is what ListEngineQueueCapacities returns.
 	capacities []db.EngineQueueCapacity
+	// engineClass is the class of every engine; "" is federated.
+	engineClass string
 	// rules is what ListWorkloadRules returns.
 	rules []db.WorkloadRule
 	// lastCreate is the CreateQueryExecution the service sent.
@@ -113,7 +117,7 @@ func (f *fakeStore) ListWorkloadRules(context.Context) ([]db.WorkloadRule, error
 }
 
 func (f *fakeStore) GetEngineByID(_ context.Context, id db.UUID) (db.Engine, error) {
-	return db.Engine{ID: id, Class: "federated"}, nil
+	return db.Engine{ID: id, Class: cmp.Or(f.engineClass, "federated")}, nil
 }
 
 func (f *fakeStore) ListWorkspaceTargets(context.Context, db.UUID) ([]db.ListWorkspaceTargetsRow, error) {
@@ -121,11 +125,13 @@ func (f *fakeStore) ListWorkspaceTargets(context.Context, db.UUID) ([]db.ListWor
 }
 
 type fakeWorkflows struct {
-	started   []workflows.QueryExecutionInput
-	ids       []string
-	startErr  error
-	cancelled []string
-	cancelErr error
+	started []workflows.QueryExecutionInput
+	// admissions are the states admission workflows started with.
+	admissions []workflows.AdmissionState
+	ids        []string
+	startErr   error
+	cancelled  []string
+	cancelErr  error
 }
 
 func (w *fakeWorkflows) ExecuteWorkflow(_ context.Context, o client.StartWorkflowOptions, _ any, args ...any) (client.WorkflowRun, error) {
@@ -136,6 +142,11 @@ func (w *fakeWorkflows) ExecuteWorkflow(_ context.Context, o client.StartWorkflo
 	// The admission workflow starts with an engine id, not an input.
 	if in, ok := args[0].(workflows.QueryExecutionInput); ok {
 		w.started = append(w.started, in)
+	}
+	if len(args) == 2 {
+		if state, ok := args[1].(workflows.AdmissionState); ok {
+			w.admissions = append(w.admissions, state)
+		}
 	}
 	return nil, nil
 }
@@ -379,7 +390,7 @@ func TestCapacitiesForUsesEngineOverrides(t *testing.T) {
 	}
 	s := New(st, &fakeWorkflows{}, fakeEngines{&fakeEngine{}}, dialect.NewRegistry(), Config{})
 
-	_, resolved := s.capacitiesFor(context.Background(), newID(), "federated")
+	_, resolved := s.capacitiesFor(context.Background(), db.Engine{ID: newID(), Class: "federated"})
 	interactive := resolved[queryengine.ClassInteractive]
 	if interactive.MaxRunning != 1 || interactive.MaxQueued != 10 || interactive.QueueTimeout != 300*time.Second {
 		t.Errorf("interactive capacity = %+v, want the engine override", interactive)
@@ -387,6 +398,32 @@ func TestCapacitiesForUsesEngineOverrides(t *testing.T) {
 	// A row that leaves the runtime bound unset falls back to the class default.
 	if interactive.RuntimeTimeout != 5*time.Minute {
 		t.Errorf("interactive runtime = %s, want the 5m default", interactive.RuntimeTimeout)
+	}
+}
+
+// TestStart_AdmissionFollowsTheEngineClass: the queues start with the defaults
+// of the class stored on the engine, whatever its kind, as the API shows them
+// (#1526).
+func TestStart_AdmissionFollowsTheEngineClass(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ kind, class string }{
+		{"trino", "federated"}, {"sqe", "federated"}, {"postgresql", "direct"},
+	} {
+		t.Run(tt.kind, func(t *testing.T) {
+			t.Parallel()
+			st, wf := newStore(), &fakeWorkflows{}
+			st.engineClass = tt.class
+			s := New(st, wf, fakeEngines{&fakeEngine{}}, dialect.NewRegistry(), Config{WorkloadEnabled: true})
+			if _, err := s.Start(context.Background(), Run{
+				WorkspaceID: newID(), SQL: "select 1", Target: queryengine.Target{EngineKind: tt.kind, EngineID: newID()},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			want := workflows.DefaultAdmissionCapacitiesFor(tt.class)
+			if len(wf.admissions) != 1 || !reflect.DeepEqual(wf.admissions[0].Capacities, want) {
+				t.Errorf("admission = %+v, want %+v", wf.admissions, want)
+			}
+		})
 	}
 }
 
