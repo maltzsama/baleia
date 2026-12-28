@@ -134,6 +134,31 @@ describe('agent tabs', () => {
 		serve();
 	});
 
+	it('says that agents cannot use an SQE engine', async () => {
+		server.use(
+			http.get('/agents/{agent_id}/eligibility', ({ response }) =>
+				response(200).json([
+					{
+						catalog_id: 'c1',
+						catalog_name: 'lake-catalog',
+						engines: [
+							{
+								engine_id: 'e2',
+								engine_name: 'engine-sqe',
+								kind: 'sqe',
+								status: 'engine_not_supported'
+							}
+						]
+					}
+				])
+			)
+		);
+		renderPage(AgentPage, { me: makeMe() });
+
+		expect(await screen.findByText('engine-sqe')).toBeTruthy();
+		expect(screen.getByText('Agents cannot use this engine')).toBeTruthy();
+	});
+
 	it('loads the activity of a direct link', async () => {
 		(page.url as URL).href = `http://localhost/settings/agents/${A}?tab=activity`;
 		renderPage(AgentPage, { me: makeMe() });

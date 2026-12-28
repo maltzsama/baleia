@@ -486,3 +486,35 @@ func TestRunQuery_AgentScopeOnResolvedTarget(t *testing.T) {
 		t.Fatalf("out-of-policy target = %T, executions %d", resp, len(fake.created))
 	}
 }
+
+// TestRunQuery_AgentOnSQE: the gate sees only the engine the agent names; a
+// binding of SQE is refused once the target is resolved (ADR 0032).
+func TestRunQuery_AgentOnSQE(t *testing.T) {
+	t.Parallel()
+	fake := &fakeRunQueryQuerier{
+		exec:       db.QueryExecution{ID: db.UUID{Bytes: [16]byte{0xBB}, Valid: true}, Status: "running"},
+		targets:    []db.ListWorkspaceTargetsRow{targetRow(1, 1, "sqe", true)},
+		agentBound: true,
+		role:       "editor",
+	}
+	h := testAPI(handlerFields{
+		queries: fake, tx: directTx{q: fake},
+		settings:       SettingsFromConfig(&config.Config{StatementTimeout: 30 * time.Minute}),
+		temporalClient: &fakeTemporalClient{},
+		kinds:          testKinds(t, nil),
+		dialects:       dialect.NewRegistry(),
+	})
+	agentCtx := context.WithValue(context.Background(), auth.ContextKeyUserID, testUserID)
+	agentCtx = context.WithValue(agentCtx, auth.ContextKeyRole, "member")
+	agentCtx = context.WithValue(agentCtx, auth.ContextKeyActorKind, auth.ActorAgent)
+	agentCtx = context.WithValue(agentCtx, auth.ContextKeyAgentID, "22222222-2222-2222-2222-222222222222")
+	agentCtx = WithAgentScope(agentCtx, nil, nil)
+
+	resp, err := h.RunQuery(agentCtx, RunQueryRequestObject{Id: PathId{0xAA}, Body: &RunQueryJSONRequestBody{Sql: "SELECT 1", Target: &TargetRequest{BindingId: tuuid(0xB1)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := resp.(RunQuery422JSONResponse); !ok || r.Code != ErrorCodeNotSupported || len(fake.created) != 0 {
+		t.Fatalf("agent on SQE = %+v, executions %d", resp, len(fake.created))
+	}
+}

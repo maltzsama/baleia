@@ -3385,6 +3385,7 @@
 	"enum_mode_adopted": "Adotado",
 	"enum_check_ok": "OK",
 	"settings_agents_detail_read_only_not_enforced": "Somente leitura não garantida",
+	"settings_agents_detail_engine_not_supported": "Agentes não podem usar este motor",
 	"metrics_metricbuilder_valid_on_this_engine": "Válido neste motor.",
 	"enum_import_created": "Criado",
 	"enum_import_updated": "Atualizado",

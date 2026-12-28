@@ -5390,7 +5390,7 @@ export interface components {
             engine_name: string;
             kind: string;
             /** @enum {string} */
-            status: "ok" | "read_only_not_enforced" | "excluded_by_policy";
+            status: "ok" | "read_only_not_enforced" | "excluded_by_policy" | "engine_not_supported";
         };
         AgentCatalogEligibility: {
             /** Format: uuid */

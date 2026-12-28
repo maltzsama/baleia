@@ -1321,7 +1321,7 @@ components:
         kind: { type: string }
         status:
           type: string
-          enum: [ok, read_only_not_enforced, excluded_by_policy]
+          enum: [ok, read_only_not_enforced, excluded_by_policy, engine_not_supported]
     AgentCatalogEligibility:
       type: object
       required: [catalog_id, catalog_name, engines]

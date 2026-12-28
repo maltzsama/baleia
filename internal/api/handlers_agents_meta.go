@@ -143,6 +143,10 @@ func (h *AgentHandlers) engineEligibility(ctx context.Context, effective agentpo
 		Kind:       engine.Kind,
 		Status:     AgentEngineEligibilityStatusOk,
 	}
+	if !agentpolicy.RunsAgents(engine.Kind) {
+		out.Status = AgentEngineEligibilityStatusEngineNotSupported
+		return out
+	}
 	cat := uuid.UUID(catalogID.Bytes).String()
 	eng := uuid.UUID(engineID.Bytes).String()
 	if len(effective.Catalogs) > 0 && !effective.Catalogs[cat] {

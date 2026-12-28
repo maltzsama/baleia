@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
+	"github.com/maltzsama/baleia/internal/agentpolicy"
 	"github.com/maltzsama/baleia/internal/arrowipc"
 	"github.com/maltzsama/baleia/internal/audit"
 	"github.com/maltzsama/baleia/internal/auth"
@@ -697,6 +698,10 @@ func (h *QueryHandlers) RunQuery(ctx context.Context, request RunQueryRequestObj
 		if !agentScopeAllows(ctx, idString(target.CatalogID), idString(target.EngineID)) {
 			h.audited(ctx, ev.Denied(audit.ReasonForbidden))
 			return RunQuery404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "target not allowed by the agent policy"}}, nil
+		}
+		if !agentpolicy.RunsAgents(target.EngineKind) {
+			h.audited(ctx, ev.Denied(audit.ReasonForbidden))
+			return RunQuery422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeNotSupported, "agents cannot run queries on this engine")}, nil
 		}
 		role, err := h.authz().WorkspaceRole(ctx, principal, workspace.ID)
 		if err != nil {

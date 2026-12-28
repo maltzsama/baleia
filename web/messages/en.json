@@ -3385,6 +3385,7 @@
 	"enum_mode_adopted": "Adopted",
 	"enum_check_ok": "OK",
 	"settings_agents_detail_read_only_not_enforced": "Read-only not enforced",
+	"settings_agents_detail_engine_not_supported": "Agents cannot use this engine",
 	"metrics_metricbuilder_valid_on_this_engine": "Valid on this engine.",
 	"enum_import_created": "Created",
 	"enum_import_updated": "Updated",

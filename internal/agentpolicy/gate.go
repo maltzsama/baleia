@@ -15,7 +15,6 @@ import (
 	"github.com/maltzsama/baleia/internal/dialect"
 	"github.com/maltzsama/baleia/internal/policy"
 	"github.com/maltzsama/baleia/internal/queryengine"
-	"github.com/maltzsama/baleia/internal/sqesql"
 	"golang.org/x/time/rate"
 )
 
@@ -246,6 +245,9 @@ func (g *Gate) checkRunQuery(ctx context.Context, p authz.Principal, c Call, eff
 		}
 		return Decision{}, err
 	}
+	if !RunsAgents(engine.Kind) {
+		return refuse(ReasonPolicy, "agents cannot run queries on SQE: use another engine"), nil
+	}
 	d, ok := g.dialects.ForEngineKind(engine.Kind)
 	if !ok {
 		return refuse(ReasonPolicy, "engine dialect is not supported"), nil
@@ -260,10 +262,6 @@ func (g *Gate) checkRunQuery(ctx context.Context, p authz.Principal, c Call, eff
 	if policy.ForbiddenInEditor(d, *c.SQL) {
 		return refuse(ReasonStatement, "catalog management and session authorization are not allowed"), nil
 	}
-	// The editor lets these through for the engine to explain; an agent stops here.
-	if d.Name() == dialect.SQE && sqesql.Analyze(*c.SQL).Shared != 0 {
-		return refuse(ReasonStatement, "transactions, write branches and snapshot properties are not allowed"), nil
-	}
 	// MCP follows the owner's workspace role, like a person (#653): a viewer
 	// agent only reads; an editor or admin agent may also write (create
 	// tables, load data), and the catalog manager still decides what it may
@@ -272,9 +270,7 @@ func (g *Gate) checkRunQuery(ctx context.Context, p authz.Principal, c Call, eff
 	if err != nil {
 		return Decision{}, err
 	}
-	// A keyword does not tell that EXPLAIN or WITH writes; the analysis of SQE does.
-	writes := d.Name() == dialect.SQE && sqesql.Analyze(*c.SQL).Write
-	if !writer && (writes || !readOnlyKeyword(leadingKeyword(*c.SQL))) {
+	if !writer && !readOnlyKeyword(leadingKeyword(*c.SQL)) {
 		return refuse(ReasonStatement, "a viewer agent may only run read statements"), nil
 	}
 	if len(eff.Engines) > 0 && !eff.Engines[uuidString(engine.ID)] {
@@ -390,6 +386,10 @@ func boundedRateRetry(retry time.Duration) time.Duration {
 	}
 	return retry
 }
+
+// RunsAgents reports whether agents may run queries on an engine of this kind:
+// on any but SQE (ADR 0032).
+func RunsAgents(engineKind string) bool { return engineKind != dialect.SQE }
 
 // readOnlyKeyword reports whether the leading keyword is one agents may use.
 func readOnlyKeyword(kw string) bool {
