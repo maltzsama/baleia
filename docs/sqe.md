@@ -307,6 +307,9 @@ Keep **TLS** on. Every statement carries the user's access token.
   `read_parquet` or a file path in `FROM`.
 - **Not supported:** the BI gateway, retrievers, AI agents, monitoring and table
   maintenance.
+- **Snapshots:** the **Snapshots** tab of a table does not list them on SQE.
+  Time travel that you write works, with
+  [an alias](#known-problems-of-sqe-0591) to qualify columns.
 - **Result size:** SQE refuses a result of more than 1,000,000 rows. Add a
   `LIMIT`, or raise `max_result_rows` under `[query]`. Baleia keeps at most
   `BALEIA_RESULT_MAX_ROWS` rows of a result ([configuration](configuration.md)).
