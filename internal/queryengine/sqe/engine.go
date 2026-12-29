@@ -100,8 +100,10 @@ func (e *Engine) Capabilities() queryengine.Capabilities {
 		NamespaceDepth:   1,
 		SessionSchema:    true,
 		SupportsExplain:  true,
-		ArrowNative:      true,
-		IdentifierCase:   "preserve",
+		// Iceberg tables, the only ones SQE's catalogs have here.
+		SupportsTimeTravel: true,
+		ArrowNative:        true,
+		IdentifierCase:     "preserve",
 	}
 }
 

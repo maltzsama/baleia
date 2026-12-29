@@ -55,7 +55,6 @@ type snapshotRead struct {
 	engine queryengine.Engine
 	reader queryengine.IcebergSnapshotReader
 	target queryengine.Target
-	table  db.GetGrantedMetadataTableRow
 	path   []string
 	spec   queryengine.SessionSpec
 }
@@ -135,7 +134,7 @@ func (h *CatalogHandlers) openSnapshotRead(ctx context.Context, ws db.UUID, tabl
 	}
 	path := append(append([]string{target.EngineCatalog}, table.Namespace...), table.Name)
 	return &snapshotRead{
-		engine: engine, reader: reader, target: target, table: table, path: path,
+		engine: engine, reader: reader, target: target, path: path,
 		spec: queryengine.SessionSpec{
 			Catalog: target.EngineCatalog, Schema: table.Namespace,
 			Identity: queryengine.Identity{UserID: trinoUser, Principal: idString(caller)},
@@ -330,13 +329,13 @@ func (h *CatalogHandlers) GetTableSnapshotQuery(ctx context.Context, request Get
 			Code: ErrorCodeSnapshotExpired, Message: "the snapshot no longer exists: it was expired",
 		}}, nil
 	}
-	qualified, err := read.engine.Dialect().Qualify(read.target.EngineCatalog, read.table.Namespace, read.table.Name)
+	sql, err := read.reader.TimeTravelSQL(read.path, id)
 	if err != nil {
 		return GetTableSnapshotQuery422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeInvalidIdentifier, "the table name cannot be used in a query")}, nil
 	}
 	return GetTableSnapshotQuery200JSONResponse{
 		SnapshotId: strconv.FormatInt(id, 10),
-		Sql:        read.reader.TimeTravelSQL(qualified, id),
+		Sql:        sql,
 		BindingId:  openapi_types.UUID(read.target.BindingID.Bytes),
 	}, nil
 }

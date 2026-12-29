@@ -307,8 +307,10 @@ Keep **TLS** on. Every statement carries the user's access token.
   `read_parquet` or a file path in `FROM`.
 - **Not supported:** the BI gateway, retrievers, AI agents, monitoring and table
   maintenance.
-- **Snapshots:** the **Snapshots** tab of a table does not list them on SQE.
-  Time travel that you write works, with
+- **Snapshots:** the **Snapshots** tab of a table shows no tags, and no branch
+  but `main`: SQE lists only some of them and does not tell the two apart. A past
+  version opens only when the names of the catalog, schema and table need no
+  quotes. Time travel that you write needs
   [an alias](#known-problems-of-sqe-0591) to qualify columns.
 - **Result size:** SQE refuses a result of more than 1,000,000 rows. Add a
   `LIMIT`, or raise `max_result_rows` under `[query]`. Baleia keeps at most

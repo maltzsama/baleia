@@ -367,8 +367,12 @@ func (e *Engine) IcebergSnapshotStatements(table []string, page queryengine.Iceb
 }
 
 // TimeTravelSQL reads the table as of a snapshot, with Trino's FOR VERSION AS OF.
-func (e *Engine) TimeTravelSQL(qualified string, snapshotID int64) string {
-	return fmt.Sprintf("SELECT *\nFROM %s FOR VERSION AS OF %d", qualified, snapshotID)
+func (e *Engine) TimeTravelSQL(table []string, snapshotID int64) (string, error) {
+	name, err := e.Dialect().QualifiedName(table...)
+	if err != nil {
+		return "", fmt.Errorf("invalid table name: %w", err)
+	}
+	return fmt.Sprintf("SELECT *\nFROM %s FOR VERSION AS OF %d", name, snapshotID), nil
 }
 
 // metadataTable names one of the table's Iceberg metadata tables: the last

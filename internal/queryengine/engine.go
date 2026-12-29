@@ -285,9 +285,10 @@ type IcebergSnapshotReader interface {
 	// cast to varchar: the caller reads each column as a string, and a
 	// 64-bit snapshot id never goes through a float.
 	IcebergSnapshotStatements(table []string, page IcebergSnapshotPage) (IcebergSnapshotSQL, error)
-	// TimeTravelSQL renders a read of the qualified table as it was at the
-	// snapshot, in the engine's dialect.
-	TimeTravelSQL(qualified string, snapshotID int64) string
+	// TimeTravelSQL renders a read of the table, named as in
+	// IcebergSnapshotStatements, as it was at the snapshot. It fails for a name
+	// the engine cannot take there.
+	TimeTravelSQL(table []string, snapshotID int64) (string, error)
 }
 
 // IcebergSnapshotPage selects the snapshots to read. After is the last one of

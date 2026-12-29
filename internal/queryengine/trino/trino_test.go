@@ -633,9 +633,15 @@ func TestIcebergSnapshotStatements(t *testing.T) {
 func TestTimeTravelSQL(t *testing.T) {
 	t.Parallel()
 	e := testEngine(t, &fakeCoordinator{})
-	got := e.TimeTravelSQL(`"lake"."sales"."orders"`, 9223372036854775807)
+	got, err := e.TimeTravelSQL([]string{"lake", "sales", "orders"}, 9223372036854775807)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if want := "SELECT *\nFROM \"lake\".\"sales\".\"orders\" FOR VERSION AS OF 9223372036854775807"; got != want {
 		t.Errorf("time travel = %q, want %q", got, want)
+	}
+	if _, err := e.TimeTravelSQL([]string{"lake", "x\x00y", "t"}, 1); err == nil {
+		t.Error("an unquotable name was accepted")
 	}
 }
 
