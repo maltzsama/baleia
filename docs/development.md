@@ -64,6 +64,7 @@ kubectl -n baleia-dev exec -i postgres-0 -- psql -U baleia -d polaris -v ON_ERRO
 With compose, before the next `make up`:
 
 ```bash
+docker compose up -d --wait postgres
 docker compose exec -T postgres psql -U baleia -d polaris -v ON_ERROR_STOP=1 < deploy/dev/files/polaris-schema-v6.sql
 ```
 
