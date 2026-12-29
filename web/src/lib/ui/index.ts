@@ -17,4 +17,4 @@ export { default as Tabs } from './Tabs.svelte';
 export { default as Toast } from './Toast.svelte';
 export { default as Toaster } from './Toaster.svelte';
 export { default as Textarea } from './Textarea.svelte';
-export { toasts } from './toast.svelte';
+export { toasts } from './toasts.svelte.js';

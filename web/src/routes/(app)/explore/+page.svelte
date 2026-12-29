@@ -60,7 +60,7 @@
 	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
 	import CopyButton from '#lib/ui/patterns/CopyButton.svelte';
 	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 

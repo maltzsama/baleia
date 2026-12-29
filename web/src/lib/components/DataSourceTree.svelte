@@ -40,7 +40,7 @@
 	import ContextMenu from '#lib/ui/ContextMenu.svelte';
 	import { goto } from '$app/navigation';
 	import { favorites } from '#lib/stores/favorites.svelte.js';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import { tableMenuItems } from '#lib/table/tableMenu.js';
 	import type { TableTab } from '#lib/table/tabs.js';
 	import type { DmlKind, GenerateTarget } from '#lib/workbench/sqlTemplates.js';

@@ -4,7 +4,7 @@
 	import RightSidebar from './RightSidebar.svelte';
 	import QueryEditor from './QueryEditor.svelte';
 	import { loadTable, type TableRef } from '#lib/metadata/client.js';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 	import type { GenerateTarget } from '#lib/workbench/sqlTemplates.js';
 	import { selectRows } from '#lib/workbench/selectRows.js';

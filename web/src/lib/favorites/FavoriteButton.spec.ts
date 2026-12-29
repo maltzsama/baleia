@@ -3,7 +3,7 @@ import { HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { authStore } from '#lib/stores/auth.svelte.js';
 import { favorites } from '#lib/stores/favorites.svelte.js';
-import { toasts } from '#lib/ui/toast.svelte.js';
+import { toasts } from '#lib/ui/toasts.svelte.js';
 import { http, server } from '../../test/server';
 import { makeMe } from '../../test/factories';
 import FavoriteButton from './FavoriteButton.svelte';

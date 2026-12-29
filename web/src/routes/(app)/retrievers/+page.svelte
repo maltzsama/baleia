@@ -9,7 +9,7 @@
 	import { authStore } from '#lib/stores/auth.svelte.js';
 	import { can } from '#lib/authz/can.js';
 	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import Button from '#lib/ui/Button.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import ErrorState from '#lib/ui/ErrorState.svelte';

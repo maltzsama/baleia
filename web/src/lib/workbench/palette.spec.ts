@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerProvider, resetProviders } from '#lib/palette/registry.js';
-import { toasts } from '#lib/ui/toast.svelte.js';
+import { toasts } from '#lib/ui/toasts.svelte.js';
 import CommandPalette from './CommandPalette.svelte';
 
 describe('command palette', () => {

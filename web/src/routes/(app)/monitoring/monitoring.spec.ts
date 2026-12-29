@@ -18,7 +18,7 @@ import {
 import { renderPage } from '../../../test/render';
 import { clearMetadataCache } from '#lib/metadata/client.js';
 import { authStore } from '#lib/stores/auth.svelte.js';
-import { toasts } from '#lib/ui/toast.svelte.js';
+import { toasts } from '#lib/ui/toasts.svelte.js';
 import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 import { setTestUrl } from '../../../test/nav.svelte';
 import MonitoringPage from './+page.svelte';

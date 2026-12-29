@@ -15,7 +15,7 @@
 	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
 	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 	import StatusBadge from '#lib/ui/patterns/StatusBadge.svelte';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import { can } from '#lib/authz/can.js';
 	import {
 		MaintenanceRequestError,

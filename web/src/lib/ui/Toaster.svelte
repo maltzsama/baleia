@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Toast from './Toast.svelte';
-	import { toasts } from './toast.svelte';
+	import { toasts } from './toasts.svelte.js';
 </script>
 
 <div

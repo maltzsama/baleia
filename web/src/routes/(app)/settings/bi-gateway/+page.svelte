@@ -9,7 +9,7 @@
 	import Skeleton from '#lib/ui/Skeleton.svelte';
 	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
 	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import { authStore } from '#lib/stores/auth.svelte.js';
 	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 	import SetupGuide from '#lib/bi/SetupGuide.svelte';

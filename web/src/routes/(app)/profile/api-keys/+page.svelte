@@ -15,7 +15,7 @@
 	import CredentialReplaceGuide from '#lib/ui/patterns/CredentialReplaceGuide.svelte';
 	import CredentialUsage from '#lib/ui/patterns/CredentialUsage.svelte';
 	import { usedRecently } from '#lib/ui/patterns/credentialState.js';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 
 	type ApiKey = components['schemas']['ApiKey'];
 

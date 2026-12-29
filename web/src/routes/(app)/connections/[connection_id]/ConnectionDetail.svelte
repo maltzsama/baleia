@@ -30,7 +30,7 @@
 	import Input from '#lib/ui/Input.svelte';
 	import Modal from '#lib/ui/Modal.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import { connectionDeleteImpact } from '#lib/connections/deleteImpact.js';
 	import ProviderForm from '#lib/connections/ProviderForm.svelte';
 	import {

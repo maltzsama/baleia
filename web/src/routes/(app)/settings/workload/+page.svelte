@@ -8,7 +8,7 @@
 	import { onDestroy, onMount } from 'svelte';
 	import { listEngines, type Engine } from '#lib/engines/admin.js';
 	import { poll, type PollController } from '#lib/util/poll.js';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import Badge from '#lib/ui/Badge.svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import IconButton from '#lib/ui/IconButton.svelte';

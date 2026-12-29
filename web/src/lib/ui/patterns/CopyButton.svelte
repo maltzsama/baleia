@@ -3,7 +3,7 @@
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import { m } from '#lib/paraglide/messages.js';
 	import Button from '../Button.svelte';
-	import { toasts } from '../toast.svelte';
+	import { toasts } from '../toasts.svelte.js';
 
 	let {
 		value,

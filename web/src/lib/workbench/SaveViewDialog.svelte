@@ -18,7 +18,7 @@
 	import Checkbox from '#lib/ui/Checkbox.svelte';
 	import Input from '#lib/ui/Input.svelte';
 	import Modal from '#lib/ui/Modal.svelte';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
 	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
 	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';

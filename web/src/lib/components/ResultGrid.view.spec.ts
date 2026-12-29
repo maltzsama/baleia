@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { tableFromArrays, tableToIPC } from 'apache-arrow';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ResultsStore, RESULT_PAGE_SIZE } from '#lib/results/store.svelte.js';
-import { toasts } from '#lib/ui/toast.svelte.js';
+import { toasts } from '#lib/ui/toasts.svelte.js';
 import ResultGrid from './ResultGrid.svelte';
 
 const URL_BASE = '/workspaces/ws/executions/e/statements/1/results';

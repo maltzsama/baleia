@@ -2,7 +2,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { apiErrorMessage } from '#lib/api/client.js';
 	import Modal from '#lib/ui/Modal.svelte';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import { providersList, type PaletteItem } from '#lib/palette/registry.js';
 
 	let {

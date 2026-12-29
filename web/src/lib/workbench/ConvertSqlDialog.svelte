@@ -5,7 +5,7 @@
 	import { kindForDialect } from '#lib/ui/patterns/kindIcon.js';
 	import Button from '#lib/ui/Button.svelte';
 	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import { DEFAULT_TARGET_DIALECT, DIALECT_NAMES, optimizeSQL, transpileSQL } from './sqlingo';
 
 	// Label functions, not strings, so a language switch re-renders the options
