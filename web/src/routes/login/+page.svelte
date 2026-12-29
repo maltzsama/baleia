@@ -22,6 +22,7 @@
 	let error = $state('');
 	let notice = $state('');
 	let shakeField = $state('');
+	let emailError = $state('');
 	let busy = $state(false);
 	let checking = $state(false);
 	let retryIn = $state(0);
@@ -98,6 +99,18 @@
 		}
 	}
 
+	function showEmailError(id: string) {
+		emailError = m.login_enter_a_valid_email_address();
+		showError('', 'email');
+		document.getElementById(id)?.focus();
+	}
+
+	// Only what the server surely rejects: it takes any RFC 5322 address,
+	// `admin@localhost` included, and answers bad_request to the rest.
+	function lacksAt(value: string): boolean {
+		return !/.@./.test(value);
+	}
+
 	function startRetryCountdown(seconds: number) {
 		clearInterval(retryTimer);
 		retryIn = seconds;
@@ -119,6 +132,13 @@
 		if (busy || retryIn > 0) return;
 		if (!email || !password) {
 			showError(m.login_please_fill_all_fields(), 'password');
+			return;
+		}
+		emailError = '';
+		if (!ldapProvider && lacksAt(email)) {
+			error = '';
+			notice = '';
+			showEmailError('login-email');
 			return;
 		}
 		busy = true;
@@ -161,7 +181,12 @@
 					);
 					return;
 				}
-				showError(credentialError('internal'));
+				// The only input the server can fail to decode here is the e-mail.
+				if (result.code === 'bad_request' && !ldapProvider) {
+					showEmailError('login-email');
+					return;
+				}
+				showError(credentialError(result.status >= 500 ? 'internal' : result.code));
 				return;
 			}
 			const next = new URLSearchParams(window.location.search).get('next');
@@ -175,8 +200,13 @@
 
 	async function sendReset() {
 		if (busy || !email) return;
-		busy = true;
 		error = '';
+		emailError = '';
+		if (lacksAt(email)) {
+			showEmailError('forgot-email');
+			return;
+		}
+		busy = true;
 		try {
 			const { response } = await client.POST('/auth/password-reset/request', {
 				body: { email }
@@ -184,6 +214,8 @@
 			if (response.status === 204) {
 				// Same screen whether or not the account exists.
 				screen = 'sent';
+			} else if (response.status === 400) {
+				showEmailError('forgot-email');
 			} else if (response.status === 503) {
 				showError(m.login_password_reset_by_e_mail_is_not_configured());
 			} else {
@@ -204,6 +236,7 @@
 
 	function go(s: typeof screen) {
 		error = '';
+		emailError = '';
 		screen = s;
 	}
 </script>
@@ -274,6 +307,7 @@
 								label={m.login_sign_in_with()}
 								bind:value={authMode}
 								options={signInOptions}
+								onchange={() => (emailError = '')}
 								class="h-10! text-[13px]!"
 							/>
 						</div>
@@ -285,7 +319,12 @@
 							autocomplete={ldapProvider ? 'username' : 'email'}
 							bind:value={email}
 							placeholder={ldapProvider ? 'alice' : 'you@company.com'}
-							class="h-10! text-[13px]!"
+							id="login-email"
+							error={emailError}
+							oninput={() => (emailError = '')}
+							class="h-10! text-[13px]! {shakeField === 'email'
+								? 'animate-[shake_.35s_ease] motion-reduce:animate-none'
+								: ''}"
 							onkeydown={(e) => e.key === 'Enter' && doLogin()}
 						/>
 					</div>
@@ -383,7 +422,12 @@
 							autocomplete="email"
 							bind:value={email}
 							placeholder={m.login_you_company_com()}
-							class="h-10! text-[13px]!"
+							id="forgot-email"
+							error={emailError}
+							oninput={() => (emailError = '')}
+							class="h-10! text-[13px]! {shakeField === 'email'
+								? 'animate-[shake_.35s_ease] motion-reduce:animate-none'
+								: ''}"
 							onkeydown={(e) => e.key === 'Enter' && sendReset()}
 						/>
 					</div>

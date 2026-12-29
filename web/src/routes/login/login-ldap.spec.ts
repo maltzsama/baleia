@@ -48,5 +48,6 @@ describe('login page with providers', () => {
 		await waitFor(() =>
 			expect(loginBody).toEqual({ provider_id: ldapId, username: 'alice', password: 'secret' })
 		);
+		expect(screen.queryByText('Enter a valid email address.')).toBeNull();
 	});
 });

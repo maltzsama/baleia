@@ -7,6 +7,7 @@ const apiCodes = [
 	'not_found',
 	'conflict',
 	'validation_error',
+	'bad_request',
 	'invalid_definition',
 	'rate_limited',
 	'service_unavailable',
