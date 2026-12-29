@@ -99,6 +99,7 @@ services:
       sh -c "
       psql -h postgres -U baleia -d baleia -c 'CREATE DATABASE temporal;' 2>/dev/null || true;
       psql -h postgres -U baleia -d baleia -c 'CREATE DATABASE polaris;' 2>/dev/null || true;
+      psql -h postgres -U baleia -d polaris -c 'CREATE SCHEMA IF NOT EXISTS polaris_schema;' || exit 1;
       psql -h postgres -U baleia -d baleia -c 'CREATE DATABASE hive_metastore;' 2>/dev/null || true;
       psql -h postgres -U baleia -d baleia -c 'CREATE DATABASE lakekeeper;' 2>/dev/null || true
       "
@@ -151,7 +152,7 @@ services:
   # ICEBERG CATALOG - Polaris
   # ============================================
   polaris-bootstrap:
-    image: apache/polaris-admin-tool:1.6.0
+    image: apache/polaris-admin-tool:1.10.0
     container_name: baleia_polaris_bootstrap
     environment:
       - POLARIS_PERSISTENCE_TYPE=relational-jdbc
@@ -162,12 +163,13 @@ services:
     networks:
       - app_net
     depends_on:
-      postgres:
-        condition: service_healthy
+      # It creates the database and the schema.
+      postgres-init:
+        condition: service_completed_successfully
     restart: "no"
 
   polaris:
-    image: apache/polaris:1.6.0
+    image: apache/polaris:1.10.0
     container_name: baleia_polaris
     ports:
       - "8181:8181"

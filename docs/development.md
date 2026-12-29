@@ -52,6 +52,21 @@ The Temporal images are pinned in `docker-compose.yaml` and
 change under the SDK in `go.mod` (#525). The UI (`temporalio/ui`) runs no
 workflows and moves on its own; keep both files on the same version.
 
+### Polaris upgrade
+
+Polaris 1.10 refuses every request on a database created with 1.6. Migrate it once, before the next `make k8s-up`. The bootstrap job goes first because Kubernetes cannot change the image of an existing job; `k8s-up` creates it again. Leave `polaris-seed` alone: running it again resets `analytics.events` to the sample rows.
+
+```bash
+kubectl -n baleia-dev delete job polaris-bootstrap
+kubectl -n baleia-dev exec -i postgres-0 -- psql -U baleia -d polaris -v ON_ERROR_STOP=1 < deploy/dev/files/polaris-schema-v6.sql
+```
+
+With compose, before the next `make up`:
+
+```bash
+docker compose exec -T postgres psql -U baleia -d polaris -v ON_ERROR_STOP=1 < deploy/dev/files/polaris-schema-v6.sql
+```
+
 ## Commands
 
 | Command | What it does |

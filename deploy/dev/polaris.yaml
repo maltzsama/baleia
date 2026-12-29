@@ -10,7 +10,7 @@ spec:
       restartPolicy: OnFailure
       containers:
         - name: bootstrap
-          image: apache/polaris-admin-tool:1.6.0
+          image: apache/polaris-admin-tool:1.10.0
           env:
             - { name: POLARIS_PERSISTENCE_TYPE, value: relational-jdbc }
             - { name: QUARKUS_DATASOURCE_USERNAME, value: baleia }
@@ -32,7 +32,7 @@ spec:
     spec:
       containers:
         - name: polaris
-          image: apache/polaris:1.6.0
+          image: apache/polaris:1.10.0
           env:
             - { name: POLARIS_PERSISTENCE_TYPE, value: relational-jdbc }
             - { name: QUARKUS_DATASOURCE_USERNAME, value: baleia }

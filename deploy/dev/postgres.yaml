@@ -16,6 +16,9 @@ data:
   10-databases.sql: |
     CREATE DATABASE temporal;
     CREATE DATABASE polaris;
+    \connect polaris
+    -- The Polaris bootstrap does not create its schema.
+    CREATE SCHEMA polaris_schema;
 ---
 apiVersion: apps/v1
 kind: StatefulSet
