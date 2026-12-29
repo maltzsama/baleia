@@ -66,3 +66,57 @@ updates:
       prefix: chore
       include: scope
     labels: [documentation]
+
+  # The ignored images do not move on their own.
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: monthly
+    ignore:
+      # Bumped with go.temporal.io/sdk (#525).
+      - dependency-name: temporalio/auto-setup
+      # The catalog-store plugin is built against one Trino release.
+      - dependency-name: trinodb/trino
+      # The version is also pinned in the CI workflows.
+      - dependency-name: postgres
+      - dependency-name: redis
+      - dependency-name: mysql
+      - dependency-name: mariadb
+      - dependency-name: mcr.microsoft.com/mssql/server
+      - dependency-name: gvenzl/oracle-free
+      - dependency-name: clickhouse/clickhouse-server
+      - dependency-name: motoserver/moto
+      # Built locally from deploy/dev/hive.Dockerfile.
+      - dependency-name: baleia-hive-metastore
+    groups:
+      compose-images:
+        patterns: ["*"]
+    commit-message:
+      prefix: chore
+      include: scope
+    labels: [kubernetes]
+
+  # The manifests and Dockerfiles of the minikube environment.
+  - package-ecosystem: docker
+    directory: /deploy/dev
+    schedule:
+      interval: monthly
+    ignore:
+      # Bumped with go.temporal.io/sdk (#525).
+      - dependency-name: temporalio/auto-setup
+      # The catalog-store plugin is built against one Trino release.
+      - dependency-name: trinodb/trino
+      # The version is also pinned in the CI workflows.
+      - dependency-name: postgres
+      - dependency-name: redis
+      # Its version is also the tag of baleia-hive-metastore.
+      - dependency-name: apache/hive
+      # Built locally from deploy/dev/plugins.Dockerfile.
+      - dependency-name: baleia-plugins
+    groups:
+      dev-images:
+        patterns: ["*"]
+    commit-message:
+      prefix: chore
+      include: scope
+    labels: [kubernetes]
