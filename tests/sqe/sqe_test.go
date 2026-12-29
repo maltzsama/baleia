@@ -5,6 +5,7 @@ package sqe_test
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -32,6 +33,7 @@ func TestSQE(t *testing.T) { //nolint:paralleltest // the tests share one stack
 		checkPolaris(t, s, engine)
 		checkScope(t, s, engine)
 		checkTabs(t, s, engine)
+		checkSnapshots(t, s, engine)
 		checkFileFunctions(t, s, engine)
 	case "both":
 		engine := s.sqeEngine(t)
@@ -51,6 +53,7 @@ func TestSQE(t *testing.T) { //nolint:paralleltest // the tests share one stack
 		checkPolaris(t, s, engine)
 		checkScope(t, s, engine)
 		checkTabs(t, s, engine)
+		checkSnapshots(t, s, engine)
 		checkFileFunctions(t, s, engine)
 		trino := s.trinoEngine(t)
 		checkTrino(t, s, trino)
@@ -152,6 +155,91 @@ func (s stack) table(t *testing.T, workspaceID, catalogID, name string) (id stri
 		return false
 	})
 	return id
+}
+
+type snapshot struct {
+	SnapshotID string `json:"snapshot_id"`
+	Operation  string
+	ParentID   string `json:"parent_snapshot_id"`
+	Current    bool
+	Summary    map[string]string
+	Refs       []struct{ Name, Type string }
+}
+
+// checkSnapshots lists the snapshots of a table as its tab does, one page at a
+// time, and runs the query that opens each version.
+func checkSnapshots(t *testing.T, s stack, engineID string) {
+	t.Helper()
+	target := on(s.catalog, engineID)
+	for _, sql := range []string{
+		"DROP TABLE IF EXISTS versions",
+		"CREATE TABLE versions AS SELECT 1 AS n",
+		"INSERT INTO versions VALUES (2)",
+		"INSERT INTO versions VALUES (3)",
+	} {
+		s.user.run(s.both, sql, target)
+	}
+	var bindings []struct {
+		ID       string
+		EngineID string `json:"engine_id"`
+	}
+	s.admin.do(http.MethodGet, "/catalogs/"+s.catalog+"/bindings", nil, &bindings)
+	binding := ""
+	for _, b := range bindings {
+		if b.EngineID == engineID {
+			binding = b.ID
+		}
+	}
+	path := "/workspaces/" + s.both + "/metadata/tables/" + s.table(t, s.both, s.catalog, "versions") + "/snapshots"
+	query := "?binding_id=" + binding
+
+	var all []snapshot
+	for cursor := ""; ; {
+		var page struct {
+			Data []snapshot
+			Next string `json:"next_cursor"`
+		}
+		s.user.do(http.MethodGet, path+query+"&limit=1&cursor="+url.QueryEscape(cursor), nil, &page)
+		all = append(all, page.Data...)
+		if cursor = page.Next; cursor == "" {
+			break
+		}
+		if len(all) > 10 {
+			t.Fatalf("the snapshots do not end: %+v", all)
+		}
+	}
+	if len(all) < 3 {
+		t.Fatalf("snapshots = %+v, want one for each of the 3 writes", all)
+	}
+	for i, got := range all {
+		if got.Current != (i == 0) || (len(got.Refs) == 1 && got.Refs[0].Name == "main") != (i == 0) {
+			t.Errorf("snapshot %d = %+v, want only the newest to be the current one, on main", i, got)
+		}
+		if got.Operation == "" || i+1 < len(all) && got.ParentID != all[i+1].SnapshotID {
+			t.Errorf("snapshot %d = %+v, want an operation and the next one as its parent", i, got)
+		}
+	}
+	if all[0].Summary["added-data-files"] != "1" {
+		t.Errorf("summary = %v, want 1 added data file", all[0].Summary)
+	}
+
+	// The rows of each of the three newest. CREATE TABLE AS may commit an empty
+	// table before its row, so the oldest snapshot is not always the third.
+	for i, want := range map[int]string{0: "3", 1: "2", 2: "1"} {
+		var open struct {
+			SQL     string
+			Binding string `json:"binding_id"`
+		}
+		s.user.do(http.MethodGet, path+"/"+all[i].SnapshotID+"/query"+query, nil, &open)
+		rows := s.user.query(s.both, open.SQL, map[string]string{"binding_id": open.Binding})
+		if fmt.Sprint(len(rows)) != want {
+			t.Errorf("%q read %v, want %s rows", open.SQL, rows, want)
+		}
+	}
+	status, body := s.user.call(http.MethodGet, path+"/1/query"+query, nil)
+	if status != http.StatusNotFound || !strings.Contains(string(body), "snapshot_expired") {
+		t.Errorf("a snapshot that does not exist: HTTP %d: %s", status, body)
+	}
 }
 
 // checkTrino reads the rows that SQE wrote, once Trino has the catalog.
