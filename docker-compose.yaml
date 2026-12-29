@@ -18,7 +18,7 @@ services:
   # ============================================
 
   rustfs:
-    image: rustfs/rustfs:1.0.4
+    image: rustfs/rustfs:1.1.0
     container_name: baleia_rustfs
     hostname: rustfs
     ports:
@@ -268,7 +268,7 @@ services:
   # holds that VERSION is left alone. Set BALEIA_PLUGIN_URL to install another
   # tarball (its .sha256 must sit beside it).
   trino-plugin-init:
-    image: alpine:3.20
+    image: alpine:3.25
     container_name: baleia_trino_plugin_init
     environment:
       PLUGIN_URL: "${BALEIA_PLUGIN_URL:-https://github.com/maltzsama/baleia-trino-catalog-store/releases/download/v${BALEIA_PLUGIN_VERSION:-0.11.0}/baleia-catalog-store-${BALEIA_PLUGIN_VERSION:-0.11.0}+trino${TRINO_VERSION:-484}.tar.gz}"
@@ -644,7 +644,7 @@ services:
   # ============================================
 
   lakekeeper-migrate:
-    image: quay.io/lakekeeper/catalog:v0.14.0
+    image: quay.io/lakekeeper/catalog:v0.15.3
     container_name: baleia_src_lakekeeper_migrate
     profiles: ["sources"]
     command: ["migrate"]
@@ -660,7 +660,7 @@ services:
     restart: "no"
 
   lakekeeper:
-    image: quay.io/lakekeeper/catalog:v0.14.0
+    image: quay.io/lakekeeper/catalog:v0.15.3
     container_name: baleia_src_lakekeeper
     profiles: ["sources"]
     command: ["serve"]
@@ -685,7 +685,7 @@ services:
       start_period: 10s
 
   lakekeeper-bootstrap:
-    image: curlimages/curl:8.11.1
+    image: curlimages/curl:8.24.0
     container_name: baleia_src_lakekeeper_bootstrap
     profiles: ["sources"]
     networks:
@@ -697,7 +697,7 @@ services:
     restart: "no"
 
   lakekeeper-warehouse:
-    image: curlimages/curl:8.11.1
+    image: curlimages/curl:8.24.0
     container_name: baleia_src_lakekeeper_warehouse
     profiles: ["sources"]
     networks:
@@ -749,7 +749,7 @@ services:
   # `docker compose --profile sources up -d`. API on the host port 18080; the
   # image seeds a `unity` catalog with a `default` schema.
   unity:
-    image: unitycatalog/unitycatalog:v0.7.0
+    image: unitycatalog/unitycatalog:v0.8.0
     container_name: baleia_src_unity
     profiles: ["sources"]
     ports:
@@ -776,7 +776,7 @@ services:
   # OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317 (gRPC).
   # ============================================
   jaeger:
-    image: jaegertracing/jaeger:2.6.0
+    image: jaegertracing/jaeger:2.23.0
     container_name: baleia_jaeger
     profiles: ["tracing"]
     ports:
@@ -793,7 +793,7 @@ services:
   # index template from deploy/opensearch/audit-template.json.
   # ============================================
   opensearch:
-    image: opensearchproject/opensearch:2.19.1
+    image: opensearchproject/opensearch:3.10.1
     container_name: baleia_opensearch
     profiles: ["opensearch"]
     environment:
