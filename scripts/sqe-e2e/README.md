@@ -16,7 +16,8 @@ make e2e-sqe        # build the images, install, run every setup
 make e2e-sqe-down   # remove the stack; the namespace and images stay
 ```
 
-It needs `docker`, `go`, `helm`, `kubectl`, `minikube` and `openssl`, and the
+It needs `docker`, `go`, `helm`, `kubectl`, `minikube`, `npx` and `openssl`, the
+browser tests installed (`npm ci` and `npm run e2e:install` in `web/`), and the
 `baleia` profile running (`K8S_PROFILE` selects another). `make k8s-up` is not
 required. The forwarded ports 18080, 18443 and 19090 must be free.
 
@@ -39,6 +40,11 @@ one `helm upgrade` each (`SQE_E2E_SETUPS` picks some):
 | `trino` | SQE is off: it is not offered and cannot be registered; Trino reads the rows. |
 
 `trino` reads the table that an earlier setup wrote, so run it after one.
+
+After the `sqe` and `both` setups, Playwright drives the web app (`web/e2e-sqe`)
+as alice, signed in through Keycloak: a query, a script with `USE`, a refused
+`BEGIN` and the Snapshots tab, and in `both` a tab that changes engine. It uses
+the tables the suite left.
 
 There are two users and two Polaris catalogs: alice writes `lake` and `vault`,
 bob only reads `lake`. The security rules of ADR 0032:

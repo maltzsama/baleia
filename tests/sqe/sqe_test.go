@@ -41,6 +41,7 @@ func TestSQE(t *testing.T) { //nolint:paralleltest // the tests share one stack
 		trino := s.trinoEngine(t)
 		checkTrino(t, s, trino)
 		s.seed(t, engine)
+		checkSnapshots(t, s, engine)
 		checkDataPolicy(t, s, engine, trino)
 	case "workers":
 		// Everything "sqe" and "both" check, with the scans on two workers.

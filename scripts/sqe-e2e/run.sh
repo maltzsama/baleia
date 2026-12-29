@@ -11,9 +11,14 @@ ns=baleia-sqe-e2e
 setups="${SQE_E2E_SETUPS:-sqe both workers union trino}"
 kubectl=(kubectl --context "$profile" -n "$ns")
 
-for command in curl docker go helm kubectl minikube openssl; do
+for command in curl docker go helm kubectl minikube npx openssl; do
   command -v "$command" >/dev/null || { echo "sqe-e2e: required command is missing: $command" >&2; exit 1; }
 done
+
+[[ -x web/node_modules/.bin/playwright ]] || {
+  echo "sqe-e2e: the browser tests are not installed: run npm ci and npm run e2e:install in web/" >&2
+  exit 1
+}
 
 workdir="$(mktemp -d)"
 forwards=()
@@ -151,6 +156,10 @@ for setup in $setups; do
     SQE_E2E_METRICS_ADDR=127.0.0.1:19090 \
     SQE_E2E_KUBE_CONTEXT="$profile" \
     go test -tags sqee2e -count=1 -timeout 20m -v ./tests/sqe
+  # The browser tests use the tables that the suite left.
+  if [[ "$setup" == sqe || "$setup" == both ]]; then
+    (cd web && SQE_E2E_SETUP="$setup" npx playwright test --config playwright.sqe.config.ts)
+  fi
   stop_forwards
   restart_sqe
 done

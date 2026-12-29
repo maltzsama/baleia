@@ -8,6 +8,10 @@ on:
   schedule:
     - cron: "0 6 * * *"
   workflow_dispatch:
+    inputs:
+      setups:
+        description: "Setups to run, in this order"
+        default: "sqe both workers union trino"
 
 # Jobs that need more than reading the repository declare it themselves.
 permissions:
@@ -28,6 +32,16 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install the browser tests
+        working-directory: web
+        run: npm ci && npx playwright install chromium
+
       - uses: ./.github/actions/setup-minikube
 
       # Not k8s-up: the suite needs none of the dev stack.
@@ -38,6 +52,17 @@ jobs:
 
       - name: Run the suite
         run: make e2e-sqe
+        env:
+          SQE_E2E_SETUPS: ${{ inputs.setups || 'sqe both workers union trino' }}
+
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: web/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
 
       # No describe and no environment: both would print the stack's secrets.
       - name: Dump cluster state on failure
