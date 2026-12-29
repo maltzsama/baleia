@@ -46,10 +46,11 @@ Stop the compose stack first (`make down`): it also serves the API on port 8080.
 
 ### Temporal version
 
-The Temporal server and UI images are pinned (`temporalio/auto-setup:1.29.7`,
-`temporalio/ui:2.57.0` in `docker-compose.yaml` and `deploy/dev/temporal.yaml`)
-so workflow behavior does not change under the SDK in `go.mod`. Bump the images
-and `go.temporal.io/sdk` together, in one change (#525).
+The Temporal images are pinned in `docker-compose.yaml` and
+`deploy/dev/temporal.yaml`. Bump the server (`temporalio/auto-setup`) and
+`go.temporal.io/sdk` together, in one change, so workflow behavior does not
+change under the SDK in `go.mod` (#525). The UI (`temporalio/ui`) runs no
+workflows and moves on its own; keep both files on the same version.
 
 ## Commands
 
