@@ -5,7 +5,7 @@
 # Hive image's pinned/deprecated base is never touched by a package manager.
 ARG PG_JDBC_VERSION=42.7.4
 
-FROM alpine:3.20 AS driver
+FROM alpine:3.25 AS driver
 ARG PG_JDBC_VERSION
 RUN apk add --no-cache wget \
  && wget -qO /postgresql.jar "https://jdbc.postgresql.org/download/postgresql-${PG_JDBC_VERSION}.jar"
