@@ -31,8 +31,6 @@
 	type AgentCatalogEligibility = components['schemas']['AgentCatalogEligibility'];
 	type AgentsMeta = components['schemas']['AgentsMeta'];
 	type AuditEvent = components['schemas']['AuditEvent'];
-	type Catalog = components['schemas']['Catalog'];
-	type Engine = components['schemas']['Engine'];
 
 	type Tab = 'overview' | 'tokens' | 'policy' | 'activity';
 	const tabs: { id: Tab; label: string }[] = [
@@ -83,13 +81,12 @@
 	let eligibility = $state<AgentCatalogEligibility[]>([]);
 	let policyResponse = $state<AgentPolicyResponse | null>(null);
 	let activity = $state<AuditEvent[]>([]);
-	let catalogs = $state<Catalog[]>([]);
-	let engines = $state<Engine[]>([]);
 	type Remote = 'idle' | 'loading' | 'ready' | 'error';
 	let optionsState = $state<Remote>('idle');
 	let activityState = $state<Remote>('idle');
 	let optionsError = $state('');
 	let activityError = $state('');
+	const loadLatest = createLatest();
 	const optionsLatest = createLatest();
 	const activityLatest = createLatest();
 
@@ -124,6 +121,35 @@
 	let policyError = $state('');
 	let policySaved = $state(false);
 
+	// What the policy can name: the catalogs of the agent's workspaces and the
+	// engines hosting them. An agent's owner may own none of their connections
+	// (#1491), so these do not come from the lists of connections.
+	const catalogOptions = $derived(
+		withStored(
+			new Map(eligibility.map((entry) => [entry.catalog_id, entry.catalog_name])),
+			policyResponse?.stored.catalogs
+		)
+	);
+	const engineOptions = $derived(
+		withStored(
+			new Map(
+				eligibility
+					.flatMap((entry) => entry.engines)
+					.map((engine) => [engine.engine_id, `${engine.engine_name} (${engine.kind})`])
+			),
+			policyResponse?.stored.engines
+		)
+	);
+
+	/** The options, and after them what the stored policy names and the agent no longer reaches. */
+	function withStored(reachable: Map<string, string>, stored: string[] | null | undefined) {
+		const gone = (stored ?? []).filter((id) => !reachable.has(id));
+		return [
+			...Array.from(reachable, ([id, label]) => ({ id, label })),
+			...gone.map((id) => ({ id, label: `${m.resource_unavailable()} (${id})` }))
+		];
+	}
+
 	const isDisabled = $derived(agent?.status === 'disabled');
 	const canManagePolicy = $derived(agent?.allowed_actions?.includes('manage_policy') ?? false);
 	const mcpSnippet = $derived(
@@ -144,6 +170,7 @@
 	);
 
 	async function load() {
+		const current = loadLatest.begin();
 		loading = true;
 		error = '';
 		try {
@@ -155,6 +182,8 @@
 				client.GET('/agents/{agent_id}/eligibility', { params: { path } }),
 				client.GET('/agents/{agent_id}/policy', { params: { path } })
 			]);
+			// The page may show another agent by now.
+			if (!current()) return;
 			if (a.error || !a.data) {
 				error = apiErrorMessage(a.error, m.settings_agents_could_not_load_the_agent());
 				return;
@@ -162,13 +191,13 @@
 			agent = a.data;
 			tokens = t.data ?? [];
 			meta = metaRes.data ?? null;
-			eligibility = e.data ?? [];
+			if (e.data) eligibility = e.data;
 			policyResponse = p.data ?? null;
 			initPolicy();
 		} catch {
-			error = m.settings_agents_could_not_load_the_agent();
+			if (current()) error = m.settings_agents_could_not_load_the_agent();
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
 	}
 
@@ -202,8 +231,7 @@
 		// Nothing of the previous agent stays on screen or answers late.
 		optionsLatest.cancel();
 		activityLatest.cancel();
-		catalogs = [];
-		engines = [];
+		eligibility = [];
 		activity = [];
 		optionsState = 'idle';
 		activityState = 'idle';
@@ -218,27 +246,25 @@
 		const current = tab;
 		if (!id) return;
 		untrack(() => {
-			if (current === 'policy' && optionsState === 'idle') void loadOptions();
+			if (current === 'policy' && optionsState === 'idle') void loadOptions(id);
 			if (current === 'activity') void loadActivity(id);
 		});
 	});
 
-	async function loadOptions() {
+	async function loadOptions(id: string) {
 		const current = optionsLatest.begin();
 		optionsState = 'loading';
 		try {
-			const [c, e] = await Promise.all([client.GET('/catalogs'), client.GET('/engines')]);
+			const { data, error: err } = await client.GET('/agents/{agent_id}/eligibility', {
+				params: { path: { agent_id: id } }
+			});
 			if (!current()) return;
-			if (c.error || e.error) {
-				optionsError = apiErrorMessage(
-					c.error ?? e.error,
-					m.settings_agents_detail_options_failed()
-				);
+			if (err || !data) {
+				optionsError = apiErrorMessage(err, m.settings_agents_detail_options_failed());
 				optionsState = 'error';
 				return;
 			}
-			catalogs = c.data ?? [];
-			engines = e.data ?? [];
+			eligibility = data;
 			optionsState = 'ready';
 		} catch {
 			if (!current()) return;
@@ -655,23 +681,21 @@
 							/>
 							{#if !policy.allCatalogs}
 								{@render optionsStatus(
-									catalogs.length,
+									catalogOptions.length,
 									m.settings_agents_detail_no_catalogs_listed()
 								)}
 								<div class="ml-5 grid gap-2 sm:grid-cols-2">
-									{#each catalogs as catalog (catalog.id)}
-										{#if catalog.id}
-											<Checkbox
-												checked={policy.catalogs.includes(catalog.id)}
-												label={catalog.name ?? catalog.id}
-												onchange={(event) =>
-													toggleId(
-														'catalogs',
-														catalog.id ?? '',
-														(event.currentTarget as HTMLInputElement).checked
-													)}
-											/>
-										{/if}
+									{#each optionsState === 'ready' ? catalogOptions : [] as option (option.id)}
+										<Checkbox
+											checked={policy.catalogs.includes(option.id)}
+											label={option.label}
+											onchange={(event) =>
+												toggleId(
+													'catalogs',
+													option.id,
+													(event.currentTarget as HTMLInputElement).checked
+												)}
+										/>
 									{/each}
 								</div>
 							{/if}
@@ -690,18 +714,18 @@
 							/>
 							{#if !policy.allEngines}
 								{@render optionsStatus(
-									engines.length,
+									engineOptions.length,
 									m.settings_agents_detail_no_engines_listed()
 								)}
 								<div class="ml-5 grid gap-2 sm:grid-cols-2">
-									{#each engines as engine (engine.id)}
+									{#each optionsState === 'ready' ? engineOptions : [] as option (option.id)}
 										<Checkbox
-											checked={policy.engines.includes(engine.id)}
-											label={`${engine.name} (${engine.kind})`}
+											checked={policy.engines.includes(option.id)}
+											label={option.label}
 											onchange={(event) =>
 												toggleId(
 													'engines',
-													engine.id,
+													option.id,
 													(event.currentTarget as HTMLInputElement).checked
 												)}
 										/>
@@ -822,7 +846,7 @@
 			<ErrorState
 				title={m.settings_agents_detail_options_failed()}
 				message={optionsError}
-				onretry={() => loadOptions()}
+				onretry={() => loadOptions(agentId)}
 			/>
 		</div>
 	{:else if count === 0}
