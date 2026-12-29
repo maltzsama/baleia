@@ -69,7 +69,7 @@ spec:
     spec:
       containers:
         - name: ui
-          image: temporalio/ui:2.57.0
+          image: temporalio/ui:2.61.0
           env:
             - { name: TEMPORAL_ADDRESS, value: "temporal.baleia-dev.svc:7233" }
             # The Service below is named "temporal-ui", so the kubelet injects
