@@ -8,12 +8,19 @@ test('@issue-1335 an admin sets the poll intervals and a viewer cannot open the 
 	loginAs,
 	expectNoA11yViolations
 }) => {
+	// Two saves of up to 30 seconds each, plus the other steps.
+	test.setTimeout(120_000);
 	await loginAs('admin');
 	await page.goto('/settings/monitoring');
 
 	const cluster = page.getByLabel('Cluster poll interval (seconds)');
 	const query = page.getByLabel('Query poll interval (seconds)');
+	// A save updates the Temporal schedules, which a busy cluster does slowly.
+	const saved = page.getByText('Poll intervals saved. They apply from the next cycle.');
 	await expect(cluster).toBeVisible();
+	// An attempt that failed may have left its values, and the page saves only a change.
+	const [clusterValue, queryValue] =
+		(await cluster.inputValue()) === '45' ? ['50', '95'] : ['45', '90'];
 	await expectNoA11yViolations(page);
 
 	// A value below the floor is refused before anything is sent.
@@ -22,23 +29,19 @@ test('@issue-1335 an admin sets the poll intervals and a viewer cannot open the 
 	await expect(page.getByRole('button', { name: 'Save intervals' })).toBeDisabled();
 
 	// Each poller takes its own value, and a reload shows what was stored.
-	await cluster.fill('45');
-	await query.fill('90');
+	await cluster.fill(clusterValue);
+	await query.fill(queryValue);
 	await page.getByRole('button', { name: 'Save intervals' }).click();
-	await expect(
-		page.getByText('Poll intervals saved. They apply from the next cycle.')
-	).toBeVisible();
+	await expect(saved).toBeVisible({ timeout: 30_000 });
 	await page.reload();
-	await expect(cluster).toHaveValue('45');
-	await expect(query).toHaveValue('90');
+	await expect(cluster).toHaveValue(clusterValue);
+	await expect(query).toHaveValue(queryValue);
 
 	// Put the defaults back.
 	await cluster.fill('30');
 	await query.fill('30');
 	await page.getByRole('button', { name: 'Save intervals' }).click();
-	await expect(
-		page.getByText('Poll intervals saved. They apply from the next cycle.')
-	).toBeVisible();
+	await expect(saved).toBeVisible({ timeout: 30_000 });
 });
 
 test('@issue-1335 the monitoring settings are not offered to a viewer', async ({
