@@ -19,7 +19,7 @@ The Baleia workbench is where you write and run SQL against Trino and the databa
 - **Statements and scripts.** Run the statement at the cursor, a selection, or the whole tab as a script: statements run in order in one engine session and stop at the first error.
 - **Large results without a heavy browser.** Results are stored rather than held in the page, so you page through them, and export them as CSV, TSV, JSON Lines or Arrow.
 - **Execution details.** See Baleia's queue, the engine's queue, planning and execution. On Trino it adds CPU, peak memory, spilled bytes, input and output, the tables read and the query profile.
-- **Baleia never rewrites your query.** What a user may read or change is decided by the engine and the catalog manager.
+- **Your engine decides access.** What a user may read or change is decided by the engine and the catalog manager.
 
 ## Save, share and keep the history
 

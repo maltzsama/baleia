@@ -41,6 +41,11 @@ Every request needs an agent token minted in the UI (`/settings/agents`):
 - An agent can be linked to a [service account](guides/administration.md#access)
   instead of a person (#653): it then acts with that account's workspace roles,
   and whoever manages the account manages the agent.
+- An agent's policy can limit it to some catalogs and engines. The choices are the
+  catalogs granted to the workspaces it is bound to and the engines that host them,
+  whoever owns their connections. One that the agent can no longer reach stays in
+  the policy as **Unavailable**.
+- Agents cannot run queries on [SQE](sqe.md) (experimental).
 - `BALEIA_MCP_ALLOWED_ORIGINS` is a comma-separated allow-list for the `Origin`
   header. Empty (the default) rejects any request that carries one; native MCP
   clients do not send it.

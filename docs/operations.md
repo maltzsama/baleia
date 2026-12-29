@@ -20,7 +20,22 @@ Baleia's own schema is defined by GORM models and evolved by versioned Go migrat
 
 The migration numbers in the upgrade notes below (`00060`, `00062`–`00077`, …) are historical: they describe the goose schema at those releases. Upgrades from a goose-managed version run through the baseline adoption above; no manual SQL step is needed.
 
-## Upgrading without Trino (#1425)
+## Upgrading to 0.13.0
+
+Three store migrations run (34 to 36). They change constraints and add one column; no row is rewritten. Most deployments have nothing to do:
+
+| Change | Effect | Action |
+|---|---|---|
+| Baleia can run without Trino (#1425) | A release that names no Trino no longer renders with the default values | Only then: [Upgrading without Trino](#upgrading-without-trino-1425) |
+| The chart passes the keys of an OPA you run yourself (#1500) | With `secrets.create` and `config.BALEIA_DATA_POLICIES=opa`, the chart does not render without `secrets.values.BALEIA_DATA_POLICY_SIGNING_KEY` and `secrets.values.BALEIA_OPA_TOKEN` | Set both ([data policies](data-policies.md)). With `existingSecret`, check that the Secret has both keys |
+| Redis has its own pull policy (#1519) | `redis.image.pullPolicy` is `IfNotPresent` and no longer follows `image.pullPolicy` | Set it if you need another policy |
+| Metadata syncs read the views of Iceberg REST catalogs (#1415) | Views appear in the data explorer after the next sync | None |
+| Usage, history and lineage follow the catalog each statement used (#1522) | Before, a table named after a `USE`, or with its catalog, could be stored under the wrong one | None. Runs recorded before the upgrade are not corrected |
+| [SQE](sqe.md) is available as an experimental engine | It is off until you set `BALEIA_SQE_ENABLED` | None |
+
+**The compose stack** moves Polaris from 1.6 to 1.10, which refuses a database created by the older version. If you keep your volumes, run the migration in [Polaris upgrade](development.md#polaris-upgrade) before `make up`.
+
+### Upgrading without Trino (#1425)
 
 Read this before `helm upgrade` if your release sets neither `trino.enabled` nor `config.TRINO_URL`. Before, Baleia looked for a Trino at `http://localhost:8088`. Now it runs without Trino.
 
