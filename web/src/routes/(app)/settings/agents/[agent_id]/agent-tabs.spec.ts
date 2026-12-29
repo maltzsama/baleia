@@ -3,7 +3,7 @@ import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { components } from '#lib/api/schema.js';
 import { http, server } from '../../../../../test/server';
-import { makeCatalog, makeEngine, makeMe } from '../../../../../test/factories';
+import { makeMe } from '../../../../../test/factories';
 import { renderPage } from '../../../../../test/render';
 
 const nav = vi.hoisted(() => ({ goto: vi.fn() }));
@@ -56,6 +56,18 @@ function event(id: number, action: string) {
 	};
 }
 
+const engineOne = {
+	engine_id: 'e1',
+	engine_name: 'engine-one',
+	kind: 'trino',
+	status: 'ok' as const
+};
+const reach: components['schemas']['AgentCatalogEligibility'][] = [
+	{ catalog_id: 'c1', catalog_name: 'lake-catalog', engines: [engineOne] },
+	{ catalog_id: 'c2', catalog_name: 'other-catalog', engines: [engineOne] }
+];
+
+let stored: components['schemas']['AgentPolicy'];
 let activityCalls = 0;
 let optionsFail = false;
 let activityFail = false;
@@ -77,33 +89,20 @@ function serve() {
 				tools: []
 			})
 		),
-		http.get('/agents/{agent_id}/eligibility', ({ response }) => response(200).json([])),
+		// The page reads no list of catalogs or engines: they hold only what is on
+		// connections the caller owns, and an unmocked request fails the test.
+		http.get('/agents/{agent_id}/eligibility', ({ response }) =>
+			optionsFail
+				? (HttpResponse.json({ code: 'internal_error', message: 'boom' }, { status: 500 }) as never)
+				: response(200).json(reach)
+		),
 		http.get('/agents/{agent_id}/policy', ({ response }) =>
 			// Stored catalogs and engines make the pickers show.
 			response(200).json({
 				policy: { version: 1 },
-				stored: { version: 1, catalogs: [], engines: [] },
+				stored,
 				ceilings: {}
 			})
-		),
-		http.get('/catalogs', ({ response }) =>
-			optionsFail
-				? (HttpResponse.json({ code: 'internal_error', message: 'boom' }, { status: 500 }) as never)
-				: response(200).json([
-						{
-							...makeCatalog({ id: 'c1', name: 'lake-catalog' }),
-							origin: 'source',
-							bindings: [],
-							needs_attention: false,
-							table_health: false,
-							read_only: false
-						}
-					])
-		),
-		http.get('/engines', ({ response }) =>
-			optionsFail
-				? (HttpResponse.json({ code: 'internal_error', message: 'boom' }, { status: 500 }) as never)
-				: response(200).json([makeEngine({ id: 'e1', name: 'engine-one', kind: 'trino' })])
 		),
 		http.get('/audit/events', ({ request, response }) => {
 			activityCalls++;
@@ -128,6 +127,7 @@ describe('agent tabs', () => {
 	beforeEach(() => {
 		localStorage.clear();
 		nav.goto.mockClear();
+		stored = { version: 1, catalogs: [], engines: [] };
 		optionsFail = false;
 		activityFail = false;
 		(page.url as URL).href = `http://localhost/settings/agents/${A}`;
@@ -214,7 +214,28 @@ describe('agent tabs', () => {
 		renderPage(AgentPage, { me: makeMe() });
 
 		expect(await screen.findByText('lake-catalog')).toBeTruthy();
-		expect(screen.getByText('engine-one (trino)')).toBeTruthy();
+		expect(screen.getByText('other-catalog')).toBeTruthy();
+		// Once, though it hosts both catalogs.
+		expect(screen.getAllByText('engine-one (trino)')).toHaveLength(1);
+	});
+
+	// #1491: the owner of an agent sees what its policy already names.
+	it('shows what the policy limits the agent to, also what it no longer reaches', async () => {
+		stored = { version: 1, catalogs: ['c1', 'c9'], engines: ['e1', 'e9'] };
+		(page.url as URL).href = `http://localhost/settings/agents/${A}?tab=policy`;
+		renderPage(AgentPage, { me: makeMe() });
+
+		const checked = async (name: string) =>
+			((await screen.findByRole('checkbox', { name })) as HTMLInputElement).checked;
+		expect(await checked('lake-catalog')).toBe(true);
+		expect(await checked('other-catalog')).toBe(false);
+		expect(await checked('engine-one (trino)')).toBe(true);
+		expect(await checked('Unavailable (c9)')).toBe(true);
+		expect(await checked('Unavailable (e9)')).toBe(true);
+
+		// Taken out, it stays on the page, so that it can be put back.
+		await fireEvent.click(screen.getByRole('checkbox', { name: 'Unavailable (c9)' }));
+		expect(await checked('Unavailable (c9)')).toBe(false);
 	});
 
 	it('shows a failed activity load and retries it', async () => {
