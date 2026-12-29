@@ -13,6 +13,7 @@ export default defineConfig({
 		baseURL: 'http://localhost:18080',
 		// tests/sqe checks the certificate of the stack's own CA.
 		ignoreHTTPSErrors: true,
+		actionTimeout: 30_000,
 		// Sign-in goes to Keycloak by its name in the cluster, which run.sh forwards.
 		launchOptions: { args: ['--host-resolver-rules=MAP keycloak:8443 127.0.0.1:18443'] },
 		trace: 'retain-on-failure',

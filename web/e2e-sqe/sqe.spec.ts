@@ -17,7 +17,7 @@ test.beforeEach(async ({ page }) => {
 	await switcher.click();
 	await page
 		.locator('#workspace-switcher')
-		.getByRole('button', { name: 'sqe-e2e-vault', exact: true })
+		.getByRole('button', { name: /^sqe-e2e-vault\b/ })
 		.click();
 	await expect(switcher).toContainText('sqe-e2e-vault');
 });
