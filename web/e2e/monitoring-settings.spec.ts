@@ -8,6 +8,8 @@ test('@issue-1335 an admin sets the poll intervals and a viewer cannot open the 
 	loginAs,
 	expectNoA11yViolations
 }) => {
+	// Two saves of up to 30 seconds each, plus the other steps.
+	test.setTimeout(120_000);
 	await loginAs('admin');
 	await page.goto('/settings/monitoring');
 
