@@ -16,8 +16,8 @@ make e2e-sqe        # build the images, install, run every setup
 make e2e-sqe-down   # remove the stack; the namespace and images stay
 ```
 
-It needs `docker`, `go`, `helm`, `kubectl`, `minikube`, `npx` and `openssl`,
-`npm ci` and `npm run e2e:install` done once in `web/`, and the
+It needs `docker`, `go`, `helm`, `kubectl`, `minikube`, `npx` and `openssl`, the
+browser tests installed (`npm ci` and `npm run e2e:install` in `web/`), and the
 `baleia` profile running (`K8S_PROFILE` selects another). `make k8s-up` is not
 required. The forwarded ports 18080, 18443 and 19090 must be free.
 
@@ -31,13 +31,13 @@ WebSocket API, except for SQE's own metrics. Users sign in through Keycloak
 with the authorization code flow. The same database goes through five setups,
 one `helm upgrade` each (`SQE_E2E_SETUPS` picks some):
 
-| Setup     | Checks                                                                                                                                                                   |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `sqe`     | SQE is registered and ready; a schema and a table are created through it; the table is browsed, read and a long query is cancelled. Then the security rules below.       |
-| `both`    | The same without the security rules, then Trino reads the same rows of the same Polaris catalog, and a published row filter takes the catalog off SQE but not off Trino. |
-| `workers` | One coordinator and two workers, with Trino beside them: everything `sqe` and `both` check, and a worker lost in the middle of a query.                                  |
-| `union`   | SQE runs with `[session.catalog_scope] mode = "union"`: Baleia reports it `blocked` and refuses every run. `run.sh` puts `binding` back.                                 |
-| `trino`   | SQE is off: it is not offered and cannot be registered; Trino reads the rows.                                                                                            |
+| Setup | Checks |
+|---|---|
+| `sqe` | SQE is registered and ready; a schema and a table are created through it; the table is browsed, read and a long query is cancelled. Then the security rules below. |
+| `both` | The same without the security rules, then Trino reads the same rows of the same Polaris catalog, and a published row filter takes the catalog off SQE but not off Trino. |
+| `workers` | One coordinator and two workers, with Trino beside them: everything `sqe` and `both` check, and a worker lost in the middle of a query. |
+| `union` | SQE runs with `[session.catalog_scope] mode = "union"`: Baleia reports it `blocked` and refuses every run. `run.sh` puts `binding` back. |
+| `trino` | SQE is off: it is not offered and cannot be registered; Trino reads the rows. |
 
 `trino` reads the table that an earlier setup wrote, so run it after one.
 

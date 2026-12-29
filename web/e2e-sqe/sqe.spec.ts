@@ -67,7 +67,7 @@ test('@issue-1533 a refused transaction says why', async ({ page }) => {
 });
 
 test('@issue-1533 a past version opens from the Snapshots tab', async ({ page }) => {
-	await page.getByRole('navigation').getByRole('link', { name: 'Data', exact: true }).click();
+	await page.goto('/data');
 	const closed = (name: RegExp) => page.getByRole('button', { name, expanded: false });
 	await closed(/^lake\b/).click();
 	await closed(/^e2e$/).click();
