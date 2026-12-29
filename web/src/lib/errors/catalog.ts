@@ -418,6 +418,14 @@ export const errorCatalog: Record<string, ErrorEntry> = {
 			return m.errors_catalog_check_engine_health_and_retry();
 		}
 	},
+	bad_request: {
+		get title() {
+			return m.errors_catalog_invalid_input();
+		},
+		get explanation() {
+			return m.error_bad_request();
+		}
+	},
 	internal: {
 		get title() {
 			return m.errors_catalog_internal_error();

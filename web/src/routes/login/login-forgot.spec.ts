@@ -19,12 +19,12 @@ describe('forgot-password flow', () => {
 		);
 	});
 
-	async function submitReset() {
+	async function submitReset(email = 'user@example.com') {
 		render(LoginPage);
 		await screen.findByText('Welcome back. Enter your credentials to continue.');
 		await fireEvent.click(screen.getByText('Forgot password?'));
 		await fireEvent.input(screen.getByPlaceholderText('you@company.com'), {
-			target: { value: 'user@example.com' }
+			target: { value: email }
 		});
 		await fireEvent.click(screen.getByRole('button', { name: /Send reset link/ }));
 	}
@@ -58,5 +58,21 @@ describe('forgot-password flow', () => {
 		await submitReset();
 
 		expect(await screen.findByText(/Connection error/)).toBeTruthy();
+	});
+
+	it('flags a value that is not an e-mail on the field, without a request', async () => {
+		let requests = 0;
+		server.use(
+			http.post('/auth/password-reset/request', ({ response }) => {
+				requests += 1;
+				return response(204).empty();
+			})
+		);
+
+		await submitReset('alice');
+
+		expect((await screen.findByRole('alert')).textContent).toBe('Enter a valid email address.');
+		expect(document.activeElement).toBe(screen.getByLabelText('Email'));
+		expect(requests).toBe(0);
 	});
 });

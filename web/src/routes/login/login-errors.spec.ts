@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { HttpResponse, http as rawHttp } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { http, server } from '../../test/server';
 import LoginPage from './+page.svelte';
@@ -111,5 +112,73 @@ describe('login errors by code', () => {
 		render(LoginPage);
 		await submit('ada@example.com', 'wrong-password');
 		expect(await screen.findByRole('alert')).toBeTruthy();
+	});
+
+	function countLogins() {
+		const bodies: unknown[] = [];
+		server.use(
+			http.post('/auth/login', async ({ request, response }) => {
+				bodies.push(await request.json());
+				return response(401).json({ code: 'invalid_credentials', message: 'nope' });
+			})
+		);
+		return bodies;
+	}
+
+	it('flags a value that is not an e-mail on the field, without a request', async () => {
+		baseHandlers();
+		const bodies = countLogins();
+		render(LoginPage);
+		await submit('alice', 'secret');
+
+		const field = screen.getByLabelText('Email');
+		expect((await screen.findByRole('alert')).textContent).toBe('Enter a valid email address.');
+		expect(field.getAttribute('aria-invalid')).toBe('true');
+		expect(document.activeElement).toBe(field);
+		expect(bodies).toEqual([]);
+
+		await fireEvent.input(field, { target: { value: 'alice@example.com' } });
+		expect(screen.queryByRole('alert')).toBeNull();
+		expect(field.getAttribute('aria-invalid')).toBeNull();
+	});
+
+	it('still sends addresses without a dot in the domain', async () => {
+		baseHandlers();
+		const bodies = countLogins();
+		render(LoginPage);
+		await submit('admin@localhost', 'secret');
+
+		await waitFor(() => expect(bodies).toEqual([{ email: 'admin@localhost', password: 'secret' }]));
+	});
+
+	it('puts a bad_request the server answers on the e-mail field', async () => {
+		baseHandlers();
+		server.use(
+			// The generated types list no 400 for this route; the decoder sends one.
+			rawHttp.post('*/auth/login', () =>
+				HttpResponse.json(
+					{ code: 'bad_request', message: "can't decode JSON body: email" },
+					{ status: 400 }
+				)
+			)
+		);
+		render(LoginPage);
+		await submit('a b@example.com', 'secret');
+
+		expect((await screen.findByRole('alert')).textContent).toBe('Enter a valid email address.');
+		expect(screen.queryByText(/Internal error|decode JSON/)).toBeNull();
+	});
+
+	it('keeps the internal error for a 500', async () => {
+		baseHandlers();
+		server.use(
+			rawHttp.post('*/auth/login', () =>
+				HttpResponse.json({ code: 'internal_error', message: 'internal error' }, { status: 500 })
+			)
+		);
+		render(LoginPage);
+		await submit('ada@example.com', 'secret');
+
+		expect(await screen.findByText(/Internal error/)).toBeTruthy();
 	});
 });
