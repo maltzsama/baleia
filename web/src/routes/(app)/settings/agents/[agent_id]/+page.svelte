@@ -86,6 +86,7 @@
 	let activityState = $state<Remote>('idle');
 	let optionsError = $state('');
 	let activityError = $state('');
+	const loadLatest = createLatest();
 	const optionsLatest = createLatest();
 	const activityLatest = createLatest();
 
@@ -169,6 +170,7 @@
 	);
 
 	async function load() {
+		const current = loadLatest.begin();
 		loading = true;
 		error = '';
 		try {
@@ -180,6 +182,8 @@
 				client.GET('/agents/{agent_id}/eligibility', { params: { path } }),
 				client.GET('/agents/{agent_id}/policy', { params: { path } })
 			]);
+			// The page may show another agent by now.
+			if (!current()) return;
 			if (a.error || !a.data) {
 				error = apiErrorMessage(a.error, m.settings_agents_could_not_load_the_agent());
 				return;
@@ -191,9 +195,9 @@
 			policyResponse = p.data ?? null;
 			initPolicy();
 		} catch {
-			error = m.settings_agents_could_not_load_the_agent();
+			if (current()) error = m.settings_agents_could_not_load_the_agent();
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
 	}
 

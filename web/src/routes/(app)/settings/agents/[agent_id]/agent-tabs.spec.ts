@@ -282,6 +282,28 @@ describe('agent tabs', () => {
 		).toBeNull();
 	});
 
+	it('ignores the previous agent when it answers late', async () => {
+		let answer = () => {};
+		const late = new Promise<void>((done) => (answer = done));
+		server.use(
+			http.get('/agents/{agent_id}', async ({ params, response }) => {
+				const first = params.agent_id === A;
+				if (first) await late;
+				return response(200).json(
+					makeAgent(String(params.agent_id), first ? 'agent-a' : 'agent-b')
+				);
+			})
+		);
+		renderPage(AgentPage, { me: makeMe() });
+
+		(page.url as URL).href = `http://localhost/settings/agents/${B}`;
+		expect(await screen.findByRole('heading', { name: 'agent-b' })).toBeTruthy();
+		answer();
+		await new Promise((done) => setTimeout(done, 50));
+		expect(screen.queryByText('agent-a')).toBeNull();
+		expect(screen.getByRole('heading', { name: 'agent-b' })).toBeTruthy();
+	});
+
 	it("does not keep the previous agent's activity when the agent changes", async () => {
 		(page.url as URL).href = `http://localhost/settings/agents/${A}?tab=activity`;
 		renderPage(AgentPage, { me: makeMe() });
