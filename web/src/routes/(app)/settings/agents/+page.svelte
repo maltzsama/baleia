@@ -17,7 +17,7 @@
 	import Skeleton from '#lib/ui/Skeleton.svelte';
 	import DataTable from '#lib/ui/patterns/DataTable.svelte';
 	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 
 	type Agent = components['schemas']['Agent'];
 	type AgentWorkspace = components['schemas']['AgentWorkspace'];

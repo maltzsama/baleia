@@ -2,7 +2,7 @@
 	import StarIcon from '@lucide/svelte/icons/star';
 	import { m } from '#lib/paraglide/messages.js';
 	import { favorites, type FavoriteKind } from '#lib/stores/favorites.svelte.js';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 
 	let {
 		workspaceId,

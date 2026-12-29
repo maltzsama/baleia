@@ -15,7 +15,7 @@ import Table from './Table.svelte';
 import Tabs from './Tabs.svelte';
 import Textarea from './Textarea.svelte';
 import Toaster from './Toaster.svelte';
-import { toasts } from './toast.svelte';
+import { toasts } from './toasts.svelte.js';
 
 const text = (value: string) => createRawSnippet(() => ({ render: () => `<span>${value}</span>` }));
 

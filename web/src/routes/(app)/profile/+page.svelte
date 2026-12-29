@@ -4,7 +4,7 @@
 	import { apiErrorMessage, client } from '#lib/api/client.js';
 	import { localeStore } from '#lib/i18n/locale.svelte.js';
 	import { authStore } from '#lib/stores/auth.svelte.js';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Input from '#lib/ui/Input.svelte';
 	import PasswordInput from '#lib/ui/PasswordInput.svelte';

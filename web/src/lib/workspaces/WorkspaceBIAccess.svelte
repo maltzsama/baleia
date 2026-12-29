@@ -15,7 +15,7 @@
 	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
 	import OneTimeSecret from '#lib/ui/patterns/OneTimeSecret.svelte';
 	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import { canOpenInBI } from '#lib/ui/patterns/kindIcon.js';
 	import SetupGuide from '#lib/bi/SetupGuide.svelte';
 

@@ -50,7 +50,7 @@
 	import Skeleton from '#lib/ui/Skeleton.svelte';
 	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
 	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 
 	// Catalogs whose policies the caller manages: their connection's owner or
 	// a global admin (FD9, `manage_data_policies` on the catalog).

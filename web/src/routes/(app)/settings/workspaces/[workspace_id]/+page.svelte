@@ -5,7 +5,7 @@
 	import { withParams } from '#lib/util/urlParams.js';
 	import { page } from '$app/state';
 	import { apiErrorMessage, client } from '#lib/api/client.js';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import ActivityPanel from '#lib/audit/ActivityPanel.svelte';
 	import { resolveNames } from '#lib/audit/names.js';
 	import WorkspaceBIAccess from '#lib/workspaces/WorkspaceBIAccess.svelte';

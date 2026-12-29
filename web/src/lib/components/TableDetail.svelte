@@ -3,7 +3,7 @@
 	import { apiErrorMessage } from '#lib/api/client.js';
 	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 	import { editor } from '#lib/stores/editor.svelte.js';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import { canOpenInBI } from '#lib/ui/patterns/kindIcon.js';
 	import { loadTable, type MetadataTableDetail, type TableRef } from '#lib/metadata/client.js';
 	import { unsupportedReason } from '#lib/metadata/unsupported.js';

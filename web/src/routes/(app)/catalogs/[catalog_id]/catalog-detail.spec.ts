@@ -5,7 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { page } from '$app/state';
 import * as catalogs from '#lib/catalogs/admin.js';
 import * as connections from '#lib/connections/api.js';
-import { toasts } from '#lib/ui/toast.svelte.js';
+import { toasts } from '#lib/ui/toasts.svelte.js';
 import {
 	makeBindingSupport,
 	makeCatalog,

@@ -9,7 +9,7 @@
 	import { applySelection } from '#lib/stores/selectionUrl.js';
 	import { can } from '#lib/authz/can.js';
 	import { apiErrorMessage, client } from '#lib/api/client.js';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import type { components } from '#lib/api/schema.js';
 	import ActivityPanel from '#lib/audit/ActivityPanel.svelte';
 	import CatalogMaintenancePlan from '#lib/maintenance/CatalogMaintenancePlan.svelte';

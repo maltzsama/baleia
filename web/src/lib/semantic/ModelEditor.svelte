@@ -45,7 +45,7 @@
 	import SqlSourceEditor from './SqlSourceEditor.svelte';
 	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
 	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 
 	let {
 		model = null,

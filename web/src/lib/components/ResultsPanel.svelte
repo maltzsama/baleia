@@ -6,7 +6,7 @@
 	import type { components } from '#lib/api/schema.js';
 	import { ResultsStore } from '#lib/results/store.svelte.js';
 	import { cellText, UNLOADED } from '#lib/results/format.js';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import ErrorState from '#lib/ui/ErrorState.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';

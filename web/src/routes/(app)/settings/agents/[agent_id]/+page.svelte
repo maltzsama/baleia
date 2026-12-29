@@ -22,7 +22,7 @@
 	import CopyButton from '#lib/ui/patterns/CopyButton.svelte';
 	import NamedResource from '#lib/ui/patterns/NamedResource.svelte';
 	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 
 	type Agent = components['schemas']['Agent'];
 	type AgentToken = components['schemas']['AgentToken'];

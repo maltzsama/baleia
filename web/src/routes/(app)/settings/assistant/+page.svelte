@@ -10,7 +10,7 @@
 	import Input from '#lib/ui/Input.svelte';
 	import Select from '#lib/ui/Select.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 
 	type Settings = components['schemas']['AssistantSettings'];
 	type TestResult = components['schemas']['AssistantTestResult'];

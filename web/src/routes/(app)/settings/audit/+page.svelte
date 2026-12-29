@@ -16,7 +16,7 @@
 		type AuditEvent,
 		type AuditFilters
 	} from '#lib/audit/client.js';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import { createLatest } from '#lib/util/latest.js';
 	import Badge from '#lib/ui/Badge.svelte';
 	import Button from '#lib/ui/Button.svelte';

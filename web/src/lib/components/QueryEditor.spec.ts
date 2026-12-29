@@ -20,7 +20,7 @@ import {
 	makeWorkspace
 } from '../../test/factories';
 import { formatKeys } from '#lib/util/keys.js';
-import { toasts } from '#lib/ui/toast.svelte.js';
+import { toasts } from '#lib/ui/toasts.svelte.js';
 import { formatSQL, SqlToolLoadError, statementSpans } from '#lib/workbench/sqlingo.js';
 import { assistantUi } from '#lib/assistant/ui.svelte.js';
 import QueryEditor from './QueryEditor.svelte';

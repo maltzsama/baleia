@@ -12,7 +12,7 @@
 	import Select from '#lib/ui/Select.svelte';
 	import DataTable from '#lib/ui/patterns/DataTable.svelte';
 	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 
 	type User = components['schemas']['UserPublic'];
 

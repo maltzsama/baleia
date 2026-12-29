@@ -9,7 +9,7 @@
 	import Input from '#lib/ui/Input.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
 	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 
 	type Settings = components['schemas']['MonitoringSettings'];
 

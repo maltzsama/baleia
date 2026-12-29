@@ -9,7 +9,7 @@
 	import Skeleton from '#lib/ui/Skeleton.svelte';
 	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
 	import StatusBadge from '#lib/ui/patterns/StatusBadge.svelte';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import {
 		analyzeCatalogTableHealth,
 		maintenanceTableQuery,

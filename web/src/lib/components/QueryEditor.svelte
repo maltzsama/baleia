@@ -29,7 +29,7 @@
 		type EditorTab,
 		type RunStatus
 	} from '#lib/stores/editor.svelte.js';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import { authStore } from '#lib/stores/auth.svelte.js';
 	import { savedQueries, type SavedQuery } from '#lib/stores/savedQueries.svelte.js';
 	import { workspaceStore } from '#lib/stores/workspace.svelte.js';

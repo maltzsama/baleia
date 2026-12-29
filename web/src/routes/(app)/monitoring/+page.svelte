@@ -34,7 +34,7 @@
 	import Badge from '#lib/ui/Badge.svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import Checkbox from '#lib/ui/Checkbox.svelte';
 	import Drawer from '#lib/ui/Drawer.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';

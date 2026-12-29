@@ -18,7 +18,7 @@
 	import Button from '#lib/ui/Button.svelte';
 	import Input from '#lib/ui/Input.svelte';
 	import Select from '#lib/ui/Select.svelte';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
 	import {
 		cancelRun,

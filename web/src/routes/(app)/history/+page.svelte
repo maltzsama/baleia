@@ -22,7 +22,7 @@
 	import { authStore } from '#lib/stores/auth.svelte.js';
 	import { can, canGlobal } from '#lib/authz/can.js';
 	import XIcon from '@lucide/svelte/icons/x';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import type { components } from '#lib/api/schema.js';
 	import Badge from '#lib/ui/Badge.svelte';
 	import Button from '#lib/ui/Button.svelte';

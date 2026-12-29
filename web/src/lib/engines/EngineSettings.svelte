@@ -20,7 +20,7 @@
 	import Select from '#lib/ui/Select.svelte';
 	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
 	import RelativeTime from '#lib/ui/patterns/RelativeTime.svelte';
-	import { toasts } from '#lib/ui/toast.svelte.js';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import { createLatest } from '#lib/util/latest.js';
 
 	// The engine's own settings (#1258): whether it enforces data policies, and
