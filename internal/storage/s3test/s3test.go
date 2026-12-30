@@ -32,12 +32,13 @@ type Server struct {
 	objects  map[string][]byte
 	requests []Request
 	denied   map[string]bool
+	missing  map[string]bool
 }
 
 // New starts a server that stops with the test.
 func New(t *testing.T) *Server {
 	t.Helper()
-	s := &Server{objects: map[string][]byte{}, denied: map[string]bool{}}
+	s := &Server{objects: map[string][]byte{}, denied: map[string]bool{}, missing: map[string]bool{}}
 	hs := httptest.NewServer(s)
 	t.Cleanup(hs.Close)
 	s.URL = hs.URL
@@ -49,6 +50,13 @@ func (s *Server) Deny(bucket string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.denied[bucket] = true
+}
+
+// Remove makes a bucket not exist.
+func (s *Server) Remove(bucket string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.missing[bucket] = true
 }
 
 // Set stores an object.
@@ -92,6 +100,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case key == "" && r.URL.Query().Has("location"):
 		_, _ = io.WriteString(w, `<LocationConstraint xmlns="http://s3.amazonaws.com/doc/2006-03-01/"></LocationConstraint>`)
+	case s.missing[bucket]:
+		fail(w, http.StatusNotFound, "NoSuchBucket")
 	case key == "":
 		w.WriteHeader(http.StatusOK)
 	case s.denied[bucket]:

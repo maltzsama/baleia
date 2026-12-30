@@ -295,8 +295,10 @@ type Config struct {
 	AuditDropWithoutOffload        bool
 	QueryHistoryDropWithoutOffload bool
 
-	// ColdS3 is the store or credential of the cold copies (storage.go).
-	ColdS3 S3Override
+	// ColdS3 and DataPolicyS3 are the stores or credentials of the cold copies
+	// and of the data policy bundles (storage.go).
+	ColdS3       S3Override
+	DataPolicyS3 S3Override
 
 	// problems are the settings Load could not read; Validate reports them.
 	problems []string
@@ -517,6 +519,7 @@ func Load() *Config {
 		QueryHistoryColdPrefix:      getEnv("BALEIA_QUERY_HISTORY_COLD_PREFIX", "query_history"),
 		QueryHistoryColdGrace:       st.positiveDuration("BALEIA_QUERY_HISTORY_COLD_GRACE", DefaultColdGrace),
 		ColdS3:                      loadS3Override(coldS3Prefix),
+		DataPolicyS3:                loadDataPolicyS3(),
 		PruneMaxPartitions:          st.positiveInt("BALEIA_PRUNE_MAX_PARTITIONS", DefaultPruneMaxPartitions),
 		PartitionDaysAhead:          getEnvInt("BALEIA_PARTITION_DAYS_AHEAD", 14),
 		DBMaxConns:                  getEnvInt("BALEIA_DB_MAX_CONNS", 0),

@@ -10,6 +10,7 @@ import (
 	"github.com/maltzsama/baleia/internal/content"
 	"github.com/maltzsama/baleia/internal/content/history"
 	"github.com/maltzsama/baleia/internal/crypto"
+	"github.com/maltzsama/baleia/internal/datapolicy"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/dialect"
 	"github.com/maltzsama/baleia/internal/identity/bikeys"
@@ -67,6 +68,8 @@ type core struct {
 	functionsCache cacheStore[[]metadata.FunctionReference]
 	// s3 holds query results and exports (object storage).
 	s3 *storage.S3Client
+	// bundles keeps the data policy bundles when they are apart from s3.
+	bundles datapolicy.ObjectStore
 	// connections holds every connection provider (docs/adr/0002).
 	connections *connections.Registry
 	// engines runs SQL (docs/adr/0002), built at the wiring site.

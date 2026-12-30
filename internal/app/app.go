@@ -102,6 +102,9 @@ type Core struct {
 	// Engines run SQL (docs/adr/0002).
 	Engines *queryengine.Manager
 	Storage *storage.S3Client
+	// Bundles keeps the signed data policy bundles: Storage, unless a
+	// BALEIA_DATA_POLICY_S3_* setting gives them a store of their own.
+	Bundles datapolicy.ObjectStore
 	// TrinoAdmin is the catalog DDL identity (docs/adr/0005); Binder uses it.
 	TrinoAdmin *trino.Client
 	// OIDC runs OIDC sign-ins and refreshes identity-provider tokens;
@@ -304,7 +307,12 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *Core, err er
 	if err != nil {
 		return nil, err
 	}
-	c.Storage.SetMetrics(c.Metrics.Storage())
+	// Storage() registers its collectors: once, shared by both clients.
+	storageMetrics := c.Metrics.Storage()
+	c.Storage.SetMetrics(storageMetrics)
+	if c.Bundles, err = newBundleStore(cfg, c.Storage, c.Logger, storageMetrics); err != nil {
+		return nil, err
+	}
 
 	if cfg.TrinoCAFile != "" {
 		ca, err := os.ReadFile(cfg.TrinoCAFile)
@@ -361,6 +369,24 @@ func (c *Core) Close() {
 
 // ErrNoService is returned by New when Options.Service is empty.
 var ErrNoService = errors.New("app: Options.Service is required")
+
+// newBundleStore chooses where the data policy bundles are written and read.
+func newBundleStore(cfg *config.Config, results *storage.S3Client, logger *slog.Logger, m *metrics.Storage) (datapolicy.ObjectStore, error) {
+	o, separate, err := cfg.DataPolicyStorage()
+	if err != nil {
+		return nil, err
+	}
+	if !separate {
+		return results, nil
+	}
+	o.Logger = logger
+	own, err := storage.New(o)
+	if err != nil {
+		return nil, fmt.Errorf("data policy bundle store: %w", err)
+	}
+	own.SetMetrics(m)
+	return &datapolicy.FallbackStore{Primary: own, Legacy: results}, nil
+}
 
 // loadDataPolicySigningKey resolves BALEIA_DATA_POLICY_SIGNING_KEY, normally
 // an @baleia-secret reference to a mounted Secret, and parses the key. A

@@ -10,6 +10,10 @@ import (
 // coldS3Prefix names the settings of the store of the cold copies.
 const coldS3Prefix = "BALEIA_COLD_S3"
 
+// dataPolicyS3Prefix names the settings of the store of the data policy
+// bundles.
+const dataPolicyS3Prefix = "BALEIA_DATA_POLICY_S3"
+
 // S3Override gives one kind of object a store or a credential of its own, so
 // that the credential of the query results does not reach it. Every field is
 // optional and falls back to its S3_* setting.
@@ -23,7 +27,8 @@ type S3Override struct {
 }
 
 // loadS3Override reads <prefix>_ENDPOINT, _REGION, _USE_SSL, _ACCESS_KEY and
-// _SECRET_KEY. The bucket has its own setting per kind.
+// _SECRET_KEY. The bucket has its own setting per kind: the cold copies have
+// theirs already.
 func loadS3Override(prefix string) S3Override {
 	return S3Override{
 		Endpoint:  getEnv(prefix+"_ENDPOINT", ""),
@@ -34,9 +39,25 @@ func loadS3Override(prefix string) S3Override {
 	}
 }
 
+// loadDataPolicyS3 reads the bundle store's settings, its bucket included.
+func loadDataPolicyS3() S3Override {
+	o := loadS3Override(dataPolicyS3Prefix)
+	o.Bucket = getEnv(dataPolicyS3Prefix+"_BUCKET", "")
+	return o
+}
+
 // ColdStorage is the object store of one cold bucket (ADR 0024).
 func (c *Config) ColdStorage(bucket string) (storage.Options, error) {
 	return c.overrideS3(coldS3Prefix, c.ColdS3, bucket)
+}
+
+// DataPolicyStorage is the object store of the data policy bundles (ADR 0028).
+// separate is false while no BALEIA_DATA_POLICY_S3_* setting is given: the
+// bundles then stay with the query results.
+func (c *Config) DataPolicyStorage() (o storage.Options, separate bool, err error) {
+	s := c.DataPolicyS3
+	o, err = c.overrideS3(dataPolicyS3Prefix, s, cmp.Or(s.Bucket, c.S3Bucket))
+	return o, s != S3Override{}, err
 }
 
 func (c *Config) overrideS3(prefix string, o S3Override, bucket string) (storage.Options, error) {
@@ -66,6 +87,9 @@ func (c *Config) overrideS3(prefix string, o S3Override, bucket string) (storage
 
 // validateStorage refuses a half-configured store before anything uses it.
 func (c *Config) validateStorage() error {
-	_, err := c.ColdStorage("")
+	if _, err := c.ColdStorage(""); err != nil {
+		return err
+	}
+	_, _, err := c.DataPolicyStorage()
 	return err
 }

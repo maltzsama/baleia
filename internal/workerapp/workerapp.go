@@ -67,7 +67,7 @@ func wireActivities(core *app.Core, cfg *config.Config, logger *slog.Logger, len
 	// Data policies (ADR 0028): the key is loaded only while they are on.
 	if core.DataPolicySigningKey != nil {
 		act.SetDataPolicyPublisher(&datapolicy.Publisher{
-			Store: repo.NewDataPolicies(core.Store), Objects: core.Storage, Key: core.DataPolicySigningKey,
+			Store: repo.NewDataPolicies(core.Store), Objects: core.Bundles, Key: core.DataPolicySigningKey,
 			Lease: cfg.DataPolicyLease, IdentityMode: cfg.TrinoUserIdentity,
 		})
 	}
