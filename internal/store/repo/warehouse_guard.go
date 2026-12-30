@@ -2,6 +2,7 @@ package repo
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/datapolicy"
+	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/store/model"
 	"gorm.io/gorm"
 )
@@ -25,7 +27,13 @@ import (
 // worker publish an empty revision at startup, before anyone can write a policy.
 // The first publication inserts the pointer before it locks anything else.
 
-// lockPublishedPolicies locks the published pointer until the transaction ends.
+// LockPublishedPolicies locks the published pointer until the transaction
+// ends. A transaction that locks anything else before it changes a catalog
+// calls this first.
+func (r *Repo) LockPublishedPolicies(ctx context.Context) error {
+	return lockPublishedPolicies(r.Users.db.WithContext(ctx))
+}
+
 func lockPublishedPolicies(tx *gorm.DB) error {
 	var rows []model.DataPolicyPointer
 	return tx.Clauses(forUpdate).Where("id = ?", true).Find(&rows).Error
@@ -103,6 +111,19 @@ func readWarehouseState(tx *gorm.DB, policied map[uuid.UUID]bool) (warehouseStat
 	return s, nil
 }
 
+// withCatalog is s with c added, or in the place of the catalog of its id.
+func (s warehouseState) withCatalog(c model.Catalog) warehouseState {
+	s.catalogs = maps.Clone(s.catalogs)
+	s.catalogs[c.ID] = c
+	return s
+}
+
+func (s warehouseState) withConnection(c model.CatalogConnection) warehouseState {
+	s.connections = maps.Clone(s.connections)
+	s.connections[c.ID] = c
+	return s
+}
+
 // catalogPair is a catalog with policies and another one on its warehouse.
 type catalogPair struct{ policied, other model.UUID }
 
@@ -156,6 +177,69 @@ func newPairs(before, after warehouseState) ([]catalogPair, error) {
 	return slices.SortedFunc(maps.Keys(has), func(a, b catalogPair) int {
 		return cmp.Or(cmp.Compare(name(a.policied), name(b.policied)), cmp.Compare(name(a.other), name(b.other)))
 	}), nil
+}
+
+// requireOwnWarehouse fails with a datapolicy.SharedWarehouseError when a
+// write, which turns the state into change's result, would put a second
+// catalog on the warehouse of one with published policies. written tells the
+// catalogs it writes, so that the error names the other one. stored, if any, is
+// the written catalog's row read under its lock: a disable takes no pointer
+// lock, so the MySQL and MariaDB snapshot may still show one that committed as
+// enabled, and its pair as an old one. The transaction holds the published
+// pointer's lock.
+func requireOwnWarehouse(tx *gorm.DB, stored *model.Catalog, written func(model.Catalog) bool, change func(warehouseState) warehouseState) error {
+	policied, err := NewDataPolicies(tx).publishedCatalogs(tx.Statement.Context)
+	if err != nil || len(policied) == 0 {
+		return err
+	}
+	before, err := readWarehouseState(tx, policied)
+	if err != nil {
+		return err
+	}
+	if stored != nil {
+		before = before.withCatalog(*stored)
+	}
+	after := change(before)
+	pairs, err := newPairs(before, after)
+	if err != nil || len(pairs) == 0 {
+		return err
+	}
+	catalog, other := after.catalogs[pairs[0].policied], after.catalogs[pairs[0].other]
+	if !written(catalog) {
+		catalog, other = other, catalog
+	}
+	return &datapolicy.SharedWarehouseError{Catalog: string(catalog.Name), Other: string(other.Name)}
+}
+
+// requireCatalogOwnWarehouse is requireOwnWarehouse for a write that stores c
+// in the place of stored, nil for a new catalog.
+func requireCatalogOwnWarehouse(tx *gorm.DB, stored *model.Catalog, c model.Catalog) error {
+	return requireOwnWarehouse(tx, stored,
+		func(written model.Catalog) bool { return written.ID == c.ID },
+		func(s warehouseState) warehouseState { return s.withCatalog(c) })
+}
+
+// requireConnectionOwnWarehouses is requireOwnWarehouse for a new address or
+// config of a connection, which moves all its catalogs. It takes the locks.
+func requireConnectionOwnWarehouses(tx *gorm.DB, id string, arg db.UpdateCatalogConnectionParams) error {
+	if err := lockPublishedPolicies(tx); err != nil {
+		return err
+	}
+	if err := lockConnection(tx, id); err != nil {
+		return err
+	}
+	return requireOwnWarehouse(tx, nil,
+		func(written model.Catalog) bool { return string(written.ConnectionID) == id },
+		func(s warehouseState) warehouseState {
+			conn := s.connections[model.UUID(id)]
+			if arg.Url != nil {
+				conn.URL = *arg.Url
+			}
+			if arg.Config != nil {
+				conn.Config = jsonOrDefault(arg.Config)
+			}
+			return s.withConnection(conn)
+		})
 }
 
 // requireFirstPoliciesAlone fails with a datapolicy.RefusedError when one of

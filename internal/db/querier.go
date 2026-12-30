@@ -374,6 +374,10 @@ type Querier interface {
 	// LockEngineForUpdate reads an engine and locks its row until the
 	// transaction ends, or returns ErrNoRows.
 	LockEngineForUpdate(ctx context.Context, id UUID) (Engine, error)
+	// LockPublishedPolicies locks the pointer to the published data policies
+	// until the transaction ends. It comes before every other lock of a
+	// transaction that changes a catalog's warehouse or enables one.
+	LockPublishedPolicies(ctx context.Context) error
 	// LockCatalogConnection locks a connection's row until the transaction
 	// ends. It comes before the lock of any of its catalogs.
 	LockCatalogConnection(ctx context.Context, id UUID) error
