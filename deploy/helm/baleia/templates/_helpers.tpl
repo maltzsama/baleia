@@ -139,6 +139,15 @@ in-chart Redis, else empty (no shared layer). */}}
 - name: S3_SECRET_KEY
   valueFrom:
     secretKeyRef: { name: {{ $name }}, key: S3_SECRET_KEY }
+{{- /* Credentials of their own for the cold copies and the data policy
+bundles, each pair optional: unset, they use the S3_* one. */}}
+{{- range $key := list "BALEIA_COLD_S3_ACCESS_KEY" "BALEIA_COLD_S3_SECRET_KEY" "BALEIA_DATA_POLICY_S3_ACCESS_KEY" "BALEIA_DATA_POLICY_S3_SECRET_KEY" }}
+{{- if or $.Values.existingSecret (index $.Values.secrets.values $key) }}
+- name: {{ $key }}
+  valueFrom:
+    secretKeyRef: { name: {{ $name }}, key: {{ $key }}, optional: true }
+{{- end }}
+{{- end }}
 - name: SMTP_PASSWORD
   valueFrom:
     secretKeyRef: { name: {{ $name }}, key: SMTP_PASSWORD, optional: true }

@@ -5,6 +5,9 @@
 #   BALEIA_REGISTRY_KEY (Phase B registry encryption, >= 32 chars, differs from
 #   JWT_SECRET and BALEIA_ENCRYPTION_KEY), BALEIA_REGISTRY_KEY_PREVIOUS (rotation only),
 #   S3_ACCESS_KEY, S3_SECRET_KEY, SMTP_PASSWORD (optional),
+#   BALEIA_COLD_S3_ACCESS_KEY + BALEIA_COLD_S3_SECRET_KEY and
+#   BALEIA_DATA_POLICY_S3_ACCESS_KEY + BALEIA_DATA_POLICY_S3_SECRET_KEY
+#   (optional pairs, see config below),
 #   BALEIA_BI_GATEWAY_SECRET (required in an existingSecret when biGateway.enabled:
 #   the HMAC key that signs the gateway's rewritten Trino URIs, >= 32 chars, the
 #   same on every replica; with secrets.create it is generated once when unset),
@@ -47,6 +50,12 @@ config:
   S3_BUCKET: baleia-results
   S3_REGION: ""           # signing region; required by e.g. Oracle Object Storage
   S3_USE_SSL: "false"
+  # Optional: keep the results credential away from the audit and query history
+  # cold copies and from the data policy bundles (docs/operations.md, "Storage
+  # credentials"). Unset settings fall back to S3_*. An endpoint of its own
+  # needs its own pair of keys in the Secret.
+  #   BALEIA_COLD_S3_ENDPOINT, _REGION, _USE_SSL
+  #   BALEIA_DATA_POLICY_S3_BUCKET, _ENDPOINT, _REGION, _USE_SSL
   SMTP_HOST: ""
   SMTP_PORT: ""
   SMTP_USER: ""
