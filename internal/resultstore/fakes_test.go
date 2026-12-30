@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -32,7 +34,9 @@ type fakeObjects struct {
 	read    int64 // bytes returned by ranged reads
 
 	putErr    error
+	batches   []int
 	deleteErr map[string]error
+	listErr   error
 	now       time.Time
 }
 
@@ -128,9 +132,31 @@ func (c *countingReaderAt) ReadAt(p []byte, off int64) (int, error) {
 	return n, err
 }
 
+func (f *fakeObjects) ListResults(ctx context.Context, fn func(storage.ResultObject) error) error {
+	f.mu.Lock()
+	var listed []storage.ResultObject
+	for k, o := range f.objects {
+		if strings.HasPrefix(k, storage.ResultPrefix) {
+			listed = append(listed, storage.ResultObject{Key: k, Size: int64(len(o.data)), LastModified: o.modified})
+		}
+	}
+	f.mu.Unlock()
+	slices.SortFunc(listed, func(a, b storage.ResultObject) int { return strings.Compare(a.Key, b.Key) })
+	for _, o := range listed {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := fn(o); err != nil {
+			return err
+		}
+	}
+	return f.listErr
+}
+
 func (f *fakeObjects) DeleteResults(_ context.Context, keys []string) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.batches = append(f.batches, len(keys))
 	var failed []string
 	var first error
 	for _, k := range keys {
@@ -154,6 +180,7 @@ type fakeKeys struct {
 	rows      map[string]fakeKey
 	insertErr error
 	getErr    error
+	expireErr error
 }
 
 func newFakeKeys() *fakeKeys { return &fakeKeys{rows: map[string]fakeKey{}} }
@@ -191,6 +218,22 @@ func (f *fakeKeys) DeleteResultKeys(ctx context.Context, objectKeys []string) er
 		delete(f.rows, k)
 	}
 	return nil
+}
+
+func (f *fakeKeys) DeleteResultKeysBefore(_ context.Context, cutoff time.Time, limit int) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.expireErr != nil {
+		return 0, f.expireErr
+	}
+	n := 0
+	for k, row := range f.rows {
+		if n < limit && row.created.Before(cutoff) {
+			delete(f.rows, k)
+			n++
+		}
+	}
+	return n, nil
 }
 
 func testKeyring(tb testing.TB, current, previous string) *crypto.Keyring {

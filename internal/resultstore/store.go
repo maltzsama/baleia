@@ -54,6 +54,7 @@ type ObjectStore interface {
 	PutStream(ctx context.Context, key string, r io.Reader, contentType string) (int64, error)
 	GetReader(ctx context.Context, key string) (io.ReadCloser, string, error)
 	ReaderAt(ctx context.Context, key string) (ObjectReader, error)
+	ListResults(ctx context.Context, fn func(storage.ResultObject) error) error
 	DeleteResults(ctx context.Context, keys []string) (failed []string, err error)
 }
 
@@ -63,6 +64,7 @@ type KeyStore interface {
 	// ResultKey reports found=false for an object with no key.
 	ResultKey(ctx context.Context, objectKey string) (sealed string, found bool, err error)
 	DeleteResultKeys(ctx context.Context, objectKeys []string) error
+	DeleteResultKeysBefore(ctx context.Context, cutoff time.Time, limit int) (int, error)
 }
 
 // ReaderAt is random access to the plaintext of one result. Size is the
