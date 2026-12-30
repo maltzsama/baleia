@@ -67,7 +67,7 @@ type Options struct {
 // Open connects to the store with the dialector selected by backend. Callers
 // derive the backend from the DSN with BackendFromDSN; the DSN is the single
 // source of truth. On MariaDB the store's sessions run with
-// innodb_snapshot_isolation off (see withoutSnapshotIsolation).
+// innodb_snapshot_isolation off (see openWithoutSnapshotIsolation).
 func Open(ctx context.Context, dsn string, backend Backend, opts Options) (*gorm.DB, error) {
 	if backend == Postgres {
 		var err error
@@ -76,13 +76,10 @@ func Open(ctx context.Context, dsn string, backend Backend, opts Options) (*gorm
 			return nil, err
 		}
 	}
-	db, err := openPool(ctx, dsn, backend, opts)
-	if err != nil || backend != MySQL {
-		return db, err
+	if backend == MySQL {
+		return openWithoutSnapshotIsolation(ctx, dsn, opts)
 	}
-	return withoutSnapshotIsolation(ctx, db, dsn, func(dsn string) (*gorm.DB, error) {
-		return openPool(ctx, dsn, backend, opts)
-	})
+	return openPool(ctx, dsn, backend, opts)
 }
 
 // openPool opens and pings one connection pool for dsn.
@@ -225,7 +222,7 @@ func mysqlDSN(dsn string) string {
 	return appendDSNParam(dsn, "parseTime=true")
 }
 
-// appendDSNParam adds one parameter at the end of a go-sql-driver DSN.
+// appendDSNParam adds one parameter at the end of a MySQL DSN.
 func appendDSNParam(dsn, param string) string {
 	switch {
 	case strings.HasSuffix(dsn, "?"), strings.HasSuffix(dsn, "&"):

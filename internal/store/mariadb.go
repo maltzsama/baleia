@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"gorm.io/gorm"
@@ -15,53 +14,28 @@ import (
 // lock and read the latest committed version.
 const snapshotIsolationVariable = "innodb_snapshot_isolation"
 
-// withoutSnapshotIsolation turns the variable off for the store's sessions on a
-// server that has it. db is the pool opened with dsn: it is returned unchanged
-// when nothing has to change, and otherwise closed and replaced. The setting
-// goes in the DSN so that the driver applies it to every connection of the
-// pool; a DSN naming a variable the server does not have cannot connect, hence
-// the detection first. A value the operator put in the DSN is kept.
-func withoutSnapshotIsolation(ctx context.Context, db *gorm.DB, dsn string, reopen func(dsn string) (*gorm.DB, error)) (*gorm.DB, error) {
+// openWithoutSnapshotIsolation opens a MySQL or MariaDB pool with the variable
+// off. The setting goes in the DSN so that the driver applies it to every
+// connection of the pool. A server without the variable refuses the connection,
+// and the pool is then opened with the DSN as given. A value the operator put in
+// the DSN is kept.
+func openWithoutSnapshotIsolation(ctx context.Context, dsn string, opts Options) (*gorm.DB, error) {
 	if dsnSets(dsn, snapshotIsolationVariable) {
-		return db, nil
+		return openPool(ctx, dsn, MySQL, opts)
 	}
-	found, err := hasSystemVariable(ctx, db, snapshotIsolationVariable)
-	if err != nil {
-		_ = Close(db)
-		return nil, err
+	db, err := openPool(ctx, appendDSNParam(dsn, snapshotIsolationVariable+"=OFF"), MySQL, opts)
+	if refusesSnapshotIsolation(err) {
+		return openPool(ctx, dsn, MySQL, opts)
 	}
-	if !found {
-		return db, nil
-	}
-	if err := Close(db); err != nil {
-		return nil, fmt.Errorf("close the store probe connection: %w", err)
-	}
-	return reopen(appendDSNParam(dsn, snapshotIsolationVariable+"=OFF"))
+	return db, err
 }
 
-// hasSystemVariable reports whether the server lists name in
-// information_schema.SYSTEM_VARIABLES. Only MariaDB has that table, so it is
-// looked up before it is read.
-func hasSystemVariable(ctx context.Context, db *gorm.DB, name string) (bool, error) {
-	var tables int64
-	if err := db.WithContext(ctx).Table("information_schema.TABLES").
-		Where(map[string]any{"TABLE_SCHEMA": "information_schema", "TABLE_NAME": "SYSTEM_VARIABLES"}).
-		Count(&tables).Error; err != nil {
-		return false, fmt.Errorf("look up the server's variable list: %w", err)
-	}
-	if tables == 0 {
-		return false, nil
-	}
-	var variables int64
-	if err := db.WithContext(ctx).Table("information_schema.SYSTEM_VARIABLES").
-		Where(map[string]any{"VARIABLE_NAME": strings.ToUpper(name)}).
-		Count(&variables).Error; err != nil {
-		return false, fmt.Errorf("look up the %s variable: %w", name, err)
-	}
-	return variables > 0, nil
+// refusesSnapshotIsolation reads the error's text, which names the unknown variable (1193), because the store imports no database driver.
+func refusesSnapshotIsolation(err error) bool {
+	return err != nil && strings.Contains(err.Error(), snapshotIsolationVariable)
 }
 
-// dsnSets reports whether the go-sql-driver DSN already assigns the system
+// dsnSets reports whether the MySQL DSN already assigns the system
 // variable, in any of the spellings the driver passes on to SET.
 func dsnSets(dsn, variable string) bool {
 	// Like the driver, look for the parameters after the last slash: a
