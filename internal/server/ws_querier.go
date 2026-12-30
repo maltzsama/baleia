@@ -64,6 +64,7 @@ func (a wsQuerier) GetQueryExecutionByIDAndWorkspace(ctx context.Context, id db.
 	return ws.QuerierQueryExecution{
 		ID:             e.ID,
 		WorkspaceID:    e.WorkspaceID,
+		UserID:         e.UserID,
 		Status:         e.Status,
 		Sql:            e.Sql,
 		RowsReturned:   e.RowsReturned,

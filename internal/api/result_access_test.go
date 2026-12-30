@@ -6,7 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/audit"
+	"github.com/maltzsama/baleia/internal/store/model"
 )
 
 func TestResultsAreTheRunnersOnly(t *testing.T) {
@@ -90,5 +92,41 @@ func TestResultsOfAnAgentRun(t *testing.T) {
 	// is who ran it.
 	if code, body := f.readResults(t, f.runnerCtx, id); code != 200 {
 		t.Errorf("the person whose agent ran it: %d %s", code, body)
+	}
+}
+
+// TestErrorTextIsTheRunnersOnly: an engine error can quote data values, so
+// someone who sees the execution but did not run it gets the code and the
+// position only.
+func TestErrorTextIsTheRunnersOnly(t *testing.T) {
+	t.Parallel()
+	f := newResultFixture(t)
+	id := f.run(t, runSpec{})
+	message := "Cannot cast 'ada@example.com' to integer"
+	if err := f.gdb.Model(&model.QueryStatement{}).Where("execution_id = ?", uuid.UUID(id).String()).Updates(map[string]any{
+		"status": "failed", "error_code": "syntax", "error_message": message, "error_line": 1, "error_column": 8,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		text bool
+	}{{"runner", f.runnerCtx, true}, {"owner", f.ownerCtx, false}, {"admin", f.adminCtx, false}} {
+		resp, err := f.h.ListStatements(tc.ctx, ListStatementsRequestObject{Id: f.ws, ExecutionId: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, ok := resp.(ListStatements200JSONResponse)
+		if !ok || len(got) != 1 {
+			t.Fatalf("%s: %+v", tc.name, resp)
+		}
+		s := got[0]
+		if (s.ErrorMessage != nil) != tc.text || (tc.text && *s.ErrorMessage != message) {
+			t.Errorf("%s: error_message = %v, want it %v", tc.name, s.ErrorMessage, tc.text)
+		}
+		if s.ErrorCode == nil || s.ErrorLine == nil || s.ErrorColumn == nil || s.Sql == "" {
+			t.Errorf("%s: statement lost its code, position or SQL: %+v", tc.name, s)
+		}
 	}
 }

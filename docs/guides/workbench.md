@@ -112,7 +112,7 @@ Starred saved queries are pinned in a **Starred** section at the top of the edit
 
 ## History
 
-**SQL → History** lists your executions in the workspace; the workspace owner and administrators see everyone's: the SQL, the status, the statistics and the plan, but **not the result rows** of runs that are not theirs. You can search it by SQL and filter it by status, time and workload class. From there you can:
+**SQL → History** lists your executions in the workspace; the workspace owner and administrators see everyone's: the SQL, the status, the statistics and the plan, but **not the result rows** of runs that are not theirs, nor the engine's error message, which can quote data values (they get the error code and position). You can search it by SQL and filter it by status, time and workload class. From there you can:
 
 - open an execution's statements and its **Execution details**
 - **Open in editor** to run it again

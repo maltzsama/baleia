@@ -11,9 +11,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/maltzsama/baleia/internal/auth"
+	"github.com/maltzsama/baleia/internal/authz"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/realtime"
 	"github.com/maltzsama/baleia/internal/temporal/workflows"
+	"github.com/maltzsama/baleia/internal/workbench/resultaccess"
 	"github.com/maltzsama/baleia/internal/wsticket"
 	"go.temporal.io/sdk/client"
 )
@@ -46,8 +48,10 @@ type Querier interface {
 }
 
 type QuerierQueryExecution struct {
-	ID             db.UUID
-	WorkspaceID    db.UUID
+	ID          db.UUID
+	WorkspaceID db.UUID
+	// UserID is who ran it.
+	UserID         db.UUID
 	Status         string
 	Sql            string
 	RowsReturned   *int64
@@ -266,7 +270,7 @@ func (h *Handler) StreamExecution(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), maxDuration)
 	defer cancel()
 
-	st := &streamState{}
+	st := &streamState{viewer: userID}
 	updates := make(chan struct{}, 1)
 	wake := func() {
 		select {
@@ -345,6 +349,8 @@ func (h *Handler) StreamExecution(w http.ResponseWriter, r *http.Request) {
 
 // streamState is the per-connection diff the poll keeps between events.
 type streamState struct {
+	// viewer is the user the ticket was issued to.
+	viewer         db.UUID
 	lastStatus     string
 	lastQueuePos   int
 	seenStatements map[int32]string
@@ -409,6 +415,14 @@ func (h *Handler) poll(ctx context.Context, conn *websocket.Conn, executionID st
 	if err != nil {
 		h.logger.WarnContext(ctx, "websocket: list statements", "execution_id", executionID, "err", err)
 		return true
+	}
+
+	// The engine's error text can quote data values: only who ran the query
+	// gets it. A ticket is only ever a person's.
+	if !resultaccess.Runner(authz.Principal{UserID: st.viewer}, db.QueryExecution{UserID: execution.UserID}) {
+		for i := range statements {
+			statements[i].ErrorMessage = nil
+		}
 	}
 
 	// The first message of every connection replaces the client state.

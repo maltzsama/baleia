@@ -958,9 +958,16 @@ func (h *QueryHandlers) ListStatements(ctx context.Context, request ListStatemen
 		return nil, err
 	}
 
+	// The engine's error text can quote data values: the code is enough for
+	// someone who did not run the query.
+	runner := h.canReadResults(ctx, exec)
 	result := make([]QueryStatement, 0, len(statements))
 	for _, s := range statements {
-		result = append(result, dbStatementToPublic(s))
+		st := dbStatementToPublic(s)
+		if !runner {
+			st.ErrorMessage = nil
+		}
+		result = append(result, st)
 	}
 
 	return ListStatements200JSONResponse(result), nil
