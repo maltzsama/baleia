@@ -22,8 +22,8 @@ The migration numbers in the upgrade notes below (`00060`, `00062`â€“`00077`, â€
 
 ## Upgrading to 0.13.1
 
-One store migration runs (37). It adds two columns to `query_statements`; no row
-is rewritten.
+Two store migrations run (37 and 38). The first adds two columns to
+`query_statements`, the second creates `query_result_keys`; no row is rewritten.
 
 | Change | Effect | Action |
 |---|---|---|
