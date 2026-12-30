@@ -41,7 +41,8 @@ Nothing here is implemented.
 
 ### One policy source, two enforcement points
 
-Baleia publishes one signed bundle.
+With Baleia's policies (`BALEIA_DATA_POLICIES=opa`), Baleia publishes one signed bundle. The rules of this record
+are Baleia's own policy, read from it; for an external OPA see below.
 
 | Enforcement point | Enforces | For |
 |---|---|---|
@@ -51,9 +52,9 @@ Baleia publishes one signed bundle.
 - **On a Polaris connection that declares it, Polaris is the main enforcement point for whole objects.**
   It is not an optional addition to the internal RBAC.
 - **`baleia.polaris` is a second adapter** over the core and the bundle of 0028.
-- **A table with published policies opens only for a Baleia session**, recognized by the session role.
-  The same user with another client's token is refused. This covers loading the table, getting storage
-  credentials for it, and every other action that names it.
+- **In Baleia's policy, a table with published policies opens only for a Baleia session**, recognized by the
+  session role. The same user with another client's token is refused. This covers loading the table, getting
+  storage credentials for it, and every other action that names it.
 - **Policies are matched by warehouse.** Polaris knows its own catalog name, which is the warehouse, not the
   name of the catalog in Trino. A warehouse has one set of policies ([0033](0033-external-data-policies-and-tags.md),
   #1562). In a pair that existed before that rule, the policies cover the warehouse on Polaris.
@@ -90,8 +91,11 @@ Baleia needs for itself are an open question below.
 
 ### With an external OPA
 
-In `external` mode ([0033](0033-external-data-policies-and-tags.md)) the customer's OPA may serve Polaris too,
-with the customer's rules. Baleia documents this and checks nothing more.
+With `BALEIA_DATA_POLICIES=external` ([0033](0033-external-data-policies-and-tags.md)), not to be confused with
+Polaris's `credential-mode=external`, the customer's OPA may serve Polaris too, with the customer's rules. The
+session rule, the grants and the deny by default of this record are Baleia's own policy: they do not hold there
+unless the customer's rules say so, and Baleia guarantees none of them. It documents this and checks nothing
+more.
 
 ## Limits
 
@@ -131,13 +135,15 @@ All for a spike on Polaris 1.10, before any implementation:
 
 ## Consequences
 
-- A policied table is closed to other clients without depending on a closed network to the catalog manager.
-  Storage still has to be closed.
+- With Baleia's policy, a policied table is closed to other clients without depending on a closed network to
+  the catalog manager. So far this is proven only with Polaris's `credential-mode=external` (see "Open
+  questions"). Storage still has to be closed.
 - One OPA failure stops every request to that Polaris, from every engine and client, not only Trino.
-- An organization that uses `opa` manages object access in Baleia's bundle, not with Polaris's tools.
+- An organization that uses `opa` with Baleia's policy manages object access in Baleia's bundle, not with
+  Polaris's tools.
 - The bundle contract changes, so every engine's core must read the new format before Baleia writes it.
-- The identity provider is part of the guarantee: it must issue the session role only to Baleia's client,
-  and never `service_admin`.
+- With Baleia's policy, the identity provider is part of the guarantee: it must issue the session role only to
+  Baleia's client, and never `service_admin`.
 
 ## Current compliance
 
@@ -147,9 +153,9 @@ grants and no Polaris adapter, and the only Polaris policy is the one of the spi
 
 ## Alternatives considered
 
-- **Keeping the OPA authorizer as an option beside the internal RBAC.** Rejected: a policied table would
-  stay open to other clients wherever the network is not closed, which is what a lakehouse with several
-  engines cannot promise.
+- **Leaving 0028's two modes as they are**, with the closed network as the main answer for Polaris and the OPA
+  authorizer a mere option. Rejected: a policied table would stay open to other clients wherever the network is
+  not closed, and a lakehouse with several engines cannot promise that it is.
 - **Dropping the internal authorizer.** Rejected: existing connections and Polaris older than 1.10 would
   stop working.
 - **Allowing everything but policied tables**, as the spike's policy does. Rejected: the authorizer replaces
