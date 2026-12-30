@@ -29,7 +29,7 @@ Format: [MADR](https://adr.github.io/madr/), one decision per file, numbered in 
 | [0017](0017-bi-gateway.md) | BI tools reach the engines only through Baleia (the BI gateway) | Accepted; amends 0001; extended by 0030 |
 | [0018](0018-workspace-catalog-scope.md) | Workspace-scoped catalog access | Accepted (implemented by #700 to #704); supersedes 0016 layer 1, extends 0005 |
 | [0019](0019-sqlingo-editor-sql-intelligence.md) | sqlingo is the editor's SQL intelligence; the server keeps its own parser | Accepted |
-| [0020](0020-gorm-store.md) | GORM is the store ORM; no handwritten SQL survives in the data layer | Accepted; amended by 0024 (partitioning behind a PartitionManager seam) |
+| [0020](0020-gorm-store.md) | GORM is the store ORM; no handwritten SQL survives in the data layer | Accepted; amended by 0024 (partitioning behind a PartitionManager seam) and 0038 (test databases clone the migrated schema) |
 | [0021](0021-unified-connection-model.md) | Unified connection model and Trino catalog support | Accepted, with open items (the `system` registration, Delta Lake and Hudi schemas); amends 0002; amended by 0029 (access-mode vocabulary) |
 | [0022](0022-shared-realtime-backbone.md) | Redis is the shared real-time, cache and rate-limit backbone | Accepted |
 | [0023](0023-portable-search-index.md) | Search reads a portable term index rebuilt per scope | Accepted |
@@ -47,6 +47,7 @@ Format: [MADR](https://adr.github.io/madr/), one decision per file, numbered in 
 | [0035](0035-polaris-enforces-object-access.md) | Polaris enforces object access through OPA, Trino enforces rows and columns | Proposed, pending a spike; would supersede parts of 0028, adjusts 0027, extends 0033 |
 | [0036](0036-encrypted-query-results.md) | Encrypted query results | Accepted; builds on 0024 |
 | [0037](0037-monthly-partitions-for-old-history.md) | Monthly partitions for old history where every partition is locked | Accepted; amends 0026 |
+| [0038](0038-test-database-schema-cloning.md) | Test databases clone the migrated schema | Accepted; amends 0020 |
 
 ## Owner decisions
 

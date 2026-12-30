@@ -1,6 +1,6 @@
 # 0020. GORM is the store ORM; no handwritten SQL survives in the data layer
 
-- Status: Accepted; amended by [0024](0024-cold-storage-and-retention.md) (table partitioning behind a `PartitionManager` seam)
+- Status: Accepted; amended by [0024](0024-cold-storage-and-retention.md) (table partitioning behind a `PartitionManager` seam) and [0038](0038-test-database-schema-cloning.md) (test databases clone the migrated schema)
 - Date: 2026-11-07
 - Issues: #758, #754
 
