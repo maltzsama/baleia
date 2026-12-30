@@ -295,3 +295,35 @@ func TestObjectReaderAt_Gone(t *testing.T) {
 		t.Fatalf("ReadAt of a deleted object = %v, want ErrNotFound", err)
 	}
 }
+
+// TestS3Client_TransportErrorsNameNoObject: callers log what a failed call
+// returns, and an object key names a user's execution.
+func TestS3Client_TransportErrorsNameNoObject(t *testing.T) {
+	t.Parallel()
+	// A certificate nobody signed fails the request at once, without retries,
+	// with an error that names the whole URL.
+	srv := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(srv.Close)
+	c, err := New(Options{Endpoint: srv.URL, AccessKey: "key", SecretKey: "secret", Bucket: "results", Region: "us-east-1", UseSSL: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	const key = "query-results/secret-object"
+	for name, call := range map[string]func() error{
+		"GetReader":   func() error { _, _, err := c.GetReader(ctx, key); return err },
+		"NewReaderAt": func() error { _, err := c.NewReaderAt(ctx, key); return err },
+		"Has":         func() error { _, err := c.Has(ctx, key); return err },
+		"PutStream": func() error {
+			_, err := c.PutStream(ctx, key, strings.NewReader("rows"), "text/plain")
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if err := call(); err == nil || strings.Contains(err.Error(), "secret-object") {
+				t.Errorf("%s = %v", name, err)
+			}
+		})
+	}
+}

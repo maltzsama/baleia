@@ -29,6 +29,7 @@ var ErrNotFound = errors.New("s3 object not found")
 // carries ErrNotFound: minio.ToErrorResponse only sees an unwrapped error, so
 // the code is looked up through the chain here, before the caller wraps it again.
 func objectErr(op string, err error) error {
+	err = withoutURL(err)
 	var resp minio.ErrorResponse
 	if errors.As(err, &resp) && resp.Code == "NoSuchKey" {
 		return fmt.Errorf("%s: %w: %w", op, ErrNotFound, err)
@@ -187,7 +188,7 @@ func (c *S3Client) PutStream(ctx context.Context, key string, r io.Reader, conte
 		ContentType: contentType,
 	})
 	if err != nil {
-		return 0, fmt.Errorf("s3 putstream: %w", err)
+		return 0, fmt.Errorf("s3 putstream: %w", withoutURL(err))
 	}
 	return info.Size, nil
 }
