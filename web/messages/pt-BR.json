@@ -3190,7 +3190,7 @@
 	"governance_revisions_description": "Revisões publicadas das políticas de dados de todos os catálogos, e a revisão que cada motor executa.",
 	"governance_trino_path_only_title": "As políticas valem só no caminho do Trino",
 	"governance_trino_path_only": "Filtros e máscaras se aplicam a toda instrução que o Trino executa, ou seja, a toda instrução SQL que passa pelo Baleia. Um cliente que lê direto pelo gerenciador de catálogo ou pelo armazenamento de objetos não é filtrado nem mascarado.",
-	"governance_side_door_requirement": "Feche as portas laterais das tabelas restritas: nenhum caminho de rede do usuário final até o gerenciador de catálogo (Polaris) ou o armazenamento da tabela, e vending de credenciais limitado aos principals com que o Trino lê. Ou use o Polaris no modo OPA, que exige o papel de sessão do Baleia para carregar uma tabela com política.",
+	"governance_side_door_requirement": "Feche as portas laterais das tabelas restritas: nenhum caminho de rede do usuário final até o gerenciador de catálogo (Polaris) ou o armazenamento da tabela, e vending de credenciais limitado aos principals com que o Trino lê.",
 	"governance_loading": "Carregando políticas de dados",
 	"governance_could_not_load_catalogs": "Não foi possível carregar os catálogos",
 	"governance_could_not_load_policies": "Não foi possível carregar as políticas de dados",
