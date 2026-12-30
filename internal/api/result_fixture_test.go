@@ -143,6 +143,8 @@ func newResultFixture(t *testing.T) *resultFixture {
 // runSpec is a finished run of one statement with stored rows.
 type runSpec struct {
 	agentID string
+	// effect is the policy effect recorded on the statement.
+	effect *string
 	// engineID and catalogID default to the fixture's Trino and catalog.
 	engineID  db.UUID
 	catalogID db.UUID
@@ -187,7 +189,7 @@ func (f *resultFixture) run(t *testing.T, spec runSpec) openapi_types.UUID {
 		}
 	}
 	set(&model.QueryStatement{}, stmt.ID.String(), map[string]any{
-		"status": "finished", "result_key": key, "rows_returned": 2,
+		"policy_effect": spec.effect, "status": "finished", "result_key": key, "rows_returned": 2,
 		"result_sets": model.JSON(`[{"result_index":0,"result_key":"` + key + `","rows":2,"bytes":1,"truncated":false}]`),
 	})
 	set(&model.QueryExecution{}, exec.ID.String(), map[string]any{"status": "finished", "result_key": key})

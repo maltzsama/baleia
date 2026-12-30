@@ -24,6 +24,7 @@ import (
 	"github.com/maltzsama/baleia/internal/temporal/workflows"
 	"github.com/maltzsama/baleia/internal/trino/monitor"
 	"github.com/maltzsama/baleia/internal/webhooks"
+	"github.com/maltzsama/baleia/internal/workbench/resultaccess"
 	"go.temporal.io/sdk/worker"
 )
 
@@ -58,6 +59,11 @@ func wireActivities(core *app.Core, cfg *config.Config, logger *slog.Logger, len
 	act.SetDirectoryDialer(core.Dialer)
 	act.SetMetrics(reg)
 	act.SetTemporal(core.Temporal)
+	// Stored results are read only under the data policies they were filtered
+	// with (ADR 0028).
+	act.SetResultPolicies(resultaccess.Policies{
+		Enabled: cfg.DataPoliciesEnabled(), Revisions: repo.NewDataPolicies(core.Store), Engines: core.StoreRepo,
+	})
 	// Data policies (ADR 0028): the key is loaded only while they are on.
 	if core.DataPolicySigningKey != nil {
 		act.SetDataPolicyPublisher(&datapolicy.Publisher{

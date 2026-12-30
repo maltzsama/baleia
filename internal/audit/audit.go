@@ -38,6 +38,9 @@ const (
 	// ReasonNotRunner refuses a query's stored rows to someone who did not run
 	// it.
 	ReasonNotRunner = "not_runner"
+	// ReasonPolicyChanged refuses stored rows because the data policies no
+	// longer filter their runner as they did when the query ran.
+	ReasonPolicyChanged = "policy_changed"
 	// ReasonReuseDetected marks a refresh token presented after rotation (#51).
 	ReasonReuseDetected = "reuse_detected"
 	// ReasonOffloadGateSkipped marks a partition dropped without checking its

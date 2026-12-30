@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/agentpolicy"
+	"github.com/maltzsama/baleia/internal/api"
 	"github.com/maltzsama/baleia/internal/audit"
 	"github.com/maltzsama/baleia/internal/db"
 )
@@ -38,6 +39,9 @@ func (h AuditHooks) OnToolCall(ctx context.Context, c agentpolicy.Call, o Outcom
 		reason = audit.ReasonInternal
 		if errors.Is(o.Err, errNotFound) {
 			outcome, reason = audit.Denied, audit.ReasonNotFound
+		}
+		if errors.Is(o.Err, api.ErrResultsPolicyChanged) {
+			outcome, reason = audit.Denied, audit.ReasonPolicyChanged
 		}
 		if errors.Is(o.Err, errInvalid) {
 			outcome, reason = audit.Denied, audit.ReasonValidation

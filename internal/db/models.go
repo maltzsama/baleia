@@ -493,6 +493,8 @@ type QueryStatement struct {
 	UpdateCount   *int64      `json:"update_count"`
 	ErrorLine     *int32      `json:"error_line"`
 	ErrorColumn   *int32      `json:"error_column"`
+	PolicyEffect  *string     `json:"policy_effect"`
+	PolicyScope   []byte      `json:"policy_scope"`
 }
 
 type RefreshToken struct {

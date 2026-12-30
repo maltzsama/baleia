@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/agentpolicy"
@@ -13,6 +14,7 @@ import (
 	"github.com/maltzsama/baleia/internal/queryengine"
 	"github.com/maltzsama/baleia/internal/results"
 	"github.com/maltzsama/baleia/internal/storage"
+	"github.com/maltzsama/baleia/internal/workbench/resultaccess"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
@@ -37,6 +39,10 @@ func (h *AgentHandlers) AgentWorkspaces(ctx context.Context) ([]Workspace, error
 	}
 	return out, nil
 }
+
+// ErrResultsPolicyChanged refuses stored rows the data policies of today would
+// not produce; the agent runs the query again.
+var ErrResultsPolicyChanged = fmt.Errorf("%w: "+resultsPolicyChangedMessage, resultaccess.ErrPolicyChanged)
 
 // MCPResults reads a bounded page of a stored Arrow result for an agent tool
 func (h *AgentHandlers) MCPResults(ctx context.Context, workspaceID, executionID openapi_types.UUID, offset, limit, maxRows, maxBytes int) (results.Result, error) {
@@ -67,6 +73,13 @@ func (h *AgentHandlers) MCPResults(ctx context.Context, workspaceID, executionID
 	}
 	if h.s3 == nil {
 		return results.Result{}, errors.New("results storage is not configured")
+	}
+	if err := h.executionResultsCurrent(ctx, exec); errors.Is(err, resultaccess.ErrPolicyChanged) {
+		h.audited(ctx, ev.Denied(audit.ReasonPolicyChanged))
+		return results.Result{}, ErrResultsPolicyChanged
+	} else if err != nil {
+		h.audited(ctx, ev.Failed(audit.ReasonInternal))
+		return results.Result{}, err
 	}
 	res, err := results.Read(ctx, h.s3, *exec.ResultKey, offset, limit, maxRows, maxBytes)
 	if errors.Is(err, storage.ErrNotFound) {

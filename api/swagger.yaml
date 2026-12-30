@@ -271,6 +271,7 @@ components:
         - ErrorCodeRefused
         - ErrorCodeReservedName
         - ErrorCodeResourceExhausted
+        - ErrorCodeResultsPolicyChanged
         - ErrorCodeResultsRunnerOnly
         - ErrorCodeServiceUnavailable
         - ErrorCodeSlugConflict
@@ -371,6 +372,7 @@ components:
         - refused
         - reserved_name
         - resource_exhausted
+        - results_policy_changed
         - results_runner_only
         - service_unavailable
         - slug_conflict
@@ -11250,7 +11252,10 @@ paths:
         result stored in the older stream format has no view and answers 422.
         Only who ran the query reads its rows: anyone else who sees the
         execution, admins and the workspace owner included, gets 403
-        `results_runner_only`. Every read is audited as `results.download`.
+        `results_runner_only`. When data policies are on and no longer filter
+        the runner as they did when the query ran, or nothing says they do, it
+        answers 403 `results_policy_changed`: run the query again. Every read is
+        audited as `results.download`.
       responses:
         "200": { $ref: "#/components/responses/ArrowStream" }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -11278,8 +11283,10 @@ paths:
         Streams the stored result of the execution's last statement that
         returned rows, from object storage. Only who ran the query reads it:
         anyone else who sees the execution, admins and the workspace owner
-        included, gets 403 `results_runner_only`. Every read is audited as
-        `results.download`.
+        included, gets 403 `results_runner_only`. When data policies are on and
+        no longer filter the runner as they did when the query ran, or nothing
+        says they do, it answers 403 `results_policy_changed`: run the query
+        again. Every read is audited as `results.download`.
       responses:
         "200": { $ref: "#/components/responses/ArrowStream" }
         "401": { $ref: "#/components/responses/Unauthorized" }

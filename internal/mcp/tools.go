@@ -11,6 +11,7 @@ import (
 	"github.com/maltzsama/baleia/internal/agentpolicy"
 	"github.com/maltzsama/baleia/internal/api"
 	"github.com/maltzsama/baleia/internal/db"
+	"github.com/maltzsama/baleia/internal/results"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
@@ -634,12 +635,7 @@ func (s *Server) runQuery(ctx context.Context, _ *mcpsdk.CallToolRequest, in run
 			}
 			if exec.Status == api.ExecutionStatusFinished {
 				res, err := s.handlers.MCPResults(ctx, ws, exec.Id, 0, eff.MaxRowsReturned, eff.MaxRowsReturned, eff.MaxResultBytes)
-				if err == nil {
-					out["columns"] = res.Columns
-					out["rows"] = res.Rows
-					out["row_count"] = res.RowCount
-					out["truncated"] = res.Truncated
-				}
+				inlineResults(out, res, err)
 			}
 			return out, nil
 		case api.RunQuery401JSONResponse, api.RunQuery404JSONResponse:
@@ -650,6 +646,22 @@ func (s *Server) runQuery(ctx context.Context, _ *mcpsdk.CallToolRequest, in run
 			return nil, fmt.Errorf("unmapped response %T", got)
 		}
 	})
+}
+
+// inlineResults adds a finished run's rows to what run_query answers. A read
+// that fails leaves them out; the run itself succeeded.
+func inlineResults(out map[string]any, res results.Result, err error) {
+	if errors.Is(err, api.ErrResultsPolicyChanged) {
+		// Say why the rows are not here.
+		out["results_error"] = api.ErrorCodeResultsPolicyChanged
+	}
+	if err != nil {
+		return
+	}
+	out["columns"] = res.Columns
+	out["rows"] = res.Rows
+	out["row_count"] = res.RowCount
+	out["truncated"] = res.Truncated
 }
 
 func (s *Server) waitFor(ctx context.Context, ws openapi_types.UUID, exec api.Execution, timeout time.Duration) api.Execution {

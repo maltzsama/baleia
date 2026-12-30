@@ -101,6 +101,7 @@
 	"error_permission_denied": "O motor negou permissão para esta operação.",
 	"error_read_only_unsupported": "O motor não consegue impor uma sessão somente leitura.",
 	"error_resource_exhausted": "O motor ficou sem recursos.",
+	"error_results_policy_changed": "As políticas de dados mudaram desde que esta query foi executada. Execute-a novamente.",
 	"error_results_runner_only": "Somente quem executou a query pode ver os resultados.",
 	"error_syntax": "O SQL tem um erro de sintaxe.",
 	"error_timeout": "A operação expirou.",

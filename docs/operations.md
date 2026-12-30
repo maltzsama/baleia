@@ -22,7 +22,8 @@ The migration numbers in the upgrade notes below (`00060`, `00062`â€“`00077`, â€
 
 ## Upgrading to 0.13.1
 
-No store migration runs.
+One store migration runs (37). It adds two columns to `query_statements`; no row
+is rewritten.
 
 | Change | Effect | Action |
 |---|---|---|
@@ -31,6 +32,10 @@ No store migration runs.
 | Only who ran a query reads its stored rows | Workspace owners and administrators still see the execution, its SQL, status and metrics, and get `403 results_runner_only` on the rows | None. Whoever needs the data runs the query |
 | Engine error messages can quote data values | The message of a failed statement is shown only to who ran it; others get the error code and position | None |
 | The monitoring query detail drops others' error messages | An administrator gets the engine's error message only for their own queries | None |
+| Stored rows are read only under the same [data policies](data-policies.md#stored-results) | With `BALEIA_DATA_POLICIES=opa`, results stored before the upgrade are refused (`results_policy_changed`) to anyone a policy applies to | Run the query again |
+
+Upgrade the API and the worker together: a worker of the previous version
+records nothing, so its results are refused to anyone a policy applies to.
 
 ## Upgrading to 0.13.0
 
