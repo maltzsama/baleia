@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -19,7 +20,7 @@ import (
 func (r *Repo) TxEngineQueues(ctx context.Context, fn func(*Repo) error) error {
 	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return fn(New(tx))
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 // LockTrinoResourceGroups serializes the saves that decide who owns the Trino

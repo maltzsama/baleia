@@ -8,6 +8,7 @@ package resourcegroups
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,7 +34,7 @@ func New(db *gorm.DB) *Store { return &Store{db: db} }
 func (s *Store) inTx(ctx context.Context, fn func(q db.Querier) error) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return fn(repo.New(tx))
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 // Write validates and publishes the document for one cluster's environment,

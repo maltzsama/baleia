@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -207,7 +208,7 @@ func (r *DataPolicies) CreateRevision(ctx context.Context, rev datapolicy.Revisi
 		created, err := createRevision(tx, rev)
 		out = created
 		return err
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return out, err
 }
 
@@ -262,7 +263,7 @@ func (r *DataPolicies) PublishRevision(ctx context.Context, rev datapolicy.Revis
 			out, err = publishOver(tx, rev, base, connections, policied)
 		}
 		return err
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if errors.Is(err, gorm.ErrDuplicatedKey) {
 		return datapolicy.Revision{}, datapolicy.ErrVersionConflict
 	}

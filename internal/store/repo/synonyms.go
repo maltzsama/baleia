@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -74,7 +75,7 @@ func (r *SearchSynonyms) Update(ctx context.Context, workspaceID, id string, ter
 			outcome = GlossaryConflict
 		}
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return row, outcome, err
 }
 

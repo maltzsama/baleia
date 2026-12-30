@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"sort"
 	"time"
@@ -48,7 +49,7 @@ func (r *Repo) LockMaintenanceCapacity(ctx context.Context) error {
 func (r *Repo) TxOps(ctx context.Context, fn func(*Repo) error) error {
 	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return fn(New(tx))
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 // ── table maintenance policies ────────────────────────────────────────────────
@@ -182,7 +183,7 @@ func (r *Repo) UpdateTableMaintenancePolicy(ctx context.Context, arg db.UpdateTa
 		}
 		out = toDBTableMaintenancePolicy(row)
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return out, err
 }
 
@@ -206,7 +207,7 @@ func (r *Repo) DeleteTableMaintenancePolicy(ctx context.Context, arg db.DeleteTa
 		}
 		out = toDBTableMaintenancePolicy(row)
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return out, err
 }
 

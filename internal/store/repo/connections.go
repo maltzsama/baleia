@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
 	"github.com/maltzsama/baleia/internal/db"
@@ -103,7 +104,7 @@ func (r *Repo) UpdateCatalogConnection(ctx context.Context, arg db.UpdateCatalog
 			return db.ErrNoRows
 		}
 		return res.Error
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return db.CatalogConnection{}, err
 	}

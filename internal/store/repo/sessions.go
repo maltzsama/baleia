@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -76,7 +77,7 @@ func (s *Sessions) RotateRefreshToken(ctx context.Context, arg db.RotateRefreshT
 			FamilyID:  row.FamilyID,
 			CreatedAt: time.Now().UTC(),
 		}).Error
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return db.ConsumeRefreshTokenRow{}, err
 	}
@@ -142,7 +143,7 @@ func (s *Sessions) RevokeRefreshFamily(ctx context.Context, familyID db.UUID) er
 		return tx.Model(&model.RefreshToken{}).
 			Where("family_id = ? AND revoked = ?", UUIDString(familyID), false).
 			Update("revoked", true).Error
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 // RevokeUserRefreshTokens revokes every live token of the account, serialized
@@ -155,7 +156,7 @@ func (s *Sessions) RevokeUserRefreshTokens(ctx context.Context, userID db.UUID) 
 		return tx.Model(&model.RefreshToken{}).
 			Where("user_id = ? AND revoked = ?", UUIDString(userID), false).
 			Update("revoked", true).Error
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 func toDBRefreshToken(t model.RefreshToken) db.RefreshToken {

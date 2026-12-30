@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strconv"
@@ -154,7 +155,7 @@ func (r *Repo) rebuildScope(ctx context.Context, key string, owner scopeOwner, b
 		now := time.Now().UTC()
 		return tx.Model(&model.SearchScope{}).Where("scope_key = ?", key).
 			Updates(map[string]any{"fingerprint": fingerprint, "indexed_at": now}).Error
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 // candidates are the refs, by kind, of rows of scopes with a term that matches

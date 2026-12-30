@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -20,7 +21,7 @@ import (
 func (r *Repo) TxProvision(ctx context.Context, fn func(*Repo) error) error {
 	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return fn(New(tx))
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 // ApplyGroupWorkspaceRoles applies a sign-in's group-derived workspace roles
@@ -60,7 +61,7 @@ func (r *Repo) ApplyGroupWorkspaceRoles(ctx context.Context, arg db.ApplyGroupWo
 			return err
 		}
 		return dropGroupRoles(tx, userID, keep)
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 // grantedWorkspaces keeps the assignments whose workspace is shared, owned by
@@ -297,7 +298,7 @@ func (r *Repo) ReplaceUserIDPGroups(ctx context.Context, userID db.UUID, groups 
 			return nil
 		}
 		return tx.Create(&rows).Error
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 // maxIDPGroupLength is the longest group name stored, the size of its column.

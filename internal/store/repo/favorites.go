@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -75,7 +76,7 @@ func (r *Repo) MarkFavorite(ctx context.Context, user, workspace db.UUID, kind s
 		}
 		markedAt = row.CreatedAt
 		return tx.Create(&row).Error
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return markedAt, err
 }
 

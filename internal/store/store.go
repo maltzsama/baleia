@@ -208,18 +208,15 @@ func dialectorFor(dsn string, backend Backend) (gorm.Dialector, error) {
 
 // mysqlDSN forces parseTime so time.Time columns, including the migration
 // ledger's applied_at, scan without the operator having to remember the flag.
-// It also runs the sessions at READ COMMITTED, PostgreSQL's default, so every
-// backend runs the same. The values are appended last, so they win over the
-// operator's.
+// The value is appended last, so it wins over an explicit parseTime=false.
 func mysqlDSN(dsn string) string {
-	const params = "parseTime=true&transaction_isolation=%27READ-COMMITTED%27"
 	switch {
 	case strings.HasSuffix(dsn, "?"), strings.HasSuffix(dsn, "&"):
-		return dsn + params
+		return dsn + "parseTime=true"
 	case strings.Contains(dsn, "?"):
-		return dsn + "&" + params
+		return dsn + "&parseTime=true"
 	default:
-		return dsn + "?" + params
+		return dsn + "?parseTime=true"
 	}
 }
 

@@ -3,6 +3,7 @@ package repo
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -27,7 +28,7 @@ func NewUsers(db *gorm.DB) *Users { return &Users{db: db} }
 func (s *Users) Tx(ctx context.Context, fn func(users.TxStore) error) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return fn(&Users{db: tx})
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 // GetUserByID returns one account or db.ErrNoRows.
@@ -263,7 +264,7 @@ func (s *Users) ConsumePasswordResetToken(ctx context.Context, tokenHash string)
 		}
 		row.UsedAt = &now
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return db.PasswordResetToken{}, err
 	}

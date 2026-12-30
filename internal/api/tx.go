@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/store/repo"
@@ -21,7 +22,7 @@ type storeTx struct{ db *gorm.DB }
 func (t storeTx) InTx(ctx context.Context, fn func(q db.Querier) error) error {
 	return t.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return fn(repo.New(tx))
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 // inTx runs fn through the handlers' txRunner.

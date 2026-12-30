@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"slices"
 	"strings"
@@ -52,7 +53,7 @@ func (r *Repo) writeCatalog(ctx context.Context, id string, write func(tx *gorm.
 			return err
 		}
 		return bindConnectionCatalogs(tx, string(cat.ConnectionID))
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 // bindConnectionCatalogs makes the bindings of every engine that follows the

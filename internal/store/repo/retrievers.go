@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -108,7 +109,7 @@ func (r *Repo) UpdateRetriever(ctx context.Context, arg db.UpdateRetrieverParams
 		}
 		out = toDBRetriever(row)
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return db.Retriever{}, err
 	}

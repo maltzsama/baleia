@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"math"
 	"sort"
 	"time"
@@ -192,7 +193,7 @@ func (r *Repo) RefreshTablePopularity(ctx context.Context) error {
 			return err
 		}
 		return store.InsertTablePopularity(ctx)
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 // compile-time check that the popularity read keeps the sqlc signature.

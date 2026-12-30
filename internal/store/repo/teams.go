@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -160,7 +161,7 @@ func (s *Teams) UpdateTeamMemberRole(ctx context.Context, arg db.UpdateTeamMembe
 			return db.ErrNoRows
 		}
 		return res.Error
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return db.TeamMember{}, err
 	}

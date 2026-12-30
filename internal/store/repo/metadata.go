@@ -442,7 +442,7 @@ func (r *Repo) SearchMetadata(ctx context.Context, arg db.SearchMetadataParams) 
 
 // refreshGrantedMetadata brings the index of every catalog the search may
 // reach up to date, before the read transaction starts: building a scope
-// takes a row lock that the search must not hold while it reads.
+// takes a row lock that a repeatable-read snapshot cannot wait on.
 func (r *Repo) refreshGrantedMetadata(ctx context.Context, arg db.SearchMetadataParams) error {
 	visible, err := grantedCatalogIDs(r.Users.db.WithContext(ctx), arg.WorkspaceID)
 	if err != nil {
@@ -618,7 +618,7 @@ func (r *Repo) BeginMetadataSyncRun(ctx context.Context, catalogID db.UUID, sour
 		out = db.StartMetadataSyncRunRow{ID: PGUUID(string(row.ID)), StartedAt: PGTime(row.StartedAt)}
 		started = true
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return out, started, err
 }
 
@@ -660,7 +660,7 @@ func (r *Repo) TxMetadata(ctx context.Context, runID db.UUID, fn func(*Repo) err
 			return ErrMetadataSyncTakenOver
 		}
 		return fn(New(tx))
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 // StartMetadataSyncRun opens a running pass.
@@ -825,7 +825,7 @@ func (r *Repo) UpsertMetadataTable(ctx context.Context, arg db.UpsertMetadataTab
 		}
 		out = db.UpsertMetadataTableRow{ID: PGUUID(string(current.ID)), Changed: changed}
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return out, err
 }
 

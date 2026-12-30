@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
@@ -50,7 +51,7 @@ func (r *Repo) CreateCatalog(ctx context.Context, arg db.CreateCatalogParams) (d
 			return err
 		}
 		return bindConnectionCatalogs(tx, string(row.ConnectionID))
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return db.Catalog{}, err
 	}
@@ -133,7 +134,7 @@ func (r *Repo) UpdateCatalog(ctx context.Context, arg db.UpdateCatalogParams) (d
 			}
 			return tx.Model(&model.Catalog{}).Where("id = ?", UUIDString(arg.ID)).Updates(changes).Error
 		})
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return db.Catalog{}, err
 	}
@@ -181,7 +182,7 @@ func (r *Repo) SetCatalogEnabled(ctx context.Context, arg db.SetCatalogEnabledPa
 			}
 			return write(tx)
 		})
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 // lockCatalogRow reads a catalog under its row lock, so it does not change
