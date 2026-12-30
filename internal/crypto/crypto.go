@@ -34,8 +34,10 @@ const (
 	// #31 / D4): a credential key can never open a registry value, even if an
 	// operator reuses the same secret by mistake.
 	registryHKDFInfo = "baleia/registry/v1"
-	envelopeV1       = "v1"
-	keyIDHexChars    = 8
+	// resultHKDFInfo domain-separates the data keys of stored query results.
+	resultHKDFInfo = "baleia/results/v1"
+	envelopeV1     = "v1"
+	keyIDHexChars  = 8
 )
 
 var (
@@ -74,6 +76,13 @@ func NewKeyring(current, previous string) (*Keyring, error) {
 // derivation (HKDF-SHA256, info "baleia/registry/v1") to decrypt values.
 func NewRegistryKeyring(current, previous string) (*Keyring, error) {
 	return newKeyring(current, previous, registryHKDFInfo)
+}
+
+// NewResultKeyring derives the keys that seal the data key of each stored query
+// result, from the same secrets as the credential keyring and in a derivation
+// domain of their own, so neither opens the other's envelopes.
+func NewResultKeyring(current, previous string) (*Keyring, error) {
+	return newKeyring(current, previous, resultHKDFInfo)
 }
 
 func newKeyring(current, previous, info string) (*Keyring, error) {
