@@ -125,13 +125,16 @@ func monthColumns() []monthColumn {
 // history multiplies the relations a single transaction locks: converting a
 // year of history at once exhausts PostgreSQL's lock table
 // (max_locks_per_transaction). The stages are the preparation (month column,
-// backfill, dropping the old foreign keys), one conversion per table, and the
-// new foreign keys. Every stage is idempotent, and each table converts
+// backfill), one transaction per old foreign key dropped, one conversion per
+// table, and the new foreign keys. Every stage is idempotent, and each table converts
 // atomically, so a failed run leaves whole tables either converted or untouched
 // and a rerun continues from there. A failed copy validation aborts the table's
 // conversion and keeps its original rows.
 func repartitionQueryHistory(db *gorm.DB) error {
 	if err := db.Transaction(prepareRepartition); err != nil {
+		return err
+	}
+	if err := dropHistoryForeignKeys(db); err != nil {
 		return err
 	}
 	if err := partitionTables(db); err != nil {
@@ -163,7 +166,7 @@ func createHistoryForeignKeys(db *gorm.DB) error {
 }
 
 // prepareRepartition adds and backfills the parent's timestamp on the child
-// tables and drops the foreign keys whose shape is about to change.
+// tables.
 func prepareRepartition(tx *gorm.DB) error {
 	cols := monthColumns()
 	for _, c := range cols {
@@ -186,7 +189,7 @@ func prepareRepartition(tx *gorm.DB) error {
 			}
 		}
 	}
-	return dropHistoryForeignKeys(tx)
+	return nil
 }
 
 // historyModels are the models whose foreign keys the transition touches.
@@ -299,7 +302,7 @@ func historyForeignKeys(db *gorm.DB) ([]foreignKey, error) {
 				continue
 			}
 			if touchesPartitioned(stmt.Schema.Table, rel.FieldSchema.Table) {
-				out = append(out, foreignKey{model: m, name: name})
+				out = append(out, foreignKey{model: m, name: name, tables: []string{stmt.Schema.Table, rel.FieldSchema.Table}})
 			}
 		}
 	}
@@ -309,6 +312,19 @@ func historyForeignKeys(db *gorm.DB) ([]foreignKey, error) {
 type foreignKey struct {
 	model any
 	name  string
+	// tables are the owner and the referenced table, set by historyForeignKeys.
+	tables []string
+}
+
+// isConverted reports whether every partitioned table the key touches is in
+// converted.
+func (fk foreignKey) isConverted(converted map[string]bool) bool {
+	for _, t := range fk.tables {
+		if isPartitioned(t) && !converted[t] {
+			return false
+		}
+	}
+	return true
 }
 
 func touchesPartitioned(tables ...string) bool {
@@ -320,39 +336,81 @@ func touchesPartitioned(tables ...string) bool {
 	return false
 }
 
+// dropHistoryForeignKeys drops the foreign keys whose shape is about to change,
+// one transaction per constraint: on a partitioned table a drop locks every
+// partition until it commits. A key whose partitioned tables are all converted
+// already has the new shape, or is not there yet, and is left alone.
 func dropHistoryForeignKeys(db *gorm.DB) error {
 	fks, err := historyForeignKeys(db)
 	if err != nil {
 		return err
 	}
+	converted, err := convertedTables(db)
+	if err != nil {
+		return err
+	}
 	for _, fk := range fks {
-		if !db.Migrator().HasConstraint(fk.model, fk.name) {
+		if fk.isConverted(converted) {
 			continue
 		}
-		if err := db.Migrator().DropConstraint(fk.model, fk.name); err != nil {
+		err := db.Transaction(func(tx *gorm.DB) error {
+			if !tx.Migrator().HasConstraint(fk.model, fk.name) {
+				return nil
+			}
+			return tx.Migrator().DropConstraint(fk.model, fk.name)
+		})
+		if err != nil {
 			return fmt.Errorf("drop foreign key %s on %T: %w", fk.name, fk.model, err)
 		}
 	}
 	return nil
 }
 
+// convertedTables returns the partitioned tables that already have partitions.
+func convertedTables(db *gorm.DB) (map[string]bool, error) {
+	pm, err := partitionManager(db)
+	if err != nil || pm == nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, t := range partitionedTables() {
+		parts, err := pm.ListPartitions(statementContext(db), t.spec.Table)
+		if err != nil {
+			return nil, fmt.Errorf("list partitions of %s: %w", t.spec.Table, err)
+		}
+		out[t.spec.Table] = len(parts) > 0
+	}
+	return out, nil
+}
+
+// partitionManager returns the adapter of db's backend, or nil when the backend
+// keeps plain tables.
+func partitionManager(db *gorm.DB) (partitioning.Manager, error) {
+	if !partitioning.CapabilitiesFor(db).Implemented {
+		return nil, nil
+	}
+	pm, err := partitioning.New(db)
+	if errors.Is(err, partitioning.ErrNotImplemented) || errors.Is(err, partitioning.ErrUnsupportedPartitioning) {
+		return nil, nil
+	}
+	return pm, err
+}
+
+func statementContext(db *gorm.DB) context.Context {
+	if ctx := db.Statement.Context; ctx != nil {
+		return ctx
+	}
+	return context.Background()
+}
+
 // partitionTables provisions every partitioned table through the adapter, one
 // transaction per table. A backend with no adapter keeps its plain tables: the
 // schema still changes shape, but nothing is partitioned.
 func partitionTables(db *gorm.DB) error {
-	if !partitioning.CapabilitiesFor(db).Implemented {
-		return nil
-	}
-	if _, err := partitioning.New(db); err != nil {
-		if errors.Is(err, partitioning.ErrNotImplemented) || errors.Is(err, partitioning.ErrUnsupportedPartitioning) {
-			return nil
-		}
+	if pm, err := partitionManager(db); err != nil || pm == nil {
 		return err
 	}
-	ctx := db.Statement.Context
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx := statementContext(db)
 	now := time.Now().UTC()
 	until := partitioning.Daily.Start(now).AddDate(0, 0, partitionDaysAhead+1)
 	for _, t := range partitionedTables() {

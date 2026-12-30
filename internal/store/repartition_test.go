@@ -218,6 +218,28 @@ func mustInsert(t *testing.T, db *gorm.DB, table string, row map[string]any) {
 	}
 }
 
+// TestRepartitionRerunKeepsForeignKeys: dropping a foreign key of a
+// partitioned table locks every partition, so a rerun leaves the keys of the
+// converted tables alone.
+func TestRepartitionRerunKeepsForeignKeys(t *testing.T) {
+	t.Parallel()
+	db := newPostgresStore(t)
+	if err := AutoMigrate(db, Models()...); err != nil {
+		t.Fatalf("schema: %v", err)
+	}
+	toOldShape(t, db)
+	if err := repartitionQueryHistory(db); err != nil {
+		t.Fatalf("repartition: %v", err)
+	}
+	if err := dropHistoryForeignKeys(db); err != nil {
+		t.Fatal(err)
+	}
+	missing, err := missingForeignKeys(db, historyModels())
+	if err != nil || len(missing) != 0 {
+		t.Fatalf("foreign keys dropped from converted tables: %v, %v", missing, err)
+	}
+}
+
 // legacyLeftover is the table an interrupted conversion leaves behind.
 type legacyLeftover struct {
 	ID int64 `gorm:"column:id;primaryKey"`
