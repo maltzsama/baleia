@@ -339,7 +339,7 @@ func TestListWorkspaceCatalogs_SameName(t *testing.T) {
 	t.Parallel()
 	f := newRegistrationFixture(t, false)
 	for _, conn := range []string{"lake", "lake2"} {
-		resp, err := f.createConnection(t, polarisBody(conn, `{"catalogs":[{"name":"sales"}],"warehouse":"wh"}`))
+		resp, err := f.createConnection(t, polarisBody(conn, `{"catalogs":[{"name":"sales"}],"warehouse":"`+conn+`"}`))
 		got, ok := resp.(CreateCatalogConnection201JSONResponse)
 		if err != nil || !ok {
 			t.Fatalf("response = %#v, %v", resp, err)

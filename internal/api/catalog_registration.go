@@ -122,7 +122,7 @@ func (h *CatalogHandlers) registerCatalogs(ctx context.Context, p authz.Principa
 		made, err = insertCatalogs(ctx, q, conn.ID, u)
 		return err
 	})
-	if c, ok := warehouseShared(err); ok {
+	if c, ok := warehouseConflict(err); ok {
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
 		return CreateCatalog409JSONResponse{ConflictJSONResponse: c}, nil
 	}

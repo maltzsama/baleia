@@ -6,11 +6,13 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/maltzsama/baleia/internal/audit"
 	"github.com/maltzsama/baleia/internal/datapolicy"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/store/model"
@@ -37,6 +39,18 @@ func publishPolicyOn(t *testing.T, gdb *gorm.DB, catalog openapi_types.UUID) {
 // wantWarehouseShared asserts a 409 that names the other catalog.
 func wantWarehouseShared(t *testing.T, visit func(http.ResponseWriter) error, other string) {
 	t.Helper()
+	wantCatalogConflict(t, visit, ErrorCodeWarehouseShared, other)
+}
+
+// wantAlreadyRegistered asserts a 409 that names the catalog that registers the
+// Polaris catalog.
+func wantAlreadyRegistered(t *testing.T, visit func(http.ResponseWriter) error, existing string) {
+	t.Helper()
+	wantCatalogConflict(t, visit, ErrorCodeCatalogAlreadyRegistered, existing)
+}
+
+func wantCatalogConflict(t *testing.T, visit func(http.ResponseWriter) error, code ErrorCode, other string) {
+	t.Helper()
 	rec := httptest.NewRecorder()
 	if err := visit(rec); err != nil {
 		t.Fatal(err)
@@ -45,19 +59,21 @@ func wantWarehouseShared(t *testing.T, visit func(http.ResponseWriter) error, ot
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("%d %s: %v", rec.Code, rec.Body, err)
 	}
-	if rec.Code != http.StatusConflict || body.Code != ErrorCodeWarehouseShared || body.Params == nil ||
+	if rec.Code != http.StatusConflict || body.Code != code || body.Params == nil ||
 		(*body.Params)["catalog"] != other || !strings.Contains(body.Message, other) {
-		t.Errorf("response = %d %s, want 409 warehouse_shared that names %s", rec.Code, rec.Body, other)
+		t.Errorf("response = %d %s, want 409 %s that names %s", rec.Code, rec.Body, code, other)
 	}
 }
 
-func TestWarehouseShared_Registration(t *testing.T) {
+// TestCatalogAlreadyRegistered: every endpoint that would register a Polaris
+// catalog twice answers 409, without data policies.
+func TestCatalogAlreadyRegistered(t *testing.T) {
 	t.Parallel()
 	f := newRegistrationFixture(t, true)
 	trino := newFakeTrino(t)
 	_, f.h.binder = trinoBackends(trino.srv.URL)
 	f.h.binder = f.h.binder.WithStore(f.q)
-	conn, policied := f.registeredCatalog(t)
+	conn, _ := f.registeredCatalog(t)
 	resp, err := f.createCatalog(t, conn, `{"catalogs":[{"name":"free"}],"warehouse":"wh2"}`)
 	free, ok := resp.(CreateCatalog201JSONResponse)
 	if err != nil || !ok {
@@ -68,7 +84,12 @@ func TestWarehouseShared_Registration(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("away = %#v, %v", resp2, err)
 	}
-	publishPolicyOn(t, f.gdb, policied)
+	resp3, err := f.createConnection(t, strings.Replace(polarisBody("tenant", `{"catalogs":[{"name":"theirs"}],"warehouse":"wh"}`),
+		`"client_id":"root"`, `"client_id":"root","realm":"tenant"`, 1))
+	tenant, ok := resp3.(CreateCatalogConnection201JSONResponse)
+	if err != nil || !ok {
+		t.Fatalf("another realm = %#v, %v", resp3, err)
+	}
 	catalogs, connections := f.rows(t, &model.Catalog{}), f.rows(t, &model.CatalogConnection{})
 
 	for name, body := range map[string]string{
@@ -79,14 +100,14 @@ func TestWarehouseShared_Registration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		wantWarehouseShared(t, got.VisitCreateCatalogResponse, "sales")
+		wantAlreadyRegistered(t, got.VisitCreateCatalogResponse, "sales")
 	}
 	created, err := f.createConnection(t, polarisBody("again", `{"catalogs":[{"name":"second"}],"warehouse":"wh"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantWarehouseShared(t, created.VisitCreateCatalogConnectionResponse, "sales")
-	wantWarehouseShared(t, f.update(t, conn, *free[0].Id, `{"warehouse":"wh"}`).VisitUpdateCatalogResponse, "sales")
+	wantAlreadyRegistered(t, created.VisitCreateCatalogConnectionResponse, "sales")
+	wantAlreadyRegistered(t, f.update(t, conn, *free[0].Id, `{"warehouse":"wh"}`).VisitUpdateCatalogResponse, "sales")
 	readdress := func(url string) UpdateCatalogConnectionResponseObject {
 		t.Helper()
 		got, err := f.h.UpdateCatalogConnection(f.admin, UpdateCatalogConnectionRequestObject{
@@ -97,8 +118,23 @@ func TestWarehouseShared_Registration(t *testing.T) {
 		}
 		return got
 	}
-	wantWarehouseShared(t, readdress("http://POLARIS.test/api/catalog").VisitUpdateCatalogConnectionResponse, "sales")
+	wantAlreadyRegistered(t, readdress("http://POLARIS.test/api/catalog").VisitUpdateCatalogConnectionResponse, "sales")
 
+	rejoin, err := f.h.UpdateCatalogConnection(f.admin, UpdateCatalogConnectionRequestObject{
+		Id: tenant.Id, Body: request[UpdateCatalogConnectionRequest](t, `{"config":{"url":"http://polaris.test/api/catalog","client_id":"root","realm":"POLARIS"}}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantAlreadyRegistered(t, rejoin.VisitUpdateCatalogConnectionResponse, "sales")
+
+	for _, action := range []audit.Action{audit.CatalogCreate, audit.ConnectionCreate, audit.CatalogUpdate, audit.ConnectionUpdate} {
+		if !slices.ContainsFunc(f.audit.events, func(e audit.Event) bool {
+			return e.Action == action && e.Outcome == audit.Error && e.Reason == audit.ReasonConflict
+		}) {
+			t.Errorf("no failed %s in the audit", action)
+		}
+	}
 	if c, n := f.rows(t, &model.Catalog{}), f.rows(t, &model.CatalogConnection{}); c != catalogs || n != connections {
 		t.Errorf("the refusals left %d catalogs and %d connections, want %d and %d", c, n, catalogs, connections)
 	}
@@ -110,9 +146,24 @@ func TestWarehouseShared_Registration(t *testing.T) {
 	}
 }
 
-// TestWarehouseShared_Trino: a catalog with a binding of its own on Trino is
+// TestWarehouseShared_Registration: a Polaris catalog of another realm is
+// another catalog, but it cannot share the warehouse of one with policies.
+func TestWarehouseShared_Registration(t *testing.T) {
+	t.Parallel()
+	f := newRegistrationFixture(t, false)
+	_, policied := f.registeredCatalog(t)
+	publishPolicyOn(t, f.gdb, policied)
+	body := polarisBody("tenant", `{"catalogs":[{"name":"second"}],"warehouse":"WH"}`)
+	got, err := f.createConnection(t, strings.Replace(body, `"client_id":"root"`, `"client_id":"root","realm":"tenant"`, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantWarehouseShared(t, got.VisitCreateCatalogConnectionResponse, "sales")
+}
+
+// TestCatalogAlreadyRegistered_Trino: a catalog with a binding of its own on Trino is
 // refused before anything reaches the engine.
-func TestWarehouseShared_Trino(t *testing.T) {
+func TestCatalogAlreadyRegistered_Trino(t *testing.T) {
 	t.Parallel()
 	f := newDataPolicyFixture(t)
 	trino := newFakeTrino(t)
@@ -156,7 +207,7 @@ func TestWarehouseShared_Trino(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantWarehouseShared(t, update.VisitUpdateCatalogResponse, "lake")
+	wantAlreadyRegistered(t, update.VisitUpdateCatalogResponse, "lake")
 
 	// A removed catalog may move there, but its binding cannot bring it back.
 	if err := q.SetCatalogEnabled(ctx, db.SetCatalogEnabledParams{ID: second.ID}); err != nil {
@@ -176,7 +227,19 @@ func TestWarehouseShared_Trino(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantWarehouseShared(t, enable.VisitUpdateCatalogBindingResponse, "lake")
+	wantAlreadyRegistered(t, enable.VisitUpdateCatalogBindingResponse, "lake")
+	// Nor can a new binding, which takes the catalog's place on its cluster.
+	if err := f.gdb.Where("id = ?", binding.ID.String()).Delete(&model.CatalogBinding{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	bind, err := f.h.CreateCatalogBinding(f.admin, CreateCatalogBindingRequestObject{
+		Id:   second.ID.Bytes,
+		Body: request[CreateBindingRequest](t, `{"engine_id":"`+idString(f.engineID)+`","engine_catalog_name":"second"}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantAlreadyRegistered(t, bind.VisitCreateCatalogBindingResponse, "lake")
 	if sent := trino.statements(); len(sent) != 0 {
 		t.Errorf("the refusals sent %q to Trino", sent)
 	}
@@ -191,10 +254,16 @@ func TestWarehouseShared_FirstPublish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	warehouse, connector := "wh", "iceberg"
-	if _, err := q.CreateCatalog(ctx, db.CreateCatalogParams{
+	// As a release without the registration guard left it.
+	warehouse, connector := "wh2", "iceberg"
+	second, err := q.CreateCatalog(ctx, db.CreateCatalogParams{
 		ConnectionID: lake.ConnectionID, Name: "second", Warehouse: &warehouse, Connector: &connector,
-	}); err != nil {
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gdb.Model(&model.Catalog{}).Where("id = ?", second.ID.String()).
+		Updates(map[string]any{"warehouse": "wh", "source_ref": "wh"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if code, body, _ := f.create(t, f.admin, rowFilterBody("eu", "region = 'EU'")); code != http.StatusCreated {

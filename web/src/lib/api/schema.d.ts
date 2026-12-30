@@ -2615,7 +2615,7 @@ export interface paths {
         put?: never;
         /**
          * Create a catalog connection — admin only
-         * @description 409 warehouse_shared when it would put two catalogs on one warehouse and one of them has published data policies (ADR 0033).
+         * @description 409 catalog_already_registered when it would register a Polaris catalog a second time. 409 warehouse_shared when it would put two catalogs on one warehouse and one of them has published data policies (ADR 0033).
          */
         post: operations["createCatalogConnection"];
         delete?: never;
@@ -2646,7 +2646,7 @@ export interface paths {
         head?: never;
         /**
          * Update a connection — admin only
-         * @description 409 warehouse_shared when it would put two catalogs on one warehouse and one of them has published data policies (ADR 0033).
+         * @description 409 catalog_already_registered when it would register a Polaris catalog a second time. 409 warehouse_shared when it would put two catalogs on one warehouse and one of them has published data policies (ADR 0033).
          */
         patch: operations["updateCatalogConnection"];
         trace?: never;
@@ -3031,7 +3031,7 @@ export interface paths {
         put?: never;
         /**
          * Bind a source catalog into a federated engine
-         * @description The engine's binder projects the catalog's connection into the engine and materializes it (Trino: registry row, then CREATE CATALOG). Requires write access to the catalog's connection and to the engine (G-admin or owner of the engine's connection). 409 binding_exists when the catalog already has a binding on the engine, name_in_use when the engine already has a catalog of that name. 422 binding_unsupported (native catalog, direct engine, or a source kind or connector the binder cannot bind), data_policies_unenforced (the catalog carries data policies and the engine does not enforce them), property_not_overridable, reserved_name, validation_error.
+         * @description The engine's binder projects the catalog's connection into the engine and materializes it (Trino: registry row, then CREATE CATALOG). Requires write access to the catalog's connection and to the engine (G-admin or owner of the engine's connection). 409 binding_exists when the catalog already has a binding on the engine, name_in_use when the engine already has a catalog of that name, catalog_already_registered or warehouse_shared when the binding would enable a removed catalog on a warehouse that is taken. 422 binding_unsupported (native catalog, direct engine, or a source kind or connector the binder cannot bind), data_policies_unenforced (the catalog carries data policies and the engine does not enforce them), property_not_overridable, reserved_name, validation_error.
          */
         post: operations["createCatalogBinding"];
         delete?: never;
@@ -3062,7 +3062,7 @@ export interface paths {
         head?: never;
         /**
          * Rename, reconfigure, enable or disable a managed binding
-         * @description A new engine_catalog_name creates the catalog under the new name, then drops the old one. Disabling drops it from the engine; enabling creates it again. Native and adopted bindings answer 422 binding_not_managed, except those of an engine that follows a connection. Of these only enabled can change: false takes the catalog off the engine until true puts it back, without a call to the engine. 409 name_in_use when the binding's name is no longer the catalog's to take. 409 warehouse_shared when enabling the binding enables its catalog on the warehouse of a catalog with published data policies.
+         * @description A new engine_catalog_name creates the catalog under the new name, then drops the old one. Disabling drops it from the engine; enabling creates it again. Native and adopted bindings answer 422 binding_not_managed, except those of an engine that follows a connection. Of these only enabled can change: false takes the catalog off the engine until true puts it back, without a call to the engine. 409 name_in_use when the binding's name is no longer the catalog's to take. 409 catalog_already_registered when enabling the binding enables a Polaris catalog that is registered already. 409 warehouse_shared when enabling the binding enables its catalog on the warehouse of a catalog with published data policies.
          */
         patch: operations["updateCatalogBinding"];
         trace?: never;
@@ -3144,7 +3144,7 @@ export interface paths {
         put?: never;
         /**
          * Register a catalog under a connection
-         * @description 409 warehouse_shared when it would put two catalogs on one warehouse and one of them has published data policies (ADR 0033).
+         * @description 409 catalog_already_registered when it would register a Polaris catalog a second time. 409 warehouse_shared when it would put two catalogs on one warehouse and one of them has published data policies (ADR 0033).
          */
         post: operations["createCatalog"];
         delete?: never;
@@ -3173,7 +3173,7 @@ export interface paths {
         head?: never;
         /**
          * Update a catalog
-         * @description 409 warehouse_shared when it would put two catalogs on one warehouse and one of them has published data policies (ADR 0033).
+         * @description 409 catalog_already_registered when it would register a Polaris catalog a second time. 409 warehouse_shared when it would put two catalogs on one warehouse and one of them has published data policies (ADR 0033).
          */
         patch: operations["updateCatalog"];
         trace?: never;
@@ -4729,7 +4729,7 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @enum {string} */
-        ErrorCode: "account_suspended" | "agent_token_not_allowed" | "already_exists" | "assistant_disabled" | "bad_request" | "binding_busy" | "binding_disabled" | "binding_exists" | "binding_is_primary" | "binding_not_managed" | "binding_unsupported" | "cancel_failed" | "cancelled" | "catalog_in_use" | "catalog_not_managed" | "catalog_read_only" | "concurrent_change" | "conflict" | "connection_error" | "connection_in_use" | "credentials_unreadable" | "custom_sql_forbidden" | "custom_sql_requires_read_only" | "data_policies_disabled" | "data_policies_unenforced" | "data_policies_unsupported" | "data_policy_invalid" | "destination_not_eligible" | "destination_table_exists" | "drop_failed" | "encryption_failed" | "encryption_unavailable" | "engine_error" | "engine_in_use" | "engine_required" | "engine_unavailable" | "engine_unreachable" | "engine_unsupported" | "executions_running" | "folder_cycle" | "forbidden" | "grain_not_allowed" | "idp_unavailable" | "internal" | "internal_error" | "invalid_bundle" | "invalid_credentials" | "invalid_definition" | "invalid_identifier" | "invalid_sql" | "invalid_time_range" | "maintenance_external" | "name_conflict" | "name_in_use" | "not_direct" | "not_found" | "not_running" | "not_supported" | "payload_too_large" | "permission_denied" | "property_not_overridable" | "provider_in_use" | "provider_unsupported" | "queue_full" | "queue_timeout" | "rate_limited" | "read_only_unsupported" | "refused" | "reserved_name" | "resource_exhausted" | "results_expired" | "results_policy_changed" | "results_runner_only" | "service_unavailable" | "slug_conflict" | "snapshot_expired" | "space_missing" | "space_not_found" | "sync_in_progress" | "syntax" | "target_not_granted" | "target_required" | "target_unavailable" | "timeout" | "turn_running" | "unauthorized" | "unsupported_bundle_version" | "unsupported_syntax" | "user_in_use" | "user_owns_workspace" | "user_sign_in_required" | "user_token_client_mismatch" | "user_token_expired" | "user_token_unsupported" | "validation_error" | "version_conflict" | "warehouse_shared" | "worker_lost" | "workspace_member_not_in_team" | "workspace_not_found" | "workspace_owner_role_fixed" | "workspace_personal";
+        ErrorCode: "account_suspended" | "agent_token_not_allowed" | "already_exists" | "assistant_disabled" | "bad_request" | "binding_busy" | "binding_disabled" | "binding_exists" | "binding_is_primary" | "binding_not_managed" | "binding_unsupported" | "cancel_failed" | "cancelled" | "catalog_already_registered" | "catalog_in_use" | "catalog_not_managed" | "catalog_read_only" | "concurrent_change" | "conflict" | "connection_error" | "connection_in_use" | "credentials_unreadable" | "custom_sql_forbidden" | "custom_sql_requires_read_only" | "data_policies_disabled" | "data_policies_unenforced" | "data_policies_unsupported" | "data_policy_invalid" | "destination_not_eligible" | "destination_table_exists" | "drop_failed" | "encryption_failed" | "encryption_unavailable" | "engine_error" | "engine_in_use" | "engine_required" | "engine_unavailable" | "engine_unreachable" | "engine_unsupported" | "executions_running" | "folder_cycle" | "forbidden" | "grain_not_allowed" | "idp_unavailable" | "internal" | "internal_error" | "invalid_bundle" | "invalid_credentials" | "invalid_definition" | "invalid_identifier" | "invalid_sql" | "invalid_time_range" | "maintenance_external" | "name_conflict" | "name_in_use" | "not_direct" | "not_found" | "not_running" | "not_supported" | "payload_too_large" | "permission_denied" | "property_not_overridable" | "provider_in_use" | "provider_unsupported" | "queue_full" | "queue_timeout" | "rate_limited" | "read_only_unsupported" | "refused" | "reserved_name" | "resource_exhausted" | "results_expired" | "results_policy_changed" | "results_runner_only" | "service_unavailable" | "slug_conflict" | "snapshot_expired" | "space_missing" | "space_not_found" | "sync_in_progress" | "syntax" | "target_not_granted" | "target_required" | "target_unavailable" | "timeout" | "turn_running" | "unauthorized" | "unsupported_bundle_version" | "unsupported_syntax" | "user_in_use" | "user_owns_workspace" | "user_sign_in_required" | "user_token_client_mismatch" | "user_token_expired" | "user_token_unsupported" | "validation_error" | "version_conflict" | "warehouse_shared" | "worker_lost" | "workspace_member_not_in_team" | "workspace_not_found" | "workspace_owner_role_fixed" | "workspace_personal";
         /** @enum {string} */
         Locale: "en" | "pt-BR";
         /** @enum {string} */
@@ -4745,7 +4745,7 @@ export interface components {
             code: components["schemas"]["ErrorCode"];
             /** @description English, for logs and non-UI clients; never shown translated */
             message: string;
-            /** @description Structured details (for version_conflict: current_version, updated_by, updated_at; for warehouse_shared: catalog, the other catalog's name) */
+            /** @description Structured details (for version_conflict: current_version, updated_by, updated_at; for warehouse_shared: catalog, the other catalog's name; for catalog_already_registered: catalog, the name it is registered under) */
             params?: {
                 [key: string]: unknown;
             };

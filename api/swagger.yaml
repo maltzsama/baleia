@@ -214,6 +214,7 @@ components:
         - ErrorCodeBindingUnsupported
         - ErrorCodeCancelFailed
         - ErrorCodeCancelled
+        - ErrorCodeCatalogAlreadyRegistered
         - ErrorCodeCatalogInUse
         - ErrorCodeCatalogNotManaged
         - ErrorCodeCatalogReadOnly
@@ -317,6 +318,7 @@ components:
         - binding_unsupported
         - cancel_failed
         - cancelled
+        - catalog_already_registered
         - catalog_in_use
         - catalog_not_managed
         - catalog_read_only
@@ -440,7 +442,7 @@ components:
         params:
           type: object
           additionalProperties: true
-          description: "Structured details (for version_conflict: current_version, updated_by, updated_at; for warehouse_shared: catalog, the other catalog's name)"
+          description: "Structured details (for version_conflict: current_version, updated_by, updated_at; for warehouse_shared: catalog, the other catalog's name; for catalog_already_registered: catalog, the name it is registered under)"
         fields:
           type: array
           items: { $ref: "#/components/schemas/FieldError" }
@@ -9444,6 +9446,8 @@ paths:
       operationId: createCatalogConnection
       summary: "Create a catalog connection — admin only"
       description: >
+        409 catalog_already_registered when it would register a Polaris catalog
+        a second time.
         409 warehouse_shared when it would put two catalogs on
         one warehouse and one of them has published data policies (ADR 0033).
       requestBody:
@@ -9484,6 +9488,8 @@ paths:
       operationId: updateCatalogConnection
       summary: "Update a connection — admin only"
       description: >
+        409 catalog_already_registered when it would register a Polaris catalog
+        a second time.
         409 warehouse_shared when it would put two catalogs on
         one warehouse and one of them has published data policies (ADR 0033).
       requestBody:
@@ -10098,7 +10104,9 @@ paths:
         Requires write access to the catalog's connection and to the engine
         (G-admin or owner of the engine's connection). 409 binding_exists
         when the catalog already has a binding on the engine, name_in_use
-        when the engine already has a catalog of that name. 422
+        when the engine already has a catalog of that name,
+        catalog_already_registered or warehouse_shared when the binding would
+        enable a removed catalog on a warehouse that is taken. 422
         binding_unsupported (native catalog, direct engine, or a source kind
         or connector the binder cannot bind), data_policies_unenforced (the
         catalog carries data policies and the engine does not enforce them),
@@ -10148,6 +10156,8 @@ paths:
         off the engine until true puts it back, without a call to the engine.
         409 name_in_use when the binding's name is no longer the catalog's to
         take.
+        409 catalog_already_registered when enabling the binding enables a
+        Polaris catalog that is registered already.
         409 warehouse_shared when enabling the binding enables its catalog on
         the warehouse of a catalog with published data policies.
       requestBody:
@@ -10277,6 +10287,8 @@ paths:
       operationId: createCatalog
       summary: "Register a catalog under a connection"
       description: >
+        409 catalog_already_registered when it would register a Polaris catalog
+        a second time.
         409 warehouse_shared when it would put two catalogs on
         one warehouse and one of them has published data policies (ADR 0033).
       requestBody:
@@ -10325,6 +10337,8 @@ paths:
       operationId: updateCatalog
       summary: "Update a catalog"
       description: >
+        409 catalog_already_registered when it would register a Polaris catalog
+        a second time.
         409 warehouse_shared when it would put two catalogs on
         one warehouse and one of them has published data policies (ADR 0033).
       requestBody:
