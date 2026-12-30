@@ -66,7 +66,8 @@ type Options struct {
 
 // Open connects to the store with the dialector selected by backend. Callers
 // derive the backend from the DSN with BackendFromDSN; the DSN is the single
-// source of truth.
+// source of truth. On MariaDB the store's sessions run with
+// innodb_snapshot_isolation off (see withoutSnapshotIsolation).
 func Open(ctx context.Context, dsn string, backend Backend, opts Options) (*gorm.DB, error) {
 	if backend == Postgres {
 		var err error
@@ -75,6 +76,17 @@ func Open(ctx context.Context, dsn string, backend Backend, opts Options) (*gorm
 			return nil, err
 		}
 	}
+	db, err := openPool(ctx, dsn, backend, opts)
+	if err != nil || backend != MySQL {
+		return db, err
+	}
+	return withoutSnapshotIsolation(ctx, db, dsn, func(dsn string) (*gorm.DB, error) {
+		return openPool(ctx, dsn, backend, opts)
+	})
+}
+
+// openPool opens and pings one connection pool for dsn.
+func openPool(ctx context.Context, dsn string, backend Backend, opts Options) (*gorm.DB, error) {
 	dialector, err := dialectorFor(dsn, backend)
 	if err != nil {
 		return nil, err
@@ -210,13 +222,18 @@ func dialectorFor(dsn string, backend Backend) (gorm.Dialector, error) {
 // ledger's applied_at, scan without the operator having to remember the flag.
 // The value is appended last, so it wins over an explicit parseTime=false.
 func mysqlDSN(dsn string) string {
+	return appendDSNParam(dsn, "parseTime=true")
+}
+
+// appendDSNParam adds one parameter at the end of a go-sql-driver DSN.
+func appendDSNParam(dsn, param string) string {
 	switch {
 	case strings.HasSuffix(dsn, "?"), strings.HasSuffix(dsn, "&"):
-		return dsn + "parseTime=true"
+		return dsn + param
 	case strings.Contains(dsn, "?"):
-		return dsn + "&parseTime=true"
+		return dsn + "&" + param
 	default:
-		return dsn + "?parseTime=true"
+		return dsn + "?" + param
 	}
 }
 
