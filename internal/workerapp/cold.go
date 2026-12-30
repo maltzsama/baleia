@@ -49,7 +49,7 @@ func wireColdRetention(act *activities.Activities, core *app.Core, cfg *config.C
 			DropWithoutOffload: cfg.AuditDropWithoutOffload,
 		}
 		if cfg.AuditColdBucket != "" {
-			cold, err := coldClient(cfg, cfg.AuditColdBucket)
+			cold, err := coldClient(cfg, cfg.AuditColdBucket, logger)
 			if err != nil {
 				return err
 			}
@@ -75,7 +75,7 @@ func wireColdRetention(act *activities.Activities, core *app.Core, cfg *config.C
 			cursor retention.Cursor
 		)
 		if cfg.QueryHistoryColdBucket != "" {
-			qhCold, err := coldClient(cfg, cfg.QueryHistoryColdBucket)
+			qhCold, err := coldClient(cfg, cfg.QueryHistoryColdBucket, logger)
 			if err != nil {
 				return err
 			}
@@ -198,11 +198,14 @@ func droppedWithoutOffload(rec audit.Recorder, stream string, coldBucket bool) f
 	}
 }
 
-func coldClient(cfg *config.Config, bucket string) (*storage.S3Client, error) {
-	c, err := storage.New(storage.Options{
-		Endpoint: cfg.S3Endpoint, AccessKey: cfg.S3AccessKey, SecretKey: cfg.S3SecretKey,
-		Bucket: bucket, Region: cfg.S3Region, UseSSL: cfg.S3UseSSL,
-	})
+// coldClient reaches one cold bucket with the cold copies' credential.
+func coldClient(cfg *config.Config, bucket string, logger *slog.Logger) (*storage.S3Client, error) {
+	o, err := cfg.ColdStorage(bucket)
+	if err != nil {
+		return nil, fmt.Errorf("cold store %s: %w", bucket, err)
+	}
+	o.Logger = logger
+	c, err := storage.New(o)
 	if err != nil {
 		return nil, fmt.Errorf("cold store %s: %w", bucket, err)
 	}

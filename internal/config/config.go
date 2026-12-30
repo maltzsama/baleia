@@ -294,6 +294,10 @@ type Config struct {
 	// Config that was never loaded can only be fail-closed.
 	AuditDropWithoutOffload        bool
 	QueryHistoryDropWithoutOffload bool
+
+	// ColdS3 is the store or credential of the cold copies (storage.go).
+	ColdS3 S3Override
+
 	// problems are the settings Load could not read; Validate reports them.
 	problems []string
 
@@ -512,6 +516,7 @@ func Load() *Config {
 		QueryHistoryColdBucket:      getEnv("BALEIA_QUERY_HISTORY_COLD_BUCKET", ""),
 		QueryHistoryColdPrefix:      getEnv("BALEIA_QUERY_HISTORY_COLD_PREFIX", "query_history"),
 		QueryHistoryColdGrace:       st.positiveDuration("BALEIA_QUERY_HISTORY_COLD_GRACE", DefaultColdGrace),
+		ColdS3:                      loadS3Override(coldS3Prefix),
 		PruneMaxPartitions:          st.positiveInt("BALEIA_PRUNE_MAX_PARTITIONS", DefaultPruneMaxPartitions),
 		PartitionDaysAhead:          getEnvInt("BALEIA_PARTITION_DAYS_AHEAD", 14),
 		DBMaxConns:                  getEnvInt("BALEIA_DB_MAX_CONNS", 0),
@@ -640,6 +645,9 @@ func (c *Config) validateDataPolicies() error {
 // Validate rejects configuration that must not reach production.
 func (c *Config) Validate() error {
 	if err := ValidateSecret(c.JWTSecret); err != nil {
+		return err
+	}
+	if err := c.validateStorage(); err != nil {
 		return err
 	}
 	if err := c.validateDataPolicies(); err != nil {

@@ -36,10 +36,13 @@ func pruneAudit(ctx context.Context, logger *slog.Logger, cfg *config.Config, be
 	if cfg.AuditColdBucket == "" {
 		return fmt.Errorf("refusing to prune without BALEIA_AUDIT_COLD_BUCKET: retention is fail-closed")
 	}
-	cold, err := storage.New(storage.Options{
-		Endpoint: cfg.S3Endpoint, AccessKey: cfg.S3AccessKey, SecretKey: cfg.S3SecretKey,
-		Bucket: cfg.AuditColdBucket, Region: cfg.S3Region, UseSSL: cfg.S3UseSSL,
-	})
+	// Validate does not run here: ColdStorage refuses a half-configured store.
+	o, err := cfg.ColdStorage(cfg.AuditColdBucket)
+	if err != nil {
+		return fmt.Errorf("cold store %s: %w", cfg.AuditColdBucket, err)
+	}
+	o.Logger = logger
+	cold, err := storage.New(o)
 	if err != nil {
 		return fmt.Errorf("cold store %s: %w", cfg.AuditColdBucket, err)
 	}
