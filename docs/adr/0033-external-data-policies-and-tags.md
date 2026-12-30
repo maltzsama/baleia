@@ -61,7 +61,9 @@ SQE never asks OPA, and a Trino engine may have `data_policies: false`. In `exte
   `data_policies_unenforced`.
 - **A global admin may release a catalog for them**, after a confirmation that its rows and columns will be
   read unfiltered. The release and its withdrawal are audit events.
-- **A release covers the warehouse.** It names the other catalogs on the same one and applies to all.
+- **A release covers the warehouse.** It names the other catalogs on the same one and applies to all. It does
+  not follow a catalog to another warehouse: changing the catalog's warehouse, or the address of its
+  connection, withdraws the release with an audit event, and the new one needs its own confirmation.
 - This is about catalogs that Trino serves. A direct engine's own database never went through OPA.
 
 ### Baleia checks the external OPA
@@ -84,12 +86,14 @@ the policy protects. Baleia sends the questions Trino would send and reads the a
 
 - They run on demand and on a schedule. A failure is shown on the engine and in the "needs attention" list.
 - **A failed check does not stop queries.** Baleia is not in the path between Trino and that OPA, and a
-  network failure between the two would stop every query. The first setup is not complete until all pass.
+  network failure between the two would stop every query.
 - **An OPA that Baleia cannot reach is shown as not verified**, never as healthy. This is the normal state
-  of a sidecar that listens on the loopback address only.
+  of a sidecar that listens on the loopback address only. The setup can be saved like that, after a
+  confirmation, and the command below can ask the running OPA from inside its pod.
 
 **The files, before they are deployed.** A command, `policy-check`, runs `opa check --strict` and the
-checks above on a folder of Rego and data, for the customer's CI. It needs no running Baleia.
+checks above on a folder of Rego and data, for the customer's CI. Given an address instead of a folder, it
+asks a running OPA. It needs no running Baleia.
 
 Both find known mistakes in security. Neither can say that a rule is the right one for the business.
 
