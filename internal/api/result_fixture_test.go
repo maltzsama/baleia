@@ -33,6 +33,10 @@ type resultObjects struct {
 }
 
 func (o *resultObjects) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// A read that finds nothing asks whether the bucket is there.
+	if strings.Trim(r.URL.Path, "/") == "results" {
+		return
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.reads++

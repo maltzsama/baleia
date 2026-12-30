@@ -142,10 +142,10 @@ func (c *S3Client) Health(ctx context.Context) error {
 func (c *S3Client) Has(ctx context.Context, key string) (bool, error) {
 	_, err := c.client.StatObject(ctx, c.bucket, key, minio.StatObjectOptions{})
 	if err != nil {
-		if minio.ToErrorResponse(err).Code == "NoSuchKey" {
+		if err = c.readErr(ctx, "s3 stat", err); errors.Is(err, ErrNotFound) {
 			return false, nil
 		}
-		return false, fmt.Errorf("s3 stat: %w", err)
+		return false, err
 	}
 	return true, nil
 }
@@ -228,13 +228,13 @@ func (c *S3Client) GetReader(ctx context.Context, key string) (_ io.ReadCloser, 
 func (c *S3Client) getReader(ctx context.Context, key string) (io.ReadCloser, string, error) {
 	obj, err := c.client.GetObject(ctx, c.bucket, key, minio.GetObjectOptions{})
 	if err != nil {
-		return nil, "", objectErr("s3 get", err)
+		return nil, "", c.readErr(ctx, "s3 get", err)
 	}
 
 	st, err := obj.Stat()
 	if err != nil {
 		obj.Close()
-		return nil, "", objectErr("s3 get stat", err)
+		return nil, "", c.readErr(ctx, "s3 get stat", err)
 	}
 
 	return obj, st.ContentType, nil
@@ -264,11 +264,29 @@ type ObjectReaderAt struct {
 	pos    int64
 }
 
+// readErr is objectErr for the calls a store may answer with HEAD, which has no
+// body: a missing bucket then looks like a missing key. Before reporting an
+// object as not there, it checks that the bucket is, so a mistyped S3_BUCKET
+// does not read as data that was deleted. Only the failure path pays for it.
+func (c *S3Client) readErr(ctx context.Context, op string, err error) error {
+	out := objectErr(op, err)
+	if !errors.Is(out, ErrNotFound) {
+		return out
+	}
+	switch exists, berr := c.client.BucketExists(ctx, c.bucket); {
+	case berr != nil:
+		return fmt.Errorf("%s: check the bucket: %w", op, berr)
+	case !exists:
+		return fmt.Errorf("%s: bucket %q is missing", op, c.bucket)
+	}
+	return out
+}
+
 // NewReaderAt stats the object and returns a range reader over it.
 func (c *S3Client) NewReaderAt(ctx context.Context, key string) (*ObjectReaderAt, error) {
 	st, err := c.client.StatObject(ctx, c.bucket, key, minio.StatObjectOptions{})
 	if err != nil {
-		return nil, objectErr("s3 stat", err)
+		return nil, c.readErr(ctx, "s3 stat", err)
 	}
 	return &ObjectReaderAt{ctx: ctx, client: c.client, bucket: c.bucket, key: key, size: st.Size}, nil
 }

@@ -91,13 +91,16 @@ func TestNew_SigningRegion(t *testing.T) {
 }
 
 // fakeStore answers every object request with the given status and S3 error
-// code, as a store does for a key or a bucket that is not there.
+// code, as a store does for a key that is not there; its bucket exists.
 func fakeStore(t *testing.T, status int, code string) *S3Client {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Has("location") {
 			w.Header().Set("Content-Type", "application/xml")
 			_, _ = w.Write([]byte(`<LocationConstraint xmlns="http://s3.amazonaws.com/doc/2006-03-01/"></LocationConstraint>`))
+			return
+		}
+		if isBucket(r) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/xml")
@@ -112,6 +115,76 @@ func fakeStore(t *testing.T, status int, code string) *S3Client {
 		t.Fatalf("New: %v", err)
 	}
 	return c
+}
+
+// isBucket reports a request about the bucket itself, not about an object.
+func isBucket(r *http.Request) bool { return strings.Trim(r.URL.Path, "/") == "results" }
+
+// TestS3Client_MissingBucket: with no bucket, every read says so instead of
+// reporting the object as not there, though HEAD answers both alike; and a read
+// that succeeds never asks about the bucket.
+func TestS3Client_MissingBucket(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	reads := map[string]func(c *S3Client) error{
+		"GetReader":   func(c *S3Client) error { _, _, err := c.GetReader(ctx, "k"); return err },
+		"Get":         func(c *S3Client) error { _, _, err := c.Get(ctx, "k"); return err },
+		"NewReaderAt": func(c *S3Client) error { _, err := c.NewReaderAt(ctx, "k"); return err },
+		"Has":         func(c *S3Client) error { _, err := c.Has(ctx, "k"); return err },
+	}
+	serve := func(t *testing.T, handler http.HandlerFunc) *S3Client {
+		t.Helper()
+		srv := httptest.NewServer(handler)
+		t.Cleanup(srv.Close)
+		c, err := New(Options{Endpoint: srv.URL, AccessKey: "key", SecretKey: "secret", Bucket: "results", Region: "us-east-1"})
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+		return c
+	}
+	for name, read := range reads {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			missing := serve(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) })
+			err := read(missing)
+			if err == nil || errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "bucket") {
+				t.Errorf("missing bucket: %v, want an error naming the bucket", err)
+			}
+			broken := serve(t, func(w http.ResponseWriter, r *http.Request) {
+				if isBucket(r) {
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
+				w.WriteHeader(http.StatusNotFound)
+			})
+			if err := read(broken); err == nil || errors.Is(err, ErrNotFound) {
+				t.Errorf("bucket that cannot be checked: %v, want an error that is not ErrNotFound", err)
+			}
+
+			var asked bool
+			var mu sync.Mutex
+			there := serve(t, func(w http.ResponseWriter, r *http.Request) {
+				if isBucket(r) {
+					mu.Lock()
+					asked = true
+					mu.Unlock()
+				}
+				w.Header().Set("Content-Length", "4")
+				w.Header().Set("Last-Modified", "Mon, 02 Jan 2006 15:04:05 GMT")
+				if r.Method != http.MethodHead {
+					_, _ = w.Write([]byte("rows"))
+				}
+			})
+			if err := read(there); err != nil {
+				t.Fatalf("present object: %v", err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if asked {
+				t.Error("a successful read asked about the bucket")
+			}
+		})
+	}
 }
 
 // TestS3Client_ObjectNotFound: an object that is not there is ErrNotFound for
