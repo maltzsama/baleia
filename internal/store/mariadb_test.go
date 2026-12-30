@@ -35,21 +35,25 @@ func TestDSNSets(t *testing.T) {
 
 // openSnapshotIsolationStore opens the configured MySQL or MariaDB server with
 // the extra DSN parameter, if any, and skips on a server without the variable.
+// The server is asked before the parameter is added: one without the variable
+// refuses every connection of a DSN that names it.
 func openSnapshotIsolationStore(t *testing.T, param string) *gorm.DB {
 	t.Helper()
 	dsn := os.Getenv("BALEIA_TEST_DATABASE_URL")
 	if backend, err := BackendFromDSN(dsn); err != nil || backend != MySQL {
 		t.Skip("BALEIA_TEST_DATABASE_URL is not a MySQL/MariaDB DSN")
 	}
-	if param != "" {
-		dsn = appendDSNParam(dsn, param)
-	}
 	ctx := context.Background()
-	db, err := Open(ctx, dsn, MySQL, Options{Logger: slog.New(slog.DiscardHandler)})
-	if err != nil {
-		t.Fatalf("open store: %v", err)
+	open := func(dsn string) *gorm.DB {
+		t.Helper()
+		db, err := Open(ctx, dsn, MySQL, Options{Logger: slog.New(slog.DiscardHandler)})
+		if err != nil {
+			t.Fatalf("open store: %v", err)
+		}
+		t.Cleanup(func() { _ = Close(db) })
+		return db
 	}
-	t.Cleanup(func() { _ = Close(db) })
+	db := open(dsn)
 	found, err := hasSystemVariable(ctx, db, snapshotIsolationVariable)
 	if err != nil {
 		t.Fatalf("detect the variable: %v", err)
@@ -57,7 +61,10 @@ func openSnapshotIsolationStore(t *testing.T, param string) *gorm.DB {
 	if !found {
 		t.Skipf("the server has no %s", snapshotIsolationVariable)
 	}
-	return db
+	if param == "" {
+		return db
+	}
+	return open(appendDSNParam(dsn, param))
 }
 
 // sessionSnapshotIsolation reads the variable on the connection db runs on.
