@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -96,11 +97,17 @@ func TestRepartitionQueryHistoryKeepsData(t *testing.T) {
 	if err := db.Create(&ws).Error; err != nil {
 		t.Fatal(err)
 	}
+	// Relative to today, so the history the migration meets never ages: three
+	// years ago, some months ago (both in monthly partitions) and two days ago.
+	today := partitioning.Daily.Start(time.Now())
 	months := []time.Time{
-		time.Date(2026, 1, 15, 10, 0, 0, 0, time.UTC),
-		time.Date(2026, 2, 20, 11, 0, 0, 0, time.UTC),
-		time.Date(2026, 4, 2, 12, 0, 0, 0, time.UTC),
+		today.AddDate(-3, 0, 0).Add(10 * time.Hour),
+		today.AddDate(0, -4, 0).Add(11 * time.Hour),
+		today.AddDate(0, 0, -2).Add(12 * time.Hour),
 	}
+	// History older than the retention window and its grace is partitioned by
+	// month, the rest by day.
+	dailyFrom := partitioning.Monthly.Start(today.AddDate(0, 0, -46))
 	execIDs := []string{
 		"10000000-0000-4000-8000-000000000001",
 		"10000000-0000-4000-8000-000000000002",
@@ -139,31 +146,45 @@ func TestRepartitionQueryHistoryKeepsData(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tbl := range partitionedTables() {
-		parts, err := pm.ListPartitions(context.Background(), tbl.spec.Table)
-		if err != nil || len(parts) < partitionDaysAhead+1 {
-			t.Fatalf("%s partitions = %d, %v", tbl.spec.Table, len(parts), err)
+		table := tbl.spec.Table
+		parts, err := pm.ListPartitions(context.Background(), table)
+		if err != nil || len(parts) == 0 {
+			t.Fatalf("%s partitions = %d, %v", table, len(parts), err)
 		}
-		if db.Migrator().HasTable(partitioning.LegacyTable(tbl.spec.Table)) {
-			t.Fatalf("%s: legacy table should be gone", tbl.spec.Table)
+		if db.Migrator().HasTable(partitioning.LegacyTable(table)) {
+			t.Fatalf("%s: legacy table should be gone", table)
 		}
-		// The partitions are one day wide, from the oldest row through the
-		// horizon, and a row lives in the partition of its own day.
+		// Contiguous from the oldest row's month through the horizon, one month
+		// wide before dailyFrom and one day wide from there.
+		next := partitioning.Monthly.Start(months[0])
 		for _, p := range parts {
-			if p.Until.Sub(p.From) != 24*time.Hour {
-				t.Fatalf("%s partition %s spans %v, want one day", tbl.spec.Table, p.Name, p.Until.Sub(p.From))
+			width := partitioning.Daily
+			if p.From.Before(dailyFrom) {
+				width = partitioning.Monthly
 			}
+			if !p.From.Equal(next) || !p.Until.Equal(width.Next(p.From)) {
+				t.Fatalf("%s partition %s = [%v, %v), want %s from %v", table, p.Name, p.From, p.Until, width, next)
+			}
+			next = p.Until
 		}
-		if want := partitioning.PartitionName(tbl.spec.Table, partitioning.Daily, months[0]); parts[0].Name != want {
-			t.Fatalf("%s first partition = %s, want %s", tbl.spec.Table, parts[0].Name, want)
+		if horizon := today.AddDate(0, 0, partitionDaysAhead+1); !next.Equal(horizon) {
+			t.Fatalf("%s partitions end %v, want %v", table, next, horizon)
 		}
 		var n int64
-		if err := db.Table(tbl.spec.Table).Count(&n).Error; err != nil || n != 3 {
-			t.Fatalf("%s rows = %d, %v; want 3", tbl.spec.Table, n, err)
+		if err := db.Table(table).Count(&n).Error; err != nil || n != 3 {
+			t.Fatalf("%s rows = %d, %v; want 3", table, n, err)
 		}
-		day := partitioning.PartitionName(tbl.spec.Table, partitioning.Daily, months[1])
-		var inDay int64
-		if err := db.Table(day).Count(&inDay).Error; err != nil || inDay != 1 {
-			t.Fatalf("%s rows = %d, %v; want the Feb 20 row alone in its day", day, inDay, err)
+		// Each row lives in the partition covering it.
+		for _, at := range months {
+			width := partitioning.Daily
+			if at.Before(dailyFrom) {
+				width = partitioning.Monthly
+			}
+			name := partitioning.PartitionName(table, width, at)
+			var in int64
+			if err := db.Table(name).Count(&in).Error; err != nil || in != 1 {
+				t.Fatalf("%s rows = %d, %v; want the row of %v alone", name, in, err, at)
+			}
 		}
 	}
 
@@ -205,9 +226,13 @@ func TestRepartitionQueryHistoryKeepsData(t *testing.T) {
 	if err := db.Create(&bad).Error; err == nil {
 		t.Error("a statement with the wrong execution month should violate the composite foreign key")
 	}
-	// A second run is a no-op.
+	// A second run succeeds and leaves the foreign keys in place.
 	if err := repartitionQueryHistory(db); err != nil {
 		t.Fatalf("second repartition: %v", err)
+	}
+	missing, err := missingForeignKeys(db, historyModels())
+	if err != nil || len(missing) != 0 {
+		t.Fatalf("foreign keys missing after the second run: %v, %v", missing, err)
 	}
 }
 
@@ -240,6 +265,62 @@ func TestRepartitionRerunKeepsForeignKeys(t *testing.T) {
 	}
 }
 
+func TestConversionRanges(t *testing.T) {
+	t.Parallel()
+	date := func(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
+	// 46 days before now is Jan 29, so history is daily from Jan 1.
+	now := date(2027, 3, 16).Add(15 * time.Hour)
+	until := date(2027, 3, 31)
+	daily := func(from time.Time) provisionRange { return provisionRange{partitioning.Daily, from, until} }
+
+	for _, tt := range []struct {
+		name    string
+		oldest  time.Time
+		monthly bool
+		want    []provisionRange
+	}{
+		{"empty table starts yesterday", time.Time{}, true, []provisionRange{daily(date(2027, 3, 15))}},
+		{"a row of today starts yesterday", now, true, []provisionRange{daily(date(2027, 3, 15))}},
+		{"recent history is daily", date(2027, 2, 3).Add(time.Hour), true, []provisionRange{daily(date(2027, 2, 3))}},
+		{"the first daily day needs no month", date(2027, 1, 1), true, []provisionRange{daily(date(2027, 1, 1))}},
+		{"a day older gets its month", date(2026, 12, 31).Add(23 * time.Hour), true, []provisionRange{
+			{partitioning.Monthly, date(2026, 12, 1), date(2027, 1, 1)}, daily(date(2027, 1, 1)),
+		}},
+		{"years of history", date(2024, 3, 17), true, []provisionRange{
+			{partitioning.Monthly, date(2024, 3, 1), date(2027, 1, 1)}, daily(date(2027, 1, 1)),
+		}},
+		{"daily only where partitions may be many", date(2024, 3, 17), false, []provisionRange{daily(date(2024, 3, 17))}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := conversionRanges(tt.oldest, now, tt.monthly); !slices.Equal(got, tt.want) {
+				t.Fatalf("ranges = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestExtensionRange(t *testing.T) {
+	t.Parallel()
+	date := func(m time.Month, d int) time.Time { return time.Date(2027, m, d, 0, 0, 0, 0, time.UTC) }
+	now := date(3, 16).Add(15 * time.Hour)
+	for _, tt := range []struct {
+		name      string
+		end, from time.Time
+	}{
+		{"partitions reaching past yesterday", date(3, 30), date(3, 15)},
+		{"partitions that ended long ago", date(1, 20), date(1, 20)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := extensionRange([]partitioning.Partition{{From: tt.end.AddDate(0, 0, -1), Until: tt.end}}, now)
+			if want := (provisionRange{partitioning.Daily, tt.from, date(3, 31)}); got != want {
+				t.Fatalf("range = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 // legacyLeftover is the table an interrupted conversion leaves behind.
 type legacyLeftover struct {
 	ID int64 `gorm:"column:id;primaryKey"`
@@ -258,7 +339,7 @@ func TestRepartitionResumesAfterAFailedTable(t *testing.T) {
 		t.Fatalf("schema: %v", err)
 	}
 	toOldShape(t, db)
-	at := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+	at := time.Now().UTC().AddDate(0, 0, -60)
 	for range 2 {
 		mustInsert(t, db, "audit_events", map[string]any{
 			"occurred_at": at, "actor_kind": "user", "action": "x", "resource_type": "r", "outcome": "allowed",

@@ -33,6 +33,10 @@ type Capabilities struct {
 	Emulated bool
 	// Implemented: this build ships the adapter.
 	Implemented bool
+	// LocksEveryPartition: a statement that cannot prune locks every partition
+	// and its indexes in a lock table of bounded size, so a table cannot hold
+	// many partitions (ADR 0037).
+	LocksEveryPartition bool
 }
 
 // CapabilitiesFor reports the backend's capabilities without constructing an
@@ -105,7 +109,7 @@ func capabilitiesFor(dialector string) Capabilities {
 	switch dialector {
 	case "postgres", "gaussdb":
 		// GaussDB speaks the PostgreSQL protocol and supports PARTITION BY RANGE.
-		return Capabilities{NativeRange: true, ForeignKeysOnPartitioned: true, Implemented: true}
+		return Capabilities{NativeRange: true, ForeignKeysOnPartitioned: true, Implemented: true, LocksEveryPartition: true}
 	case "mysql":
 		// MySQL/MariaDB InnoDB do not allow foreign keys on partitioned
 		// tables (the query-history foreign keys are dropped there).
