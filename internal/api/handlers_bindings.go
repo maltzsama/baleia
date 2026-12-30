@@ -295,6 +295,10 @@ func (h *CatalogHandlers) CreateCatalogBinding(ctx context.Context, request Crea
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
 		return CreateCatalogBinding409JSONResponse{ConflictJSONResponse: c}, nil
 	}
+	if c, ok := warehouseConflict(txErr); ok {
+		h.audited(ctx, ev.Failed(audit.ReasonConflict))
+		return CreateCatalogBinding409JSONResponse{ConflictJSONResponse: c}, nil
+	}
 	if txErr != nil {
 		return nil, fmt.Errorf("create binding: %w", txErr)
 	}
@@ -434,7 +438,7 @@ func (h *CatalogHandlers) UpdateCatalogBinding(ctx context.Context, request Upda
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
 		return UpdateCatalogBinding409JSONResponse{ConflictJSONResponse: c}, nil
 	}
-	if c, ok := warehouseShared(txErr); ok {
+	if c, ok := warehouseConflict(txErr); ok {
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
 		return UpdateCatalogBinding409JSONResponse{ConflictJSONResponse: c}, nil
 	}

@@ -688,6 +688,7 @@ const (
 	ErrorCodeBindingUnsupported        ErrorCode = "binding_unsupported"
 	ErrorCodeCancelFailed              ErrorCode = "cancel_failed"
 	ErrorCodeCancelled                 ErrorCode = "cancelled"
+	ErrorCodeCatalogAlreadyRegistered  ErrorCode = "catalog_already_registered"
 	ErrorCodeCatalogInUse              ErrorCode = "catalog_in_use"
 	ErrorCodeCatalogNotManaged         ErrorCode = "catalog_not_managed"
 	ErrorCodeCatalogReadOnly           ErrorCode = "catalog_read_only"
@@ -3818,7 +3819,7 @@ type Error struct {
 	// Message English, for logs and non-UI clients; never shown translated
 	Message string `json:"message"`
 
-	// Params Structured details (for version_conflict: current_version, updated_by, updated_at; for warehouse_shared: catalog, the other catalog's name)
+	// Params Structured details (for version_conflict: current_version, updated_by, updated_at; for warehouse_shared: catalog, the other catalog's name; for catalog_already_registered: catalog, the name it is registered under)
 	Params *map[string]interface{} `json:"params,omitempty"`
 }
 

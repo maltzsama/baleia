@@ -239,7 +239,7 @@ func TestCatalogOfConnectionAlone(t *testing.T) {
 	for _, name := range []string{"sales", "ops"} {
 		err := r.TxCatalogWrite(ctx, func(tx *Repo) error {
 			c, err := tx.CreateCatalog(ctx, db.CreateCatalogParams{
-				ConnectionID: connID, Name: name, Warehouse: strPtr("wh"), Connector: strPtr("iceberg"),
+				ConnectionID: connID, Name: name, Warehouse: strPtr(name), Connector: strPtr("iceberg"),
 			})
 			if err != nil {
 				return err
@@ -256,7 +256,7 @@ func TestCatalogOfConnectionAlone(t *testing.T) {
 		t.Fatalf("catalogs = %+v, %v", got, err)
 	}
 	for _, c := range got {
-		if c.TrinoCatalogName != nil || c.ClusterID.Valid || c.Origin != "source" || c.WarehouseName() != "wh" {
+		if c.TrinoCatalogName != nil || c.ClusterID.Valid || c.Origin != "source" || c.WarehouseName() != c.Name {
 			t.Errorf("catalog = %+v", c)
 		}
 	}

@@ -304,7 +304,7 @@ func TestRegisterCatalog_TakenName(t *testing.T) {
 	if _, err := f.createCatalog(t, polaris, ok); err != nil {
 		t.Fatal(err)
 	}
-	_, err := f.createCatalog(t, polaris, ok)
+	_, err := f.createCatalog(t, polaris, `{"catalogs":[{"name":"sales"}],"warehouse":"wh2"}`)
 	if pg, isPG := db.AsPGError(err); !isPG || pg.Code != "23505" {
 		t.Errorf("a taken catalog name = %v, want a unique violation", err)
 	}

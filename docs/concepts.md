@@ -26,6 +26,8 @@ A direct engine is created together with its `direct` connection, in one transac
 
 A **catalog** is a logical container of data: an Iceberg warehouse in a catalog manager, or a database. It belongs to a connection and does not depend on the engine that queries it. Baleia keeps a snapshot of each catalog's metadata (schemas, tables, columns), refreshed on a schedule, for browsing and autocomplete.
 
+A Polaris catalog is registered in Baleia once: no other Polaris catalog, on the same connection or on another one to the same server, may use its warehouse ([how they are compared](operations.md#registering-a-polaris-catalog-once)). Other kinds of connection may register several catalogs on one warehouse, unless one of them has [data policies](data-policies.md).
+
 ## Bindings
 
 A **binding** makes a catalog visible inside an engine, under an engine-side name. It has one of three modes:

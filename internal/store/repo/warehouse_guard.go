@@ -10,31 +10,46 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/maltzsama/baleia/internal/catalogs"
+	"github.com/maltzsama/baleia/internal/connections"
+	"github.com/maltzsama/baleia/internal/connections/polaris"
 	"github.com/maltzsama/baleia/internal/datapolicy"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/store/model"
 	"gorm.io/gorm"
 )
 
-// A catalog with published data policies is alone on its warehouse (ADR 0033):
-// a second one would read the same tables without them. Every write that could
-// put two catalogs on one warehouse locks the published pointer first, before
-// any other lock or read of its transaction, and so does a publish. One of two
-// that overlap therefore sees what the other committed, also on MySQL and
-// MariaDB, whose snapshot starts at the first plain read.
+// Two rules say which catalogs may be on one warehouse:
 //
-// While nothing was ever published there is no pointer to lock. The API and the
-// worker publish an empty revision at startup, before anyone can write a policy.
-// The first publication inserts the pointer before it locks anything else.
+//   - a Polaris catalog is registered once: no two enabled catalogs of Polaris
+//     connections are on the same warehouse of the same realm;
+//   - a catalog with published data policies is alone on its warehouse
+//     (ADR 0033), of any kind and in any realm: a second one would read the
+//     same tables without them.
+//
+// Every write that could break one locks the registration of catalogs and then
+// the published pointer, before any other lock or read of its transaction. A
+// publish over a revision does too. One of two that overlap therefore sees what
+// the other committed, also on MySQL and MariaDB, whose snapshot starts at the
+// first plain read.
+//
+// Nothing is published while data policies are off, and then there is no
+// pointer to lock: the registration lock is what orders two catalog writes.
+// With them on, the API and the worker publish an empty revision at startup,
+// before anyone can write a policy. The first publication inserts the pointer
+// before it locks anything else.
 
-// LockPublishedPolicies locks the published pointer until the transaction
-// ends. A transaction that locks anything else before it changes a catalog
-// calls this first.
+// LockPublishedPolicies locks the registration of catalogs and the published
+// pointer until the transaction ends. A transaction that locks anything else
+// before it changes a catalog calls this first.
 func (r *Repo) LockPublishedPolicies(ctx context.Context) error {
 	return lockPublishedPolicies(r.Users.db.WithContext(ctx))
 }
 
 func lockPublishedPolicies(tx *gorm.DB) error {
+	if err := lockNamedRow(tx, catalogRegistrationLock); err != nil {
+		return err
+	}
 	var rows []model.DataPolicyPointer
 	return tx.Clauses(forUpdate).Where("id = ?", true).Find(&rows).Error
 }
@@ -51,12 +66,21 @@ var addressKeys = []string{
 	"metastore_uri", "region", "catalog_id", "endpoint", "nodes",
 }
 
-func warehouseOf(conn model.CatalogConnection, name *string) (warehouse, error) {
+// configOf returns the config values of a connection.
+func configOf(conn model.CatalogConnection) (map[string]any, error) {
 	var config map[string]any
 	if len(conn.Config) > 0 {
 		if err := json.Unmarshal([]byte(conn.Config), &config); err != nil {
-			return warehouse{}, fmt.Errorf("read the config of connection %s: %w", conn.ID, err)
+			return nil, fmt.Errorf("read the config of connection %s: %w", conn.ID, err)
 		}
+	}
+	return config, nil
+}
+
+func warehouseOf(conn model.CatalogConnection, name *string) (warehouse, error) {
+	config, err := configOf(conn)
+	if err != nil {
+		return warehouse{}, err
 	}
 	address := strings.TrimRight(conn.URL, "/")
 	if address == "" {
@@ -80,6 +104,22 @@ func warehouseOf(conn model.CatalogConnection, name *string) (warehouse, error) 
 	return w, nil
 }
 
+// polarisCatalog says which Polaris catalog a catalog registers. One server
+// holds a warehouse name once in each of its realms, whose letter case counts.
+type polarisCatalog struct {
+	warehouse warehouse
+	realm     string
+}
+
+func polarisCatalogOf(conn model.CatalogConnection, w warehouse) (polarisCatalog, error) {
+	config, err := configOf(conn)
+	if err != nil {
+		return polarisCatalog{}, err
+	}
+	realm, _ := config["realm"].(string)
+	return polarisCatalog{warehouse: w, realm: cmp.Or(realm, polaris.DefaultRealm)}, nil
+}
+
 // warehouseState is what decides which catalogs share a warehouse.
 type warehouseState struct {
 	connections map[model.UUID]model.CatalogConnection
@@ -88,24 +128,24 @@ type warehouseState struct {
 }
 
 func readWarehouseState(tx *gorm.DB, policied map[uuid.UUID]bool) (warehouseState, error) {
-	var connections []model.CatalogConnection
-	if err := tx.Select("id", "type", "url", "config").Find(&connections).Error; err != nil {
+	var conns []model.CatalogConnection
+	if err := tx.Select("id", "type", "url", "config").Find(&conns).Error; err != nil {
 		return warehouseState{}, err
 	}
-	var catalogs []model.Catalog
+	var rows []model.Catalog
 	if err := tx.Select("id", "name", "connection_id", "warehouse", "enabled").
-		Where("origin = ?", "source").Find(&catalogs).Error; err != nil {
+		Where("origin = ?", "source").Find(&rows).Error; err != nil {
 		return warehouseState{}, err
 	}
 	s := warehouseState{
-		connections: make(map[model.UUID]model.CatalogConnection, len(connections)),
-		catalogs:    make(map[model.UUID]model.Catalog, len(catalogs)),
+		connections: make(map[model.UUID]model.CatalogConnection, len(conns)),
+		catalogs:    make(map[model.UUID]model.Catalog, len(rows)),
 		policied:    policied,
 	}
-	for _, c := range connections {
+	for _, c := range conns {
 		s.connections[c.ID] = c
 	}
-	for _, c := range catalogs {
+	for _, c := range rows {
 		s.catalogs[c.ID] = c
 	}
 	return s, nil
@@ -124,14 +164,30 @@ func (s warehouseState) withConnection(c model.CatalogConnection) warehouseState
 	return s
 }
 
-// catalogPair is a catalog with policies and another one on its warehouse.
-type catalogPair struct{ policied, other model.UUID }
+// sharingRule is a rule two catalogs on one warehouse can break.
+type sharingRule int
+
+const (
+	// registeredOnce comes first: it is the one a write that breaks both is
+	// refused for.
+	registeredOnce sharingRule = iota
+	policiedAlone
+)
+
+// catalogPair is two catalogs that break a rule. For policiedAlone, catalog is
+// the one with policies. The rule tells pairs apart: two registrations of one
+// catalog from before the guard are not thereby an old pair for the policies.
+type catalogPair struct {
+	rule           sharingRule
+	catalog, other model.UUID
+}
 
 // pairs returns every catalogPair of s. A disabled catalog serves nothing, so
 // it counts only for its own policies: removing a catalog, which disables it,
 // settles a pair, but its published policies still protect the warehouse.
 func (s warehouseState) pairs() (map[catalogPair]bool, error) {
 	on := map[warehouse][]model.UUID{}
+	registrations := map[polarisCatalog][]model.UUID{}
 	policied := map[model.UUID]bool{}
 	for _, c := range s.catalogs {
 		id, err := uuid.Parse(string(c.ID))
@@ -142,21 +198,35 @@ func (s warehouseState) pairs() (map[catalogPair]bool, error) {
 		if !c.Enabled && !policied[c.ID] {
 			continue
 		}
-		w, err := warehouseOf(s.connections[c.ConnectionID], c.Warehouse)
+		conn := s.connections[c.ConnectionID]
+		w, err := warehouseOf(conn, c.Warehouse)
 		if err != nil {
 			return nil, err
 		}
 		on[w] = append(on[w], c.ID)
+		if c.Enabled && conn.Type == string(connections.KindPolaris) {
+			registration, err := polarisCatalogOf(conn, w)
+			if err != nil {
+				return nil, err
+			}
+			registrations[registration] = append(registrations[registration], c.ID)
+		}
 	}
 	out := map[catalogPair]bool{}
-	for _, sharing := range on {
+	add := func(rule sharingRule, sharing []model.UUID, first func(model.UUID) bool) {
 		for _, a := range sharing {
 			for _, b := range sharing {
-				if a != b && policied[a] {
-					out[catalogPair{policied: a, other: b}] = true
+				if a != b && first(a) {
+					out[catalogPair{rule: rule, catalog: a, other: b}] = true
 				}
 			}
 		}
+	}
+	for _, sharing := range registrations {
+		add(registeredOnce, sharing, func(model.UUID) bool { return true })
+	}
+	for _, sharing := range on {
+		add(policiedAlone, sharing, func(id model.UUID) bool { return policied[id] })
 	}
 	return out, nil
 }
@@ -175,21 +245,24 @@ func newPairs(before, after warehouseState) ([]catalogPair, error) {
 	maps.DeleteFunc(has, func(p catalogPair, _ bool) bool { return had[p] })
 	name := func(id model.UUID) string { return string(after.catalogs[id].Name) }
 	return slices.SortedFunc(maps.Keys(has), func(a, b catalogPair) int {
-		return cmp.Or(cmp.Compare(name(a.policied), name(b.policied)), cmp.Compare(name(a.other), name(b.other)))
+		return cmp.Or(cmp.Compare(a.rule, b.rule),
+			cmp.Compare(name(a.catalog), name(b.catalog)), cmp.Compare(name(a.other), name(b.other)))
 	}), nil
 }
 
-// requireOwnWarehouse fails with a datapolicy.SharedWarehouseError when a
-// write, which turns the state into change's result, would put a second
-// catalog on the warehouse of one with published policies. written tells the
-// catalogs it writes, so that the error names the other one. stored, if any, is
-// the written catalog's row read under its lock: a disable takes no pointer
-// lock, so the MySQL and MariaDB snapshot may still show one that committed as
-// enabled, and its pair as an old one. The transaction holds the published
-// pointer's lock.
+// requireOwnWarehouse fails when a write, which turns the state into change's
+// result, would break a rule that the state did not already break: with a
+// catalogs.AlreadyRegisteredError for a Polaris catalog registered twice, and
+// with a datapolicy.SharedWarehouseError for a second catalog on the warehouse
+// of one with published policies. written tells the catalogs it writes, so that
+// the error names the other one. stored, if any, is the written catalog's row
+// read under its lock: a disable takes no registration or pointer lock, so the
+// MySQL and MariaDB snapshot may still show one that committed as enabled, and
+// its pair as an old one. The transaction holds the locks of
+// lockPublishedPolicies.
 func requireOwnWarehouse(tx *gorm.DB, stored *model.Catalog, written func(model.Catalog) bool, change func(warehouseState) warehouseState) error {
 	policied, err := NewDataPolicies(tx).publishedCatalogs(tx.Statement.Context)
-	if err != nil || len(policied) == 0 {
+	if err != nil {
 		return err
 	}
 	before, err := readWarehouseState(tx, policied)
@@ -204,9 +277,12 @@ func requireOwnWarehouse(tx *gorm.DB, stored *model.Catalog, written func(model.
 	if err != nil || len(pairs) == 0 {
 		return err
 	}
-	catalog, other := after.catalogs[pairs[0].policied], after.catalogs[pairs[0].other]
+	catalog, other := after.catalogs[pairs[0].catalog], after.catalogs[pairs[0].other]
 	if !written(catalog) {
 		catalog, other = other, catalog
+	}
+	if pairs[0].rule == registeredOnce {
+		return &catalogs.AlreadyRegisteredError{Existing: string(other.Name)}
 	}
 	return &datapolicy.SharedWarehouseError{Catalog: string(catalog.Name), Other: string(other.Name)}
 }
@@ -274,6 +350,7 @@ func requireFirstPoliciesAlone(tx *gorm.DB, published map[uuid.UUID]bool, polici
 		return err
 	}
 	refused := &datapolicy.RefusedError{}
+	// No registration changes here, so every new pair is one of the policies.
 	for _, p := range pairs {
 		refused.Problems = append(refused.Problems, datapolicy.Problem{
 			Code: datapolicy.ProblemWarehouseShared, Detail: string(after.catalogs[p.other].Name),

@@ -31,6 +31,15 @@ func newFollowFixture(t *testing.T) *followFixture {
 	return f
 }
 
+// newSharedFollowFixture is a followFixture whose source may register several
+// catalogs on one warehouse, as a Polaris connection may not.
+func newSharedFollowFixture(t *testing.T) *followFixture {
+	t.Helper()
+	f := newFollowFixture(t)
+	f.source = f.connection("lakekeeper")
+	return f
+}
+
 func (f *followFixture) connection(kind string) db.UUID {
 	f.t.Helper()
 	id := db.UUID{Bytes: uuid.New(), Valid: true}
@@ -221,7 +230,7 @@ func TestFollowingEngine_FollowsTheCatalogs(t *testing.T) {
 
 func TestFollowingEngine_SharedWarehouse(t *testing.T) {
 	t.Parallel()
-	f := newFollowFixture(t)
+	f := newSharedFollowFixture(t)
 	engine := f.engine("sqe")
 	older := f.catalog(f.source, "older", "wh")
 	newer := f.catalog(f.source, "newer", "WH")
@@ -246,7 +255,7 @@ func TestFollowingEngine_SharedWarehouse(t *testing.T) {
 
 func TestFollowingEngine_TakenOffByAnAdministrator(t *testing.T) {
 	t.Parallel()
-	f := newFollowFixture(t)
+	f := newSharedFollowFixture(t)
 	engine := f.engine("sqe")
 	other := f.catalog(f.source, "other", "wh_other")
 	off := f.catalog(f.source, "off", "wh")
@@ -348,7 +357,7 @@ func (f *followFixture) takeOff(c db.Catalog, id string) {
 func TestFollowingEngine_RenameBesideACatalogNamedAsABinding(t *testing.T) {
 	t.Parallel()
 	const id = "00000000-0000-4000-8000-000000000001"
-	f := newFollowFixture(t)
+	f := newSharedFollowFixture(t)
 	engine := f.engine("sqe")
 	off := f.catalog(f.source, "off", "old")
 	holder := f.catalog(f.source, "holder", "held")
@@ -361,7 +370,7 @@ func TestFollowingEngine_RenameBesideACatalogNamedAsABinding(t *testing.T) {
 
 func TestFollowingEngine_NamesFreedInAChain(t *testing.T) {
 	t.Parallel()
-	f := newFollowFixture(t)
+	f := newSharedFollowFixture(t)
 	engine := f.engine("sqe")
 	first, second := f.catalog(f.source, "first", "x"), f.catalog(f.source, "second", "y")
 	holder := f.catalog(f.source, "holder", "z")
@@ -379,7 +388,7 @@ func TestFollowingEngine_NamesFreedInAChain(t *testing.T) {
 // against it: whichever commits second must see the first.
 func TestFollowingEngine_ConcurrentWrites(t *testing.T) {
 	t.Parallel()
-	f := newFollowFixture(t)
+	f := newSharedFollowFixture(t)
 	ctx := context.Background()
 
 	// race runs second while first's transaction is open.

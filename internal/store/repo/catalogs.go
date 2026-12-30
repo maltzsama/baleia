@@ -15,8 +15,10 @@ import (
 // ── catalogs ──────────────────────────────────────────────────────────────────
 
 // CreateCatalog inserts a source catalog. Its source_ref is the warehouse. It
-// fails with a datapolicy.SharedWarehouseError on the warehouse of a catalog
-// with published policies, as do UpdateCatalog and SetCatalogEnabled.
+// fails with a catalogs.AlreadyRegisteredError on a Polaris catalog that is
+// registered already, and with a datapolicy.SharedWarehouseError on the
+// warehouse of a catalog with published policies, as do UpdateCatalog and
+// SetCatalogEnabled.
 func (r *Repo) CreateCatalog(ctx context.Context, arg db.CreateCatalogParams) (db.Catalog, error) {
 	now := time.Now().UTC()
 	row := model.Catalog{

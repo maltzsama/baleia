@@ -223,7 +223,7 @@ func (h *CatalogHandlers) UpdateCatalogConnection(ctx context.Context, request U
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
 		return UpdateCatalogConnection409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeConflict, Message: err.Error()}}, nil
 	}
-	if c, ok := warehouseShared(err); ok {
+	if c, ok := warehouseConflict(err); ok {
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
 		return UpdateCatalogConnection409JSONResponse{ConflictJSONResponse: c}, nil
 	}

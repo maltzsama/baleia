@@ -236,7 +236,7 @@ func (h *CatalogHandlers) CreateCatalog(ctx context.Context, request CreateCatal
 			}
 			return err
 		})
-		if c, ok := warehouseShared(txErr); ok {
+		if c, ok := warehouseConflict(txErr); ok {
 			h.audited(ctx, ev.Failed(audit.ReasonConflict))
 			return CreateCatalog409JSONResponse{ConflictJSONResponse: c}, nil
 		}
@@ -542,7 +542,7 @@ func (h *CatalogHandlers) UpdateCatalog(ctx context.Context, request UpdateCatal
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
 		return UpdateCatalog409JSONResponse{ConflictJSONResponse: concurrentChange(cur)}, nil
 	}
-	if c, ok := warehouseShared(err); ok {
+	if c, ok := warehouseConflict(err); ok {
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
 		return UpdateCatalog409JSONResponse{ConflictJSONResponse: c}, nil
 	}
@@ -676,7 +676,7 @@ func (h *CatalogHandlers) updateStoredCatalog(ctx context.Context, conn db.Catal
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
 		return UpdateCatalog409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeCatalogInUse, Message: err.Error()}}, nil
 	}
-	if c, ok := warehouseShared(err); ok {
+	if c, ok := warehouseConflict(err); ok {
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
 		return UpdateCatalog409JSONResponse{ConflictJSONResponse: c}, nil
 	}

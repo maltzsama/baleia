@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/google/uuid"
+	"github.com/maltzsama/baleia/internal/catalogs"
 	"github.com/maltzsama/baleia/internal/datapolicy"
 	"github.com/maltzsama/baleia/internal/db"
 )
@@ -52,17 +53,24 @@ func (h *CatalogHandlers) policiesUnenforced(ctx context.Context, catalog db.Cat
 	return h.dataPolicies.CatalogHasPolicies(ctx, uuid.UUID(catalog.ID.Bytes))
 }
 
-// warehouseShared maps a write refused because it would put a second catalog
-// on the warehouse of one with published policies to a 409.
-func warehouseShared(err error) (ConflictJSONResponse, bool) {
-	var shared *datapolicy.SharedWarehouseError
-	if !errors.As(err, &shared) {
-		return ConflictJSONResponse{}, false
+// warehouseConflict maps a write refused for the catalog that has the
+// warehouse already to a 409: a Polaris catalog registered a second time, or a
+// second catalog on the warehouse of one with published policies.
+func warehouseConflict(err error) (ConflictJSONResponse, bool) {
+	var again *catalogs.AlreadyRegisteredError
+	if errors.As(err, &again) {
+		return catalogConflict(ErrorCodeCatalogAlreadyRegistered, again, again.Existing), true
 	}
-	return ConflictJSONResponse{
-		Code: ErrorCodeWarehouseShared, Message: shared.Error(),
-		Params: &map[string]any{"catalog": shared.Other},
-	}, true
+	var shared *datapolicy.SharedWarehouseError
+	if errors.As(err, &shared) {
+		return catalogConflict(ErrorCodeWarehouseShared, shared, shared.Other), true
+	}
+	return ConflictJSONResponse{}, false
+}
+
+// catalogConflict is a 409 that names the other catalog.
+func catalogConflict(code ErrorCode, refusal error, other string) ConflictJSONResponse {
+	return ConflictJSONResponse{Code: code, Message: refusal.Error(), Params: &map[string]any{"catalog": other}}
 }
 
 func dataPoliciesUnenforced(msg string) UnprocessableEntityJSONResponse {

@@ -134,10 +134,10 @@ func registrationFieldError(code ErrorCode, field, msg string) CreateCatalogConn
 }
 
 // registrationConflict maps a unique violation of a registration, or a
-// warehouse it may not share, to a 409: stage says which write failed, so a
+// warehouse that is taken, to a 409: stage says which write failed, so a
 // taken name is reported for what it names.
 func registrationConflict(stage string, err error) (CreateCatalogConnectionResponseObject, bool) {
-	if c, ok := warehouseShared(err); ok {
+	if c, ok := warehouseConflict(err); ok {
 		return CreateCatalogConnection409JSONResponse{ConflictJSONResponse: c}, true
 	}
 	pg, ok := db.AsPGError(err)

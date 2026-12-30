@@ -151,21 +151,11 @@ func (s *Users) HasUsers(ctx context.Context) (bool, error) {
 }
 
 // LockFirstAdminSetup serializes the first-admin setup until the caller's
-// transaction ends (ADR 0020: no advisory lock). It creates a stable lock row
-// when it is missing and takes a row lock on it, so two concurrent setups
-// serialize on the same row.
+// transaction ends, so two concurrent setups serialize on the same row
+// (lockNamedRow).
 func (s *Users) LockFirstAdminSetup(ctx context.Context) error {
-	lock := model.SetupLock{Name: firstAdminSetupLock}
-	if err := s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&lock).Error; err != nil {
-		return err
-	}
-	return s.db.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("name = ?", firstAdminSetupLock).
-		First(&lock).Error
+	return lockNamedRow(s.db.WithContext(ctx), firstAdminSetupLock)
 }
-
-// firstAdminSetupLock names the singleton row serializing first-admin setup.
-const firstAdminSetupLock = "first_admin"
 
 // UpdateUserRole sets the platform role.
 func (s *Users) UpdateUserRole(ctx context.Context, arg db.UpdateUserRoleParams) error {
