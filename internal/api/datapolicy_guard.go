@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/datapolicy"
@@ -49,6 +50,19 @@ func (h *CatalogHandlers) policiesUnenforced(ctx context.Context, catalog db.Cat
 		return false, nil
 	}
 	return h.dataPolicies.CatalogHasPolicies(ctx, uuid.UUID(catalog.ID.Bytes))
+}
+
+// warehouseShared maps a write refused because it would put a second catalog
+// on the warehouse of one with published policies to a 409.
+func warehouseShared(err error) (ConflictJSONResponse, bool) {
+	var shared *datapolicy.SharedWarehouseError
+	if !errors.As(err, &shared) {
+		return ConflictJSONResponse{}, false
+	}
+	return ConflictJSONResponse{
+		Code: ErrorCodeWarehouseShared, Message: shared.Error(),
+		Params: &map[string]any{"catalog": shared.Other},
+	}, true
 }
 
 func dataPoliciesUnenforced(msg string) UnprocessableEntityJSONResponse {

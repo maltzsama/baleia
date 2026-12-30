@@ -350,6 +350,8 @@ func (q *bindingQuerier) LockEngineForUpdate(ctx context.Context, id db.UUID) (d
 	return q.GetEngineByID(ctx, id)
 }
 
+func (*bindingQuerier) LockPublishedPolicies(context.Context) error { return nil }
+
 func (q *bindingQuerier) LockCatalogConnection(context.Context, db.UUID) error {
 	return nil
 }

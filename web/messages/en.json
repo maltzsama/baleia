@@ -83,6 +83,7 @@
 	"error_user_token_unsupported": "The identity provider must issue access tokens that are JWTs with sub and jti claims.",
 	"error_validation_error": "Please check the highlighted fields.",
 	"error_version_conflict": "The content changed since you loaded it.",
+	"error_warehouse_shared": "Catalog {catalog} is on the same warehouse. A catalog with data policies must be alone on its warehouse.",
 	"error_workspace_not_found": "The workspace was not found.",
 	"error_workspace_personal": "Personal workspaces cannot be changed this way.",
 	"field_required": "This field is required.",

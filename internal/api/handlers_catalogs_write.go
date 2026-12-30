@@ -236,6 +236,10 @@ func (h *CatalogHandlers) CreateCatalog(ctx context.Context, request CreateCatal
 			}
 			return err
 		})
+		if c, ok := warehouseShared(txErr); ok {
+			h.audited(ctx, ev.Failed(audit.ReasonConflict))
+			return CreateCatalog409JSONResponse{ConflictJSONResponse: c}, nil
+		}
 		if txErr != nil {
 			return nil, fmt.Errorf("create catalog: %w", txErr)
 		}
@@ -511,7 +515,7 @@ func (h *CatalogHandlers) UpdateCatalog(ctx context.Context, request UpdateCatal
 	}
 	var updated db.Catalog
 	var binding db.CatalogBinding
-	if err := h.inCatalogTx(ctx, func(q catalogWriteStore) error {
+	err = h.inCatalogTx(ctx, func(q catalogWriteStore) error {
 		u, err := q.UpdateCatalog(ctx, db.UpdateCatalogParams{
 			ID:               id,
 			Name:             newName,
@@ -533,10 +537,16 @@ func (h *CatalogHandlers) UpdateCatalog(ctx context.Context, request UpdateCatal
 			LifecycleState: bindings.StateUpdating, DesiredVersion: &proj.Version, FromStates: []string{bindings.StateActive, bindings.StateError},
 		})
 		return err
-	}); errors.Is(err, db.ErrNoRows) {
+	})
+	if errors.Is(err, db.ErrNoRows) {
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
 		return UpdateCatalog409JSONResponse{ConflictJSONResponse: concurrentChange(cur)}, nil
-	} else if err != nil {
+	}
+	if c, ok := warehouseShared(err); ok {
+		h.audited(ctx, ev.Failed(audit.ReasonConflict))
+		return UpdateCatalog409JSONResponse{ConflictJSONResponse: c}, nil
+	}
+	if err != nil {
 		return nil, fmt.Errorf("update catalog: %w", err)
 	}
 
@@ -612,6 +622,9 @@ func (h *CatalogHandlers) updateStoredCatalog(ctx context.Context, conn db.Catal
 	var updated db.Catalog
 	var edit catalogEdit
 	err := h.inTx(ctx, func(q db.Querier) error {
+		if err := q.LockPublishedPolicies(ctx); err != nil {
+			return err
+		}
 		if err := q.LockCatalogConnection(ctx, cat.ConnectionID); err != nil {
 			return err
 		}
@@ -662,6 +675,10 @@ func (h *CatalogHandlers) updateStoredCatalog(ctx context.Context, conn db.Catal
 	if errors.Is(err, errCatalogBound) {
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
 		return UpdateCatalog409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeCatalogInUse, Message: err.Error()}}, nil
+	}
+	if c, ok := warehouseShared(err); ok {
+		h.audited(ctx, ev.Failed(audit.ReasonConflict))
+		return UpdateCatalog409JSONResponse{ConflictJSONResponse: c}, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("update catalog: %w", err)

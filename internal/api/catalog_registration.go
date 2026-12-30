@@ -117,11 +117,16 @@ func (h *CatalogHandlers) registerCatalogs(ctx context.Context, p authz.Principa
 		config: config, shareWith: shareWith, grantedBy: p.UserID,
 	}
 	var made []db.Catalog
-	if err := h.inCatalogTx(ctx, func(q catalogWriteStore) error {
+	err = h.inCatalogTx(ctx, func(q catalogWriteStore) error {
 		var err error
 		made, err = insertCatalogs(ctx, q, conn.ID, u)
 		return err
-	}); err != nil {
+	})
+	if c, ok := warehouseShared(err); ok {
+		h.audited(ctx, ev.Failed(audit.ReasonConflict))
+		return CreateCatalog409JSONResponse{ConflictJSONResponse: c}, nil
+	}
+	if err != nil {
 		return nil, fmt.Errorf("create catalog: %w", err)
 	}
 	cats := h.publishCatalogs(ctx, made)
@@ -172,6 +177,9 @@ func (h *CatalogHandlers) registerWithCatalogs(ctx context.Context, r registrati
 		stage = "connection"
 	)
 	txErr := h.inRegistrationTx(ctx, func(q registrationStore) error {
+		if err := q.LockPublishedPolicies(ctx); err != nil {
+			return err
+		}
 		var err error
 		if conn, err = q.CreateCatalogConnection(ctx, r.params); err != nil {
 			return err

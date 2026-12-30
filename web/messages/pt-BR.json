@@ -83,6 +83,7 @@
 	"error_user_token_unsupported": "O provedor de identidade precisa emitir tokens de acesso que sejam JWTs com as claims sub e jti.",
 	"error_validation_error": "Verifique os campos destacados.",
 	"error_version_conflict": "O conteúdo mudou desde que você o carregou.",
+	"error_warehouse_shared": "O catálogo {catalog} está no mesmo warehouse. Um catálogo com políticas de dados precisa estar sozinho no seu warehouse.",
 	"error_workspace_not_found": "O workspace não foi encontrado.",
 	"error_workspace_personal": "Workspaces pessoais não podem ser alterados desta forma.",
 	"field_required": "Este campo é obrigatório.",

@@ -10,6 +10,9 @@ import (
 // catalogWriteStore is the persistence the catalog and grant write flows need
 // in one transaction. *repo.Repo implements it over the GORM store (#771).
 type catalogWriteStore interface {
+	// LockPublishedPolicies comes first in a transaction that writes a catalog
+	// after anything else.
+	LockPublishedPolicies(ctx context.Context) error
 	CreateCatalog(ctx context.Context, arg db.CreateCatalogParams) (db.Catalog, error)
 	UpdateCatalog(ctx context.Context, arg db.UpdateCatalogParams) (db.Catalog, error)
 	SetCatalogEnabled(ctx context.Context, arg db.SetCatalogEnabledParams) error
