@@ -133,9 +133,13 @@ func registrationFieldError(code ErrorCode, field, msg string) CreateCatalogConn
 	}).response()}
 }
 
-// registrationConflict maps a unique violation of a registration to a 409:
-// stage says which write failed, so a taken name is reported for what it names.
+// registrationConflict maps a unique violation of a registration, or a
+// warehouse it may not share, to a 409: stage says which write failed, so a
+// taken name is reported for what it names.
 func registrationConflict(stage string, err error) (CreateCatalogConnectionResponseObject, bool) {
+	if c, ok := warehouseShared(err); ok {
+		return CreateCatalogConnection409JSONResponse{ConflictJSONResponse: c}, true
+	}
 	pg, ok := db.AsPGError(err)
 	if !ok || pg.Code != "23505" {
 		return nil, false
@@ -448,6 +452,9 @@ func (h *CatalogHandlers) registerFederated(ctx context.Context, r registration)
 		stage = "connection"
 	)
 	txErr := h.inRegistrationTx(ctx, func(q registrationStore) error {
+		if err := q.LockPublishedPolicies(ctx); err != nil {
+			return err
+		}
 		var err error
 		made = made[:0]
 		if conn, err = q.CreateCatalogConnection(ctx, r.params); err != nil {
@@ -572,6 +579,9 @@ func (h *CatalogHandlers) provisionRegistered(ctx context.Context, l bindings.Li
 func (h *CatalogHandlers) rewriteDesired(ctx context.Context, t federatedTarget, cat db.Catalog, b db.CatalogBinding, proj bindings.Projection, rawExtra []byte) (db.CatalogBinding, error) {
 	var updated db.CatalogBinding
 	err := h.inRegistrationTx(ctx, func(q registrationStore) error {
+		if err := q.LockPublishedPolicies(ctx); err != nil {
+			return err
+		}
 		var err error
 		updated, err = q.UpdateBinding(ctx, db.UpdateBindingParams{
 			ID: b.ID, EngineCatalogName: proj.EngineCatalog, Connector: &proj.Connector, ExtraProps: rawExtra,

@@ -14,7 +14,9 @@ import (
 
 // ── catalogs ──────────────────────────────────────────────────────────────────
 
-// CreateCatalog inserts a source catalog. Its source_ref is the warehouse.
+// CreateCatalog inserts a source catalog. Its source_ref is the warehouse. It
+// fails with a datapolicy.SharedWarehouseError on the warehouse of a catalog
+// with published policies, as do UpdateCatalog and SetCatalogEnabled.
 func (r *Repo) CreateCatalog(ctx context.Context, arg db.CreateCatalogParams) (db.Catalog, error) {
 	now := time.Now().UTC()
 	row := model.Catalog{
@@ -35,7 +37,13 @@ func (r *Repo) CreateCatalog(ctx context.Context, arg db.CreateCatalogParams) (d
 		SourceRef:        arg.Warehouse,
 	}
 	err := r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockPublishedPolicies(tx); err != nil {
+			return err
+		}
 		if err := lockConnection(tx, string(row.ConnectionID)); err != nil {
+			return err
+		}
+		if err := requireCatalogOwnWarehouse(tx, nil, row); err != nil {
 			return err
 		}
 		if err := tx.Create(&row).Error; err != nil {
@@ -94,10 +102,6 @@ func (r *Repo) GetCatalogByTrinoName(ctx context.Context, arg db.GetCatalogByTri
 // UpdateCatalog stores a catalog's new definition. A source catalog's
 // source_ref follows its warehouse; a nil Config keeps the stored one.
 func (r *Repo) UpdateCatalog(ctx context.Context, arg db.UpdateCatalogParams) (db.Catalog, error) {
-	current, err := r.GetCatalogByID(ctx, arg.ID)
-	if err != nil {
-		return db.Catalog{}, err
-	}
 	changes := map[string]any{
 		"name":               arg.Name,
 		"description":        arg.Description,
@@ -107,15 +111,30 @@ func (r *Repo) UpdateCatalog(ctx context.Context, arg db.UpdateCatalogParams) (d
 		"trino_catalog_name": arg.TrinoCatalogName,
 		"updated_at":         time.Now().UTC(),
 	}
-	if current.Origin == "source" {
-		changes["source_ref"] = arg.Warehouse
-	}
 	if arg.Config != nil {
 		changes["config"] = jsonOrDefault(arg.Config)
 	}
-	if err := r.writeCatalog(ctx, UUIDString(arg.ID), func(tx *gorm.DB) error {
-		return tx.Model(&model.Catalog{}).Where("id = ?", UUIDString(arg.ID)).Updates(changes).Error
-	}); err != nil {
+	err := r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockPublishedPolicies(tx); err != nil {
+			return err
+		}
+		return New(tx).writeCatalog(ctx, UUIDString(arg.ID), func(tx *gorm.DB) error {
+			current, err := lockCatalogRow(tx, UUIDString(arg.ID))
+			if err != nil {
+				return err
+			}
+			if current.Origin == "source" {
+				changes["source_ref"] = arg.Warehouse
+				next := current
+				next.Name, next.Warehouse = model.Text(arg.Name), arg.Warehouse
+				if err := requireCatalogOwnWarehouse(tx, &current, next); err != nil {
+					return err
+				}
+			}
+			return tx.Model(&model.Catalog{}).Where("id = ?", UUIDString(arg.ID)).Updates(changes).Error
+		})
+	})
+	if err != nil {
 		return db.Catalog{}, err
 	}
 	return r.GetCatalogByID(ctx, arg.ID)
@@ -137,10 +156,41 @@ func (r *Repo) UpdateCatalogMeta(ctx context.Context, arg db.UpdateCatalogMetaPa
 
 // SetCatalogEnabled enables or disables a catalog.
 func (r *Repo) SetCatalogEnabled(ctx context.Context, arg db.SetCatalogEnabledParams) error {
-	return r.writeCatalog(ctx, UUIDString(arg.ID), func(tx *gorm.DB) error {
+	write := func(tx *gorm.DB) error {
 		return tx.Model(&model.Catalog{}).Where("id = ?", UUIDString(arg.ID)).
 			Updates(map[string]any{"enabled": arg.Enabled, "updated_at": time.Now().UTC()}).Error
+	}
+	if !arg.Enabled {
+		return r.writeCatalog(ctx, UUIDString(arg.ID), write)
+	}
+	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockPublishedPolicies(tx); err != nil {
+			return err
+		}
+		return New(tx).writeCatalog(ctx, UUIDString(arg.ID), func(tx *gorm.DB) error {
+			current, err := lockCatalogRow(tx, UUIDString(arg.ID))
+			if err != nil {
+				return err
+			}
+			if current.Origin == "source" {
+				next := current
+				next.Enabled = true
+				if err := requireCatalogOwnWarehouse(tx, &current, next); err != nil {
+					return err
+				}
+			}
+			return write(tx)
+		})
 	})
+}
+
+// lockCatalogRow reads a catalog under its row lock, which also on MySQL and
+// MariaDB returns what has committed, not the transaction's snapshot. The
+// connection's lock comes first.
+func lockCatalogRow(tx *gorm.DB, id string) (model.Catalog, error) {
+	var row model.Catalog
+	err := tx.Clauses(forUpdate).Where("id = ?", id).First(&row).Error
+	return row, err
 }
 
 // LockCatalogForUpdate locks a catalog's row until the surrounding

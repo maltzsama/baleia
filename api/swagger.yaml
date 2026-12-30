@@ -297,6 +297,7 @@ components:
         - ErrorCodeUserTokenUnsupported
         - ErrorCodeValidationError
         - ErrorCodeVersionConflict
+        - ErrorCodeWarehouseShared
         - ErrorCodeWorkerLost
         - ErrorCodeWorkspaceMemberNotInTeam
         - ErrorCodeWorkspaceNotFound
@@ -399,6 +400,7 @@ components:
         - user_token_unsupported
         - validation_error
         - version_conflict
+        - warehouse_shared
         - worker_lost
         - workspace_member_not_in_team
         - workspace_not_found
@@ -438,7 +440,7 @@ components:
         params:
           type: object
           additionalProperties: true
-          description: "Structured details (for version_conflict: current_version, updated_by, updated_at)"
+          description: "Structured details (for version_conflict: current_version, updated_by, updated_at; for warehouse_shared: catalog, the other catalog's name)"
         fields:
           type: array
           items: { $ref: "#/components/schemas/FieldError" }
@@ -3846,8 +3848,8 @@ components:
       properties:
         code:
           type: string
-          x-enum-varnames: [DataPolicyProblemInvalid, DataPolicyProblemNotChecked, DataPolicyProblemDuplicatePriority, DataPolicyProblemCatalogNameConflict, DataPolicyProblemTrustedDefinerView, DataPolicyProblemViewsNotInspectable]
-          enum: [invalid, not_checked, duplicate_priority, catalog_name_conflict, trusted_definer_view, views_not_inspectable]
+          x-enum-varnames: [DataPolicyProblemInvalid, DataPolicyProblemNotChecked, DataPolicyProblemDuplicatePriority, DataPolicyProblemCatalogNameConflict, DataPolicyProblemTrustedDefinerView, DataPolicyProblemViewsNotInspectable, DataPolicyProblemWarehouseShared]
+          enum: [invalid, not_checked, duplicate_priority, catalog_name_conflict, trusted_definer_view, views_not_inspectable, warehouse_shared]
         policy_id: { type: string, format: uuid, nullable: true }
         detail: { type: string, nullable: true, description: "The reason code, catalog name or view the problem is about" }
 
@@ -9441,6 +9443,9 @@ paths:
       tags: [CatalogConnections]
       operationId: createCatalogConnection
       summary: "Create a catalog connection — admin only"
+      description: >
+        409 warehouse_shared when it would put two catalogs on
+        one warehouse and one of them has published data policies (ADR 0033).
       requestBody:
         required: true
         content:
@@ -9478,6 +9483,9 @@ paths:
       tags: [CatalogConnections]
       operationId: updateCatalogConnection
       summary: "Update a connection — admin only"
+      description: >
+        409 warehouse_shared when it would put two catalogs on
+        one warehouse and one of them has published data policies (ADR 0033).
       requestBody:
         required: true
         content:
@@ -10140,6 +10148,8 @@ paths:
         off the engine until true puts it back, without a call to the engine.
         409 name_in_use when the binding's name is no longer the catalog's to
         take.
+        409 warehouse_shared when enabling the binding enables its catalog on
+        the warehouse of a catalog with published data policies.
       requestBody:
         required: true
         content:
@@ -10266,6 +10276,9 @@ paths:
       tags: [Catalog]
       operationId: createCatalog
       summary: "Register a catalog under a connection"
+      description: >
+        409 warehouse_shared when it would put two catalogs on
+        one warehouse and one of them has published data policies (ADR 0033).
       requestBody:
         required: true
         content:
@@ -10311,6 +10324,9 @@ paths:
       tags: [Catalog]
       operationId: updateCatalog
       summary: "Update a catalog"
+      description: >
+        409 warehouse_shared when it would put two catalogs on
+        one warehouse and one of them has published data policies (ADR 0033).
       requestBody:
         required: true
         content:
@@ -12229,7 +12245,8 @@ paths:
         unchecked policies, two masks with one priority on a column, an engine
         catalog name another catalog has, catalogs bound to enforcing engines
         whose views cannot be read, trusted-owned DEFINER views over a policied
-        table. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off.
+        table, a catalog that gets its first policy while another one is on its
+        warehouse. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off.
         With a `review` (from GET .../changes) the publish makes exactly the
         change that was read: 409 concurrent_change when the draft or what is
         published for the catalog is no longer the one reviewed. Without one it

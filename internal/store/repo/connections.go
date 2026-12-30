@@ -6,6 +6,7 @@ import (
 
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/store/model"
+	"gorm.io/gorm"
 )
 
 // ── catalog connections ───────────────────────────────────────────────────────
@@ -68,6 +69,8 @@ func (r *Repo) ListVisibleCatalogConnections(ctx context.Context, arg db.ListVis
 
 // UpdateCatalogConnection applies a partial update; nil fields keep their
 // value, so concurrent patches to different fields do not overwrite each other.
+// It fails with a datapolicy.SharedWarehouseError when the new address or
+// warehouse is one of a catalog with published policies.
 func (r *Repo) UpdateCatalogConnection(ctx context.Context, arg db.UpdateCatalogConnectionParams) (db.CatalogConnection, error) {
 	if !arg.ID.Valid {
 		return db.CatalogConnection{}, db.ErrNoRows
@@ -88,14 +91,21 @@ func (r *Repo) UpdateCatalogConnection(ctx context.Context, arg db.UpdateCatalog
 	if arg.CredentialsReadOnly != nil {
 		changes["credentials_read_only"] = *arg.CredentialsReadOnly
 	}
-	res := r.Users.db.WithContext(ctx).Model(&model.CatalogConnection{}).
-		Where("id = ?", UUIDString(arg.ID)).
-		Updates(changes)
-	if res.Error != nil {
-		return db.CatalogConnection{}, res.Error
-	}
-	if res.RowsAffected == 0 {
-		return db.CatalogConnection{}, db.ErrNoRows
+	id := UUIDString(arg.ID)
+	err := r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if arg.Url != nil || arg.Config != nil {
+			if err := requireConnectionOwnWarehouses(tx, id, arg); err != nil {
+				return err
+			}
+		}
+		res := tx.Model(&model.CatalogConnection{}).Where("id = ?", id).Updates(changes)
+		if res.Error == nil && res.RowsAffected == 0 {
+			return db.ErrNoRows
+		}
+		return res.Error
+	})
+	if err != nil {
+		return db.CatalogConnection{}, err
 	}
 	return r.GetCatalogConnectionByID(ctx, arg.ID)
 }

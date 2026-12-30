@@ -354,6 +354,25 @@ Data policies hold only if the deployment closes the paths around Trino:
   Gatekeeper or similar), and keep the cluster audit log of writes to these
   objects. The security ConfigMaps are immutable and named by a content hash,
   so every change is a new object.
+- **A catalog with policies is alone on its warehouse.** Policies belong to a
+  catalog, so a second catalog on the same warehouse would read the same data
+  without them. Two catalogs are on one warehouse when the warehouse is the
+  same and so is the connection, or the type and address of their connections.
+  Letter case is ignored.
+  - Refused: the first publish (or rollback) that gives a catalog policies
+    while another one is on its warehouse; and, once a catalog has published
+    policies, creating or enabling a second catalog there, changing a
+    catalog's warehouse to it, or changing a connection's address or
+    warehouse to it. The refusal names the other catalog. Drafts do not count.
+  - A removed catalog with published policies still holds its warehouse, until
+    the removal of its policies is published.
+  - Catalogs that already shared a warehouse, with policies on one of them,
+    keep working, and their policies can still be published and rolled back.
+    The catalog without policies still reads the data unfiltered:
+    remove one of the two.
+  - Baleia compares addresses, not servers. One server reached under two
+    addresses, such as two host names, counts as two warehouses, so give each
+    server one address.
 
 ## Known limits
 

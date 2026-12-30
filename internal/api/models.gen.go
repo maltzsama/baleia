@@ -542,6 +542,7 @@ const (
 	DataPolicyProblemNotChecked          DataPolicyProblemCode = "not_checked"
 	DataPolicyProblemTrustedDefinerView  DataPolicyProblemCode = "trusted_definer_view"
 	DataPolicyProblemViewsNotInspectable DataPolicyProblemCode = "views_not_inspectable"
+	DataPolicyProblemWarehouseShared     DataPolicyProblemCode = "warehouse_shared"
 )
 
 // Defines values for DataPolicyRevisionReason.
@@ -770,6 +771,7 @@ const (
 	ErrorCodeUserTokenUnsupported      ErrorCode = "user_token_unsupported"
 	ErrorCodeValidationError           ErrorCode = "validation_error"
 	ErrorCodeVersionConflict           ErrorCode = "version_conflict"
+	ErrorCodeWarehouseShared           ErrorCode = "warehouse_shared"
 	ErrorCodeWorkerLost                ErrorCode = "worker_lost"
 	ErrorCodeWorkspaceMemberNotInTeam  ErrorCode = "workspace_member_not_in_team"
 	ErrorCodeWorkspaceNotFound         ErrorCode = "workspace_not_found"
@@ -3816,7 +3818,7 @@ type Error struct {
 	// Message English, for logs and non-UI clients; never shown translated
 	Message string `json:"message"`
 
-	// Params Structured details (for version_conflict: current_version, updated_by, updated_at)
+	// Params Structured details (for version_conflict: current_version, updated_by, updated_at; for warehouse_shared: catalog, the other catalog's name)
 	Params *map[string]interface{} `json:"params,omitempty"`
 }
 

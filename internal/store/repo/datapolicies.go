@@ -217,13 +217,17 @@ func (r *DataPolicies) CreateRevision(ctx context.Context, rev datapolicy.Revisi
 // read under a row lock, or the call fails with datapolicy.ErrVersionConflict:
 // two publishes built on the same revision cannot both land, so neither loses
 // the other's change. A first publication (base uuid.Nil) inserts the pointer
-// and never overwrites one: a concurrent first publication that wrote it
-// first, or took the revision number first, makes it fail the same way. A
-// publish or a rollback first locks the connections of the catalogs it holds
+// before anything else and never overwrites one: a concurrent first
+// publication that wrote it first, or took the revision number first, makes it
+// fail the same way.
+//
+// A publish or a rollback locks the connections of the catalogs it holds
 // policies for, then those catalogs (lockPoliciedCatalogs), then the engines
 // they are bound to, and fails with datapolicy.ErrPoliciesUnenforced when one
 // does not enforce data policies (requireEnforcingEngines). Engines that
-// follow a connection are left out.
+// follow a connection are left out. A catalog that gets its first published
+// policies on a warehouse it shares fails with a datapolicy.RefusedError
+// (requireFirstPoliciesAlone).
 func (r *DataPolicies) PublishRevision(ctx context.Context, rev datapolicy.Revision, base uuid.UUID) (datapolicy.Revision, error) {
 	var out datapolicy.Revision
 	var policied, connections []string
@@ -239,53 +243,91 @@ func (r *DataPolicies) PublishRevision(ctx context.Context, rev datapolicy.Revis
 			return out, err
 		}
 	}
+	// A first publication's number is read outside the transaction too. One
+	// that takes it meanwhile makes the insert fail.
+	var last int64
+	if base == uuid.Nil {
+		var err error
+		if last, err = lastRevisionNumber(r.db.WithContext(ctx)); err != nil {
+			return out, err
+		}
+	}
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := lockPoliciedCatalogs(tx, connections, policied); err != nil {
-			return err
-		}
-		read := tx.Where("id = ?", true)
-		if base != uuid.Nil {
-			read = read.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate})
-		}
-		var pointers []model.DataPolicyPointer
-		if err := read.Find(&pointers).Error; err != nil {
-			return err
-		}
-		current := ""
-		if len(pointers) > 0 {
-			current = string(pointers[0].RevisionID)
-		}
-		want := ""
-		if base != uuid.Nil {
-			want = base.String()
-		}
-		if current != want {
-			return datapolicy.ErrVersionConflict
-		}
-		if err := requireEnforcingEngines(tx, policied); err != nil {
-			return err
-		}
-		created, err := createRevision(tx, rev)
-		if err != nil {
-			return err
-		}
-		now := time.Now().UTC()
+		// The pointer comes before every other lock, as in a catalog write
+		// (warehouse_guard.go).
+		var err error
 		if base == uuid.Nil {
-			pointer := model.DataPolicyPointer{ID: true, RevisionID: model.UUID(created.ID.String()), UpdatedAt: now}
-			if err := tx.Create(&pointer).Error; err != nil {
-				return fmt.Errorf("create the published pointer: %w", err)
-			}
-		} else if err := tx.Model(&model.DataPolicyPointer{}).Where("id = ?", true).
-			Updates(map[string]any{"revision_id": model.UUID(created.ID.String()), "updated_at": now}).Error; err != nil {
-			return fmt.Errorf("move the published pointer: %w", err)
+			out, err = publishFirst(tx, rev, last+1, connections, policied)
+		} else {
+			out, err = publishOver(tx, rev, base, connections, policied)
 		}
-		out = created
-		return nil
+		return err
 	})
 	if errors.Is(err, gorm.ErrDuplicatedKey) {
 		return datapolicy.Revision{}, datapolicy.ErrVersionConflict
 	}
-	return out, err
+	if err != nil {
+		return datapolicy.Revision{}, err
+	}
+	return out, nil
+}
+
+// publishFirst inserts the revision and the pointer before any lock or check.
+// There is no pointer to lock yet, and on MySQL and MariaDB the catalog writes
+// that looked for one hold its gap: inserting it later, under the locks of the
+// catalogs, would deadlock with them. A refusal rolls both back.
+func publishFirst(tx *gorm.DB, rev datapolicy.Revision, number int64, connections, policied []string) (datapolicy.Revision, error) {
+	created, err := insertRevision(tx, rev, number)
+	if err != nil {
+		return datapolicy.Revision{}, err
+	}
+	pointer := model.DataPolicyPointer{ID: true, RevisionID: model.UUID(created.ID.String()), UpdatedAt: time.Now().UTC()}
+	if err := tx.Create(&pointer).Error; err != nil {
+		return datapolicy.Revision{}, fmt.Errorf("create the published pointer: %w", err)
+	}
+	if err := lockPoliciedCatalogs(tx, connections, policied); err != nil {
+		return datapolicy.Revision{}, err
+	}
+	if err := requireFirstPoliciesAlone(tx, nil, policied); err != nil {
+		return datapolicy.Revision{}, err
+	}
+	return created, requireEnforcingEngines(tx, policied)
+}
+
+// publishOver moves the pointer from base to a new revision.
+func publishOver(tx *gorm.DB, rev datapolicy.Revision, base uuid.UUID, connections, policied []string) (datapolicy.Revision, error) {
+	if err := lockPublishedPolicies(tx); err != nil {
+		return datapolicy.Revision{}, err
+	}
+	if err := lockPoliciedCatalogs(tx, connections, policied); err != nil {
+		return datapolicy.Revision{}, err
+	}
+	var pointers []model.DataPolicyPointer
+	if err := tx.Where("id = ?", true).Find(&pointers).Error; err != nil {
+		return datapolicy.Revision{}, err
+	}
+	if len(pointers) == 0 || string(pointers[0].RevisionID) != base.String() {
+		return datapolicy.Revision{}, datapolicy.ErrVersionConflict
+	}
+	published, err := NewDataPolicies(tx).publishedCatalogs(tx.Statement.Context)
+	if err != nil {
+		return datapolicy.Revision{}, err
+	}
+	if err := requireFirstPoliciesAlone(tx, published, policied); err != nil {
+		return datapolicy.Revision{}, err
+	}
+	if err := requireEnforcingEngines(tx, policied); err != nil {
+		return datapolicy.Revision{}, err
+	}
+	created, err := createRevision(tx, rev)
+	if err != nil {
+		return datapolicy.Revision{}, err
+	}
+	if err := tx.Model(&model.DataPolicyPointer{}).Where("id = ?", true).
+		Updates(map[string]any{"revision_id": model.UUID(created.ID.String()), "updated_at": time.Now().UTC()}).Error; err != nil {
+		return datapolicy.Revision{}, fmt.Errorf("move the published pointer: %w", err)
+	}
+	return created, nil
 }
 
 // policiedCatalogs returns the ids of the catalogs content holds policies for.
@@ -308,7 +350,7 @@ func policiedCatalogs(raw []byte) ([]string, error) {
 // revision, so a binding and the publish of its catalog's policies cannot
 // interleave (ADR 0028). The connections come first because every catalog
 // write takes them first, and one on a followed connection goes on to lock all
-// its catalogs. It runs before any other read of the transaction, so on MySQL
+// its catalogs. It runs before any plain read of the transaction, so on MySQL
 // and MariaDB the snapshot the later reads use already holds every binding
 // that committed first. A re-issue skips it: it never adds a policy, and
 // refusing it would let the lease lapse for every user.
@@ -393,19 +435,30 @@ func (r *DataPolicies) PublishedRevision(ctx context.Context) (datapolicy.Revisi
 // concurrent writer that took the number first makes this one fail on the
 // unique number rather than share it.
 func createRevision(tx *gorm.DB, rev datapolicy.Revision) (datapolicy.Revision, error) {
-	if !json.Valid(rev.Content) {
-		return datapolicy.Revision{}, errors.New("datapolicy revision: content is not JSON")
+	last, err := lastRevisionNumber(tx)
+	if err != nil {
+		return datapolicy.Revision{}, err
 	}
+	return insertRevision(tx, rev, last+1)
+}
+
+// lastRevisionNumber is the highest number taken, 0 when there is none.
+func lastRevisionNumber(tx *gorm.DB) (int64, error) {
 	var last []int64
 	if err := tx.Model(&model.DataPolicyRevision{}).
 		Order(clause.OrderByColumn{Column: clause.Column{Name: "number"}, Desc: true}).
-		Limit(1).Pluck("number", &last).Error; err != nil {
-		return datapolicy.Revision{}, err
+		Limit(1).Pluck("number", &last).Error; err != nil || len(last) == 0 {
+		return 0, err
 	}
-	rev.Number = 1
-	if len(last) > 0 {
-		rev.Number = last[0] + 1
+	return last[0], nil
+}
+
+// insertRevision stores rev under number.
+func insertRevision(tx *gorm.DB, rev datapolicy.Revision, number int64) (datapolicy.Revision, error) {
+	if !json.Valid(rev.Content) {
+		return datapolicy.Revision{}, errors.New("datapolicy revision: content is not JSON")
 	}
+	rev.Number = number
 	rev.CreatedAt = time.Now().UTC()
 	row := toRevisionRow(rev)
 	if err := tx.Create(&row).Error; err != nil {

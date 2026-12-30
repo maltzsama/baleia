@@ -240,7 +240,11 @@ func (h *CatalogHandlers) CreateCatalogBinding(ctx context.Context, request Crea
 		// so neither a publish or rollback of the catalog's policies nor
 		// turning the engine's data_policies flag off can slip in between the
 		// check and the insert (ADR 0028). A publish locks catalogs before
-		// engines too.
+		// engines too. The published pointer comes first: keeping the catalog's
+		// Trino columns in step locks it.
+		if err := qtx.LockPublishedPolicies(ctx); err != nil {
+			return err
+		}
 		if err := qtx.LockCatalogConnection(ctx, t.catalog.ConnectionID); err != nil {
 			return err
 		}
@@ -407,6 +411,9 @@ func (h *CatalogHandlers) UpdateCatalogBinding(ctx context.Context, request Upda
 	}
 	var updated db.CatalogBinding
 	txErr := h.inTx(ctx, func(qtx db.Querier) error {
+		if err := qtx.LockPublishedPolicies(ctx); err != nil {
+			return err
+		}
 		b, err := qtx.UpdateBinding(ctx, db.UpdateBindingParams{
 			ID: cur.ID, EngineCatalogName: name, Connector: &proj.Connector, ExtraProps: rawExtra, Enabled: enabled,
 			LifecycleState: state, DesiredVersion: &proj.Version, FromStates: from,
@@ -424,6 +431,10 @@ func (h *CatalogHandlers) UpdateCatalogBinding(ctx context.Context, request Upda
 		}}, nil
 	}
 	if c, ok := bindingConflict(txErr); ok {
+		h.audited(ctx, ev.Failed(audit.ReasonConflict))
+		return UpdateCatalogBinding409JSONResponse{ConflictJSONResponse: c}, nil
+	}
+	if c, ok := warehouseShared(txErr); ok {
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
 		return UpdateCatalogBinding409JSONResponse{ConflictJSONResponse: c}, nil
 	}

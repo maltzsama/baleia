@@ -107,6 +107,8 @@ func (q *authzFake) GetCatalogByID(_ context.Context, id db.UUID) (db.Catalog, e
 	return q.cat, nil
 }
 
+func (*authzFake) LockPublishedPolicies(context.Context) error { return nil }
+
 func (q *authzFake) CreateCatalog(_ context.Context, p db.CreateCatalogParams) (db.Catalog, error) {
 	c := db.Catalog{
 		ID: db.UUID{Bytes: uuid.New(), Valid: true}, ConnectionID: p.ConnectionID, Name: p.Name,
