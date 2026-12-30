@@ -280,12 +280,13 @@ it yet. The policy screen says so.
 
 ## Current compliance
 
-Nothing of this is implemented. Today:
+Only the rule in "Two catalogs on one warehouse" is implemented. Today:
 
 - `BALEIA_DATA_POLICIES` is `off` or `opa`;
 - the SQE scope leaves out only catalogs with policies published by Baleia;
 - an operator can already point Trino at their own OPA, and Baleia does not know it;
-- two catalogs may be on one warehouse, with policies on only one of them;
+- a catalog with published policies is kept alone on its warehouse (#1562). A pair that already had policies
+  stays: SQE still serves the catalog without them and nothing warns about it (#1563);
 - the metadata sync reads a table's properties and drops the ids of its columns, and nothing reads tags.
 
 ## Alternatives considered
