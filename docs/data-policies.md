@@ -21,6 +21,9 @@ Baleia does not install, what the deployment must guarantee, and the
   requirement (below).
 - Policies are available only on catalogs served by Iceberg REST catalog
   managers.
+- Publishing a policy does not stop another client from loading the table from
+  Polaris. [ADR 0035](adr/0035-polaris-enforces-object-access.md) proposes that
+  it should, and is **not implemented**: close the paths below.
 - Baleia's own identities are **trusted** and never filtered: the admin
   (`BALEIA_TRINO_ADMIN_USER`) and the service user
   (`BALEIA_TRINO_SERVICE_USER`). Metadata sync, table health and maintenance
