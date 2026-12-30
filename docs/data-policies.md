@@ -358,7 +358,10 @@ Data policies hold only if the deployment closes the paths around Trino:
   catalog, so a second catalog on the same warehouse would read the same data
   without them. Two catalogs are on one warehouse when the warehouse is the
   same and so is the connection, or the type and address of their connections.
-  Letter case is ignored.
+  Letter case is ignored, and so is a Polaris realm. A Polaris catalog is
+  [registered once](operations.md#registering-a-polaris-catalog-once) with or
+  without policies, so the rule here matters for the other kinds of connection
+  and for two realms of one Polaris server.
   - Refused: the first publish (or rollback) that gives a catalog policies
     while another one is on its warehouse; and, once a catalog has published
     policies, creating or enabling a second catalog there, changing a

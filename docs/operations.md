@@ -752,6 +752,24 @@ each catalog's `sync_status` is `synced` once its engine confirmed it, `pending`
 applied, and `error` when the engine refused it. An `error` is not rolled back; the desired state
 stays and the reconciler repairs it (see [Binding reconciliation](#binding-reconciliation)).
 
+### Registering a Polaris catalog once
+
+A Polaris catalog is registered in Baleia once, with or without
+[data policies](data-policies.md). Two catalogs of Polaris connections are the same one when they
+have the same warehouse, on the same connection or on connections with the same address and realm.
+A connection without a realm is in `POLARIS`, and a catalog without a warehouse is on its
+connection's. Letter case and a trailing slash in the address are ignored, as is the letter case of
+the warehouse; the realm is compared as written. Baleia compares addresses, not servers, so give each
+server one address.
+
+Creating or enabling a catalog, changing its warehouse, and changing a connection's address, realm
+or warehouse answer `409 catalog_already_registered` when they would register one twice, with the
+name it is registered under in `params.catalog`. A removed catalog can be registered again, unless
+it still has published data policies.
+
+Catalogs registered twice before this rule keep working and can be edited, disabled and removed.
+Once one of the two is disabled, it cannot be enabled while the other one is.
+
 ## Registering a federated engine
 
 `POST /api/v1/engines` registers a query engine on its own, before any data source exists
