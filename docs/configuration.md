@@ -174,7 +174,7 @@ Baleia infers the backend from the DSN: `postgres://`/`postgresql://` → Postgr
 
 The schema is created and evolved by the versioned Go migrations in `internal/store` (`store-up`, also applied at API start). Both backends are exercised by the test suite.
 
-MariaDB 11.8 turns `innodb_snapshot_isolation` on by default, which refuses some concurrent writes with error 1020. Where the server has that variable, Baleia sets it to `OFF` for its own sessions, on every connection of its pool; the server's global value and other clients are not changed. A value you set in the DSN (`?innodb_snapshot_isolation=ON`) is kept, and Baleia is not tested with it on.
+On MySQL and MariaDB, Baleia runs its own sessions at the `READ COMMITTED` isolation level, PostgreSQL's default.
 
 Caveats:
 

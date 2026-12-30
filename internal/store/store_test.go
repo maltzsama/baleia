@@ -113,10 +113,10 @@ func TestPostgresDSN(t *testing.T) {
 func TestMySQLDSNForcesParseTime(t *testing.T) {
 	t.Parallel()
 	tests := []struct{ in, want string }{
-		{"u:p@tcp(127.0.0.1:3306)/db", "u:p@tcp(127.0.0.1:3306)/db?parseTime=true"},
-		{"u:p@tcp(127.0.0.1:3306)/db?parseTime=false", "u:p@tcp(127.0.0.1:3306)/db?parseTime=false&parseTime=true"},
-		{"u:p@tcp(127.0.0.1:3306)/db?tls=false", "u:p@tcp(127.0.0.1:3306)/db?tls=false&parseTime=true"},
-		{"u:p@tcp(127.0.0.1:3306)/db?", "u:p@tcp(127.0.0.1:3306)/db?parseTime=true"},
+		{"u:p@tcp(127.0.0.1:3306)/db", "u:p@tcp(127.0.0.1:3306)/db?parseTime=true&transaction_isolation=%27READ-COMMITTED%27"},
+		{"u:p@tcp(127.0.0.1:3306)/db?parseTime=false", "u:p@tcp(127.0.0.1:3306)/db?parseTime=false&parseTime=true&transaction_isolation=%27READ-COMMITTED%27"},
+		{"u:p@tcp(127.0.0.1:3306)/db?tls=false", "u:p@tcp(127.0.0.1:3306)/db?tls=false&parseTime=true&transaction_isolation=%27READ-COMMITTED%27"},
+		{"u:p@tcp(127.0.0.1:3306)/db?", "u:p@tcp(127.0.0.1:3306)/db?parseTime=true&transaction_isolation=%27READ-COMMITTED%27"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.in, func(t *testing.T) {

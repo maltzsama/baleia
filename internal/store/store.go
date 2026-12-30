@@ -66,8 +66,7 @@ type Options struct {
 
 // Open connects to the store with the dialector selected by backend. Callers
 // derive the backend from the DSN with BackendFromDSN; the DSN is the single
-// source of truth. On MariaDB the store's sessions run with
-// innodb_snapshot_isolation off (see openWithoutSnapshotIsolation).
+// source of truth.
 func Open(ctx context.Context, dsn string, backend Backend, opts Options) (*gorm.DB, error) {
 	if backend == Postgres {
 		var err error
@@ -76,14 +75,6 @@ func Open(ctx context.Context, dsn string, backend Backend, opts Options) (*gorm
 			return nil, err
 		}
 	}
-	if backend == MySQL {
-		return openWithoutSnapshotIsolation(ctx, dsn, opts)
-	}
-	return openPool(ctx, dsn, backend, opts)
-}
-
-// openPool opens and pings one connection pool for dsn.
-func openPool(ctx context.Context, dsn string, backend Backend, opts Options) (*gorm.DB, error) {
 	dialector, err := dialectorFor(dsn, backend)
 	if err != nil {
 		return nil, err
@@ -217,20 +208,18 @@ func dialectorFor(dsn string, backend Backend) (gorm.Dialector, error) {
 
 // mysqlDSN forces parseTime so time.Time columns, including the migration
 // ledger's applied_at, scan without the operator having to remember the flag.
-// The value is appended last, so it wins over an explicit parseTime=false.
+// It also runs the sessions at READ COMMITTED, PostgreSQL's default, so every
+// backend runs the same. The values are appended last, so they win over the
+// operator's.
 func mysqlDSN(dsn string) string {
-	return appendDSNParam(dsn, "parseTime=true")
-}
-
-// appendDSNParam adds one parameter at the end of a MySQL DSN.
-func appendDSNParam(dsn, param string) string {
+	const params = "parseTime=true&transaction_isolation=%27READ-COMMITTED%27"
 	switch {
 	case strings.HasSuffix(dsn, "?"), strings.HasSuffix(dsn, "&"):
-		return dsn + param
+		return dsn + params
 	case strings.Contains(dsn, "?"):
-		return dsn + "&" + param
+		return dsn + "&" + params
 	default:
-		return dsn + "?" + param
+		return dsn + "?" + params
 	}
 }
 
