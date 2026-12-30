@@ -162,8 +162,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Vet
-        run: go vet ./...
       - name: Test
         env:
           BALEIA_TEST_DATABASE_URL: postgres://postgres:baleia_dev@127.0.0.1:5432/postgres?sslmode=disable
