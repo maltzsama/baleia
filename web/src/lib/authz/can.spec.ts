@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { can, canGlobal } from './can';
+import { can, canGlobal, canReadResults } from './can';
 import type { AuthUser } from '../stores/auth.svelte';
 import { makeWorkspace } from '../../test/factories';
 
@@ -22,6 +22,18 @@ describe('can', () => {
 
 	it('accepts allowed actions from a schema resource', () => {
 		expect(can(makeWorkspace({ allowed_actions: ['update'] }), 'update')).toBe(true);
+	});
+});
+
+describe('canReadResults', () => {
+	it('allows only a list that carries read_results', () => {
+		expect(canReadResults({ allowed_actions: ['read_results'] })).toBe(true);
+		expect(canReadResults({ allowed_actions: [] })).toBe(false);
+	});
+
+	it('leaves the decision to the server when the API sends no list', () => {
+		expect(canReadResults({})).toBe(true);
+		expect(canReadResults(undefined)).toBe(true);
 	});
 });
 

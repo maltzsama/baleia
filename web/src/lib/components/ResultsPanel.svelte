@@ -11,6 +11,8 @@
 	import ErrorState from '#lib/ui/ErrorState.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
 	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
+	import { canReadResults, type Resource } from '#lib/authz/can.js';
+	import ResultsRefused from './ResultsRefused.svelte';
 	import ResultGrid from './ResultGrid.svelte';
 
 	type QueryStatement = components['schemas']['QueryStatement'];
@@ -20,14 +22,22 @@
 		executionId,
 		enabled,
 		initialPosition,
-		explain = false
+		explain = false,
+		execution,
+		onopen
 	}: {
 		executionId: string;
 		enabled: boolean;
 		initialPosition?: number;
 		/** The run is an EXPLAIN (#745): a 1×1 result is read as a document. */
 		explain?: boolean;
+		/** The run's `allowed_actions`, where the page has them. */
+		execution?: Resource | null;
+		/** Puts the run's SQL in the editor, for someone who may not read its rows. */
+		onopen?: () => void;
 	} = $props();
+
+	const readable = $derived(canReadResults(execution));
 
 	const workspaceId = $derived(workspaceStore.current?.id ?? '');
 	const store = new ResultsStore();
@@ -122,7 +132,7 @@
 	const resultSets = $derived(activeStatement?.result_sets ?? []);
 	const activeSet = $derived(resultSets[activeResultIndex]);
 	const resultUrl = $derived(
-		activePosition != null && workspaceId && executionId
+		readable && activePosition != null && workspaceId && executionId
 			? `/workspaces/${workspaceId}/executions/${executionId}/statements/${activePosition}/results?result_index=${activeResultIndex}`
 			: ''
 	);
@@ -259,7 +269,7 @@
 			</div>
 		{/if}
 
-		{#if activeSet?.truncated}
+		{#if readable && activeSet?.truncated}
 			<div
 				class="border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] text-amber-700 dark:border-[#4d3600] dark:bg-[#241a06] dark:text-amber-300"
 				role="status"
@@ -275,6 +285,8 @@
 				title={m.components_resultspanel_no_rows()}
 				description={m.components_resultspanel_this_statement_returned_no_result_set()}
 			/>
+		{:else if !readable}
+			<ResultsRefused code="results_runner_only" {onopen} />
 		{:else if store.gone}
 			<EmptyState
 				title={m.components_resultspanel_results_no_longer_stored()}

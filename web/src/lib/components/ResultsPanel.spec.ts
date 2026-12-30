@@ -460,4 +460,50 @@ describe('ResultsPanel', () => {
 			expect(await screen.findByRole('img', { name: /^c by a/ })).toBeTruthy();
 		});
 	});
+
+	function oneStatement() {
+		server.use(
+			http.get('/workspaces/{id}/executions/{execution_id}/statements', ({ response }) =>
+				response(200).json([statement([{ result_index: 0, rows: 2, bytes: 100, truncated: true }])])
+			)
+		);
+	}
+
+	// No results handler: an unmocked request fails the test, and the spy proves
+	// none was made.
+	it('asks for no rows of a run the caller may not read', async () => {
+		oneStatement();
+		const fetched = vi.spyOn(globalThis, 'fetch');
+		const onopen = vi.fn();
+
+		render(ResultsPanel, {
+			props: { executionId: EXEC, enabled: true, execution: { allowed_actions: [] }, onopen }
+		});
+
+		expect(await screen.findByText('Only who ran the query can see its rows')).toBeTruthy();
+		expect(screen.getByText(/Run the query yourself/)).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: 'Open in editor' }));
+		expect(onopen).toHaveBeenCalledOnce();
+		expect(screen.queryByRole('grid')).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Export' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Chart' })).toBeNull();
+		expect(screen.queryByText(/Showing the first/)).toBeNull();
+		const urls = fetched.mock.calls.map(([input]) =>
+			input instanceof Request ? input.url : String(input)
+		);
+		expect(urls.filter((url) => url.includes('/results'))).toEqual([]);
+		fetched.mockRestore();
+	});
+
+	it.each([
+		['lists read_results', { allowed_actions: ['read_results'] }],
+		['has no allowed_actions', {}]
+	])('reads the rows when the run %s', async (_, execution) => {
+		oneStatement();
+		mockResult({ id: [1, 2], note: ['a', 'b'] });
+
+		render(ResultsPanel, { props: { executionId: EXEC, enabled: true, execution } });
+
+		expect(await screen.findByText('a')).toBeTruthy();
+	});
 });

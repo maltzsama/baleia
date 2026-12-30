@@ -98,6 +98,7 @@
 	import ExecutionDetails from '#lib/run/ExecutionDetails.svelte';
 	import FavoriteButton from '#lib/favorites/FavoriteButton.svelte';
 	import ResultsPanel from './ResultsPanel.svelte';
+	import type { Resource } from '#lib/authz/can.js';
 	import RunPanel from '#lib/run/RunPanel.svelte';
 	import { executionLink } from '#lib/history/link.js';
 	import {
@@ -166,6 +167,9 @@
 	// the user had picked one: picking another and then the same again is a change.
 	type RunStart = { bindingId: string; schema: string; picks: number };
 	const followed: Record<string, RunStart> = {};
+	// What the API allows on each run, by execution id: it says whether the rows
+	// may be asked for.
+	let runAccess = $state<Record<string, Resource>>({});
 	const settling: Record<string, Promise<void>> = {};
 	const picks: Record<string, number> = {};
 	// Read out by screen readers: a select changed by code is not.
@@ -1283,6 +1287,7 @@
 			// Closed while the run was starting: keep no state, open no stream.
 			if (!isOpen(tab.id)) return;
 			tab.runTarget = data.target ?? null;
+			runAccess[data.id] = data;
 			editor.setExecution(tab.id, data.id, hashText(docAtRun));
 			notStartedTabs[tab.id] = false;
 			tab.explain = opts?.explain ?? false;
@@ -1540,6 +1545,7 @@
 				return;
 			}
 			tab.runLost = '';
+			runAccess[execId] = data;
 			tab.runStatus = runStatusOf(data.status);
 			if (tab.runStatus === 'queued' || tab.runStatus === 'running') {
 				executingTabs[tabId] = true;
@@ -1841,6 +1847,7 @@
 			tab.errorMsg = '';
 			tab.statusText = m.components_queryeditor_running();
 			clearMark(tab.id);
+			runAccess[data.id] = data;
 			editor.setExecution(tab.id, data.id, ranFrom);
 			tab.runStatus = runStatusOf(data.status);
 			runs[tab.id] = initialRunState(data.id);
@@ -2474,6 +2481,7 @@
 				<div class="flex min-h-0 flex-1 flex-col">
 					<ResultsPanel
 						executionId={activeTab.executionId}
+						execution={runAccess[activeTab.executionId]}
 						enabled={runEnded}
 						explain={activeTab.explain}
 					/>
