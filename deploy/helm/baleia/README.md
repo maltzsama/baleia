@@ -8,7 +8,7 @@ Documentation: <https://baleia.galileostd.io/> · Source: <https://github.com/ma
 
 The chart does not install Baleia's dependencies:
 
-- a database for Baleia's own data: PostgreSQL, MySQL 8 or MariaDB (`DATABASE_URL`);
+- a database for Baleia's own data: PostgreSQL, MySQL 8 or MariaDB 11.4 or 11.8 (`DATABASE_URL`);
 - [Temporal](https://temporal.io), self-hosted or Temporal Cloud (`config.TEMPORAL_HOST`);
 - S3-compatible object storage for query results (`config.S3_*`), with credentials allowed to put, get, list and delete under `query-results/`. Results are deleted after `config.BALEIA_RESULT_RETENTION` (default `7d`), older ones at the first pass after an upgrade;
 - an Ingress or a load balancer in front of the `baleia-api` Service (`config.PUBLIC_URL`).

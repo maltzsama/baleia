@@ -163,16 +163,18 @@ The policy does not include `default-src`, `script-src`, `style-src` or `connect
 
 ## Store backend
 
-Baleia's own metadata (users, workspaces, content, models, connections, catalogs, audit, snapshots) lives in PostgreSQL by default. MySQL 8 and MariaDB are supported through GORM's MySQL dialector. The `DATABASE_URL` DSN alone selects the dialector; there is no separate backend setting.
+Baleia's own metadata (users, workspaces, content, models, connections, catalogs, audit, snapshots) lives in PostgreSQL by default. MySQL 8 and MariaDB 11.4 and 11.8 are supported through GORM's MySQL dialector. The `DATABASE_URL` DSN alone selects the dialector; there is no separate backend setting.
 
 | Backend | `DATABASE_URL` example |
 |---|---|
 | PostgreSQL | `postgresql://baleia:baleia@localhost:5432/baleia?sslmode=disable` |
-| MySQL 8 / MariaDB | `baleia:baleia@tcp(localhost:3306)/baleia?parseTime=true` |
+| MySQL 8 / MariaDB 11.4 or 11.8 | `baleia:baleia@tcp(localhost:3306)/baleia?parseTime=true` |
 
 Baleia infers the backend from the DSN: `postgres://`/`postgresql://` → PostgreSQL, `@tcp(`/`@unix(` → MySQL. A MySQL/MariaDB DSN must use the go-sql-driver form, not a URL.
 
 The schema is created and evolved by the versioned Go migrations in `internal/store` (`store-up`, also applied at API start). Both backends are exercised by the test suite.
+
+MariaDB 11.8 turns `innodb_snapshot_isolation` on by default, which refuses some concurrent writes with error 1020. Where the server has that variable, Baleia sets it to `OFF` for its own sessions, on every connection of its pool; the server's global value and other clients are not changed. A value you set in the DSN (`?innodb_snapshot_isolation=ON`) is kept, and Baleia is not tested with it on.
 
 Caveats:
 
