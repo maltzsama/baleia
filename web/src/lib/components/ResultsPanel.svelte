@@ -4,7 +4,8 @@
 	import { apiErrorMessage, apiFetch, client } from '#lib/api/client.js';
 	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
 	import type { components } from '#lib/api/schema.js';
-	import { ResultsStore } from '#lib/results/store.svelte.js';
+	import { responseError, ResultsStore } from '#lib/results/store.svelte.js';
+	import { resultsRefusal } from '#lib/errors/catalog.js';
 	import { cellText, UNLOADED } from '#lib/results/format.js';
 	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
@@ -24,7 +25,8 @@
 		initialPosition,
 		explain = false,
 		execution,
-		onopen
+		onopen,
+		onrunagain
 	}: {
 		executionId: string;
 		enabled: boolean;
@@ -35,6 +37,8 @@
 		execution?: Resource | null;
 		/** Puts the run's SQL in the editor, for someone who may not read its rows. */
 		onopen?: () => void;
+		/** Runs the query again, for rows that cannot be served any more. */
+		onrunagain?: () => void;
 	} = $props();
 
 	const readable = $derived(canReadResults(execution));
@@ -145,6 +149,7 @@
 	);
 	const docMode = $derived(docCell !== null && docCell !== undefined && docCell !== UNLOADED);
 	const planText = $derived(docMode ? cellText(docCell, store.columns[0]) : '');
+	const refusal = $derived(readable ? store.refusal : 'results_runner_only');
 
 	$effect(() => {
 		const url = resultUrl;
@@ -179,7 +184,12 @@
 			const view = exportsView ? `&view=${encodeURIComponent(store.viewParam)}` : '';
 			const url = `/workspaces/${workspaceId}/executions/${executionId}/statements/${activePosition}/results?result_index=${activeResultIndex}&format=${exportFormat}${view}`;
 			const response = await apiFetch(url);
-			if (!response.ok) throw new Error(`HTTP ${response.status}`);
+			if (!response.ok) {
+				const failure = await responseError(response);
+				// Refused rows leave the screen too; the state there says why.
+				if (resultsRefusal(failure.status, failure.apiCode)) return store.withhold(failure);
+				throw failure;
+			}
 			const blob = await response.blob();
 			const href = URL.createObjectURL(blob);
 			const link = document.createElement('a');
@@ -269,7 +279,7 @@
 			</div>
 		{/if}
 
-		{#if readable && activeSet?.truncated}
+		{#if !refusal && activeSet?.truncated}
 			<div
 				class="border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] text-amber-700 dark:border-[#4d3600] dark:bg-[#241a06] dark:text-amber-300"
 				role="status"
@@ -285,12 +295,13 @@
 				title={m.components_resultspanel_no_rows()}
 				description={m.components_resultspanel_this_statement_returned_no_result_set()}
 			/>
-		{:else if !readable}
-			<ResultsRefused code="results_runner_only" {onopen} />
-		{:else if store.gone}
-			<EmptyState
-				title={m.components_resultspanel_results_no_longer_stored()}
-				description={m.components_resultspanel_run_the_query_again_to_get_them()}
+		{:else if refusal}
+			<!-- Each refusal offers one way on: your own run of someone else's
+			     query, or your own query run again. -->
+			<ResultsRefused
+				code={refusal}
+				onopen={refusal === 'results_runner_only' ? onopen : undefined}
+				onrunagain={refusal === 'results_runner_only' ? undefined : onrunagain}
 			/>
 		{:else if store.error}
 			<ErrorState

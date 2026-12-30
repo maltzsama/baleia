@@ -151,6 +151,24 @@ describe('MetricPreview (#1270)', () => {
 		expect(screen.getByRole('link', { name: 'Open History' })).toBeTruthy();
 	});
 
+	it('says why the value is not shown when the policies changed', async () => {
+		let starts = 0;
+		serve({ started: () => starts++ });
+		server.use(
+			mswHttp.get(
+				'/api/v1/workspaces/:id/executions/:executionId/statements/:position/results',
+				() => HttpResponse.json({ code: 'results_policy_changed', message: 'no' }, { status: 403 })
+			)
+		);
+		render(MetricPreview, { props: props() });
+		await fireEvent.click(screen.getByRole('button', { name: 'Run preview' }));
+		expect(await screen.findByText('Data policies changed since this query ran')).toBeTruthy();
+		expect(screen.queryByTestId('preview-value')).toBeNull();
+		expect(starts).toBe(1);
+		await fireEvent.click(screen.getByRole('button', { name: 'Run again' }));
+		await waitFor(() => expect(starts).toBe(2));
+	});
+
 	it('keeps a 64-bit value exact', async () => {
 		serve({ columns: { metric: [9007199254740993n] } });
 		render(MetricPreview, { props: props() });

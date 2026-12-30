@@ -2484,6 +2484,7 @@
 						execution={runAccess[activeTab.executionId]}
 						enabled={runEnded}
 						explain={activeTab.explain}
+						onrunagain={Object.keys(runState.statements).length === 1 ? () => rerun(1) : undefined}
 					/>
 				</div>
 			{/if}

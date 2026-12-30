@@ -54,6 +54,26 @@ export const errorCatalog: Record<string, ErrorEntry> = {
 			return m.errors_catalog_results_runner_only_remediation();
 		}
 	},
+	results_policy_changed: {
+		get title() {
+			return m.errors_catalog_results_policy_changed_title();
+		},
+		get explanation() {
+			return m.errors_catalog_results_policy_changed_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_results_policy_changed_remediation();
+		}
+	},
+	// Rows removed from storage, told apart from a resource that is missing.
+	'results.not_found': {
+		get title() {
+			return m.components_resultspanel_results_no_longer_stored();
+		},
+		get explanation() {
+			return m.components_resultspanel_run_the_query_again_to_get_them();
+		}
+	},
 	not_found: {
 		get title() {
 			return m.errors_catalog_not_found();
@@ -1004,6 +1024,15 @@ export const errorCatalog: Record<string, ErrorEntry> = {
 		}
 	}
 };
+
+/**
+ * The catalog code that says why stored rows are not served, or '' for a failure
+ * that is not a refusal. A new `results_*` code only needs its catalog entry.
+ */
+export function resultsRefusal(status: number, code?: string): string {
+	if (code?.startsWith('results_') && errorCatalog[code]) return code;
+	return status === 404 || status === 410 ? 'not_found' : '';
+}
 
 // Remediations that send the reader to the engine's own text. Only who ran the
 // statement gets that text.

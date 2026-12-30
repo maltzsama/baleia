@@ -3,6 +3,9 @@
 	import { apiErrorMessage, apiFetch, client } from '#lib/api/client.js';
 	import { poll } from '#lib/util/poll.js';
 	import { columnMeta, formatCell, type ColumnMeta } from '#lib/results/format.js';
+	import { responseError } from '#lib/results/store.svelte.js';
+	import { resultsRefusal } from '#lib/errors/catalog.js';
+	import ResultsRefused from '#lib/components/ResultsRefused.svelte';
 	import type { MetadataTableDetail } from '#lib/metadata/client.js';
 	import Button from '#lib/ui/Button.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
@@ -21,6 +24,7 @@
 	let ran = $state(false);
 	let loading = $state(false);
 	let error = $state('');
+	let refusal = $state('');
 	// The preview formats cells like the result grid: one set of rules from the
 	// Arrow schema (#1199).
 	let columns = $state.raw<ColumnMeta[]>([]);
@@ -38,6 +42,7 @@
 		stop();
 		ran = false;
 		error = '';
+		refusal = '';
 		columns = [];
 		rows = [];
 	});
@@ -57,6 +62,7 @@
 		ran = true;
 		loading = true;
 		error = '';
+		refusal = '';
 		columns = [];
 		rows = [];
 		try {
@@ -107,7 +113,13 @@
 				`/workspaces/${workspaceId}/executions/${executionId}/results`
 			);
 			if (runId !== run) return;
-			if (!response.ok) throw new Error(m.components_tabledetail_preview_failed());
+			if (!response.ok) {
+				const failure = await responseError(response);
+				if (runId !== run) return;
+				refusal = resultsRefusal(failure.status, failure.apiCode);
+				if (refusal) return;
+				throw new Error(m.components_tabledetail_preview_failed());
+			}
 			const buffer = await response.arrayBuffer();
 			if (runId !== run) return;
 			if (buffer.byteLength === 0) {
@@ -156,6 +168,9 @@
 			<Loader class="h-4 w-3/4" />
 			<Loader class="h-4 w-1/2" />
 		</div>
+	{:else if refusal}
+		<!-- The button above already runs the preview again. -->
+		<ResultsRefused code={refusal} />
 	{:else if error}
 		<ErrorState
 			title={m.components_tabledetail_preview_failed()}

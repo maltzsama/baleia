@@ -1163,6 +1163,7 @@
 			enabled={true}
 			initialPosition={resultsPosition}
 			onopen={() => openInEditor(false)}
+			onrunagain={selected.target?.binding_id ? () => openInEditor(true) : undefined}
 		/>
 	</Modal>
 {/if}

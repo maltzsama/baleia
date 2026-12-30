@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { http as mswHttp, HttpResponse } from 'msw';
 import { tableFromArrays, tableToIPC } from 'apache-arrow';
@@ -505,5 +505,77 @@ describe('ResultsPanel', () => {
 		render(ResultsPanel, { props: { executionId: EXEC, enabled: true, execution } });
 
 		expect(await screen.findByText('a')).toBeTruthy();
+	});
+
+	// Answers every read of rows with them, until `refuse` is called.
+	function refusable(code = 'results_policy_changed', status = 403) {
+		const ipc = tableToIPC(tableFromArrays({ note: ['secret-a', 'secret-b'] }), 'stream');
+		const body = new Uint8Array(ipc.byteLength);
+		body.set(ipc);
+		const state = { refused: false, requests: 0 };
+		server.use(
+			mswHttp.get(
+				'/api/v1/workspaces/:id/executions/:executionId/statements/:position/results',
+				() => {
+					state.requests++;
+					return state.refused
+						? HttpResponse.json({ code, message: 'no' }, { status })
+						: new HttpResponse(body.buffer as ArrayBuffer, {
+								status: 200,
+								headers: { 'Content-Type': 'application/vnd.apache.arrow.stream' }
+							});
+				}
+			)
+		);
+		return state;
+	}
+
+	it('says the policies changed, offers a run, and does not ask again', async () => {
+		oneStatement();
+		const rows = refusable();
+		rows.refused = true;
+		const onrunagain = vi.fn();
+
+		render(ResultsPanel, { props: { executionId: EXEC, enabled: true, onrunagain } });
+
+		expect(await screen.findByText('Data policies changed since this query ran')).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+		expect(screen.queryByText('No rows')).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: 'Run again' }));
+		expect(onrunagain).toHaveBeenCalledOnce();
+		expect(rows.requests).toBe(1);
+	});
+
+	it('clears the rows on screen when an export is refused', async () => {
+		oneStatement();
+		const rows = refusable();
+		render(ResultsPanel, { props: { executionId: EXEC, enabled: true } });
+		expect(await screen.findByText('secret-a')).toBeTruthy();
+
+		rows.refused = true;
+		await fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+
+		expect(await screen.findByText('Data policies changed since this query ran')).toBeTruthy();
+		expect(screen.queryByText('secret-a')).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Export' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Chart' })).toBeNull();
+	});
+
+	it.each([
+		['results_policy_changed', 403, 'Data policies changed since this query ran'],
+		['not_found', 404, 'These results are no longer stored']
+	])('clears the rows when sorting is answered with %s', async (code, status, title) => {
+		oneStatement();
+		const rows = refusable(code, status);
+		render(ResultsPanel, { props: { executionId: EXEC, enabled: true } });
+		expect(await screen.findByText('secret-a')).toBeTruthy();
+
+		rows.refused = true;
+		const header = screen.getByRole('columnheader', { name: /^note/ });
+		await fireEvent.click(within(header).getByRole('button'));
+
+		expect(await screen.findByText(title)).toBeTruthy();
+		expect(screen.queryByText('secret-a')).toBeNull();
+		expect(screen.queryByRole('grid')).toBeNull();
 	});
 });
