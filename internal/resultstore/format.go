@@ -233,6 +233,16 @@ func (d *decrypter) Read(p []byte) (int, error) {
 	return n, nil
 }
 
+// prime opens the first block, so that a result that cannot be read at all
+// fails before a caller has answered anything with it.
+func (d *decrypter) prime() error {
+	if err := d.next(); err != nil {
+		d.failure = err
+		return err
+	}
+	return nil
+}
+
 func (d *decrypter) Close() error { return d.src.Close() }
 
 func (d *decrypter) readHeader() error {

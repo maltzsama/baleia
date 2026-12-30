@@ -182,8 +182,9 @@ func (s *Store) cipherOf(ctx context.Context, objectKey string) (c blockCipher, 
 }
 
 // Open reads a stored result front to back. A result that is no longer stored
-// is storage.ErrNotFound; one that was altered fails with ErrCorrupt, at the
-// read that reaches what was altered.
+// is storage.ErrNotFound. One whose start was altered, or that is another
+// result's, fails here with ErrCorrupt; damage further on fails at the read
+// that reaches it.
 func (s *Store) Open(ctx context.Context, objectKey string) (io.ReadCloser, error) {
 	c, encrypted, err := s.cipherOf(ctx, objectKey)
 	if err != nil {
@@ -196,7 +197,12 @@ func (s *Store) Open(ctx context.Context, objectKey string) (io.ReadCloser, erro
 	if !encrypted {
 		return body, nil
 	}
-	return newDecrypter(c, body), nil
+	d := newDecrypter(c, body)
+	if err := d.prime(); err != nil {
+		_ = body.Close()
+		return nil, err
+	}
+	return d, nil
 }
 
 // OpenReaderAt gives random access to a stored result. The reader lives as long

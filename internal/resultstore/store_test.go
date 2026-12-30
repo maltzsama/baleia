@@ -332,3 +332,25 @@ func TestArrowFile(t *testing.T) {
 		t.Fatalf("sequential read: %d bytes, %v", len(all), err)
 	}
 }
+
+// TestOpen_ChecksTheFirstBlock: what cannot be read at all fails at Open, so a
+// caller has not yet answered anything with it.
+func TestOpen_ChecksTheFirstBlock(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, objects, _ := testStore(t)
+	for _, size := range []int{0, 10, 3 * blockSize} {
+		first, second := put(t, s, pattern(size)), put(t, s, pattern(size))
+		objects.set(first, objects.data(t, second))
+		if _, err := s.Open(ctx, first); !errors.Is(err, ErrCorrupt) {
+			t.Errorf("%d bytes, another result's object: Open = %v, want ErrCorrupt", size, err)
+		}
+		r, err := s.Open(ctx, second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := io.ReadAll(r); err != nil || !bytes.Equal(got, pattern(size)) {
+			t.Errorf("%d bytes: read %d, %v", size, len(got), err)
+		}
+	}
+}
