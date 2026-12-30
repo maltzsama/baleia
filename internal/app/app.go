@@ -299,6 +299,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *Core, err er
 		Bucket:    cfg.S3Bucket,
 		Region:    cfg.S3Region,
 		UseSSL:    cfg.S3UseSSL,
+		Logger:    c.Logger,
 	})
 	if err != nil {
 		return nil, err

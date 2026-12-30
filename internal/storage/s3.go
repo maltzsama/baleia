@@ -2,11 +2,15 @@ package storage
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"net"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/maltzsama/baleia/internal/metrics"
@@ -55,6 +59,9 @@ type Options struct {
 	// Storage reject that lookup and need it set (#510).
 	Region string
 	UseSSL bool
+	// Logger takes the warning about an unencrypted endpoint; nil means the
+	// default logger.
+	Logger *slog.Logger
 }
 
 // New creates the adapter. It fails only on an unusable configuration.
@@ -65,6 +72,9 @@ func New(o Options) (*S3Client, error) {
 	}
 
 	opts := &minio.Options{Secure: o.UseSSL, Region: o.Region, Transport: obs.Transport(nil)}
+	if !o.UseSSL {
+		warnPlaintext(o.Logger, ep)
+	}
 	if o.AccessKey != "" || o.SecretKey != "" {
 		opts.Creds = credentials.NewStaticV4(o.AccessKey, o.SecretKey, "")
 	}
@@ -75,6 +85,29 @@ func New(o Options) (*S3Client, error) {
 	}
 
 	return &S3Client{bucket: o.Bucket, client: mc}, nil
+}
+
+// warnedPlaintext holds the hosts already warned about, so that a process that
+// builds several clients for one store says it once.
+var warnedPlaintext sync.Map
+
+// warnPlaintext says that objects, which hold query results and SQL text, cross
+// the network in clear. A loopback endpoint never leaves the host.
+func warnPlaintext(logger *slog.Logger, endpoint string) {
+	// The host alone: anything before an @ is a credential.
+	host := endpoint[strings.LastIndex(endpoint, "@")+1:]
+	name := host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		name = h
+	}
+	name = strings.Trim(name, "[]")
+	if ip := net.ParseIP(name); strings.EqualFold(name, "localhost") || ip != nil && ip.IsLoopback() {
+		return
+	}
+	if _, seen := warnedPlaintext.LoadOrStore(host, true); seen {
+		return
+	}
+	cmp.Or(logger, slog.Default()).Warn("object storage traffic is not encrypted: enable TLS for this endpoint", "endpoint", host)
 }
 
 // MakeBucket ensures the bucket exists (idempotent).
