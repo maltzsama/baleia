@@ -78,6 +78,32 @@ func TestObserveRetention(t *testing.T) {
 			}
 		}
 	})
+	t.Run("a month is measured from the start of its last day", func(t *testing.T) {
+		t.Parallel()
+		reg := metrics.New("worker")
+		september := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+		a := &Activities{store: storeWith{parts: map[string][]partitioning.Partition{
+			"audit_events": {day(30), {Name: "t", From: september.AddDate(0, -1, 0), Until: september}},
+		}}}
+		a.SetMetrics(reg)
+		a.SetRetentionAllowance("audit", time.Hour)
+		a.observeRetention(context.Background(), "audit", "audit_events")
+		families, err := reg.Prometheus().Gather()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := float64(september.AddDate(0, 0, -1).Unix())
+		for _, f := range families {
+			if f.GetName() != "baleia_retention_oldest_partition_start_timestamp_seconds" {
+				continue
+			}
+			if got := f.GetMetric()[0].GetGauge().GetValue(); got != want {
+				t.Fatalf("gauge = %v, want %v", got, want)
+			}
+			return
+		}
+		t.Fatal("no oldest-partition gauge")
+	})
 	for name, tc := range map[string]struct {
 		allowance bool
 		store     storeWith

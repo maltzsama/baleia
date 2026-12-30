@@ -72,8 +72,9 @@ func (a *Activities) SetRetentionAllowance(stream string, d time.Duration) {
 	a.retentionAllowance[stream] = d
 }
 
-// observeRetention exports the start of a stream's oldest partition, read
-// from the store so it is exported whether or not the stream's retention is
+// observeRetention exports the start of the last day of a stream's oldest
+// partition (its own start for a daily one), so a month that is still partly
+// inside the window does not read as a backlog. It is read from the store so it is exported whether or not the stream's retention is
 // wired: a stream with no cold bucket and no opt-out never drops, and that
 // growth is what the alert is for. It never fails a pass: a gauge that cannot be
 // read is logged, and the alert on the last value still stands.
@@ -95,13 +96,13 @@ func (a *Activities) observeRetention(ctx context.Context, stream, table string)
 	if len(parts) == 0 {
 		return
 	}
-	oldest := parts[0].From
+	oldest := parts[0]
 	for _, p := range parts[1:] {
-		if p.From.Before(oldest) {
-			oldest = p.From
+		if p.From.Before(oldest.From) {
+			oldest = p
 		}
 	}
-	a.metrics.retention.Observe(stream, oldest, allowed)
+	a.metrics.retention.Observe(stream, oldest.Until.AddDate(0, 0, -1), allowed)
 }
 
 // observeAllRetention refreshes both gauges: after each retention pass, and in
