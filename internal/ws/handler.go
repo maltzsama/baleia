@@ -38,14 +38,11 @@ var upgrader = websocket.Upgrader{
 }
 
 type Querier interface {
-	CheckWorkspaceAccess(ctx context.Context, arg QuerierCheckWorkspaceAccessParams) (bool, error)
+	// MayStream reports whether the user may read the execution of the
+	// workspace now; false also when there is no such execution in it.
+	MayStream(ctx context.Context, userID, workspaceID, executionID db.UUID) (bool, error)
 	GetQueryExecutionByIDAndWorkspace(ctx context.Context, id db.UUID, workspaceID db.UUID) (QuerierQueryExecution, error)
 	ListQueryStatementsByWorkspace(ctx context.Context, executionID db.UUID, workspaceID db.UUID) ([]QuerierQueryStatement, error)
-}
-
-type QuerierCheckWorkspaceAccessParams struct {
-	ID     db.UUID
-	UserID db.UUID
 }
 
 type QuerierQueryExecution struct {
@@ -240,12 +237,16 @@ func (h *Handler) StreamExecution(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hasAccess, err := h.queries.CheckWorkspaceAccess(r.Context(), QuerierCheckWorkspaceAccessParams{
-		ID:     wsID,
-		UserID: userID,
-	})
-	if err != nil || !hasAccess {
-		http.Error(w, "workspace not found", http.StatusNotFound)
+	// Decided before the upgrade, so nothing is sent otherwise. One answer for
+	// an execution the user cannot read and one that is not there.
+	allowed, err := h.queries.MayStream(r.Context(), userID, wsID, execID)
+	if err != nil {
+		h.logger.ErrorContext(r.Context(), "websocket: check execution access", "execution_id", executionID, "err", err)
+		http.Error(w, "service unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if !allowed {
+		http.Error(w, "execution not found", http.StatusNotFound)
 		return
 	}
 

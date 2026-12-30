@@ -596,35 +596,46 @@ type Page struct {
 	More bool
 }
 
+// Owners says who owns a workspace; *repo.Repo implements it.
+type Owners interface {
+	IsWorkspaceStructuralOwner(ctx context.Context, arg db.IsWorkspaceStructuralOwnerParams) (bool, error)
+}
+
 // seesAll reports whether the viewer sees every execution in the workspace:
 // administrators and the workspace owner do (the personal user or a team
 // owner, not a member given the admin role, #653); everyone else sees only
 // their own (#36, #611).
-func (s *Service) seesAll(ctx context.Context, v Viewer, ws db.UUID) (bool, error) {
+func seesAll(ctx context.Context, owners Owners, v Viewer, ws db.UUID) (bool, error) {
 	if v.Admin {
 		return true, nil
 	}
-	return s.store.IsWorkspaceStructuralOwner(ctx, db.IsWorkspaceStructuralOwnerParams{ID: ws, UserID: v.UserID})
+	return owners.IsWorkspaceStructuralOwner(ctx, db.IsWorkspaceStructuralOwnerParams{ID: ws, UserID: v.UserID})
 }
 
-// Visible reports whether the viewer may read exec: the workspace owner, an
-// administrator, or the user who ran it (#611).
-func (s *Service) Visible(ctx context.Context, v Viewer, ws db.UUID, exec db.QueryExecution) (bool, error) {
-	seeAll, err := s.seesAll(ctx, v, ws)
+// CanSee reports whether the viewer may read exec: the workspace owner, an
+// administrator, or the user who ran it (#611). The caller has already
+// checked that the viewer has access to the workspace.
+func CanSee(ctx context.Context, owners Owners, v Viewer, ws db.UUID, exec db.QueryExecution) (bool, error) {
+	all, err := seesAll(ctx, owners, v, ws)
 	if err != nil {
 		return false, err
 	}
-	if seeAll {
+	if all {
 		return true, nil
 	}
 	return exec.UserID.Valid && exec.UserID.Bytes == v.UserID.Bytes, nil
+}
+
+// Visible is CanSee over the service's store.
+func (s *Service) Visible(ctx context.Context, v Viewer, ws db.UUID, exec db.QueryExecution) (bool, error) {
+	return CanSee(ctx, s.store, v, ws, exec)
 }
 
 // History lists a page of the workspace's executions, newest first. The
 // workspace owner and administrators see every execution and may filter by
 // user (q.UserID); everyone else sees only their own (#36).
 func (s *Service) History(ctx context.Context, v Viewer, q db.ListExecutionHistoryParams, limit int) (Page, error) {
-	seeAll, err := s.seesAll(ctx, v, q.WorkspaceID)
+	seeAll, err := seesAll(ctx, s.store, v, q.WorkspaceID)
 	if err != nil {
 		return Page{}, err
 	}

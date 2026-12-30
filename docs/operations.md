@@ -20,6 +20,14 @@ Baleia's own schema is defined by GORM models and evolved by versioned Go migrat
 
 The migration numbers in the upgrade notes below (`00060`, `00062`–`00077`, …) are historical: they describe the goose schema at those releases. Upgrades from a goose-managed version run through the baseline adoption above; no manual SQL step is needed.
 
+## Upgrading to 0.13.1
+
+No store migration runs.
+
+| Change | Effect | Action |
+|---|---|---|
+| The live stream of an execution follows who may read it | The WebSocket stream answers 404 to a member who did not run the execution and is not the workspace owner or an administrator | None |
+
 ## Upgrading to 0.13.0
 
 Three store migrations run (34 to 36). They change constraints and add one column; no row is rewritten. Most deployments have nothing to do:
