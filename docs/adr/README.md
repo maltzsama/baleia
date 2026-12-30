@@ -42,7 +42,7 @@ Format: [MADR](https://adr.github.io/madr/), one decision per file, numbered in 
 | [0030](0030-semantic-catalog-through-the-bi-gateway.md) | External catalogs read the semantic catalog through the BI gateway | Accepted; extends 0017 |
 | [0031](0031-data-policy-preview.md) | Data policy preview | Accepted; builds on 0028 |
 | [0032](0032-sqe-experimental-engine.md) | SQE as an experimental federated engine | Accepted; builds on 0002, 0006, 0015, 0018 and 0028 |
-| [0033](0033-external-data-policies-and-tags.md) | Externally governed catalogs, and column tags for data policies | Proposed; extends 0028 and 0032 |
+| [0033](0033-external-data-policies-and-tags.md) | An external OPA in place of Baleia's, and column tags for data policies | Proposed; extends 0028 and 0032 |
 | [0034](0034-custom-rego-data-policies.md) | Custom Rego for data policies | Proposed, pending a spike; extends 0028, 0031 and 0033 |
 
 ## Owner decisions
