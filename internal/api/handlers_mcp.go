@@ -10,6 +10,7 @@ import (
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/queryengine"
 	"github.com/maltzsama/baleia/internal/results"
+	"github.com/maltzsama/baleia/internal/storage"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
@@ -59,7 +60,11 @@ func (h *AgentHandlers) MCPResults(ctx context.Context, workspaceID, executionID
 	if h.s3 == nil {
 		return results.Result{}, errors.New("results storage is not configured")
 	}
-	return results.Read(ctx, h.s3, *exec.ResultKey, offset, limit, maxRows, maxBytes)
+	res, err := results.Read(ctx, h.s3, *exec.ResultKey, offset, limit, maxRows, maxBytes)
+	if errors.Is(err, storage.ErrNotFound) {
+		return results.Result{}, ErrWorkspaceNotFound
+	}
+	return res, err
 }
 
 // AgentCeilings exposes the server-side policy ceilings to the MCP wiring.

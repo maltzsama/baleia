@@ -970,6 +970,9 @@ func (h *QueryHandlers) GetResults(ctx context.Context, request GetResultsReques
 	}
 
 	reader, contentType, err := h.s3.GetReader(ctx, *execution.ResultKey)
+	if errors.Is(err, storage.ErrNotFound) {
+		return GetResults404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "the stored result is gone"}}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
