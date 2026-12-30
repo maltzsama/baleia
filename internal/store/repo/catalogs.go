@@ -184,9 +184,8 @@ func (r *Repo) SetCatalogEnabled(ctx context.Context, arg db.SetCatalogEnabledPa
 	})
 }
 
-// lockCatalogRow reads a catalog under its row lock, which also on MySQL and
-// MariaDB returns what has committed, not the transaction's snapshot. The
-// connection's lock comes first.
+// lockCatalogRow reads a catalog under its row lock, so it does not change
+// before the transaction ends. The connection's lock comes first.
 func lockCatalogRow(tx *gorm.DB, id string) (model.Catalog, error) {
 	var row model.Catalog
 	err := tx.Clauses(forUpdate).Where("id = ?", id).First(&row).Error

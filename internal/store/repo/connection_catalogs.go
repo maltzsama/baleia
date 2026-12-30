@@ -56,8 +56,8 @@ func (r *Repo) writeCatalog(ctx context.Context, id string, write func(tx *gorm.
 }
 
 // bindConnectionCatalogs makes the bindings of every engine that follows the
-// connection match its catalogs. The reads lock their rows so that MySQL and
-// MariaDB see what has committed, not the transaction's snapshot.
+// connection match its catalogs. The reads lock their rows, so what is written
+// from them does not change underneath.
 func bindConnectionCatalogs(tx *gorm.DB, connectionID string) error {
 	var engines []model.Engine
 	if err := tx.Clauses(forUpdate).Select("id").Where("catalog_connection_id = ?", connectionID).

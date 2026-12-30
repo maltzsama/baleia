@@ -55,8 +55,7 @@ func PrepareAPI(ctx context.Context, logger *slog.Logger, cfg *config.Config, st
 
 	// Engine endpoints live in the database; TRINO_URL only seeds and updates
 	// the default Trino engine Baleia created itself. Read committed, so the
-	// in-use check sees what committed before it got the engine lock; MySQL and
-	// MariaDB default to repeatable read.
+	// in-use check sees what committed before it got the engine lock.
 	if err := st.Store.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return EnsureDefaultTrinoEngine(ctx, logger, repo.New(tx), DefaultTrinoEngine{
 			URL: cfg.TrinoURL, ServiceUser: cfg.TrinoServiceUser, AdminUser: cfg.TrinoAdminUser,

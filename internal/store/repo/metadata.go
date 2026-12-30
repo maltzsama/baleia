@@ -442,7 +442,7 @@ func (r *Repo) SearchMetadata(ctx context.Context, arg db.SearchMetadataParams) 
 
 // refreshGrantedMetadata brings the index of every catalog the search may
 // reach up to date, before the read transaction starts: building a scope
-// takes a row lock that a repeatable-read snapshot cannot wait on.
+// takes a row lock that the search must not hold while it reads.
 func (r *Repo) refreshGrantedMetadata(ctx context.Context, arg db.SearchMetadataParams) error {
 	visible, err := grantedCatalogIDs(r.Users.db.WithContext(ctx), arg.WorkspaceID)
 	if err != nil {

@@ -31,8 +31,8 @@ func (r *Repo) TxProvision(ctx context.Context, fn func(*Repo) error) error {
 //
 // This is the Go replacement for baleia_apply_group_workspace_roles (ADR 0020
 // removes the PL/pgSQL function and its advisory lock). The reads and writes
-// share one repeatable-read transaction; an insert that races another sign-in
-// falls back to an update that still respects the manual source.
+// share one transaction; an insert that races another sign-in falls back to an
+// update that still respects the manual source.
 func (r *Repo) ApplyGroupWorkspaceRoles(ctx context.Context, arg db.ApplyGroupWorkspaceRolesParams) error {
 	assignments := make([]struct {
 		WorkspaceID string `json:"workspace_id"`
