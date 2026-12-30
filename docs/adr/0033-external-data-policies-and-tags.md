@@ -124,6 +124,12 @@ Baleia documents these rules and publishes a tested starting point:
 - **Know the names Trino sends.** Either Baleia runs with `BALEIA_TRINO_USER_IDENTITY=email`, or the
   customer maps `u_<uuid>` to their people. The setting covers the whole deployment.
 - **Deny identities it does not know**, and deny everyone while its own data is missing.
+- **Deny `ImpersonateUser` to everyone but the trusted identities.** Otherwise a user could become one of
+  them.
+- **Mask what the data does not list.** The example expects an entry for every column, with an empty list
+  for one that has no tags, so that a new column is hidden until the data knows it. It leaves Trino's own
+  hidden columns, such as `$path`, unmasked, because a mask on them blocks writes; `$path` and `$partition`
+  can show partition values.
 - **Close the side doors of 0028**, such as `$files` and `table_changes`.
 - **Answer all five endpoints of Trino's OPA plugin.** Trino reads a missing filter or mask as "none".
 
@@ -138,7 +144,7 @@ user := input.context.identity.user
 
 trusted if user in data.acme.trusted
 
-groups := object.get(data.acme.groups, user, [])
+in_group(name) if name in data.acme.groups[user]
 
 default allow := false
 
@@ -148,6 +154,7 @@ allow if trusted
 allow if {
 	is_object(data.acme.tags)
 	user in object.keys(data.acme.groups)
+	input.action.operation != "ImpersonateUser"
 	not side_door
 }
 
@@ -162,15 +169,24 @@ row_filters contains {"expression": "region = 'BR'"} if {
 	not trusted
 	table := input.action.resource.table
 	[table.catalogName, table.schemaName, table.tableName] == ["lake", "sales", "orders"]
-	not "global-sales" in groups
+	not in_group("global-sales")
+}
+
+tags(column) := data.acme.tags[column.catalogName][column.schemaName][column.tableName][column.columnName]
+
+masked(column) if "pii" in tags(column)
+
+# A column the data does not list, except Trino's own hidden ones.
+masked(column) if {
+	not tags(column)
+	not startswith(column.columnName, "$")
 }
 
 batch_column_masks contains {"index": i, "viewExpression": {"expression": "NULL"}} if {
 	not trusted
 	some i, resource in input.action.filterResources
-	column := resource.column
-	"pii" in data.acme.tags[column.catalogName][column.schemaName][column.tableName][column.columnName]
-	not "privacy" in groups
+	masked(resource.column)
+	not in_group("privacy")
 }
 ```
 
