@@ -4,6 +4,7 @@
 - Date: 2026-12-30
 - Issues: #1561
 - Extends: [0028](0028-data-policies-opa-trino.md), [0032](0032-sqe-experimental-engine.md)
+- Extended by: [0035](0035-polaris-enforces-object-access.md)
 
 ## Context
 
@@ -51,6 +52,8 @@ Rego written by users inside Baleia is a separate decision,
 - **In `external`, Baleia's policy screens are read-only.** Policies already written are kept but not
   published or re-issued, and the screen says who governs the data.
 - **How the customer organizes and distributes their Rego is theirs to decide.**
+- **That OPA may also be the authorizer of Polaris** ([0035](0035-polaris-enforces-object-access.md)), with the
+  customer's rules. Baleia documents it and checks only Trino's side.
 
 ### Engines that do not ask the external OPA
 

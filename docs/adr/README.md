@@ -36,14 +36,15 @@ Format: [MADR](https://adr.github.io/madr/), one decision per file, numbered in 
 | [0024](0024-cold-storage-and-retention.md) | Cold storage and retention for the audit trail and query history | Accepted; amends 0020 (table partitioning); interval, defaults and cadence amended by 0026 |
 | [0025](0025-semantic-search.md) | Semantic search behind a vector store seam, embedded by Baleia | Proposed; extends 0023 |
 | [0026](0026-daily-partitions-and-retention-cadence.md) | Daily partitions, configurable retention and a weekly drop cadence | Accepted; amends 0024 |
-| [0027](0027-catalog-manager-rbac-administration.md) | Catalog-manager RBAC is administered through Baleia and owned by the manager | Proposed (amended by #994) |
-| [0028](0028-data-policies-opa-trino.md) | Row filters and column masks: authored in Baleia, decided by OPA, enforced by Trino | Accepted (spike #994; #1149 and #1152 settled); extends 0005 |
+| [0027](0027-catalog-manager-rbac-administration.md) | Catalog-manager RBAC is administered through Baleia and owned by the manager | Proposed (amended by #994); 0035 proposes to limit it to the internal authorizer |
+| [0028](0028-data-policies-opa-trino.md) | Row filters and column masks: authored in Baleia, decided by OPA, enforced by Trino | Accepted (spike #994; #1149 and #1152 settled); extends 0005; 0035 proposes to change its Polaris part |
 | [0029](0029-connection-access-modes-determine-engine-and-catalog-lifecycle.md) | Connection access modes determine engine and catalog lifecycle | Accepted (implemented by #998); builds on 0002, 0006, 0021; amends 0002, 0021 |
 | [0030](0030-semantic-catalog-through-the-bi-gateway.md) | External catalogs read the semantic catalog through the BI gateway | Accepted; extends 0017 |
 | [0031](0031-data-policy-preview.md) | Data policy preview | Accepted; builds on 0028 |
 | [0032](0032-sqe-experimental-engine.md) | SQE as an experimental federated engine | Accepted; builds on 0002, 0006, 0015, 0018 and 0028 |
 | [0033](0033-external-data-policies-and-tags.md) | An external OPA in place of Baleia's, and column tags for data policies | Proposed; extends 0028 and 0032 |
 | [0034](0034-custom-rego-data-policies.md) | Custom Rego for data policies | Proposed, pending a spike; extends 0028, 0031 and 0033 |
+| [0035](0035-polaris-enforces-object-access.md) | Polaris enforces object access through OPA, Trino enforces rows and columns | Proposed, pending a spike; would supersede parts of 0028, adjusts 0027, extends 0033 |
 
 ## Owner decisions
 

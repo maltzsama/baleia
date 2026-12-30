@@ -5,6 +5,7 @@
 - Issues: #1561
 - Extends: [0028](0028-data-policies-opa-trino.md), [0031](0031-data-policy-preview.md),
   [0033](0033-external-data-policies-and-tags.md)
+- Extended by: [0035](0035-polaris-enforces-object-access.md)
 
 ## Context
 
@@ -219,6 +220,10 @@ And whatever the policy says:
 - **A tag change that is not approved yet** (0033) makes the core ask the policy twice, with the approved tags
   and with the current ones, and apply the stricter result. Tried on OPA 1.22.4: a new `pii` hid its column,
   and a new `shared` or `public` showed nothing.
+
+A policy decides rows and masks only, never who may open a table. On a Polaris with the OPA authorizer, every
+table of a catalog with a policy opens only for a Baleia session
+([0035](0035-polaris-enforces-object-access.md)).
 
 So a policy can only narrow what users see. It can still be valid and wrong:
 
