@@ -237,6 +237,14 @@ jobs:
             health: healthcheck.sh --connect --innodb_initialized
             command: mariadbd --max-connections=300
             url: root:baleia_dev@tcp(127.0.0.1:3306)/
+          # 11.8 turns innodb_snapshot_isolation on by default, which the store
+          # turns off for its sessions (#1590).
+          - db: mariadb-11.8
+            image: mariadb:11.8
+            port: 3306
+            health: healthcheck.sh --connect --innodb_initialized
+            command: mariadbd --max-connections=300
+            url: root:baleia_dev@tcp(127.0.0.1:3306)/
     services:
       db:
         image: ${{ matrix.image }}
