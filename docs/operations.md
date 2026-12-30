@@ -593,7 +593,9 @@ retention is gated on.
 - **Fail-closed:** a partition is dropped only if the cold cursor has advanced past it and the
   manifest of every day it spans exists and validates: the manifest names that stream and day, and every object
   it lists is in the cold store with the recorded checksum and row count. A day that fails the
-  check is skipped, with the reason in the worker log (`reason`), and holds only itself. An
+  check is skipped, with the reason in the worker log (`reason`), and holds its whole partition: a
+  daily partition is only that day, while a monthly one (ADR 0037) also keeps the days that verify,
+  and the reason names the failing day. An
   unconfigured or unreachable cold sink grows the database (with alerts) rather than losing data.
 - **Opting out of the offload gate:** `BALEIA_<STREAM>_OFFLOAD_BEFORE_DROP=false` drops partitions
   past the window on age alone, for a deployment that keeps no cold copy on purpose. **It loses
@@ -620,7 +622,9 @@ retention is gated on.
   `query_statements` to partitions, from the oldest row through today plus the horizon. They are
   daily, except on PostgreSQL, where the months before the one holding the day 46 days ago get one
   partition each, so that a long history fits the default lock table: there is no lock setting to
-  raise (ADR 0037).
+  raise (ADR 0037). The exception is a database that an earlier release left partly converted, with
+  a long history already in daily partitions: finishing it may still need
+  `max_locks_per_transaction` raised, which takes a PostgreSQL restart.
   It runs in stages (preparation, one transaction per old foreign key, one per table, then one per
   new foreign key) and checks each copy day by day (row count and a checksum over the ids) before
   it drops the old table, so a mismatch aborts that table and keeps its rows. If a run fails, the tables
@@ -1200,7 +1204,7 @@ The oldest partition of a stream (`audit` or `query_history`) is older than rete
 2. In the Temporal UI, open the stream's retention schedule (`audit-retention` or `query-history-retention`) and read the last runs. A run that failed delays the drop by a whole cadence.
 3. Read the worker log for `partition skipped` lines. Each carries the day and the reason:
    - `cursor not advanced` or a failed offload: the offload has not reached that day. A failed offload stalls at one day, so no later day can be dropped either. Fix the offload first (the cold bucket, its credentials, its reachability).
-   - `manifest missing` or a manifest that fails its check: the day's objects are not all in the cold store with the recorded checksum and row count. That day holds only itself.
+   - `manifest missing` or a manifest that fails its check: the day's objects are not all in the cold store with the recorded checksum and row count. That day holds its whole partition: a daily partition is only that day, while a monthly one (ADR 0037) also keeps the days that verify, and the reason names the failing day.
 4. The stream has no cold bucket and no opt-out: set `BALEIA_AUDIT_COLD_BUCKET` (or `BALEIA_QUERY_HISTORY_COLD_BUCKET`), or set `BALEIA_*_OFFLOAD_BEFORE_DROP=false` if no cold copy is wanted on purpose.
 5. The partition schedule is not running (`audit-partitions`): see [BaleiaScheduleStale](#baleiaschedulestale).
 
