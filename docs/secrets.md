@@ -6,6 +6,11 @@ Connection credentials are sealed with `BALEIA_ENCRYPTION_KEY` (AEAD, bound to
 the connection row) in `catalog_connections.credentials_enc`. `JWT_SECRET` never
 encrypts them.
 
+The data keys of stored query results are sealed under the same key, in a
+derivation domain of their own. To rotate it, set the new key, keep the old one
+in `BALEIA_ENCRYPTION_KEY_PREVIOUS` and run `migrate -cmd=credentials`, as
+described in [Rotating the encryption key](operations.md#rotating-the-encryption-key).
+
 ## Identity-provider tokens
 
 With an OIDC provider, Baleia keeps each user's access and refresh tokens from

@@ -142,6 +142,16 @@ func (s *Store) discard(ctx context.Context, objectKey string) {
 	_, _ = s.objects.DeleteResults(ctx, []string{objectKey})
 }
 
+// Reseal returns the sealed data key of an object under the keyring's current
+// key, for a rotation.
+func Reseal(keyring *crypto.Keyring, objectKey, sealed string) (string, error) {
+	dataKey, err := keyring.Open(sealed, sealedKeyAAD+objectKey)
+	if err != nil {
+		return "", err
+	}
+	return keyring.Seal(dataKey, sealedKeyAAD+objectKey)
+}
+
 // cipherOf returns the block cipher of an encrypted object, or ok=false for a
 // legacy one. The name alone decides which an object is, never its content.
 func (s *Store) cipherOf(ctx context.Context, objectKey string) (c blockCipher, ok bool, err error) {

@@ -195,6 +195,12 @@ The chart's TLS Secret is generated once and kept across upgrades
 such as `helm template`, generates a new one; apply such output only together
 with the restart above.
 
+## Rotating the encryption key
+
+1. Move the value of `BALEIA_ENCRYPTION_KEY` to `BALEIA_ENCRYPTION_KEY_PREVIOUS`, set a new `BALEIA_ENCRYPTION_KEY` (`openssl rand -hex 32`), and roll out the API and the worker. Both read with either key and write with the new one.
+2. Once every pod runs with the new key, run `make migrate-credentials`, or `/migrate -cmd=credentials` in the image. It re-seals the connection credentials and the data key of every stored query result, the latter in batches, and logs `result keys re-sealed` with how many were re-sealed, already current and failed. It can be run again at any time.
+3. When it reports no failures, remove `BALEIA_ENCRYPTION_KEY_PREVIOUS`. What was left on the old key cannot be read from then on.
+
 ## Rotating the SQE scope key
 
 SQE is experimental and off unless `BALEIA_SQE_ENABLED` is `true` (ADR 0032).
