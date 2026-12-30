@@ -398,8 +398,12 @@ func (h *OpsHandlers) GetMonitoringQuery(ctx context.Context, request GetMonitor
 		OutputRows:         base.OutputRows,
 		QueueClass:         base.QueueClass,
 		Sql:                &snapshot.Sql,
-		ErrorMessage:       snapshot.ErrorMessage,
 		Resources:          h.queryResources(ctx, engineID, request.QueryId),
+	}
+	// The engine's error text can quote data values: an admin reading someone
+	// else's query does not get it.
+	if identity, err := h.trinoIdentityFor(ctx, p.UserID); err == nil && identity == snapshot.User {
+		detail.ErrorMessage = snapshot.ErrorMessage
 	}
 	return GetMonitoringQuery200JSONResponse(detail), nil
 }

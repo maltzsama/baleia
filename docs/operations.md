@@ -30,6 +30,7 @@ No store migration runs.
 | Every read of a stored result is audited | `results.download` now also covers `GET .../results` and the agent tools | None |
 | Only who ran a query reads its stored rows | Workspace owners and administrators still see the execution, its SQL, status and metrics, and get `403 results_runner_only` on the rows | None. Whoever needs the data runs the query |
 | Engine error messages can quote data values | The message of a failed statement is shown only to who ran it; others get the error code and position | None |
+| The monitoring query detail drops others' error messages | An administrator gets the engine's error message only for their own queries | None |
 
 ## Upgrading to 0.13.0
 
