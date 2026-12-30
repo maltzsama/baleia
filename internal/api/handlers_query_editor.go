@@ -1063,7 +1063,8 @@ func (h *QueryHandlers) GetResults(ctx context.Context, request GetResultsReques
 
 	reader, contentType, err := h.s3.GetReader(ctx, *execution.ResultKey)
 	if errors.Is(err, storage.ErrNotFound) {
-		return notFound("the stored result is gone"), nil
+		h.audited(ctx, ev.Failed(audit.ReasonNotFound))
+		return GetResults404JSONResponse{NotFoundJSONResponse: resultsExpired}, nil
 	}
 	if err != nil {
 		h.audited(ctx, ev.Failed(audit.ReasonInternal))
@@ -1076,6 +1077,11 @@ func (h *QueryHandlers) GetResults(ctx context.Context, request GetResultsReques
 	h.audited(ctx, ev.Allowed())
 	return arrowStreamResponse{reader: reader, contentType: contentType}, nil
 }
+
+// resultsExpired answers for a result that was stored and is no longer kept.
+var resultsExpired = NotFoundJSONResponse{Code: ErrorCodeResultsExpired, Message: resultsExpiredMessage}
+
+const resultsExpiredMessage = "the stored result is no longer kept; run the query again"
 
 // resultsRunnerOnly answers someone who sees an execution but did not run it.
 var resultsRunnerOnly = ForbiddenJSONResponse{Code: ErrorCodeResultsRunnerOnly, Message: "only who ran the query can read its results"}
@@ -1351,7 +1357,7 @@ func (h *QueryHandlers) resultReadFailed(ctx context.Context, ev audit.Event, er
 		return nil, err
 	}
 	h.audited(ctx, ev.Failed(audit.ReasonNotFound))
-	return GetStatementResults404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "the stored result is gone"}}, nil
+	return GetStatementResults404JSONResponse{NotFoundJSONResponse: resultsExpired}, nil
 }
 
 // pageOf returns rows [offset, offset+limit) of a stored result. New results are

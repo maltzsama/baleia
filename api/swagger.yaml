@@ -271,6 +271,7 @@ components:
         - ErrorCodeRefused
         - ErrorCodeReservedName
         - ErrorCodeResourceExhausted
+        - ErrorCodeResultsExpired
         - ErrorCodeResultsPolicyChanged
         - ErrorCodeResultsRunnerOnly
         - ErrorCodeServiceUnavailable
@@ -372,6 +373,7 @@ components:
         - refused
         - reserved_name
         - resource_exhausted
+        - results_expired
         - results_policy_changed
         - results_runner_only
         - service_unavailable
@@ -11250,6 +11252,7 @@ paths:
         `format=csv|tsv|jsonl`, the object is converted as it streams. With
         `view`, the stored result is sorted, filtered and searched first; a
         result stored in the older stream format has no view and answers 422.
+        A result that is no longer kept answers 404 `results_expired`.
         Only who ran the query reads its rows: anyone else who sees the
         execution, admins and the workspace owner included, gets 403
         `results_runner_only`. When data policies are on and no longer filter
@@ -11281,7 +11284,8 @@ paths:
       summary: "Execution results as Arrow IPC stream"
       description: |
         Streams the stored result of the execution's last statement that
-        returned rows, from object storage. Only who ran the query reads it:
+        returned rows, from object storage. A result that is no longer kept answers
+        404 `results_expired`. Only who ran the query reads it:
         anyone else who sees the execution, admins and the workspace owner
         included, gets 403 `results_runner_only`. When data policies are on and
         no longer filter the runner as they did when the query ran, or nothing

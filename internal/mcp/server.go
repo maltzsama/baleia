@@ -179,6 +179,9 @@ func (s *Server) dispatch(ctx context.Context, call agentpolicy.Call, run func(c
 		if errors.Is(err, api.ErrResultsPolicyChanged) {
 			return toolError(string(api.ErrorCodeResultsPolicyChanged), api.ErrResultsPolicyChanged.Error())
 		}
+		if errors.Is(err, api.ErrResultsExpired) {
+			return toolError(string(api.ErrorCodeResultsExpired), api.ErrResultsExpired.Error())
+		}
 		return toolError("internal", err.Error())
 	}
 	rows, truncated := summarize(out)

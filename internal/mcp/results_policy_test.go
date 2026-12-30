@@ -68,6 +68,7 @@ func TestRunQueryInlineResults(t *testing.T) {
 	}{
 		"read":             {nil, true, nil},
 		"policies changed": {fmt.Errorf("read: %w", api.ErrResultsPolicyChanged), false, api.ErrorCodeResultsPolicyChanged},
+		"expired":          {fmt.Errorf("read: %w", api.ErrResultsExpired), false, api.ErrorCodeResultsExpired},
 		"other failure":    {errors.New("storage down"), false, nil},
 	} {
 		out := map[string]any{"status": "finished"}
@@ -77,5 +78,34 @@ func TestRunQueryInlineResults(t *testing.T) {
 		if hasRows != tc.wantRows || hasCount != tc.wantRows || out["results_error"] != tc.wantError {
 			t.Errorf("%s: out = %v", name, out)
 		}
+	}
+}
+
+// TestDispatch_ResultsExpired: the agent is told the rows are no longer kept,
+// and the call is not counted as an internal error.
+func TestDispatch_ResultsExpired(t *testing.T) {
+	t.Parallel()
+	owner, agent := uid(2), uid(1)
+	store := openStore{gateStore{agent: db.Agent{
+		ID: agent, OwnerID: owner, Kind: "external", Status: "active",
+		Policy: []byte(`{"tools":["` + agentpolicy.ToolGetResults + `"]}`),
+	}}}
+	rec := &fakeRecorder{}
+	gate := agentpolicy.NewGate(store, nil, agentpolicy.DefaultCeilings(), dialect.NewRegistry())
+	s := New(slog.New(slog.DiscardHandler), nil, gate, nil, NewAuditHooks(rec), nil)
+	ctx := auth.WithAgentPrincipal(context.Background(), owner.String(), agent.String())
+
+	res, _, err := s.dispatch(ctx, agentpolicy.Call{Tool: agentpolicy.ToolGetResults, WorkspaceID: uid(9)},
+		func(context.Context, agentpolicy.Effective) (any, error) { return nil, api.ErrResultsExpired })
+	if err != nil || res == nil || !res.IsError {
+		t.Fatalf("dispatch = %+v, %v, want a tool error", res, err)
+	}
+	content, _ := res.StructuredContent.(map[string]any)
+	errObj, _ := content["error"].(map[string]any)
+	if errObj["code"] != "results_expired" {
+		t.Errorf("error = %#v, want code results_expired", content)
+	}
+	if len(rec.events) != 1 || rec.events[0].Outcome != audit.Denied || rec.events[0].Reason != audit.ReasonNotFound {
+		t.Errorf("audit = %+v, want one not-found denial", rec.events)
 	}
 }

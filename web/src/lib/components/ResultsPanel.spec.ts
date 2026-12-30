@@ -563,6 +563,7 @@ describe('ResultsPanel', () => {
 
 	it.each([
 		['results_policy_changed', 403, 'Data policies changed since this query ran'],
+		['results_expired', 404, 'These results expired'],
 		['not_found', 404, 'These results are no longer stored']
 	])('clears the rows when sorting is answered with %s', async (code, status, title) => {
 		oneStatement();

@@ -416,8 +416,8 @@ func TestResultReadFailed(t *testing.T) {
 			if !ok {
 				t.Fatalf("resultReadFailed() = %T, want GetStatementResults404JSONResponse", got)
 			}
-			if notFound.Code != ErrorCodeNotFound {
-				t.Errorf("code = %q, want %q", notFound.Code, ErrorCodeNotFound)
+			if notFound.Code != ErrorCodeResultsExpired {
+				t.Errorf("code = %q, want %q", notFound.Code, ErrorCodeResultsExpired)
 			}
 		})
 	}

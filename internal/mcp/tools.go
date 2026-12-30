@@ -651,9 +651,12 @@ func (s *Server) runQuery(ctx context.Context, _ *mcpsdk.CallToolRequest, in run
 // inlineResults adds a finished run's rows to what run_query answers. A read
 // that fails leaves them out; the run itself succeeded.
 func inlineResults(out map[string]any, res results.Result, err error) {
-	if errors.Is(err, api.ErrResultsPolicyChanged) {
-		// Say why the rows are not here.
+	// Say why the rows are not here.
+	switch {
+	case errors.Is(err, api.ErrResultsPolicyChanged):
 		out["results_error"] = api.ErrorCodeResultsPolicyChanged
+	case errors.Is(err, api.ErrResultsExpired):
+		out["results_error"] = api.ErrorCodeResultsExpired
 	}
 	if err != nil {
 		return

@@ -54,6 +54,17 @@ export const errorCatalog: Record<string, ErrorEntry> = {
 			return m.errors_catalog_results_runner_only_remediation();
 		}
 	},
+	results_expired: {
+		get title() {
+			return m.errors_catalog_results_expired_title();
+		},
+		get explanation() {
+			return m.errors_catalog_results_expired_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_results_expired_remediation();
+		}
+	},
 	results_policy_changed: {
 		get title() {
 			return m.errors_catalog_results_policy_changed_title();
