@@ -178,7 +178,7 @@ func warnDropWithoutOffload(logger *slog.Logger, stream, setting string, coldBuc
 }
 
 // droppedWithoutOffload records an audit event for a partition dropped with the
-// offload gate bypassed, naming the stream, the day and whether a cold bucket was
+// offload gate bypassed, naming the stream, the days and whether a cold bucket was
 // configured, so the event says what could have been kept and not only that the
 // gate was off. It is best-effort, like every audit write.
 func droppedWithoutOffload(rec audit.Recorder, stream string, coldBucket bool) func(context.Context, partitioning.Partition) {
@@ -186,14 +186,19 @@ func droppedWithoutOffload(rec audit.Recorder, stream string, coldBucket bool) f
 		if rec == nil {
 			return
 		}
+		changes := map[string]audit.Change{
+			"stream":      {To: stream},
+			"day":         {To: p.From.UTC().Format(time.DateOnly)},
+			"cold_bucket": {To: coldBucket},
+		}
+		// A partition spanning several days also names its last one.
+		if last := p.Until.AddDate(0, 0, -1); last.After(p.From) {
+			changes["last_day"] = audit.Change{To: last.UTC().Format(time.DateOnly)}
+		}
 		_ = rec.Record(audit.WithService(ctx, "retention"), audit.Event{
 			Action: audit.PartitionDrop, ResourceType: "partition", ResourceID: p.Name,
 			Outcome: audit.Allowed, Reason: audit.ReasonOffloadGateSkipped,
-			Changes: map[string]audit.Change{
-				"stream":      {To: stream},
-				"day":         {To: p.From.UTC().Format("2006-01-02")},
-				"cold_bucket": {To: coldBucket},
-			},
+			Changes: changes,
 		})
 	}
 }

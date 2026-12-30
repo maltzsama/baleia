@@ -3,6 +3,7 @@ package retention
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -50,6 +51,17 @@ func (f *fakeManifest) Verify(_ context.Context, day time.Time) (string, error) 
 	return "", nil
 }
 
+// sealed marks every day of the months starting at each of from as verifying.
+func sealed(from ...time.Time) map[time.Time]bool {
+	have := map[time.Time]bool{}
+	for _, m := range from {
+		for d := m; d.Before(m.AddDate(0, 1, 0)); d = d.AddDate(0, 0, 1) {
+			have[d] = true
+		}
+	}
+	return have
+}
+
 func month(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
 }
@@ -73,14 +85,14 @@ func TestRetainGates(t *testing.T) {
 		{Name: "audit_events_202610", From: oct, Until: oct.AddDate(0, 1, 0)},
 	}}
 	cursor := &fakeCursor{at: feb.AddDate(0, 1, 0)} // advanced past Feb, not Mar
-	manifests := &fakeManifest{have: map[time.Time]bool{jan: true, mar: true}}
+	manifests := &fakeManifest{have: sealed(jan, mar)}
 
 	var skipped []string
 	r := &Retain{
 		Table: "audit_events", Stream: "audit", SinkName: "s3",
 		Partitions: parts, Cursor: cursor, Manifest: manifests,
 		Retention: 30 * 24 * time.Hour, Grace: 7 * 24 * time.Hour,
-		MaxPartitions: 2,
+		MaxPartitions: 62, // days: more than January alone
 		Now:           func() time.Time { return now },
 		OnSkip:        func(p, reason string) { skipped = append(skipped, p+":"+reason) },
 	}
@@ -97,7 +109,7 @@ func TestRetainGates(t *testing.T) {
 		t.Fatalf("skipped = %v", skipped)
 	}
 	for _, s := range skipped {
-		if s == "audit_events_202602:manifest missing" || s == "audit_events_202603:cursor not advanced" {
+		if s == "audit_events_202602:2026-02-01: manifest missing" || s == "audit_events_202603:cursor not advanced" {
 			continue
 		}
 		t.Fatalf("unexpected skip %q", s)
@@ -116,7 +128,7 @@ func TestRetainMaxPartitions(t *testing.T) {
 		{Name: "audit_events_202602", From: feb, Until: feb.AddDate(0, 1, 0)},
 	}}
 	cursor := &fakeCursor{at: now}
-	manifests := &fakeManifest{have: map[time.Time]bool{jan: true, feb: true}}
+	manifests := &fakeManifest{have: sealed(jan, feb)}
 
 	r := &Retain{
 		Table: "audit_events", Stream: "audit", SinkName: "s3",
@@ -146,7 +158,7 @@ func TestRetainDryRun(t *testing.T) {
 	}}
 	r := &Retain{
 		Table: "audit_events", Stream: "audit", SinkName: "s3",
-		Partitions: parts, Cursor: &fakeCursor{at: now}, Manifest: &fakeManifest{have: map[time.Time]bool{jan: true}},
+		Partitions: parts, Cursor: &fakeCursor{at: now}, Manifest: &fakeManifest{have: sealed(jan)},
 		Retention: 30 * 24 * time.Hour, MaxPartitions: -1, DryRun: true,
 		Now: func() time.Time { return now },
 	}
@@ -175,7 +187,7 @@ func TestRetainCutoff(t *testing.T) {
 	// A 400-day hot window keeps January; the explicit cutoff makes it eligible.
 	r := &Retain{
 		Table: "audit_events", Stream: "audit", SinkName: "s3",
-		Partitions: parts, Cursor: &fakeCursor{at: now}, Manifest: &fakeManifest{have: map[time.Time]bool{jan: true}},
+		Partitions: parts, Cursor: &fakeCursor{at: now}, Manifest: &fakeManifest{have: sealed(jan)},
 		Retention: 400 * 24 * time.Hour, Grace: 7 * 24 * time.Hour,
 		Cutoff:        month(time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)),
 		MaxPartitions: -1,
@@ -203,7 +215,7 @@ func TestRetainPreDrop(t *testing.T) {
 	var preFrom, preUntil time.Time
 	r := &Retain{
 		Table: "query_statements", Stream: "query_history", SinkName: "s3",
-		Partitions: parts, Cursor: &fakeCursor{at: now}, Manifest: &fakeManifest{have: map[time.Time]bool{jan: true}},
+		Partitions: parts, Cursor: &fakeCursor{at: now}, Manifest: &fakeManifest{have: sealed(jan)},
 		Retention: 30 * 24 * time.Hour, MaxPartitions: -1,
 		PreDrop: func(_ context.Context, from, until time.Time) error {
 			preFrom, preUntil = from, until
@@ -376,5 +388,55 @@ func TestRetainNeedsTheGateUnlessOptedOut(t *testing.T) {
 	}
 	if dropped, err := r.Run(context.Background()); err == nil || len(dropped) != 0 {
 		t.Fatalf("Run = %v, %v; want an error and no drop", dropped, err)
+	}
+}
+
+// TestRetainMonthlyPartitions covers a partition spanning a month (ADR 0037):
+// every day of it must verify, and the cap counts its days.
+func TestRetainMonthlyPartitions(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	now := time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC)
+	jan := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	feb, mar := jan.AddDate(0, 1, 0), jan.AddDate(0, 2, 0)
+	parts := []partitioning.Partition{
+		{Name: "audit_events_202601", From: jan, Until: feb},
+		{Name: "audit_events_202602", From: feb, Until: mar},
+		{Name: "audit_events_202603", From: mar, Until: mar.AddDate(0, 1, 0)},
+	}
+	held := sealed(jan, feb, mar)
+	delete(held, jan.AddDate(0, 0, 16))
+
+	for _, tt := range []struct {
+		name    string
+		have    map[time.Time]bool
+		limit   int
+		want    []string
+		skipped []string
+	}{
+		{"one bad day holds its month", held, -1, []string{"audit_events_202602", "audit_events_202603"}, []string{"audit_events_202601:2026-01-17: manifest missing"}},
+		{"a month past the cap still drops", sealed(jan, feb, mar), 14, []string{"audit_events_202601"}, nil},
+		{"zero means one day", sealed(jan, feb, mar), 0, []string{"audit_events_202601"}, nil},
+		{"the cap counts days across months", sealed(jan, feb, mar), 32, []string{"audit_events_202601", "audit_events_202602"}, nil},
+		{"no cap drains every month", sealed(jan, feb, mar), -1, []string{"audit_events_202601", "audit_events_202602", "audit_events_202603"}, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var skipped []string
+			r := &Retain{
+				Table: "audit_events", Stream: "audit", SinkName: "s3",
+				Partitions: &fakePartitions{parts: parts}, Cursor: &fakeCursor{at: now}, Manifest: &fakeManifest{have: tt.have},
+				Retention: 45 * 24 * time.Hour, MaxPartitions: tt.limit,
+				Now:    func() time.Time { return now },
+				OnSkip: func(p, reason string) { skipped = append(skipped, p+":"+reason) },
+			}
+			dropped, err := r.Run(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(dropped, tt.want) || !slices.Equal(skipped, tt.skipped) {
+				t.Fatalf("dropped = %v, skipped = %v; want %v, %v", dropped, skipped, tt.want, tt.skipped)
+			}
+		})
 	}
 }

@@ -134,6 +134,9 @@ func TestDroppedWithoutOffload(t *testing.T) {
 			e.Outcome != audit.Allowed || e.Reason != audit.ReasonOffloadGateSkipped {
 			t.Errorf("cold bucket %v: event = %+v", coldBucket, e)
 		}
+		if _, ok := e.Changes["last_day"]; ok {
+			t.Errorf("cold bucket %v: a one-day partition has no last_day: %+v", coldBucket, e.Changes)
+		}
 		if e.Changes["stream"].To != "audit" || e.Changes["day"].To != "2026-09-01" {
 			t.Errorf("cold bucket %v: changes = %+v, want the stream and the day", coldBucket, e.Changes)
 		}
@@ -141,6 +144,14 @@ func TestDroppedWithoutOffload(t *testing.T) {
 		if e.Changes["cold_bucket"].To != coldBucket {
 			t.Errorf("cold_bucket = %v, want %v", e.Changes["cold_bucket"].To, coldBucket)
 		}
+	}
+
+	// A partition spanning a month names its first and last day.
+	rec := &recordingAudit{}
+	droppedWithoutOffload(rec, "audit", false)(context.Background(),
+		partitioning.Partition{Name: "audit_events_202609", From: day, Until: day.AddDate(0, 1, 0)})
+	if len(rec.events) != 1 || rec.events[0].Changes["day"].To != "2026-09-01" || rec.events[0].Changes["last_day"].To != "2026-09-30" {
+		t.Errorf("monthly drop events = %+v, want day 2026-09-01 and last_day 2026-09-30", rec.events)
 	}
 
 	// No recorder: a drop is never held up by the audit write.
