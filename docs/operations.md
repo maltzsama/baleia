@@ -27,6 +27,7 @@ No store migration runs.
 | Change | Effect | Action |
 |---|---|---|
 | The live stream of an execution follows who may read it | The WebSocket stream answers 404 to a member who did not run the execution and is not the workspace owner or an administrator | None |
+| Every read of a stored result is audited | `results.download` now also covers `GET .../results` and the agent tools | None |
 
 ## Upgrading to 0.13.0
 

@@ -3781,6 +3781,7 @@ export interface paths {
          *     `format=csv|tsv|jsonl`, the object is converted as it streams. With
          *     `view`, the stored result is sorted, filtered and searched first; a
          *     result stored in the older stream format has no view and answers 422.
+         *     Every read is audited as `results.download`.
          */
         get: operations["getStatementResults"];
         put?: never;
@@ -3803,7 +3804,9 @@ export interface paths {
         };
         /**
          * Execution results as Arrow IPC stream
-         * @description Returns complete results via Arrow IPC. Uses Trino spooling protocol — segments are fetched in parallel from object storage.
+         * @description Streams the stored result of the execution's last statement that
+         *     returned rows, from object storage. Every read is audited as
+         *     `results.download`.
          */
         get: operations["getResults"];
         put?: never;

@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 
+	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/agentpolicy"
 	agentmanage "github.com/maltzsama/baleia/internal/agents/manage"
+	"github.com/maltzsama/baleia/internal/audit"
 	"github.com/maltzsama/baleia/internal/authz"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/queryengine"
@@ -41,20 +43,25 @@ func (h *AgentHandlers) MCPResults(ctx context.Context, workspaceID, executionID
 	if err := requireWorkspaceAccess(ctx, h.access, workspaceID); err != nil {
 		return results.Result{}, err
 	}
+	ev := audit.Event{Action: audit.ResultsDownload, ResourceType: "execution", ResourceID: uuid.UUID(executionID).String(), WorkspaceID: workspaceID.String()}
 	var id db.UUID
 	id.Bytes = executionID
 	id.Valid = true
 	exec, err := h.agents.Execution(ctx, workspaceIDFromRequest(workspaceID), id)
 	if errors.Is(err, agentmanage.ErrExecutionNotFound) {
+		h.audited(ctx, ev.Failed(audit.ReasonNotFound))
 		return results.Result{}, ErrWorkspaceNotFound
 	}
 	if err != nil {
+		h.audited(ctx, ev.Failed(audit.ReasonInternal))
 		return results.Result{}, err
 	}
 	if !agentOwnsExecution(ctx, exec) {
+		h.audited(ctx, ev.Denied(audit.ReasonNotFound))
 		return results.Result{}, ErrWorkspaceNotFound
 	}
 	if exec.Status != "finished" || exec.ResultKey == nil || *exec.ResultKey == "" {
+		h.audited(ctx, ev.Failed(audit.ReasonNotFound))
 		return results.Result{}, ErrWorkspaceNotFound
 	}
 	if h.s3 == nil {
@@ -62,9 +69,15 @@ func (h *AgentHandlers) MCPResults(ctx context.Context, workspaceID, executionID
 	}
 	res, err := results.Read(ctx, h.s3, *exec.ResultKey, offset, limit, maxRows, maxBytes)
 	if errors.Is(err, storage.ErrNotFound) {
+		h.audited(ctx, ev.Failed(audit.ReasonNotFound))
 		return results.Result{}, ErrWorkspaceNotFound
 	}
-	return res, err
+	if err != nil {
+		h.audited(ctx, ev.Failed(audit.ReasonInternal))
+		return results.Result{}, err
+	}
+	h.audited(ctx, ev.Allowed())
+	return res, nil
 }
 
 // AgentCeilings exposes the server-side policy ceilings to the MCP wiring.

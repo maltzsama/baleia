@@ -939,7 +939,9 @@ func (h *QueryHandlers) ListStatements(ctx context.Context, request ListStatemen
 }
 
 func (h *QueryHandlers) GetResults(ctx context.Context, request GetResultsRequestObject) (GetResultsResponseObject, error) {
+	ev := audit.Event{Action: audit.ResultsDownload, ResourceType: "execution", ResourceID: uuid.UUID(request.ExecutionId).String(), WorkspaceID: request.Id.String()}
 	if err := requireWorkspaceAccess(ctx, h.access, request.Id); err != nil {
+		h.audited(ctx, ev.Denied(audit.ReasonNotFound))
 		return GetResults401JSONResponse{UnauthorizedJSONResponse: UnauthorizedJSONResponse{Code: ErrorCodeUnauthorized, Message: "workspace not found"}}, nil
 	}
 
@@ -947,18 +949,23 @@ func (h *QueryHandlers) GetResults(ctx context.Context, request GetResultsReques
 	executionID.Bytes = request.ExecutionId
 	executionID.Valid = true
 
+	notFound := func(message string) GetResultsResponseObject {
+		h.audited(ctx, ev.Failed(audit.ReasonNotFound))
+		return GetResults404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: message}}
+	}
 	execution, err := h.executions.Get(ctx, workspaceIDFromRequest(request.Id), executionID)
 	if errors.Is(err, executions.ErrNotFound) {
-		return GetResults404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "execution not found"}}, nil
+		return notFound("execution not found"), nil
 	}
 	if err != nil {
+		h.audited(ctx, ev.Failed(audit.ReasonInternal))
 		return nil, err
 	}
 	if !h.canSeeExecution(ctx, workspaceIDFromRequest(request.Id), execution) {
-		return GetResults404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "execution not found"}}, nil
+		return notFound("execution not found"), nil
 	}
-
 	if execution.Status != "finished" {
+		h.audited(ctx, ev.Failed(audit.ReasonConflict))
 		return GetResults409JSONResponse{
 			Code:    ErrorCodeConflict,
 			Message: "execution not yet completed",
@@ -966,20 +973,22 @@ func (h *QueryHandlers) GetResults(ctx context.Context, request GetResultsReques
 	}
 
 	if execution.ResultKey == nil || *execution.ResultKey == "" {
-		return GetResults404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "no results available"}}, nil
+		return notFound("no results available"), nil
 	}
 
 	reader, contentType, err := h.s3.GetReader(ctx, *execution.ResultKey)
 	if errors.Is(err, storage.ErrNotFound) {
-		return GetResults404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "the stored result is gone"}}, nil
+		return notFound("the stored result is gone"), nil
 	}
 	if err != nil {
+		h.audited(ctx, ev.Failed(audit.ReasonInternal))
 		return nil, err
 	}
 	if contentType == "" {
 		contentType = "application/vnd.apache.arrow.stream"
 	}
 
+	h.audited(ctx, ev.Allowed())
 	return arrowStreamResponse{reader: reader, contentType: contentType}, nil
 }
 
@@ -1231,6 +1240,7 @@ func (h *QueryHandlers) viewedResults(ctx context.Context, ev audit.Event, key s
 // other storage failure stays an error, so a transient one can be retried.
 func (h *QueryHandlers) resultReadFailed(ctx context.Context, ev audit.Event, err error) (GetStatementResultsResponseObject, error) {
 	if !errors.Is(err, storage.ErrNotFound) {
+		h.audited(ctx, ev.Failed(audit.ReasonInternal))
 		return nil, err
 	}
 	h.audited(ctx, ev.Failed(audit.ReasonNotFound))

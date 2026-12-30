@@ -16,6 +16,7 @@ import (
 	"github.com/apache/arrow-go/v18/arrow/memory"
 	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/arrowipc"
+	"github.com/maltzsama/baleia/internal/audit"
 	"github.com/maltzsama/baleia/internal/auth"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/storage"
@@ -219,4 +220,32 @@ func (f *resultFixture) readResults(t *testing.T, ctx context.Context, id openap
 		return a.Code, a.Body.String() + b.Body.String()
 	}
 	return a.Code, ""
+}
+
+// downloads are the results.download events recorded since the last call.
+func (f *resultFixture) downloads() []audit.Event {
+	f.audit.mu.Lock()
+	defer f.audit.mu.Unlock()
+	var out []audit.Event
+	for _, e := range f.audit.events {
+		if e.Action == audit.ResultsDownload {
+			out = append(out, e)
+		}
+	}
+	f.audit.events = nil
+	return out
+}
+
+func (f *resultFixture) wantDownloads(t *testing.T, name string, n int, outcome audit.Outcome, reason string) {
+	t.Helper()
+	got := f.downloads()
+	if len(got) != n {
+		t.Errorf("%s: %d results.download events, want %d: %+v", name, len(got), n, got)
+		return
+	}
+	for _, e := range got {
+		if e.Outcome != outcome || e.Reason != reason || e.ResourceID == "" || e.WorkspaceID == "" {
+			t.Errorf("%s: event = %s %q on %q, want %s %q", name, e.Outcome, e.Reason, e.ResourceID, outcome, reason)
+		}
+	}
 }
