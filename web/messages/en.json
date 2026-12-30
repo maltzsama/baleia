@@ -3190,7 +3190,7 @@
 	"governance_revisions_description": "Published revisions of every catalog's data policies, and the revision each engine runs.",
 	"governance_trino_path_only_title": "Policies hold on the Trino path only",
 	"governance_trino_path_only": "Filters and masks apply to every statement Trino runs, which is every SQL statement through Baleia. A client that reads through the catalog manager or object storage directly is neither filtered nor masked.",
-	"governance_side_door_requirement": "Close the side doors of restricted tables: no end-user network path to the catalog manager (Polaris) or to the table's storage, and credential vending limited to the principals Trino reads with. Or use Polaris in OPA mode, which requires Baleia's session role to load a policied table.",
+	"governance_side_door_requirement": "Close the side doors of restricted tables: no end-user network path to the catalog manager (Polaris) or to the table's storage, and credential vending limited to the principals Trino reads with.",
 	"governance_loading": "Loading data policies",
 	"governance_could_not_load_catalogs": "Could not load catalogs",
 	"governance_could_not_load_policies": "Could not load data policies",
