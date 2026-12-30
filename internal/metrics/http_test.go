@@ -126,3 +126,23 @@ func scrapeAll(t *testing.T, reg *Registry) string {
 	reg.Handler("").ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 	return rec.Body.String()
 }
+
+// TestMiddlewareCountsAbortedRequests: a handler that cuts its response short
+// still counts, leaves nothing in flight, and the panic reaches the server.
+func TestMiddlewareCountsAbortedRequests(t *testing.T) {
+	t.Parallel()
+	m := New("test").HTTP()
+	h := m.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
+	defer func() {
+		if recover() != http.ErrAbortHandler { //nolint:errorlint // the value itself, as net/http compares it
+			t.Error("the panic did not reach the server")
+		}
+		if n := testutil.CollectAndCount(m.requests); n != 1 {
+			t.Errorf("counted %d requests", n)
+		}
+		if n := testutil.ToFloat64(m.inflight); n != 0 {
+			t.Errorf("in flight = %v", n)
+		}
+	}()
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/x", nil))
+}

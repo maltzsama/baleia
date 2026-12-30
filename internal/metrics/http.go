@@ -63,20 +63,24 @@ func (m *HTTP) Middleware(next http.Handler) http.Handler {
 		defer m.inflight.Dec()
 		start := time.Now()
 		ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+		// Deferred: a handler that cuts a response short panics, and the request
+		// counts all the same.
+		defer func() {
+			status := ww.Status()
+			if status == 0 {
+				status = http.StatusOK
+			}
+			method := r.Method
+			if !knownMethods[method] {
+				method = "other"
+			}
+			route := Route(r)
+			if status == http.StatusNotFound && strings.HasSuffix(route, "/*") {
+				route = "unmatched" // a group's catch-all 404, not a route
+			}
+			m.requests.WithLabelValues(route, method, strconv.Itoa(status/100)+"xx").Inc()
+			m.duration.WithLabelValues(route, method).Observe(time.Since(start).Seconds())
+		}()
 		next.ServeHTTP(ww, r)
-		status := ww.Status()
-		if status == 0 {
-			status = http.StatusOK
-		}
-		method := r.Method
-		if !knownMethods[method] {
-			method = "other"
-		}
-		route := Route(r)
-		if status == http.StatusNotFound && strings.HasSuffix(route, "/*") {
-			route = "unmatched" // a group's catch-all 404, not a route
-		}
-		m.requests.WithLabelValues(route, method, strconv.Itoa(status/100)+"xx").Inc()
-		m.duration.WithLabelValues(route, method).Observe(time.Since(start).Seconds())
 	})
 }
