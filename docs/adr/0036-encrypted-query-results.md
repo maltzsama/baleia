@@ -61,9 +61,15 @@ What a reader of each place gets:
 
 ## Current compliance
 
-The store, the key table, rotation and retention exist. The worker's result sink,
-the HTTP result endpoints and the MCP tools still write and read objects directly,
-without `internal/resultstore`.
+The worker's result sink, both HTTP result endpoints and the MCP tools go through
+`internal/resultstore`; `internal/arch_test.go` fails if another package reaches
+the stored objects. Two gaps remain:
+
+- The retention floor is checked against `BALEIA_EXECUTION_TIMEOUT`. A workload
+  class runtime bound, set in the database, replaces that timeout and is not
+  checked: one longer than the retention would let a running script lose results.
+- A download that meets damage after it started is cut off rather than answered
+  with an error: the status is already sent.
 
 ## Alternatives considered
 

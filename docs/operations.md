@@ -36,6 +36,7 @@ Two store migrations run (37 and 38). The first adds two columns to
 | The API and the worker need `BALEIA_ENCRYPTION_KEY` | Neither starts without it, also on an install with no stored credentials | Generate one (`openssl rand -hex 32`) and give both the same value before upgrading |
 | Stored results are deleted after `BALEIA_RESULT_RETENTION` (default `7d`) | The first pass of [result retention](#result-retention) after the upgrade deletes every older result | To keep them longer, set it before upgrading |
 | The results credential lists and deletes under `query-results/` | Without `s3:ListBucket` and `s3:DeleteObject` the daily pass fails | Grant them ([Storage credentials](#storage-credentials)) |
+| Stored query results are [encrypted](secrets.md#query-results-at-rest) | New results are written as `.arrow.enc`; older ones are read as they are until retention deletes them. A result that is no longer kept answers `404 results_expired` | Roll out the API before the worker: an API of the previous version cannot read an encrypted result |
 
 Upgrade the API and the worker together: a worker of the previous version
 records nothing, so its results are refused to anyone a policy applies to.

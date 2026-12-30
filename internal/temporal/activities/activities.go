@@ -27,7 +27,6 @@ import (
 	"github.com/maltzsama/baleia/internal/monitoring/events"
 	"github.com/maltzsama/baleia/internal/policy"
 	"github.com/maltzsama/baleia/internal/queryengine"
-	"github.com/maltzsama/baleia/internal/storage"
 	"github.com/maltzsama/baleia/internal/webhooks"
 	"github.com/maltzsama/baleia/internal/workbench/resultaccess"
 	"go.temporal.io/sdk/client"
@@ -64,7 +63,7 @@ type Activities struct {
 	webhook func(ctx context.Context, ev webhooks.Event)
 	engines engineSource
 	monitor lensMonitor
-	s3      s3Client
+	results resultWriter
 	cfg     *config.Config
 	// keyring opens stored connection credentials (table health talks to the
 	// catalog manager). May be nil on a fresh install with no credentials.
@@ -133,13 +132,13 @@ func (a *Activities) SetResultPolicies(p resultaccess.Policies) { a.resultPolici
 // SetWebhook wires the best-effort webhook publisher (ADR 0022).
 func (a *Activities) SetWebhook(fn func(ctx context.Context, ev webhooks.Event)) { a.webhook = fn }
 
-// s3Client is the slice of the storage client result streaming needs. It is an
-// interface so tests can inject a fake.
-type s3Client interface {
-	PutStream(ctx context.Context, key string, r io.Reader, contentType string) (int64, error)
+// resultWriter stores a statement's result, encrypted (resultstore.Store). It
+// is an interface so tests can inject a fake.
+type resultWriter interface {
+	Put(ctx context.Context, executionID string, position, resultIndex int, r io.Reader) (string, int64, error)
 }
 
-func New(logger *slog.Logger, notify events.Transport, store db.Querier, cfg *config.Config, keyring *crypto.Keyring, conns *connections.Registry, engines engineSource, mon lensMonitor, s3 *storage.S3Client, dialects *dialect.Registry) *Activities {
+func New(logger *slog.Logger, notify events.Transport, store db.Querier, cfg *config.Config, keyring *crypto.Keyring, conns *connections.Registry, engines engineSource, mon lensMonitor, results resultWriter, dialects *dialect.Registry) *Activities {
 	a := &Activities{
 		logger:      cmp.Or(logger, slog.New(slog.DiscardHandler)),
 		dialects:    dialects,
@@ -147,7 +146,7 @@ func New(logger *slog.Logger, notify events.Transport, store db.Querier, cfg *co
 		notify:      notify,
 		engines:     engines,
 		monitor:     mon,
-		s3:          s3,
+		results:     results,
 		cfg:         cfg,
 		keyring:     keyring,
 		connections: conns,

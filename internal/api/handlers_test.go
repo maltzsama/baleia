@@ -10,12 +10,26 @@ import (
 	bindtrino "github.com/maltzsama/baleia/internal/bindings/trino"
 	"github.com/maltzsama/baleia/internal/config"
 	"github.com/maltzsama/baleia/internal/connections"
+	"github.com/maltzsama/baleia/internal/crypto"
 	"github.com/maltzsama/baleia/internal/dialect"
 	"github.com/maltzsama/baleia/internal/metrics"
+	"github.com/maltzsama/baleia/internal/resultstore"
 	"github.com/maltzsama/baleia/internal/storage"
+	"github.com/maltzsama/baleia/internal/store/repo"
 	"github.com/maltzsama/baleia/internal/testdb"
 	"github.com/maltzsama/baleia/internal/wsticket"
+	"gorm.io/gorm"
 )
+
+// testResultStore is the result store over a test's storage and database.
+func testResultStore(t *testing.T, s3 *storage.S3Client, gdb *gorm.DB) *resultstore.Store {
+	t.Helper()
+	keyring, err := crypto.NewResultKeyring("test-encryption-key-0123456789abcdef", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resultstore.New(resultstore.S3(s3), repo.New(gdb), keyring)
+}
 
 // testDeps is a complete Deps over a throwaway database.
 func testDeps(t *testing.T) Deps {
@@ -35,6 +49,7 @@ func testDeps(t *testing.T) Deps {
 		Settings: SettingsFromConfig(&config.Config{}),
 		Temporal: &fakeTemporalClient{},
 		Storage:  s3,
+		Results:  testResultStore(t, s3, pool),
 	}
 }
 
@@ -46,7 +61,7 @@ func TestNewAPI_RequiresDependencies(t *testing.T) {
 	if err == nil {
 		t.Fatal("NewAPI with missing dependencies returned no error")
 	}
-	for _, want := range []string{"Data.Store", "Engines.Binder", "Engines.Dialer", "Storage", "Temporal"} {
+	for _, want := range []string{"Data.Store", "Engines.Binder", "Engines.Dialer", "Results", "Storage", "Temporal"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q does not name %s", err, want)
 		}

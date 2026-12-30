@@ -101,6 +101,7 @@ func newResultFixture(t *testing.T) *resultFixture {
 		t.Fatal(err)
 	}
 	f.h.s3 = s3
+	f.h.results = testResultStore(t, s3, f.gdb)
 
 	user := func(email string) string {
 		password := "x"

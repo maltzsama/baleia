@@ -56,16 +56,26 @@ func TakeRows(w io.Writer, ra ipc.ReadAtSeeker, rows []int64, chunk int) error {
 // ErrNotFile reports a stored result that is not an Arrow IPC file.
 var ErrNotFile = errors.New("stored result is not an arrow file")
 
+// IsFile reports whether a stored result is an Arrow IPC file, as opposed to the
+// legacy stream format. A failure to read it is returned.
+func IsFile(ra io.ReaderAt) (bool, error) {
+	magic := make([]byte, len(arrowFileMagic))
+	n, err := ra.ReadAt(magic, 0)
+	if err != nil && !(errors.Is(err, io.EOF) && n < len(magic)) {
+		return false, fmt.Errorf("read arrow file header: %w", err)
+	}
+	return n == len(magic) && bytes.Equal(magic, arrowFileMagic), nil
+}
+
 // OpenFile opens a stored result as an Arrow IPC file. One in the legacy stream
 // format, which has no footer to seek by, is ErrNotFile; a failure to read the
 // object is not, so a transient one is not taken for an old result.
 func OpenFile(ra ipc.ReadAtSeeker) (*ipc.FileReader, error) {
-	magic := make([]byte, len(arrowFileMagic))
-	n, err := ra.ReadAt(magic, 0)
-	if err != nil && !(errors.Is(err, io.EOF) && n < len(magic)) {
-		return nil, fmt.Errorf("read arrow file header: %w", err)
+	file, err := IsFile(ra)
+	if err != nil {
+		return nil, err
 	}
-	if n < len(magic) || !bytes.Equal(magic, arrowFileMagic) {
+	if !file {
 		return nil, ErrNotFile
 	}
 	fr, err := ipc.NewFileReader(ra)

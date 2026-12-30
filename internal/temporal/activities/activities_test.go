@@ -3,6 +3,7 @@ package activities
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"strings"
 	"sync"
@@ -67,6 +68,8 @@ type fakeEngine struct {
 	started   chan struct{} // closed when a blocking statement starts
 	// beginThenBlock streams one row, then blocks like a slow engine.
 	beginThenBlock bool
+	// failAfterRows fails the statement once it has streamed them.
+	failAfterRows error
 }
 
 func (f *fakeEngine) DefaultTrino(context.Context) (queryengine.Engine, error) {
@@ -152,7 +155,7 @@ func (s *fakeSession) Execute(ctx context.Context, sql string, cb queryengine.Ca
 	if f.err != nil {
 		return f.err
 	}
-	if f.beginThenBlock {
+	if f.beginThenBlock || f.failAfterRows != nil {
 		b, err := arrowipc.NewBatcher([]arrowipc.ColumnInfo{{Name: "c", Type: "bigint"}})
 		if err != nil {
 			return err
@@ -166,6 +169,12 @@ func (s *fakeSession) Execute(ctx context.Context, sql string, cb queryengine.Ca
 		}
 		if err := b.Flush(sink.Write); err != nil {
 			return err
+		}
+		if f.failAfterRows != nil {
+			return f.failAfterRows
+		}
+		if f.failAfterRows != nil {
+			return f.failAfterRows
 		}
 	}
 	if f.block > 0 {
@@ -233,19 +242,19 @@ type fakeS3 struct {
 	readErrs    []error // what reading each upload stream ended with
 }
 
-func (f *fakeS3) PutStream(ctx context.Context, key string, r io.Reader, contentType string) (int64, error) {
+func (f *fakeS3) Put(_ context.Context, executionID string, position, resultIndex int, r io.Reader) (string, int64, error) {
 	_, rerr := io.Copy(io.Discard, r)
 	f.mu.Lock()
 	f.uploadCalls++
 	f.readErrs = append(f.readErrs, rerr)
 	f.mu.Unlock()
 	if rerr != nil {
-		return 0, rerr
+		return "", 0, rerr
 	}
 	if f.err != nil {
-		return 0, f.err
+		return "", 0, f.err
 	}
-	return f.bytes, nil
+	return fmt.Sprintf("query-results/%s/%d/%d-test.arrow.enc", executionID, position, resultIndex), f.bytes, nil
 }
 
 func testActivitiesConfig() *config.Config {

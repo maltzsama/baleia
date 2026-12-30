@@ -38,6 +38,7 @@ import (
 	"github.com/maltzsama/baleia/internal/obs"
 	"github.com/maltzsama/baleia/internal/queryengine"
 	"github.com/maltzsama/baleia/internal/realtime"
+	"github.com/maltzsama/baleia/internal/resultstore"
 	"github.com/maltzsama/baleia/internal/store/repo"
 	"github.com/maltzsama/baleia/internal/trinoidentity"
 	"github.com/maltzsama/baleia/internal/ws"
@@ -115,7 +116,8 @@ func New(ctx context.Context, core *app.Core) (*Server, error) {
 	// they get the slot now and the runner once it is built (#363).
 	runner := &assistant.RunnerSlot{}
 	h, err := api.NewAPI(api.Deps{
-		Data: api.DataDeps{Queries: core.Queries, Store: core.Store},
+		Results: resultstore.New(resultstore.S3(core.Storage), core.StoreRepo, core.ResultKeyring),
+		Data:    api.DataDeps{Queries: core.Queries, Store: core.Store},
 		Engines: api.EngineDeps{
 			Connections: core.Connections,
 			Engines:     core.Engines,

@@ -1062,7 +1062,7 @@ func (h *QueryHandlers) GetResults(ctx context.Context, request GetResultsReques
 		return nil, err
 	}
 
-	reader, contentType, err := h.s3.GetReader(ctx, *execution.ResultKey)
+	reader, err := h.results.Open(ctx, *execution.ResultKey)
 	if errors.Is(err, storage.ErrNotFound) {
 		h.audited(ctx, ev.Failed(audit.ReasonNotFound))
 		return GetResults404JSONResponse{NotFoundJSONResponse: resultsExpired}, nil
@@ -1071,13 +1071,12 @@ func (h *QueryHandlers) GetResults(ctx context.Context, request GetResultsReques
 		h.audited(ctx, ev.Failed(audit.ReasonInternal))
 		return nil, err
 	}
-	if contentType == "" {
-		contentType = "application/vnd.apache.arrow.stream"
-	}
-
 	h.audited(ctx, ev.Allowed())
-	return arrowStreamResponse{logger: h.logger, reader: reader, contentType: contentType}, nil
+	return arrowStreamResponse{logger: h.logger, reader: reader, contentType: storedResultContentType}, nil
 }
+
+// storedResultContentType is what the stored object holds once decrypted.
+const storedResultContentType = "application/vnd.apache.arrow.file"
 
 // resultsExpired answers for a result that was stored and is no longer kept.
 var resultsExpired = NotFoundJSONResponse{Code: ErrorCodeResultsExpired, Message: resultsExpiredMessage}
@@ -1266,12 +1265,13 @@ func (h *QueryHandlers) GetStatementResults(ctx context.Context, request GetStat
 		}, nil
 	}
 
-	reader, contentType, err := h.s3.GetReader(ctx, resultKey)
+	reader, err := h.results.Open(ctx, resultKey)
 	if err != nil {
 		return h.resultReadFailed(ctx, ev, err)
 	}
-	if contentType == "" || format != exportArrow {
-		contentType = format.contentType()
+	contentType := format.contentType()
+	if format == exportArrow {
+		contentType = storedResultContentType
 	}
 
 	h.audited(ctx, ev.Allowed())
@@ -1301,7 +1301,7 @@ const resultViewChunk = 250000
 // or streamed whole for an export.
 func (h *QueryHandlers) viewedResults(ctx context.Context, ev audit.Event, key string, spec resultview.Spec, format exportFormat, offset, limit int, disposition string) (GetStatementResultsResponseObject, error) {
 	view, err := h.resultViews.Get(ctx, key+"\x00"+spec.Key(), func(ctx context.Context) (*resultview.View, error) {
-		ra, err := h.s3.NewReaderAt(ctx, key)
+		ra, err := h.results.OpenReaderAt(ctx, key)
 		if err != nil {
 			return nil, err
 		}
@@ -1321,7 +1321,7 @@ func (h *QueryHandlers) viewedResults(ctx context.Context, ev audit.Event, key s
 	totalRows := int64(len(view.Rows))
 
 	if format == exportArrow && limit > 0 {
-		ra, err := h.s3.NewReaderAt(ctx, key)
+		ra, err := h.results.OpenReaderAt(ctx, key)
 		if err != nil {
 			return h.resultReadFailed(ctx, ev, err)
 		}
@@ -1339,7 +1339,7 @@ func (h *QueryHandlers) viewedResults(ctx context.Context, ev audit.Event, key s
 		}, nil
 	}
 
-	ra, err := h.s3.NewReaderAt(ctx, key)
+	ra, err := h.results.OpenReaderAt(ctx, key)
 	if err != nil {
 		return h.resultReadFailed(ctx, ev, err)
 	}
@@ -1373,16 +1373,22 @@ func (h *QueryHandlers) resultReadFailed(ctx context.Context, ev audit.Event, er
 	return GetStatementResults404JSONResponse{NotFoundJSONResponse: resultsExpired}, nil
 }
 
-// pageOf returns rows [offset, offset+limit) of a stored result. New results are
-// Arrow files (seek by footer, no full download); legacy stream results are
-// decoded and sliced.
+// pageOf returns rows [offset, offset+limit) of a stored result. Results are
+// Arrow files (seek by footer, no full download); only the oldest, stored as
+// plain streams, are decoded from the start and sliced.
 func (h *QueryHandlers) pageOf(ctx context.Context, key string, offset, limit int64) ([]byte, error) {
-	if ra, err := h.s3.NewReaderAt(ctx, key); err == nil {
-		if page, serr := arrowipc.SliceRows(ra, offset, limit); serr == nil {
-			return page, nil
-		}
+	ra, err := h.results.OpenReaderAt(ctx, key)
+	if err != nil {
+		return nil, err
 	}
-	data, _, err := h.s3.Get(ctx, key)
+	file, err := arrowipc.IsFile(ra)
+	if err != nil {
+		return nil, err
+	}
+	if file {
+		return arrowipc.SliceRows(ra, offset, limit)
+	}
+	data, err := io.ReadAll(io.NewSectionReader(ra, 0, ra.Size()))
 	if err != nil {
 		return nil, err
 	}

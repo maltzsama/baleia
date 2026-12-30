@@ -62,7 +62,7 @@ func TestExecuteScript_RecordsThePolicyEffect(t *testing.T) {
 		recorded bool
 	}{"recorded": {newEffectPolicies(t), true}, "unreadable": {broken, false}} {
 		store := newStatementStore(2)
-		a := &Activities{dialects: dialect.NewRegistry(), store: store, engines: &fakeEngine{Engine: testTrino}, s3: &fakeS3{}, cfg: testActivitiesConfig()}
+		a := &Activities{dialects: dialect.NewRegistry(), store: store, engines: &fakeEngine{Engine: testTrino}, results: &fakeS3{}, cfg: testActivitiesConfig()}
 		a.SetResultPolicies(resultaccess.Policies{Enabled: true, Revisions: tc.policies, Engines: tc.policies})
 		p := scriptParams("SELECT 1", "SELECT 2")
 		p.Identity.UserID = "u_1"

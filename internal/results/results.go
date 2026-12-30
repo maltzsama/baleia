@@ -14,7 +14,7 @@ import (
 
 	"github.com/apache/arrow-go/v18/arrow/ipc"
 	"github.com/maltzsama/baleia/internal/arrowipc"
-	"github.com/maltzsama/baleia/internal/storage"
+	"github.com/maltzsama/baleia/internal/resultstore"
 )
 
 // Column is one result column.
@@ -32,17 +32,22 @@ type Result struct {
 	Truncated bool     `json:"truncated"`
 }
 
+// Store opens stored results for random access (resultstore.Store).
+type Store interface {
+	OpenReaderAt(ctx context.Context, key string) (resultstore.ReaderAt, error)
+}
+
 // Read reads rows [offset, offset+limit) from the stored Arrow result at key.
 // maxRows and maxBytes bound the returned page (0 = no bound); limit is capped
 // by maxRows.
-func Read(ctx context.Context, s3 *storage.S3Client, key string, offset, limit, maxRows, maxBytes int) (Result, error) {
+func Read(ctx context.Context, store Store, key string, offset, limit, maxRows, maxBytes int) (Result, error) {
 	if limit <= 0 || (maxRows > 0 && limit > maxRows) {
 		limit = maxRows
 	}
 	if limit <= 0 {
 		limit = 1000
 	}
-	ra, err := s3.NewReaderAt(ctx, key)
+	ra, err := store.OpenReaderAt(ctx, key)
 	if err != nil {
 		return Result{}, err
 	}

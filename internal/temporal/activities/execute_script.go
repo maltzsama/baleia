@@ -102,9 +102,6 @@ var recordHeartbeat = activity.RecordHeartbeat
 // shrink it.
 var statementTransportBackoff = []time.Duration{time.Second, 2 * time.Second, 4 * time.Second}
 
-// arrowContentType is the MIME type used for stored Arrow IPC streams.
-const arrowContentType = "application/vnd.apache.arrow.file"
-
 // errResultCapReached signals that a statement hit the row/byte cap. It is an
 // internal sentinel, converted to a truncated (not failed) result.
 var errResultCapReached = errors.New("statement result cap reached")
@@ -429,8 +426,11 @@ func (s *script) run(sess queryengine.Session, st StatementRef) (stop bool, err 
 		sink.truncated = true
 		err = nil
 	}
-	if cerr := sink.finish(); cerr != nil && err == nil {
-		err = cerr
+	// A statement that did not finish stores nothing.
+	if err != nil {
+		sink.abort()
+	} else {
+		err = sink.finish()
 	}
 
 	// A failed upload also fails the writes into its pipe: report the upload.
@@ -654,15 +654,9 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// s3ResultKey lays out result objects per statement so future result sets
-// (result_index > 0) fit the same layout.
-func s3ResultKey(executionID string, position, resultIndex int) string {
-	return fmt.Sprintf("query-results/%s/%d/%d.arrow", executionID, position, resultIndex)
-}
-
-// resultSink streams the first result set of a statement to object storage as
-// one Arrow IPC *file*: batch -> IPC file writer -> io.Pipe -> S3 multipart
-// upload. The file footer indexes every block, so the results endpoint can
+// resultSink streams the first result set of a statement to the result store as
+// one Arrow IPC *file*: batch -> IPC file writer -> io.Pipe -> encryption -> S3
+// multipart upload. The file footer indexes every block, so the results endpoint can
 // later seek to a row range instead of re-reading the whole object (#238).
 // A result set without columns (DDL/DML) uploads nothing. Past the row or byte
 // cap it stops the statement with errResultCapReached; the stored result is
@@ -693,7 +687,6 @@ func (s *resultSink) Begin(schema *arrow.Schema) error {
 	if s.sets > 1 || schema.NumFields() == 0 {
 		return nil // one stored result per statement; result_sets is #20 PR 3
 	}
-	s.key = s3ResultKey(s.executionID, int(s.position), 0)
 	pr, pw := io.Pipe()
 	s.pw = pw
 	s.cw = &countingWriter{w: pw}
@@ -706,13 +699,13 @@ func (s *resultSink) Begin(schema *arrow.Schema) error {
 	s.done = make(chan struct{})
 	go func() {
 		defer close(s.done)
-		n, err := s.a.s3.PutStream(s.ctx, s.key, pr, arrowContentType)
+		key, n, err := s.a.results.Put(s.ctx, s.executionID, int(s.position), 0, pr)
 		if err != nil {
 			s.uploadErr = err
 			_ = pr.CloseWithError(err)
 			return
 		}
-		s.uploaded = n
+		s.key, s.uploaded = key, n
 	}()
 	return nil
 }
@@ -759,22 +752,31 @@ func (s *resultSink) finish() error {
 		return nil
 	}
 	err := s.writer.Close()
+	if err != nil {
+		s.abort() // without its footer the file is not a result
+		return err
+	}
 	_ = s.pw.Close()
 	<-s.done
-	return err
+	return nil
 }
 
 // errResultAborted fails an upload whose statement did not finish, so no
 // partial object is stored.
 var errResultAborted = errors.New("result upload aborted")
 
-// abort fails the upload: the stream is incomplete and must not be stored.
+// abort fails the upload, unless it already ended: the stream is incomplete and
+// nothing of it must stay readable. An upload that had failed by itself keeps
+// its error.
 func (s *resultSink) abort() {
 	if s.pw == nil {
 		return
 	}
 	_ = s.pw.CloseWithError(errResultAborted)
 	<-s.done
+	if errors.Is(s.uploadErr, errResultAborted) {
+		s.uploadErr = nil
+	}
 }
 
 // agentStillWrites rechecks, when the session opens, that an agent's run may

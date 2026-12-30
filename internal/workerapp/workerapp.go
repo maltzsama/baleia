@@ -54,7 +54,8 @@ func New(core *app.Core, cfg *config.Config, logger *slog.Logger, lens *monitor.
 // wireActivities builds and configures the worker's activities.
 func wireActivities(core *app.Core, cfg *config.Config, logger *slog.Logger, lens *monitor.Monitor) (*activities.Activities, error) {
 	reg := core.Metrics
-	act := activities.New(logger, core.Notifier, core.StoreRepo, cfg, core.Keyring, core.Connections, core.Engines, nil, core.Storage, core.Dialects)
+	results := resultstore.New(resultstore.S3(core.Storage), core.StoreRepo, core.ResultKeyring)
+	act := activities.New(logger, core.Notifier, core.StoreRepo, cfg, core.Keyring, core.Connections, core.Engines, nil, results, core.Dialects)
 	act.SetLensMonitor(lens)
 	act.SetStore(core.StoreRepo)
 	act.SetDirectoryDialer(core.Dialer)
@@ -82,7 +83,7 @@ func wireActivities(core *app.Core, cfg *config.Config, logger *slog.Logger, len
 		wireBinder(act, core, cfg)
 	}
 	act.SetAudit(core.Audit)
-	act.SetResultRetention(resultstore.New(resultstore.S3(core.Storage), core.StoreRepo, core.ResultKeyring), cfg.ResultRetentionWindow())
+	act.SetResultRetention(results, cfg.ResultRetentionWindow())
 	if cfg.WebhooksEnabled && core.Realtime.Enabled() {
 		act.SetWebhook(func(ctx context.Context, ev webhooks.Event) {
 			_ = core.Outbox.Notify(ctx, "webhook", ev.Marshal())

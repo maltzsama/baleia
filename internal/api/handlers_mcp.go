@@ -75,7 +75,7 @@ func (h *AgentHandlers) MCPResults(ctx context.Context, workspaceID, executionID
 		h.audited(ctx, ev.Failed(audit.ReasonNotFound))
 		return results.Result{}, ErrWorkspaceNotFound
 	}
-	if h.s3 == nil {
+	if h.results == nil {
 		return results.Result{}, errors.New("results storage is not configured")
 	}
 	if err := h.executionResultsCurrent(ctx, exec); errors.Is(err, resultaccess.ErrPolicyChanged) {
@@ -85,7 +85,7 @@ func (h *AgentHandlers) MCPResults(ctx context.Context, workspaceID, executionID
 		h.audited(ctx, ev.Failed(audit.ReasonInternal))
 		return results.Result{}, err
 	}
-	res, err := results.Read(ctx, h.s3, *exec.ResultKey, offset, limit, maxRows, maxBytes)
+	res, err := results.Read(ctx, h.results, *exec.ResultKey, offset, limit, maxRows, maxBytes)
 	if errors.Is(err, storage.ErrNotFound) {
 		h.audited(ctx, ev.Failed(audit.ReasonNotFound))
 		return results.Result{}, ErrResultsExpired

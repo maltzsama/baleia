@@ -18,5 +18,5 @@ func TestSetMetrics_LeavesStorageToTheWiring(t *testing.T) {
 	}
 	reg := metrics.New("worker")
 	s3.SetMetrics(reg.Storage())
-	(&Activities{dialects: dialect.NewRegistry(), s3: s3}).SetMetrics(reg)
+	(&Activities{dialects: dialect.NewRegistry()}).SetMetrics(reg)
 }

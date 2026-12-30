@@ -171,7 +171,7 @@ func TestRetrieverRefresh_FailureTransitions(t *testing.T) {
 func runRetrieverRefresh(queries *retrieverFakeQuerier, eng *fakeEngine) error {
 	before := defaultActivities
 	defer func() { defaultActivities = before }()
-	defaultActivities = &Activities{dialects: dialect.NewRegistry(), store: queries, engines: eng, s3: &fakeS3{}, cfg: &config.Config{}}
+	defaultActivities = &Activities{dialects: dialect.NewRegistry(), store: queries, engines: eng, results: &fakeS3{}, cfg: &config.Config{}}
 
 	wts := &testsuite.WorkflowTestSuite{}
 	ts := wts.NewTestActivityEnvironment()
