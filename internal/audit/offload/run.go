@@ -152,6 +152,10 @@ func (o *Offloader) Run(ctx context.Context) (int, error) {
 			if day.IsZero() {
 				return total, nil // nothing to offload yet
 			}
+			// The partition holding the oldest row may span its whole month, and
+			// retention needs a manifest for every day of a partition, so a new
+			// cursor starts on the 1st.
+			day = partitioning.Monthly.Start(day)
 		}
 		// A day is offloadable once it is entirely before the safety lag.
 		if !period.Next(day).Before(before) {
