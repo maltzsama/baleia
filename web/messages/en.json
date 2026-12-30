@@ -3342,6 +3342,7 @@
 	"governance_problem_catalog_name_conflict": "Another catalog has the engine catalog name {detail}.",
 	"governance_problem_trusted_definer_view": "The DEFINER view {detail} is owned by a trusted identity and reads a policied table: recreate it as INVOKER.",
 	"governance_problem_views_not_inspectable": "The views of {detail} cannot be read, so they cannot be checked.",
+	"governance_problem_warehouse_shared": "Catalog {detail} is on the same warehouse. A catalog must be alone on its warehouse to get its first policy.",
 	"governance_problem_other": "Another problem blocks the publish.",
 	"governance_choose_subject": "Choose a subject",
 	"governance_choose_subject_description": "Pick a user, team, group, service account or everyone to see what is filtered and masked for them.",

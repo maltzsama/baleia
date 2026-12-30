@@ -39,6 +39,8 @@ export function problemLabel(problem: DataPolicyProblem, policyName?: string): s
 			return m.governance_problem_trusted_definer_view({ detail });
 		case 'views_not_inspectable':
 			return m.governance_problem_views_not_inspectable({ detail });
+		case 'warehouse_shared':
+			return m.governance_problem_warehouse_shared({ detail });
 		default:
 			return m.governance_problem_other();
 	}

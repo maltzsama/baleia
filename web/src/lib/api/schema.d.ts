@@ -4488,7 +4488,7 @@ export interface paths {
         put?: never;
         /**
          * Publish the catalog's current policies in a new signed revision
-         * @description Builds a revision with this catalog's enabled policies and every other catalog as published, signs it, stores it and moves the published pointer. 422 data_policy_invalid lists every problem: invalid or unchecked policies, two masks with one priority on a column, an engine catalog name another catalog has, catalogs bound to enforcing engines whose views cannot be read, trusted-owned DEFINER views over a policied table. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off. With a `review` (from GET .../changes) the publish makes exactly the change that was read: 409 concurrent_change when the draft or what is published for the catalog is no longer the one reviewed. Without one it publishes whatever is current.
+         * @description Builds a revision with this catalog's enabled policies and every other catalog as published, signs it, stores it and moves the published pointer. 422 data_policy_invalid lists every problem: invalid or unchecked policies, two masks with one priority on a column, an engine catalog name another catalog has, catalogs bound to enforcing engines whose views cannot be read, trusted-owned DEFINER views over a policied table, a catalog that gets its first policy while another one is on its warehouse. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off. With a `review` (from GET .../changes) the publish makes exactly the change that was read: 409 concurrent_change when the draft or what is published for the catalog is no longer the one reviewed. Without one it publishes whatever is current.
          */
         post: operations["publishCatalogDataPolicies"];
         delete?: never;
@@ -7456,7 +7456,7 @@ export interface components {
         };
         DataPolicyProblem: {
             /** @enum {string} */
-            code: "invalid" | "not_checked" | "duplicate_priority" | "catalog_name_conflict" | "trusted_definer_view" | "views_not_inspectable";
+            code: "invalid" | "not_checked" | "duplicate_priority" | "catalog_name_conflict" | "trusted_definer_view" | "views_not_inspectable" | "warehouse_shared";
             /** Format: uuid */
             policy_id?: string | null;
             /** @description The reason code, catalog name or view the problem is about */

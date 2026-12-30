@@ -44,6 +44,7 @@ const (
 	ProblemNameConflict     = "catalog_name_conflict"
 	ProblemTrustedDefiner   = "trusted_definer_view"
 	ProblemViewsUninspected = "views_not_inspectable"
+	ProblemWarehouseShared  = "warehouse_shared"
 )
 
 const (

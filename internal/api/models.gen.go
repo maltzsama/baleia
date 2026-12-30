@@ -542,6 +542,7 @@ const (
 	DataPolicyProblemNotChecked          DataPolicyProblemCode = "not_checked"
 	DataPolicyProblemTrustedDefinerView  DataPolicyProblemCode = "trusted_definer_view"
 	DataPolicyProblemViewsNotInspectable DataPolicyProblemCode = "views_not_inspectable"
+	DataPolicyProblemWarehouseShared     DataPolicyProblemCode = "warehouse_shared"
 )
 
 // Defines values for DataPolicyRevisionReason.
