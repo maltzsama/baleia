@@ -49,8 +49,10 @@ file or several, organized as its authors like. `baleia.core` and `baleia.trino`
 the policy is one more input to them, never their replacement.
 
 - **A policy belongs to one catalog and never applies to another**, even when both have tables with the same
-  names. Its packages are under `baleia.custom.<name>`, a name chosen at the first upload and unique in the
-  deployment, and it defines `decision` there. The core asks only the policy of the table's catalog.
+  names. Its packages are `baleia.custom.<name>` and those below it, and it defines `decision` in the first.
+  The name is chosen at the first upload and unique in the deployment. It is one segment of lowercase
+  letters, digits and underscores, so the packages of two catalogs never overlap, and a file with any other
+  package is refused. The core asks only the policy of the table's catalog.
 - **It is published in Baleia's signed revision**, together with the library it uses, under the roots
   `baleia/custom` and `baleia/lib` next to `baleia/bundle`. Rules, library and data change, expire and roll
   back together. OPA refuses a bundle that claims the core's roots.
@@ -231,7 +233,8 @@ So a policy can only narrow what users see. It can still be valid and wrong:
 
 ### Rules return conditions, not SQL
 
-A policy does not write SQL text, so a value from a token can never become part of a statement.
+A policy does not write SQL text. The core writes it, and puts a value that comes from a token in it only as a
+quoted literal, so the value can never act as SQL.
 
 - **Rows** are conditions on the table's columns, combined with `all` and `any`.
 - **Masks** are `none`, or a template the form already has: `null`, `constant`, `partial`, `sha256`. A
@@ -337,6 +340,8 @@ All for the spike:
   until the lease ends?
 - **Bundle size and latency.** The bundle lists every column of the catalogs with a policy. How large is it
   for 10,000 tables, and what does each statement pay?
+- **A slow policy.** With the timeout in place, how much does one catalog's slow policy delay statements on the
+  others, and which value is right?
 - **The cost of the checks.** How long do they take for 10,000 tables and 20 sample subjects?
 
 ## Consequences
@@ -345,7 +350,10 @@ All for the spike:
 - A mistake in a policy can stop every query on its catalog. That is the intended direction of failure, and
   it makes a fast rollback part of the feature. Other catalogs keep working: a policy with two conflicting
   decisions failed only for its own catalog on OPA 1.22.4.
-- All policies share one OPA, so a slow one can delay the others. The time limit of the checks is the defense.
+- All policies share one OPA, so a slow one can delay the others. The checks only find what is slow for the
+  sample subjects. For everybody else the limit is the time Trino waits for OPA
+  (`opa.http-client.request-timeout`), which the chart sets: the statement fails, and OPA 1.22.4 stopped
+  evaluating as soon as the caller gave up.
 - Rules that two catalogs share are written in both, by the customer's CI if they like.
 - With a policy like the example, a table or column is hidden until it is tagged or the reader is in a
   group that sees everything. That comes from how the policy is written: Baleia guarantees it only for a
