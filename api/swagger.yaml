@@ -271,6 +271,7 @@ components:
         - ErrorCodeRefused
         - ErrorCodeReservedName
         - ErrorCodeResourceExhausted
+        - ErrorCodeResultsRunnerOnly
         - ErrorCodeServiceUnavailable
         - ErrorCodeSlugConflict
         - ErrorCodeSnapshotExpired
@@ -370,6 +371,7 @@ components:
         - refused
         - reserved_name
         - resource_exhausted
+        - results_runner_only
         - service_unavailable
         - slug_conflict
         - snapshot_expired
@@ -4594,6 +4596,19 @@ components:
           description: "Where the run came from: editor, agent, explore, retriever, metadata, maintenance, export, download or bi"
         queue: { $ref: "#/components/schemas/ExecutionQueue" }
         session_end: { $ref: "#/components/schemas/ExecutionSessionEnd" }
+        allowed_actions:
+          type: array
+          readOnly: true
+          items: { $ref: "#/components/schemas/ExecutionAllowedAction" }
+
+    ExecutionAllowedAction:
+      type: string
+      description: >
+        `read_results`: the caller ran the query, so they may read its stored
+        rows and its engine error text. The data policy check of a read is not
+        part of it.
+      enum: [read_results]
+      x-enum-varnames: [ExecutionAllowedActionReadResults]
 
     ExecutionSessionEnd:
       type: object
@@ -11233,10 +11248,13 @@ paths:
         `format=csv|tsv|jsonl`, the object is converted as it streams. With
         `view`, the stored result is sorted, filtered and searched first; a
         result stored in the older stream format has no view and answers 422.
-        Every read is audited as `results.download`.
+        Only who ran the query reads its rows: anyone else who sees the
+        execution, admins and the workspace owner included, gets 403
+        `results_runner_only`. Every read is audited as `results.download`.
       responses:
         "200": { $ref: "#/components/responses/ArrowStream" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: "Statement has no result set yet"
@@ -11258,11 +11276,14 @@ paths:
       summary: "Execution results as Arrow IPC stream"
       description: |
         Streams the stored result of the execution's last statement that
-        returned rows, from object storage. Every read is audited as
+        returned rows, from object storage. Only who ran the query reads it:
+        anyone else who sees the execution, admins and the workspace owner
+        included, gets 403 `results_runner_only`. Every read is audited as
         `results.download`.
       responses:
         "200": { $ref: "#/components/responses/ArrowStream" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: "Execution not yet completed"

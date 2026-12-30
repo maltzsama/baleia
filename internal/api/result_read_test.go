@@ -46,7 +46,7 @@ func TestResultReadsAreAudited(t *testing.T) {
 	if _, err := f.h.MCPResults(f.otherAgentCtx, f.ws, id, 0, 10, 10, 1<<20); !errors.Is(err, ErrWorkspaceNotFound) {
 		t.Fatalf("a foreign agent: %v, want not found", err)
 	}
-	f.wantDownloads(t, "a foreign agent", 1, audit.Denied, audit.ReasonNotFound)
+	f.wantDownloads(t, "a foreign agent", 1, audit.Denied, audit.ReasonNotRunner)
 	if _, err := f.h.MCPResults(f.agentCtx, f.ws, openapi_types.UUID(uuid.New()), 0, 10, 10, 1<<20); !errors.Is(err, ErrWorkspaceNotFound) {
 		t.Fatalf("an unknown execution: %v, want not found", err)
 	}

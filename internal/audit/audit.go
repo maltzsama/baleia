@@ -35,6 +35,9 @@ const (
 	ReasonEngineError = "engine_error"
 	ReasonConflict    = "conflict"
 	ReasonInternal    = "internal"
+	// ReasonNotRunner refuses a query's stored rows to someone who did not run
+	// it.
+	ReasonNotRunner = "not_runner"
 	// ReasonReuseDetected marks a refresh token presented after rotation (#51).
 	ReasonReuseDetected = "reuse_detected"
 	// ReasonOffloadGateSkipped marks a partition dropped without checking its

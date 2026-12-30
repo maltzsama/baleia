@@ -28,6 +28,7 @@ import (
 	"github.com/maltzsama/baleia/internal/storage"
 	"github.com/maltzsama/baleia/internal/workbench/executions"
 	"github.com/maltzsama/baleia/internal/workbench/folders"
+	"github.com/maltzsama/baleia/internal/workbench/resultaccess"
 	"github.com/maltzsama/baleia/internal/workbench/savedqueries"
 	"github.com/maltzsama/baleia/internal/workload"
 	openapi_types "github.com/oapi-codegen/runtime/types"
@@ -525,7 +526,10 @@ func (h *QueryHandlers) ListExecutions(ctx context.Context, request ListExecutio
 		out.NextCursor = &cursor
 	}
 	for _, row := range page.Rows {
-		out.Data = append(out.Data, historyRowToPublic(row))
+		item := historyRowToPublic(row)
+		// The history list is a person's route, so the row's user decides.
+		item.AllowedActions = executionActions(h.canReadResults(ctx, db.QueryExecution{UserID: row.UserID}))
+		out.Data = append(out.Data, item)
 	}
 	return out, nil
 }
@@ -799,7 +803,7 @@ func (h *QueryHandlers) RunQuery(ctx context.Context, request RunQueryRequestObj
 		"catalog": target.CatalogName, "engine": target.EngineName, "engine_kind": target.EngineKind, "schema": target.Schema, "read_only": target.ReadOnly,
 	}}}
 	h.audited(ctx, ev.Allowed())
-	return RunQuery202JSONResponse(dbExecutionToPublic(execution)), nil
+	return RunQuery202JSONResponse(h.executionToPublic(ctx, execution)), nil
 }
 
 func (h *QueryHandlers) GetExecution(ctx context.Context, request GetExecutionRequestObject) (GetExecutionResponseObject, error) {
@@ -822,11 +826,35 @@ func (h *QueryHandlers) GetExecution(ctx context.Context, request GetExecutionRe
 		return GetExecution404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "execution not found"}}, nil
 	}
 
-	out := dbExecutionToPublic(execution)
+	out := h.executionToPublic(ctx, execution)
 	if out.SessionEnd, err = h.sessionEnd(ctx, execution); err != nil {
 		return nil, err
 	}
 	return GetExecution200JSONResponse(out), nil
+}
+
+// canReadResults enforces who may read the rows and the engine error text of
+// an execution the caller already sees: only who ran it.
+func (h *core) canReadResults(ctx context.Context, exec db.QueryExecution) bool {
+	p, err := authz.PrincipalFromContext(ctx)
+	return err == nil && resultaccess.Runner(p, exec)
+}
+
+// executionToPublic is the execution with what the caller may do with it.
+func (h *core) executionToPublic(ctx context.Context, exec db.QueryExecution) Execution {
+	out := dbExecutionToPublic(exec)
+	out.AllowedActions = executionActions(h.canReadResults(ctx, exec))
+	return out
+}
+
+// executionActions lists the allowed actions of an execution: empty, not
+// absent, when the caller may not read its rows.
+func executionActions(readResults bool) *[]ExecutionAllowedAction {
+	actions := []ExecutionAllowedAction{}
+	if readResults {
+		actions = append(actions, ExecutionAllowedActionReadResults)
+	}
+	return &actions
 }
 
 // agentOwnsExecution enforces that an agent sees only the executions it
@@ -893,10 +921,10 @@ func (h *QueryHandlers) CancelExecution(ctx context.Context, request CancelExecu
 	if !cancelled {
 		// Already finished: nothing was cancelled.
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
-		return CancelExecution200JSONResponse(dbExecutionToPublic(execution)), nil
+		return CancelExecution200JSONResponse(h.executionToPublic(ctx, execution)), nil
 	}
 	h.audited(ctx, ev.Allowed())
-	return CancelExecution200JSONResponse(dbExecutionToPublic(execution)), nil
+	return CancelExecution200JSONResponse(h.executionToPublic(ctx, execution)), nil
 }
 
 func (h *QueryHandlers) ListStatements(ctx context.Context, request ListStatementsRequestObject) (ListStatementsResponseObject, error) {
@@ -964,6 +992,11 @@ func (h *QueryHandlers) GetResults(ctx context.Context, request GetResultsReques
 	if !h.canSeeExecution(ctx, workspaceIDFromRequest(request.Id), execution) {
 		return notFound("execution not found"), nil
 	}
+	if !h.canReadResults(ctx, execution) {
+		h.audited(ctx, ev.Denied(audit.ReasonNotRunner))
+		return GetResults403JSONResponse{ForbiddenJSONResponse: resultsRunnerOnly}, nil
+	}
+
 	if execution.Status != "finished" {
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
 		return GetResults409JSONResponse{
@@ -991,6 +1024,9 @@ func (h *QueryHandlers) GetResults(ctx context.Context, request GetResultsReques
 	h.audited(ctx, ev.Allowed())
 	return arrowStreamResponse{reader: reader, contentType: contentType}, nil
 }
+
+// resultsRunnerOnly answers someone who sees an execution but did not run it.
+var resultsRunnerOnly = ForbiddenJSONResponse{Code: ErrorCodeResultsRunnerOnly, Message: "only who ran the query can read its results"}
 
 type arrowStreamResponse struct {
 	reader      io.ReadCloser
@@ -1051,6 +1087,10 @@ func (h *QueryHandlers) GetStatementResults(ctx context.Context, request GetStat
 	if !h.canSeeExecution(ctx, wsID, exec) {
 		h.audited(ctx, ev.Failed(audit.ReasonNotFound))
 		return GetStatementResults404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "statement not found"}}, nil
+	}
+	if !h.canReadResults(ctx, exec) {
+		h.audited(ctx, ev.Denied(audit.ReasonNotRunner))
+		return GetStatementResults403JSONResponse{ForbiddenJSONResponse: resultsRunnerOnly}, nil
 	}
 	statement, err := h.executions.Statement(ctx, wsID, executionID, int32(request.Position))
 	if errors.Is(err, executions.ErrNotFound) {

@@ -56,8 +56,9 @@ func (h *AgentHandlers) MCPResults(ctx context.Context, workspaceID, executionID
 		h.audited(ctx, ev.Failed(audit.ReasonInternal))
 		return results.Result{}, err
 	}
-	if !agentOwnsExecution(ctx, exec) {
-		h.audited(ctx, ev.Denied(audit.ReasonNotFound))
+	// A foreign execution is a plain not found: an agent learns nothing of it.
+	if !agentOwnsExecution(ctx, exec) || !h.canReadResults(ctx, exec) {
+		h.audited(ctx, ev.Denied(audit.ReasonNotRunner))
 		return results.Result{}, ErrWorkspaceNotFound
 	}
 	if exec.Status != "finished" || exec.ResultKey == nil || *exec.ResultKey == "" {

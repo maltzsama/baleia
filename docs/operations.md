@@ -28,6 +28,7 @@ No store migration runs.
 |---|---|---|
 | The live stream of an execution follows who may read it | The WebSocket stream answers 404 to a member who did not run the execution and is not the workspace owner or an administrator | None |
 | Every read of a stored result is audited | `results.download` now also covers `GET .../results` and the agent tools | None |
+| Only who ran a query reads its stored rows | Workspace owners and administrators still see the execution, its SQL, status and metrics, and get `403 results_runner_only` on the rows | None. Whoever needs the data runs the query |
 
 ## Upgrading to 0.13.0
 
