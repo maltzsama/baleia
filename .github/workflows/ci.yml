@@ -409,6 +409,9 @@ jobs:
         with:
           cache-map: |
             { "go-build-cache": "/root/.cache/go-build" }
+          # Saving the compiler cache back costs ~2 min. Only push runs need
+          # to write it: PRs restore the cache a push wrote.
+          skip-extraction: ${{ github.event_name != 'push' }}
       - uses: docker/build-push-action@v7
         with:
           context: .
