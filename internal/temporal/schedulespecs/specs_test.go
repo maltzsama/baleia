@@ -11,8 +11,8 @@ import (
 func TestCore(t *testing.T) {
 	t.Parallel()
 	specs := Core(90*time.Second, pollintervals.Intervals{})
-	if len(specs) != 10 {
-		t.Fatalf("Core returned %d specs, want 10", len(specs))
+	if len(specs) != 11 {
+		t.Fatalf("Core returned %d specs, want 11", len(specs))
 	}
 	seen := make(map[string]bool, len(specs))
 	for _, spec := range specs {
@@ -23,6 +23,9 @@ func TestCore(t *testing.T) {
 			t.Fatalf("duplicate schedule id %q", spec.ID)
 		}
 		seen[spec.ID] = true
+	}
+	if !seen[schedules.ResultRetention] {
+		t.Fatal("result retention schedule is missing")
 	}
 	if !seen[schedules.MetadataSync] {
 		t.Fatal("metadata sync schedule is missing")

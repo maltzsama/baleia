@@ -279,6 +279,9 @@ type Config struct {
 	QueryHistoryColdPrefix string
 	QueryHistoryColdGrace  time.Duration
 	PruneMaxPartitions     int
+	// ResultRetention is how long stored query results are kept: after it their
+	// data keys and objects are deleted.
+	ResultRetention time.Duration
 	// PartitionDaysAhead is how many days past today audit-partitions keeps
 	// provisioned (ADR 0026).
 	PartitionDaysAhead int
@@ -510,6 +513,7 @@ func Load() *Config {
 		AuditExportCAFile:           getEnv("BALEIA_AUDIT_EXPORT_CA_FILE", ""),
 		AuditExportBatch:            getEnvInt("BALEIA_AUDIT_EXPORT_BATCH", 500),
 		AuditExportInterval:         getEnvDuration("BALEIA_AUDIT_EXPORT_INTERVAL", 30*time.Second),
+		ResultRetention:             st.retention("BALEIA_RESULT_RETENTION", DefaultResultRetention),
 		AuditRetention:              st.retention("BALEIA_AUDIT_RETENTION", DefaultRetention),
 		AuditColdBucket:             getEnv("BALEIA_AUDIT_COLD_BUCKET", ""),
 		AuditColdPrefix:             getEnv("BALEIA_AUDIT_COLD_PREFIX", "audit"),

@@ -34,6 +34,8 @@ Two store migrations run (37 and 38). The first adds two columns to
 | The monitoring query detail drops others' error messages | An administrator gets the engine's error message only for their own queries | None |
 | Stored rows are read only under the same [data policies](data-policies.md#stored-results) | With `BALEIA_DATA_POLICIES=opa`, results stored before the upgrade are refused (`results_policy_changed`) to anyone a policy applies to | Run the query again |
 | The API and the worker need `BALEIA_ENCRYPTION_KEY` | Neither starts without it, also on an install with no stored credentials | Generate one (`openssl rand -hex 32`) and give both the same value before upgrading |
+| Stored results are deleted after `BALEIA_RESULT_RETENTION` (default `7d`) | The first pass of [result retention](#result-retention) after the upgrade deletes every older result | To keep them longer, set it before upgrading |
+| The results credential lists and deletes under `query-results/` | Without `s3:ListBucket` and `s3:DeleteObject` the daily pass fails | Grant them ([Storage credentials](#storage-credentials)) |
 
 Upgrade the API and the worker together: a worker of the previous version
 records nothing, so its results are refused to anyone a policy applies to.
@@ -643,11 +645,27 @@ Each also needs, on its buckets:
 
 - `s3:ListBucket`. Without it AWS answers `AccessDenied` instead of "not found" for a missing
   object, which the offload and the [bundle fallback](data-policies.md#where-the-bundles-are-stored)
-  rely on; the object storage health check needs it too.
+  rely on; the object storage health check needs it too, and [result retention](#result-retention)
+  lists `query-results/` with it.
 - `s3:GetBucketLocation`, when the region setting is empty.
 - `s3:AbortMultipartUpload` on the objects, so that a large upload that fails is cleaned up.
 
 The system status page checks the results bucket and, when set, the bundle bucket.
+
+## Result retention
+
+Every statement that returns rows stores them under `query-results/` in `S3_BUCKET`. They are kept for `BALEIA_RESULT_RETENTION` (default `7d`). The window must be at least `1d` and at least `BALEIA_EXECUTION_TIMEOUT` plus one hour, so that a running script keeps its results; the API and the worker refuse to start otherwise.
+
+The `result-retention` schedule runs once a day in the worker. It deletes first the data keys older than the window, which makes those results unreadable at once, and then the objects older than it, by their age in the store. That covers objects with no key: of failed uploads, and the ones stored before results were encrypted. The history of the executions is not touched.
+
+- The worker logs `result retention: deleted expired results` with the number of keys, objects and bytes, and how many objects could not be deleted.
+- A large backlog is deleted in batches. A pass that fails halfway, or leaves objects it could not delete, continues the next day; a pass with such objects fails in Temporal, and [BaleiaScheduleStale](#baleiaschedulestale) fires after three days.
+- **The first pass after an upgrade deletes every result older than the window.** To keep them longer, set `BALEIA_RESULT_RETENTION` before upgrading.
+- Nothing outside `query-results/` is deleted. The bucket can also hold data policy bundles and the cold copies of the audit trail and query history; the API and the worker refuse to start with a cold prefix under `query-results/` in that bucket.
+
+The permissions the pass needs, `s3:ListBucket` and `s3:DeleteObject` among them, are in [Storage credentials](#storage-credentials).
+
+On a **versioned bucket** a delete leaves the earlier version behind. Add a lifecycle rule that expires noncurrent versions under `query-results/`; the objects stored before results were encrypted are readable until it does. A lifecycle rule that aborts incomplete multipart uploads under the same prefix removes what an interrupted upload leaves, which no listing shows.
 
 ## Binding reconciliation
 
@@ -1161,6 +1179,7 @@ A recurring job has not succeeded in three of its intervals:
 | `lens-table-health` | 1 h |
 | `metadata-sync` | `BALEIA_METADATA_SYNC_INTERVAL` (15 min) |
 | `audit-partitions` | 24 h |
+| `result-retention` | 24 h |
 
 1. Check that a worker is running and polling. A worker that is down raises [BaleiaWorkerDown](#baleiaworkerdown). If `temporal_worker_task_slots_available` is flat or `temporal_*` is missing, no worker is polling.
 2. In the Temporal UI, open the schedule (its ID is the alert's `schedule` label). Read the last runs' failures.

@@ -97,6 +97,9 @@ type Activities struct {
 	// on the cold-sink cursor and manifest.
 	auditRetain        *retention.Retain
 	queryHistoryRetain []*retention.Retain
+	// resultPurger deletes stored query results older than resultRetention.
+	resultPurger    resultPurger
+	resultRetention time.Duration
 	// retentionAllowance is, per stream, how old its oldest partition may get
 	// before retention is behind (ADR 0026).
 	retentionAllowance map[string]time.Duration
@@ -195,6 +198,7 @@ func Register(w worker.Worker, a *Activities) {
 	w.RegisterActivity(RefreshEngineCatalogs)
 	w.RegisterActivity(ListSyncableCatalogs)
 	w.RegisterActivity(CleanupExpiredTokens)
+	w.RegisterActivity(PurgeResults)
 	w.RegisterActivity(ReissueDataPolicies)
 	w.RegisterActivity(RefreshTablePopularity)
 	w.RegisterActivity(RecordQueueState)

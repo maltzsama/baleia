@@ -19,6 +19,7 @@ import (
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/metadata"
 	"github.com/maltzsama/baleia/internal/obs"
+	"github.com/maltzsama/baleia/internal/resultstore"
 	"github.com/maltzsama/baleia/internal/store/repo"
 	"github.com/maltzsama/baleia/internal/temporal/activities"
 	"github.com/maltzsama/baleia/internal/temporal/workflows"
@@ -81,6 +82,7 @@ func wireActivities(core *app.Core, cfg *config.Config, logger *slog.Logger, len
 		wireBinder(act, core, cfg)
 	}
 	act.SetAudit(core.Audit)
+	act.SetResultRetention(resultstore.New(resultstore.S3(core.Storage), core.StoreRepo, core.ResultKeyring), cfg.ResultRetentionWindow())
 	if cfg.WebhooksEnabled && core.Realtime.Enabled() {
 		act.SetWebhook(func(ctx context.Context, ev webhooks.Event) {
 			_ = core.Outbox.Notify(ctx, "webhook", ev.Marshal())
@@ -174,6 +176,7 @@ func registerWorkflows(w worker.Worker) {
 	w.RegisterWorkflow(workflows.DirectoryReconcileWorkflow)
 	w.RegisterWorkflow(workflows.EphemeralCatalogSweepWorkflow)
 	w.RegisterWorkflow(workflows.TokenCleanupWorkflow)
+	w.RegisterWorkflow(workflows.ResultRetentionWorkflow)
 	w.RegisterWorkflow(workflows.RefreshTablePopularityWorkflow)
 	w.RegisterWorkflow(workflows.DataPolicyReissueWorkflow)
 }

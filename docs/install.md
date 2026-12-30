@@ -47,6 +47,16 @@ kubectl -n baleia create secret generic baleia-secrets \
 
 Keep `BALEIA_ENCRYPTION_KEY` safe: without it, stored connection credentials and query results cannot be read. Upgrading an install that never set it: generate one and add it to the Secret before the upgrade.
 
+## Result storage
+
+The bucket holds the rows that queries returned. Treat it as you treat the data:
+
+- Give Baleia a bucket, and credentials, of its own. Block public access, and let nothing else read or write it: access to the bucket does not go through Baleia's permissions.
+- Set `config.S3_USE_SSL: "true"` for any store that is not on a network you trust. The default is `false`, for the local stacks.
+- The credential needs to put, get, list and delete objects under `query-results/`; the permissions of each credential are listed in [Storage credentials](operations.md#storage-credentials), where the cold copies and the data policy bundles can also be given keys of their own.
+
+Results are deleted after `BALEIA_RESULT_RETENTION` (7 days), see [Result retention](operations.md#result-retention).
+
 ## Choose the engine setup
 
 A deployment uses one of three setups.

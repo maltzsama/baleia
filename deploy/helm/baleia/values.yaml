@@ -50,6 +50,9 @@ config:
   S3_BUCKET: baleia-results
   S3_REGION: ""           # signing region; required by e.g. Oracle Object Storage
   S3_USE_SSL: "false"
+  # How long stored query results are kept (BALEIA_RESULT_RETENTION, default 7d).
+  # The first pass after an upgrade deletes older ones.
+  # BALEIA_RESULT_RETENTION: 7d
   # Optional: keep the results credential away from the audit and query history
   # cold copies and from the data policy bundles (docs/operations.md, "Storage
   # credentials"). Unset settings fall back to S3_*. An endpoint of its own

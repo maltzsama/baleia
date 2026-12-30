@@ -22,6 +22,31 @@ const (
 	MinRetention = 24 * time.Hour
 )
 
+// Stored query results are kept far less than the history: they are the rows
+// themselves.
+const (
+	DefaultResultRetention = 7 * 24 * time.Hour
+	// resultRetentionMargin is what the window keeps beyond the longest a
+	// script runs, for its bookkeeping and for reading what it returned.
+	resultRetentionMargin = time.Hour
+	// resultPrefix is storage.ResultPrefix without its slash: what result
+	// retention deletes by age.
+	resultPrefix = "query-results"
+)
+
+// storeAddress names the store an endpoint reaches, however it is written.
+func storeAddress(endpoint string, useSSL bool) string {
+	ep := strings.ToLower(strings.TrimRight(endpoint, "/"))
+	if _, rest, ok := strings.Cut(ep, "://"); ok {
+		ep = rest
+	}
+	port := ":80"
+	if useSSL {
+		port = ":443"
+	}
+	return strings.TrimSuffix(ep, port)
+}
+
 // Retention cadences: how often a stream's retention schedule runs.
 const (
 	// CadenceDaily runs at 03:00 UTC every day.
@@ -222,6 +247,43 @@ func (c *Config) QueryHistoryGrace() time.Duration {
 	return c.QueryHistoryColdGrace
 }
 
+// ResultRetentionWindow is how long stored query results are kept: 7 days
+// unless set.
+func (c *Config) ResultRetentionWindow() time.Duration {
+	if c.ResultRetention <= 0 {
+		return DefaultResultRetention
+	}
+	return c.ResultRetention
+}
+
+// validateResultRetention checks that a running script never loses its results
+// and that no cold copy is stored where result retention deletes.
+func (c *Config) validateResultRetention() error {
+	if c.ResultRetention < 0 || (c.ResultRetention != 0 && c.ResultRetention < MinRetention) {
+		return fmt.Errorf("BALEIA_RESULT_RETENTION must be at least 1d (got %s)", c.ResultRetention)
+	}
+	if shortest := c.ExecutionTimeout + resultRetentionMargin; c.ResultRetentionWindow() < shortest {
+		return fmt.Errorf("BALEIA_RESULT_RETENTION must be at least BALEIA_EXECUTION_TIMEOUT plus %s, so a running script keeps its results (got %s, execution timeout %s)",
+			resultRetentionMargin, c.ResultRetentionWindow(), c.ExecutionTimeout)
+	}
+	for _, cold := range []struct{ key, bucket, prefix string }{
+		{"BALEIA_AUDIT_COLD_PREFIX", c.AuditColdBucket, c.AuditColdPrefix},
+		{"BALEIA_QUERY_HISTORY_COLD_PREFIX", c.QueryHistoryColdBucket, c.QueryHistoryColdPrefix},
+	} {
+		p := strings.Trim(cold.prefix, "/")
+		if cold.bucket == "" || cold.bucket != c.S3Bucket || (p != resultPrefix && !strings.HasPrefix(p, resultPrefix+"/")) {
+			continue
+		}
+		// The same bucket name on another endpoint is another bucket. A store
+		// that cannot be told is validateStorage's to refuse.
+		store, err := c.ColdStorage(cold.bucket)
+		if err != nil || storeAddress(store.Endpoint, store.UseSSL) == storeAddress(c.S3Endpoint, c.S3UseSSL) {
+			return fmt.Errorf("%s must not be under %s/ in S3_BUCKET: result retention deletes everything there", cold.key, resultPrefix)
+		}
+	}
+	return nil
+}
+
 // PruneCap is the number of daily partitions one retention run may drop, per
 // stream: 14 unless set.
 func (c *Config) PruneCap() int {
@@ -234,6 +296,9 @@ func (c *Config) PruneCap() int {
 // validateRetention checks the retention settings: a window of at least a day,
 // cadences that parse, and anything Load could not read.
 func (c *Config) validateRetention() error {
+	if err := c.validateResultRetention(); err != nil {
+		return err
+	}
 	for _, w := range []struct {
 		key string
 		d   time.Duration
