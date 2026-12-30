@@ -5,8 +5,8 @@ import "testing"
 func TestCapabilitiesFor(t *testing.T) {
 	t.Parallel()
 	cases := map[string]Capabilities{
-		"postgres":  {NativeRange: true, ForeignKeysOnPartitioned: true, Implemented: true},
-		"gaussdb":   {NativeRange: true, ForeignKeysOnPartitioned: true, Implemented: true},
+		"postgres":  {NativeRange: true, ForeignKeysOnPartitioned: true, Implemented: true, LocksEveryPartition: true},
+		"gaussdb":   {NativeRange: true, ForeignKeysOnPartitioned: true, Implemented: true, LocksEveryPartition: true},
 		"mysql":     {NativeRange: true, ForeignKeysOnPartitioned: false, Implemented: true},
 		"sqlserver": {NativeRange: true, ForeignKeysOnPartitioned: true, Implemented: true},
 		"oracle":    {NativeRange: true, ForeignKeysOnPartitioned: true, Implemented: true},

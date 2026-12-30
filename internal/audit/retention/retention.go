@@ -34,14 +34,17 @@ type ManifestCheck interface {
 
 // Retain drops the partitions of one table that are past their hot window.
 type Retain struct {
-	Table         string
-	Stream        string
-	SinkName      string
-	Partitions    Partitions
-	Cursor        Cursor
-	Manifest      ManifestCheck
-	Retention     time.Duration
-	Grace         time.Duration
+	Table      string
+	Stream     string
+	SinkName   string
+	Partitions Partitions
+	Cursor     Cursor
+	Manifest   ManifestCheck
+	Retention  time.Duration
+	Grace      time.Duration
+	// MaxPartitions is how many days of partitions one run drops: a partition
+	// spanning several days counts each of them. A run drops at least one
+	// partition. Zero means one day; negative means no cap.
 	MaxPartitions int
 	// Cutoff, when set, replaces the hot-window cutoff (now - Retention -
 	// Grace); the manual prune passes its -before day here.
@@ -65,8 +68,8 @@ type Retain struct {
 	OnSkip func(partition, reason string)
 }
 
-// Run drops the droppable partitions, at most MaxPartitions per run, and
-// returns the names it dropped. A partition is droppable once it is entirely
+// Run drops the droppable partitions until the days they span reach
+// MaxPartitions, and returns the names it dropped. A partition is droppable once it is entirely
 // past the hot window and both the cursor and the manifest gates pass (unless
 // DropWithoutOffload opts out of them); it is skipped (never dropped) otherwise.
 func (r *Retain) Run(ctx context.Context) ([]string, error) {
@@ -95,6 +98,7 @@ func (r *Retain) Run(ctx context.Context) ([]string, error) {
 	}
 
 	var dropped []string
+	days := 0
 	for _, p := range parts {
 		if p.Until.After(cutoff) {
 			continue // still in the hot window
@@ -108,7 +112,7 @@ func (r *Retain) Run(ctx context.Context) ([]string, error) {
 				r.skip(p.Name, "cursor not advanced")
 				continue
 			}
-			reason, err := r.Manifest.Verify(ctx, p.From)
+			reason, err := r.verify(ctx, p)
 			if err != nil {
 				return dropped, err
 			}
@@ -135,11 +139,36 @@ func (r *Retain) Run(ctx context.Context) ([]string, error) {
 			}
 		}
 		dropped = append(dropped, p.Name)
-		if len(dropped) >= limit {
+		days += spannedDays(p)
+		if days >= limit {
 			break
 		}
 	}
 	return dropped, nil
+}
+
+// verify returns why the manifests cannot gate the drop of p, or "" when every
+// day it spans verifies. The reason names the day when p spans more than one.
+func (r *Retain) verify(ctx context.Context, p partitioning.Partition) (string, error) {
+	for day := p.From; day.Before(p.Until); day = day.AddDate(0, 0, 1) {
+		reason, err := r.Manifest.Verify(ctx, day)
+		if err != nil {
+			return "", err
+		}
+		if reason == "" {
+			continue
+		}
+		if spannedDays(p) > 1 {
+			reason = day.Format(time.DateOnly) + ": " + reason
+		}
+		return reason, nil
+	}
+	return "", nil
+}
+
+// spannedDays is the number of UTC days p covers.
+func spannedDays(p partitioning.Partition) int {
+	return int(p.Until.Sub(p.From) / (24 * time.Hour))
 }
 
 func (r *Retain) skip(partition, reason string) {

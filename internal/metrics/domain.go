@@ -298,7 +298,7 @@ func (r *Registry) Retention() *Retention {
 	m := &Retention{
 		oldest: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Namespace: Namespace, Name: "retention_oldest_partition_start_timestamp_seconds",
-			Help: "Unix time at which the oldest partition of a stream still in the database starts.",
+			Help: "Unix time at which the last day of the oldest partition of a stream still in the database starts.",
 		}, []string{"stream"}),
 		allowed: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Namespace: Namespace, Name: "retention_allowed_age_seconds",

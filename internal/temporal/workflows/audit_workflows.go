@@ -58,10 +58,14 @@ func QueryHistoryOffloadWorkflow(ctx workflow.Context) (int, error) {
 	return n, err
 }
 
+// retentionTimeout bounds one retention pass. Gating a partition that spans a
+// month reads every object of each of its days (ADR 0037).
+const retentionTimeout = 10 * time.Minute
+
 // AuditRetentionWorkflow drops the audit trail's past-hot-window partitions.
 func AuditRetentionWorkflow(ctx workflow.Context) (int, error) {
 	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
-		StartToCloseTimeout: time.Minute,
+		StartToCloseTimeout: retentionTimeout,
 		RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 5},
 	})
 	var n int
@@ -73,7 +77,7 @@ func AuditRetentionWorkflow(ctx workflow.Context) (int, error) {
 // partitions, executions and statements as a pair.
 func QueryHistoryRetentionWorkflow(ctx workflow.Context) (int, error) {
 	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
-		StartToCloseTimeout: time.Minute,
+		StartToCloseTimeout: retentionTimeout,
 		RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 5},
 	})
 	var n int

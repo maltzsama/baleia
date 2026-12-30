@@ -24,6 +24,10 @@ const (
 	// schedule (ADR 0026). Engines with a catch-all partition take later days in
 	// it; PostgreSQL does not.
 	partitionDaysAhead = 14
+	// dailyHistoryDays is how far back history is partitioned by day where the
+	// number of partitions has to stay small: the default retention window of 45
+	// days plus its 1-day grace. Older history is partitioned by month (ADR 0037).
+	dailyHistoryDays = 46
 	// copyBatch is the number of rows moved per round trip when a table is
 	// converted by copy (PostgreSQL).
 	copyBatch = 500
@@ -31,7 +35,7 @@ const (
 	backfillBatch = 500
 )
 
-// partitionedTable is one table that becomes daily range-partitioned.
+// partitionedTable is one table that becomes range-partitioned.
 type partitionedTable struct {
 	model any
 	spec  partitioning.Spec
@@ -118,20 +122,24 @@ func monthColumns() []monthColumn {
 }
 
 // repartitionQueryHistory moves audit_events, query_executions and
-// query_statements to daily range partitions keyed by the parent's timestamp,
-// and the foreign keys that reference them to composite ones.
+// query_statements to range partitions keyed by the parent's timestamp, daily
+// except for old history where partitions must be few (ADR 0037), and the
+// foreign keys that reference them to composite ones.
 //
 // It runs in stages, each its own transaction, because one partition per day of
 // history multiplies the relations a single transaction locks: converting a
 // year of history at once exhausts PostgreSQL's lock table
 // (max_locks_per_transaction). The stages are the preparation (month column,
-// backfill, dropping the old foreign keys), one conversion per table, and the
-// new foreign keys. Every stage is idempotent, and each table converts
+// backfill), one transaction per old foreign key dropped, one conversion per
+// table, and the new foreign keys. Every stage is idempotent, and each table converts
 // atomically, so a failed run leaves whole tables either converted or untouched
 // and a rerun continues from there. A failed copy validation aborts the table's
 // conversion and keeps its original rows.
 func repartitionQueryHistory(db *gorm.DB) error {
 	if err := db.Transaction(prepareRepartition); err != nil {
+		return err
+	}
+	if err := dropHistoryForeignKeys(db); err != nil {
 		return err
 	}
 	if err := partitionTables(db); err != nil {
@@ -163,7 +171,7 @@ func createHistoryForeignKeys(db *gorm.DB) error {
 }
 
 // prepareRepartition adds and backfills the parent's timestamp on the child
-// tables and drops the foreign keys whose shape is about to change.
+// tables.
 func prepareRepartition(tx *gorm.DB) error {
 	cols := monthColumns()
 	for _, c := range cols {
@@ -186,7 +194,7 @@ func prepareRepartition(tx *gorm.DB) error {
 			}
 		}
 	}
-	return dropHistoryForeignKeys(tx)
+	return nil
 }
 
 // historyModels are the models whose foreign keys the transition touches.
@@ -299,7 +307,7 @@ func historyForeignKeys(db *gorm.DB) ([]foreignKey, error) {
 				continue
 			}
 			if touchesPartitioned(stmt.Schema.Table, rel.FieldSchema.Table) {
-				out = append(out, foreignKey{model: m, name: name})
+				out = append(out, foreignKey{model: m, name: name, tables: []string{stmt.Schema.Table, rel.FieldSchema.Table}})
 			}
 		}
 	}
@@ -309,6 +317,19 @@ func historyForeignKeys(db *gorm.DB) ([]foreignKey, error) {
 type foreignKey struct {
 	model any
 	name  string
+	// tables are the owner and the referenced table, set by historyForeignKeys.
+	tables []string
+}
+
+// isConverted reports whether every partitioned table the key touches is in
+// converted.
+func (fk foreignKey) isConverted(converted map[string]bool) bool {
+	for _, t := range fk.tables {
+		if isPartitioned(t) && !converted[t] {
+			return false
+		}
+	}
+	return true
 }
 
 func touchesPartitioned(tables ...string) bool {
@@ -320,41 +341,82 @@ func touchesPartitioned(tables ...string) bool {
 	return false
 }
 
+// dropHistoryForeignKeys drops the foreign keys whose shape is about to change,
+// one transaction per constraint: on a partitioned table a drop locks every
+// partition until it commits. A key whose partitioned tables are all converted
+// already has the new shape, or is not there yet, and is left alone.
 func dropHistoryForeignKeys(db *gorm.DB) error {
 	fks, err := historyForeignKeys(db)
 	if err != nil {
 		return err
 	}
+	converted, err := convertedTables(db)
+	if err != nil {
+		return err
+	}
 	for _, fk := range fks {
-		if !db.Migrator().HasConstraint(fk.model, fk.name) {
+		if fk.isConverted(converted) {
 			continue
 		}
-		if err := db.Migrator().DropConstraint(fk.model, fk.name); err != nil {
+		err := db.Transaction(func(tx *gorm.DB) error {
+			if !tx.Migrator().HasConstraint(fk.model, fk.name) {
+				return nil
+			}
+			return tx.Migrator().DropConstraint(fk.model, fk.name)
+		})
+		if err != nil {
 			return fmt.Errorf("drop foreign key %s on %T: %w", fk.name, fk.model, err)
 		}
 	}
 	return nil
 }
 
+// convertedTables returns the partitioned tables that already have partitions.
+func convertedTables(db *gorm.DB) (map[string]bool, error) {
+	pm, err := partitionManager(db)
+	if err != nil || pm == nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, t := range partitionedTables() {
+		parts, err := pm.ListPartitions(statementContext(db), t.spec.Table)
+		if err != nil {
+			return nil, fmt.Errorf("list partitions of %s: %w", t.spec.Table, err)
+		}
+		out[t.spec.Table] = len(parts) > 0
+	}
+	return out, nil
+}
+
+// partitionManager returns the adapter of db's backend, or nil when the backend
+// keeps plain tables.
+func partitionManager(db *gorm.DB) (partitioning.Manager, error) {
+	if !partitioning.CapabilitiesFor(db).Implemented {
+		return nil, nil
+	}
+	pm, err := partitioning.New(db)
+	if errors.Is(err, partitioning.ErrNotImplemented) || errors.Is(err, partitioning.ErrUnsupportedPartitioning) {
+		return nil, nil
+	}
+	return pm, err
+}
+
+func statementContext(db *gorm.DB) context.Context {
+	if ctx := db.Statement.Context; ctx != nil {
+		return ctx
+	}
+	return context.Background()
+}
+
 // partitionTables provisions every partitioned table through the adapter, one
 // transaction per table. A backend with no adapter keeps its plain tables: the
 // schema still changes shape, but nothing is partitioned.
 func partitionTables(db *gorm.DB) error {
-	if !partitioning.CapabilitiesFor(db).Implemented {
-		return nil
-	}
-	if _, err := partitioning.New(db); err != nil {
-		if errors.Is(err, partitioning.ErrNotImplemented) || errors.Is(err, partitioning.ErrUnsupportedPartitioning) {
-			return nil
-		}
+	if pm, err := partitionManager(db); err != nil || pm == nil {
 		return err
 	}
-	ctx := db.Statement.Context
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx := statementContext(db)
 	now := time.Now().UTC()
-	until := partitioning.Daily.Start(now).AddDate(0, 0, partitionDaysAhead+1)
 	for _, t := range partitionedTables() {
 		err := db.Transaction(func(tx *gorm.DB) error {
 			// The adapter is built on the transaction so its DDL and the copy
@@ -363,12 +425,16 @@ func partitionTables(db *gorm.DB) error {
 			if err != nil {
 				return err
 			}
-			from, err := firstPartition(tx, t, now)
+			ranges, err := tableRanges(ctx, tx, tpm, t, now)
 			if err != nil {
 				return err
 			}
-			if err := tpm.Provision(ctx, t.model, t.spec, from, until); err != nil {
-				return fmt.Errorf("partition %s: %w", t.spec.Table, err)
+			for _, r := range ranges {
+				spec := t.spec
+				spec.Interval = r.interval
+				if err := tpm.Provision(ctx, t.model, spec, r.from, r.until); err != nil {
+					return fmt.Errorf("partition %s: %w", spec.Table, err)
+				}
 			}
 			return finishConversion(ctx, tx, tpm, t)
 		})
@@ -379,21 +445,68 @@ func partitionTables(db *gorm.DB) error {
 	return nil
 }
 
-// firstPartition is the first day a partition must cover: the oldest row's, or
-// yesterday on an empty table. The audit-partitions schedule only looks forward,
-// so without that day a database's first day would be the one day nothing creates
-// a partition for, and an event stamped just before midnight (clock skew between
-// replicas, a write that straddles the boundary) would fail to write.
-func firstPartition(db *gorm.DB, t partitionedTable, now time.Time) (time.Time, error) {
+// provisionRange is the partitions one Provision call creates.
+type provisionRange struct {
+	interval    partitioning.Interval
+	from, until time.Time
+}
+
+// tableRanges returns what to provision for t. A converted table is only
+// extended: asking it for its oldest row would lock every partition.
+func tableRanges(ctx context.Context, db *gorm.DB, pm partitioning.Manager, t partitionedTable, now time.Time) ([]provisionRange, error) {
+	existing, err := pm.ListPartitions(ctx, t.spec.Table)
+	if err != nil {
+		return nil, fmt.Errorf("list partitions of %s: %w", t.spec.Table, err)
+	}
+	if len(existing) > 0 {
+		return []provisionRange{extensionRange(existing, now)}, nil
+	}
 	var oldest []time.Time
 	if err := db.Model(t.model).Order(t.spec.Column).Limit(1).Pluck(t.spec.Column, &oldest).Error; err != nil {
-		return time.Time{}, fmt.Errorf("oldest row of %s: %w", t.spec.Table, err)
+		return nil, fmt.Errorf("oldest row of %s: %w", t.spec.Table, err)
 	}
-	from := partitioning.Daily.Start(now).AddDate(0, 0, -1)
-	if len(oldest) > 0 && oldest[0].Before(from) {
-		from = partitioning.Daily.Start(oldest[0])
+	var first time.Time
+	if len(oldest) > 0 {
+		first = oldest[0]
 	}
-	return from, nil
+	return conversionRanges(first, now, partitioning.CapabilitiesFor(db).LocksEveryPartition), nil
+}
+
+// conversionRanges returns the partitions of a plain table whose oldest row is
+// at oldest (zero for an empty table), in order: from that day, or yesterday at
+// the latest, through the horizon. The audit-partitions schedule only looks
+// forward, so without yesterday a database's first day would be the one day
+// nothing creates a partition for, and an event stamped just before midnight
+// (clock skew between replicas, a write that straddles the boundary) would fail
+// to write. With monthlyHistory, the months before dailyHistoryDays ago get one
+// partition each.
+func conversionRanges(oldest, now time.Time, monthlyHistory bool) []provisionRange {
+	today := partitioning.Daily.Start(now)
+	from := today.AddDate(0, 0, -1)
+	if !oldest.IsZero() && oldest.Before(from) {
+		from = partitioning.Daily.Start(oldest)
+	}
+	until := today.AddDate(0, 0, partitionDaysAhead+1)
+	dailyFrom := partitioning.Monthly.Start(today.AddDate(0, 0, -dailyHistoryDays))
+	if !monthlyHistory || !from.Before(dailyFrom) {
+		return []provisionRange{{partitioning.Daily, from, until}}
+	}
+	return []provisionRange{
+		{partitioning.Monthly, partitioning.Monthly.Start(from), dailyFrom},
+		{partitioning.Daily, dailyFrom, until},
+	}
+}
+
+// extensionRange returns the daily partitions to add to a converted table,
+// whose partitions are existing, oldest first: from yesterday, or from where
+// they end when that is earlier, so a late rerun leaves no gap.
+func extensionRange(existing []partitioning.Partition, now time.Time) provisionRange {
+	today := partitioning.Daily.Start(now)
+	from := today.AddDate(0, 0, -1)
+	if end := existing[len(existing)-1].Until; end.Before(from) {
+		from = end
+	}
+	return provisionRange{partitioning.Daily, from, today.AddDate(0, 0, partitionDaysAhead+1)}
 }
 
 // finishConversion completes a conversion that set the old table aside: the
