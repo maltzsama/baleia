@@ -216,6 +216,16 @@ func TestMonitoringQuery_DetailCarriesResources(t *testing.T) {
 		t.Errorf("resources = %+v, want the engine's peak memory", detail.Resources)
 	}
 
+	// The engine's error text can quote data values: an admin reading someone
+	// else's query does not get it.
+	message := "Cannot cast 'ada@example.com' to integer"
+	h.queries = detailFake{snapshotFake: snapshotFake{authzFake: q}, snap: db.TrinoQuerySnapshot{TrinoQueryID: "q1", State: "FAILED", User: "ada", ErrorMessage: &message}}
+	h.monitor = monitoring.New(h.queries)
+	resp, err = h.GetMonitoringQuery(admin, req)
+	if detail, ok := resp.(GetMonitoringQuery200JSONResponse); err != nil || !ok || detail.ErrorMessage != nil {
+		t.Errorf("another user's failed query = %+v, %v, want no error text", resp, err)
+	}
+
 	h.engines = fixedEngines{resourcesEngine{Engine: fake.New(fake.Options{}), err: queryengine.ErrQueryUnknown}}
 	resp, err = h.GetMonitoringQuery(admin, req)
 	if detail, ok := resp.(GetMonitoringQuery200JSONResponse); err != nil || !ok || detail.Resources != nil {

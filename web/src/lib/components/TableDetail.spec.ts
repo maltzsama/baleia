@@ -329,6 +329,23 @@ describe('TableDetail preview formatting (#1199)', () => {
 		await fireEvent.click(await screen.findByRole('button', { name: 'Run preview' }));
 	}
 
+	it.each([
+		['results_policy_changed', 403, 'Data policies changed since this query ran'],
+		['not_found', 404, 'These results are no longer stored']
+	])('says why the rows are not shown on %s', async (code, status, title) => {
+		servePreview(new Table({ note: vectorFromArray(['a'], new Utf8()) }));
+		server.use(
+			mswHttp.get('/api/v1/workspaces/:id/executions/:executionId/results', () =>
+				HttpResponse.json({ code, message: 'no' }, { status })
+			)
+		);
+		await openPreview();
+
+		expect(await screen.findByText(title)).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Run again' })).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+	});
+
 	it('shows timestamps, dates, decimals, binary, nested values and NULL as the grid does', async () => {
 		servePreview(
 			new Table({

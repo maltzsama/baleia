@@ -19,6 +19,7 @@ import (
 	"github.com/maltzsama/baleia/internal/queryengine"
 	"github.com/maltzsama/baleia/internal/sqlref"
 	"github.com/maltzsama/baleia/internal/store/repo"
+	"github.com/maltzsama/baleia/internal/workbench/resultaccess"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
 )
@@ -125,6 +126,8 @@ type script struct {
 	p      ExecuteScriptParams
 	execID db.UUID
 	eng    queryengine.Engine
+	// workspaceID owns the run's catalog scope; set with a user's session.
+	workspaceID db.UUID
 
 	// catalogs are the workspace's on this engine, by the engine's name for
 	// them; read once, when the first statement finishes.
@@ -218,6 +221,7 @@ func (s *script) openSession() (queryengine.Session, error) {
 		if err != nil {
 			return nil, err
 		}
+		s.workspaceID = exec.WorkspaceID
 		spec.AllowedCatalogsSource = execscope.For(s.a.store, exec.WorkspaceID, s.p.Target.EngineID)
 	}
 	if s.p.Target.Schema != "" {
@@ -335,7 +339,12 @@ func (s *script) cancelOnEngine(h queryengine.QueryHandle, reason string) {
 // run executes one statement on the session. stop is true when the script
 // must not continue (the statement failed).
 func (s *script) run(sess queryengine.Session, st StatementRef) (stop bool, err error) {
-	n, err := s.a.workbench().StartQueryStatement(s.bk, db.StartQueryStatementParams{ExecutionID: s.execID, Position: st.Position})
+	// What the data policies do is stored before the statement runs, so a
+	// policy published while it runs is never credited to it.
+	policies := s.recordPolicies()
+	n, err := s.a.workbench().StartQueryStatement(s.bk, db.StartQueryStatementParams{
+		ExecutionID: s.execID, Position: st.Position, PolicyEffect: policies.Effect, PolicyScope: policies.Scope,
+	})
 	if err != nil {
 		return true, fmt.Errorf("start statement %d: %w", st.Position, err)
 	}
@@ -460,6 +469,27 @@ func (s *script) run(sess queryengine.Session, st StatementRef) (stop bool, err 
 	observe(outcome, nil, sink.rows, o.ResultBytes)
 	s.persistReferences(st, at)
 	return false, s.finish(o)
+}
+
+// policyRecordTimeout bounds reading the data policies before a statement.
+const policyRecordTimeout = 10 * time.Second
+
+// recordPolicies is what the statement keeps about the data policies. When it
+// cannot be told the statement still runs: nothing is recorded, and its rows
+// are served only if no policy applies to the runner.
+func (s *script) recordPolicies() resultaccess.Recorded {
+	// The activity's context: a cancelled run does not wait for this.
+	ctx, cancel := context.WithTimeout(s.ctx, policyRecordTimeout)
+	defer cancel()
+	recorded, err := s.a.resultPolicies.Record(ctx, resultaccess.Run{
+		WorkspaceID: s.workspaceID, EngineID: s.p.Target.EngineID, CatalogID: s.p.Target.CatalogID, Identity: s.p.Identity.UserID,
+	})
+	if err != nil {
+		activity.GetLogger(s.ctx).Warn("could not record the data policies of the statement; stored results may not be readable",
+			"execution_id", s.p.ExecutionID, "engine_id", s.p.Target.EngineID.String(), "err", err)
+		return resultaccess.Recorded{}
+	}
+	return recorded
 }
 
 // persistReferences stores the tables and equi-joins of a finished statement

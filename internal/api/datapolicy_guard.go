@@ -17,11 +17,8 @@ type dataPolicyGuard interface {
 	PolicyWithheld(ctx context.Context) func(catalogID uuid.UUID) bool
 }
 
-// enforcesDataPolicies reports whether an engine applies data policies. One
-// that follows a connection never does, whatever its row says (ADR 0032).
-func enforcesDataPolicies(e db.Engine) bool {
-	return e.DataPolicies && !e.CatalogConnectionID.Valid
-}
+// enforcesDataPolicies reports whether an engine applies data policies.
+func enforcesDataPolicies(e db.Engine) bool { return datapolicy.Enforced(e) }
 
 // errPoliciesUnenforced aborts a write that would leave a catalog's data
 // policies on an engine that does not enforce them.

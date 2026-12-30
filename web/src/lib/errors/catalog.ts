@@ -42,6 +42,38 @@ export const errorCatalog: Record<string, ErrorEntry> = {
 			return m.errors_catalog_ask_a_workspace_owner_or_administrator();
 		}
 	},
+	// Stored results that are refused; the rows' place says why.
+	results_runner_only: {
+		get title() {
+			return m.errors_catalog_results_runner_only_title();
+		},
+		get explanation() {
+			return m.errors_catalog_results_runner_only_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_results_runner_only_remediation();
+		}
+	},
+	results_policy_changed: {
+		get title() {
+			return m.errors_catalog_results_policy_changed_title();
+		},
+		get explanation() {
+			return m.errors_catalog_results_policy_changed_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_results_policy_changed_remediation();
+		}
+	},
+	// Rows removed from storage, told apart from a resource that is missing.
+	'results.not_found': {
+		get title() {
+			return m.components_resultspanel_results_no_longer_stored();
+		},
+		get explanation() {
+			return m.components_resultspanel_run_the_query_again_to_get_them();
+		}
+	},
 	not_found: {
 		get title() {
 			return m.errors_catalog_not_found();
@@ -835,6 +867,16 @@ export const errorCatalog: Record<string, ErrorEntry> = {
 		}
 	},
 
+	// The editor refused the statement before it reached the engine.
+	'statement.editor_rejected': {
+		get title() {
+			return m.errors_catalog_statement_rejected();
+		},
+		get explanation() {
+			return m.errors_catalog_statement_editor_rejected();
+		}
+	},
+
 	// A statement the engine ran (#393). The catalog key is `statement.<code>`,
 	// the engine code the worker stores; the engine's own message is the
 	// detail that names the object or the position.
@@ -984,13 +1026,32 @@ export const errorCatalog: Record<string, ErrorEntry> = {
 };
 
 /**
+ * The catalog code that says why stored rows are not served, or '' for a failure
+ * that is not a refusal. A new `results_*` code only needs its catalog entry.
+ */
+export function resultsRefusal(status: number, code?: string): string {
+	if (code?.startsWith('results_') && errorCatalog[code]) return code;
+	return status === 404 || status === 410 ? 'not_found' : '';
+}
+
+// Remediations that send the reader to the engine's own text. Only who ran the
+// statement gets that text.
+const NEEDS_ENGINE_TEXT = new Set([
+	'statement.syntax',
+	'statement.not_found',
+	'statement.storage_error',
+	'statement.not_supported',
+	'statement.internal'
+]);
+
+/**
  * Describes an error for the UI. With `scope`, a `<scope>.<code>` entry wins
  * over the plain code: a statement's `not_found` is a missing table, not a
  * deleted resource.
  */
 export function describeError(
 	error: unknown,
-	scope?: 'statement' | 'retriever' | 'registration'
+	scope?: 'statement' | 'retriever' | 'registration' | 'results'
 ): DescribedError {
 	let code = 'internal';
 	let requestId: string | undefined;
@@ -1014,5 +1075,9 @@ export function describeError(
 			remediation: m.errors_catalog_retry_if_it_persists_contact_an()
 		};
 
-	return { code, ...entry, requestId, native, detail };
+	const described = { code, ...entry, requestId, native, detail };
+	if (!native && !detail && NEEDS_ENGINE_TEXT.has(`${scope}.${code}`)) {
+		described.remediation = undefined;
+	}
+	return described;
 }

@@ -14,6 +14,7 @@
 	import { ResultsStore } from '#lib/results/store.svelte.js';
 	import { formatCell } from '#lib/results/format.js';
 	import ResultsPanel from '#lib/components/ResultsPanel.svelte';
+	import ResultsRefused from '#lib/components/ResultsRefused.svelte';
 	import Badge from '#lib/ui/Badge.svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import Input from '#lib/ui/Input.svelte';
@@ -36,7 +37,15 @@
 
 	type RenderOptions = { grain: string; from?: string; to?: string; limit: number };
 	type Phase =
-		'rendering' | 'queued' | 'running' | 'finished' | 'failed' | 'cancelled' | 'timeout' | 'error';
+		| 'rendering'
+		| 'queued'
+		| 'running'
+		| 'finished'
+		| 'failed'
+		| 'cancelled'
+		| 'timeout'
+		| 'error'
+		| 'refused';
 	type Outcome =
 		| { kind: 'value'; text: string }
 		| { kind: 'null' }
@@ -54,6 +63,8 @@
 		executionId: string;
 		position: number;
 		failure: unknown;
+		/** Why the rows of the run are not served. */
+		refusal?: string;
 		outcome: Outcome | null;
 	};
 
@@ -200,6 +211,7 @@
 			rows
 		);
 		if (!current()) return;
+		if (store.refusal) return update({ phase: 'refused', refusal: store.refusal });
 		if (store.error) throw new Error(store.error);
 		// The metric is the last column; a precise value is read from the Arrow
 		// cell and written as text, never through a double.
@@ -311,6 +323,8 @@
 				<p class="text-[12px]" role="status">{m.metrics_preview_cancelled()}</p>
 			{:else if result.phase === 'timeout'}
 				<p class="text-[12px]" role="status">{m.metrics_preview_timeout()}</p>
+			{:else if result.phase === 'refused'}
+				<ResultsRefused code={result.refusal ?? ''} onrunagain={run} />
 			{:else if result.phase === 'failed' || result.phase === 'error'}
 				<ErrorPanel error={result.failure} scope="statement" open />
 			{:else if result.outcome?.kind === 'value'}
@@ -336,6 +350,7 @@
 			{:else if result.outcome?.kind === 'series'}
 				<div class="flex h-80 min-h-0 flex-col overflow-hidden rounded border border-border">
 					<ResultsPanel
+						onrunagain={run}
 						executionId={result.executionId}
 						enabled={true}
 						initialPosition={result.position}

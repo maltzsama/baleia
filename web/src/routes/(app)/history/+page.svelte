@@ -1157,7 +1157,14 @@
 
 {#if selected}
 	<Modal bind:open={resultsOpen} title={m.common_results()} size="xl" flush>
-		<ResultsPanel executionId={selected.id} enabled={true} initialPosition={resultsPosition} />
+		<ResultsPanel
+			executionId={selected.id}
+			execution={selected}
+			enabled={true}
+			initialPosition={resultsPosition}
+			onopen={() => openInEditor(false)}
+			onrunagain={selected.target?.binding_id ? () => openInEditor(true) : undefined}
+		/>
 	</Modal>
 {/if}
 

@@ -2,8 +2,12 @@ package server
 
 import (
 	"context"
+	"errors"
 
+	"github.com/maltzsama/baleia/internal/auth"
+	"github.com/maltzsama/baleia/internal/authz"
 	"github.com/maltzsama/baleia/internal/db"
+	"github.com/maltzsama/baleia/internal/workbench/executions"
 	"github.com/maltzsama/baleia/internal/ws"
 )
 
@@ -11,6 +15,8 @@ import (
 // *repo.Repo implements it (#770).
 type wsStore interface {
 	CheckWorkspaceAccess(ctx context.Context, arg db.CheckWorkspaceAccessParams) (bool, error)
+	GetUserByID(ctx context.Context, id db.UUID) (db.User, error)
+	IsWorkspaceStructuralOwner(ctx context.Context, arg db.IsWorkspaceStructuralOwnerParams) (bool, error)
 	GetQueryExecutionByIDAndWorkspace(ctx context.Context, arg db.GetQueryExecutionByIDAndWorkspaceParams) (db.QueryExecution, error)
 	ListQueryStatementsByWorkspace(ctx context.Context, arg db.ListQueryStatementsByWorkspaceParams) ([]db.QueryStatement, error)
 }
@@ -23,11 +29,31 @@ type wsQuerier struct {
 	q wsStore
 }
 
-func (a wsQuerier) CheckWorkspaceAccess(ctx context.Context, arg ws.QuerierCheckWorkspaceAccessParams) (bool, error) {
-	return a.q.CheckWorkspaceAccess(ctx, db.CheckWorkspaceAccessParams{
-		ID:     arg.ID,
-		UserID: arg.UserID,
-	})
+// MayStream holds the stream to the rule of the execution's HTTP read. A
+// ticket names only the user, so their role and status are read now.
+func (a wsQuerier) MayStream(ctx context.Context, userID, workspaceID, executionID db.UUID) (bool, error) {
+	user, err := a.q.GetUserByID(ctx, userID)
+	if errors.Is(err, db.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if auth.RequireActive(user.Status) != nil {
+		return false, nil
+	}
+	member, err := a.q.CheckWorkspaceAccess(ctx, db.CheckWorkspaceAccessParams{ID: workspaceID, UserID: userID})
+	if err != nil || !member {
+		return false, err
+	}
+	exec, err := a.q.GetQueryExecutionByIDAndWorkspace(ctx, db.GetQueryExecutionByIDAndWorkspaceParams{ID: executionID, WorkspaceID: workspaceID})
+	if errors.Is(err, db.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return executions.CanSee(ctx, a.q, executions.Viewer{UserID: userID, Admin: user.Role == authz.RoleAdmin}, workspaceID, exec)
 }
 
 func (a wsQuerier) GetQueryExecutionByIDAndWorkspace(ctx context.Context, id db.UUID, workspaceID db.UUID) (ws.QuerierQueryExecution, error) {
@@ -38,6 +64,7 @@ func (a wsQuerier) GetQueryExecutionByIDAndWorkspace(ctx context.Context, id db.
 	return ws.QuerierQueryExecution{
 		ID:             e.ID,
 		WorkspaceID:    e.WorkspaceID,
+		UserID:         e.UserID,
 		Status:         e.Status,
 		Sql:            e.Sql,
 		RowsReturned:   e.RowsReturned,

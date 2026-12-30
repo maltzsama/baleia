@@ -95,7 +95,7 @@ describe('ResultsStore', () => {
 			);
 			const store = new ResultsStore();
 			await store.load('/x', 0);
-			expect(store.gone).toBe(true);
+			expect(store.refusal).toBe('not_found');
 		}
 	);
 
@@ -110,45 +110,68 @@ describe('ResultsStore', () => {
 		const store = new ResultsStore();
 		await store.load('/x', 0);
 		expect(store.error).not.toBe('');
-		expect(store.gone).toBe(false);
+		expect(store.refusal).toBe('');
 	});
 
-	it('marks a later page that is gone, and clears it once a page loads', async () => {
+	it.each([
+		[403, 'results_policy_changed', 'results_policy_changed'],
+		[403, 'results_runner_only', 'results_runner_only'],
+		[404, 'not_found', 'not_found'],
+		[410, 'not_found', 'not_found'],
+		// Not a refusal with its own words, and still not a reason to keep the rows.
+		[403, 'forbidden', '']
+	])(
+		'drops the rows already read when a later page answers %i %s',
+		async (status, code, refusal) => {
+			const pageBytes = ipc({ id: [1, 2, 3] });
+			let refuse = false;
+			vi.stubGlobal(
+				'fetch',
+				vi.fn(async () =>
+					refuse
+						? new Response(JSON.stringify({ code, message: 'no' }), { status })
+						: new Response(pageBytes, { status: 200, headers: { 'X-Total-Rows': '1000000' } })
+				)
+			);
+			const store = new ResultsStore();
+			await store.load('/x', 0);
+			expect(store.cell(0, 0)).toBe(1);
+
+			refuse = true;
+			await store.ensurePage(1).catch(() => {});
+
+			expect(store.refusal).toBe(refusal);
+			expect(store.error).not.toBe('');
+			expect(store.cell(0, 0)).toBe(UNLOADED);
+			expect(store.columns).toEqual([]);
+			expect(store.rowCount).toBe(0);
+			expect(store.pageError).toBe('');
+		}
+	);
+
+	it('keeps the rows when a later page fails for a reason that may pass', async () => {
 		const pageBytes = ipc({ id: [1, 2, 3] });
-		let answer: 'ok' | 'gone' | 'broken' = 'ok';
+		let fail = false;
 		vi.stubGlobal(
 			'fetch',
-			vi.fn(async () => {
-				if (answer === 'gone')
-					return new Response(JSON.stringify({ code: 'not_found', message: 'gone' }), {
-						status: 404
-					});
-				if (answer === 'broken')
-					return new Response(JSON.stringify({ code: 'internal', message: 'boom' }), {
-						status: 500
-					});
-				return new Response(pageBytes, { status: 200, headers: { 'X-Total-Rows': '1000000' } });
-			})
+			vi.fn(async () =>
+				fail
+					? new Response(JSON.stringify({ code: 'internal', message: 'boom' }), { status: 500 })
+					: new Response(pageBytes, { status: 200, headers: { 'X-Total-Rows': '1000000' } })
+			)
 		);
 		const store = new ResultsStore();
 		await store.load('/x', 0);
-		expect(store.pageGone).toBe(false);
 
-		answer = 'gone';
+		fail = true;
 		await store.ensurePage(1).catch(() => {});
 		expect(store.pageError).not.toBe('');
-		expect(store.pageGone).toBe(true);
-		expect(store.gone).toBe(false);
+		expect(store.refusal).toBe('');
+		expect(store.cell(0, 0)).toBe(1);
 
-		answer = 'broken';
-		await store.ensurePage(1).catch(() => {});
-		expect(store.pageGone).toBe(false);
-		expect(store.pageError).not.toBe('');
-
-		answer = 'ok';
+		fail = false;
 		await store.ensurePage(1);
 		expect(store.pageError).toBe('');
-		expect(store.pageGone).toBe(false);
 	});
 
 	it('fetches pages on demand with offset and limit', async () => {
@@ -323,7 +346,7 @@ describe('ResultsStore', () => {
 			await vi.waitFor(() => expect(store.viewError).toBe('unknown column "nope"'));
 			expect(store.rowCount).toBe(0);
 			expect(store.pageError).toBe('');
-			expect(store.gone).toBe(false);
+			expect(store.refusal).toBe('');
 
 			store.clearView();
 			await vi.waitFor(() => expect(store.rowCount).toBe(5));

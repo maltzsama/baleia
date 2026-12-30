@@ -497,7 +497,10 @@ func (r *Repo) StartQueryStatement(ctx context.Context, arg db.StartQueryStateme
 	err := r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		res := tx.Model(&model.QueryStatement{}).
 			Where("execution_id = ? AND position = ? AND status = ?", UUIDString(arg.ExecutionID), arg.Position, "pending").
-			Updates(map[string]any{"status": "running", "started_at": time.Now().UTC()})
+			Updates(map[string]any{
+				"status": "running", "started_at": time.Now().UTC(),
+				"policy_effect": arg.PolicyEffect, "policy_scope": modelJSONPtr(arg.PolicyScope),
+			})
 		affected = res.RowsAffected
 		if res.Error != nil {
 			return res.Error
@@ -706,6 +709,8 @@ func toDBQueryStatement(s model.QueryStatement) db.QueryStatement {
 		UpdateCount:   s.UpdateCount,
 		ErrorLine:     s.ErrorLine,
 		ErrorColumn:   s.ErrorColumn,
+		PolicyEffect:  s.PolicyEffect,
+		PolicyScope:   []byte(modelJSONValue(s.PolicyScope)),
 	}
 }
 

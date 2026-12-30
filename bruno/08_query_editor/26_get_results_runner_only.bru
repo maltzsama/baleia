@@ -1,0 +1,38 @@
+meta {
+  name: Get Results Of Another User's Run
+  type: http
+  seq: 26
+}
+
+get {
+  url: {{base_url}}/workspaces/{{workspace_id}}/executions/{{member_execution_id}}/results
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+script:pre-request {
+  // The outsider joins the workspace again and runs a query of their own: the
+  // workspace owner sees the execution but cannot read its rows.
+  const axios = require("axios");
+  const api = bru.getEnvVar("base_url") + "/workspaces/" + bru.getVar("workspace_id");
+  const as = (token) => ({ headers: { Authorization: "Bearer " + token } });
+  await axios.post(api + "/members", { email: "outsider@baleia.io", role: "viewer" }, as(bru.getVar("token")));
+
+  const body = { workspace_id: bru.getVar("workspace_id"), sql: "SELECT 1" };
+  const catalog = bru.getVar("explorer_catalog_id");
+  const binding = bru.getVar("binding_id");
+  if (catalog || binding) {
+    body.target = catalog ? { catalog_id: catalog } : { binding_id: binding };
+  }
+  const run = await axios.post(api + "/executions", body, as(bru.getVar("other_token")));
+  bru.setVar("member_execution_id", run.data.id);
+}
+
+assert {
+  res.status: eq 403
+  res.body.code: eq results_runner_only
+}

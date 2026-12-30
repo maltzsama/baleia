@@ -29,6 +29,7 @@ import (
 	"github.com/maltzsama/baleia/internal/queryengine"
 	"github.com/maltzsama/baleia/internal/storage"
 	"github.com/maltzsama/baleia/internal/webhooks"
+	"github.com/maltzsama/baleia/internal/workbench/resultaccess"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/worker"
@@ -74,6 +75,9 @@ type Activities struct {
 	metadata metadataSyncer
 	// observeEngine observes a federated engine's catalogs (#17).
 	observeEngine engineObserver
+	// resultPolicies digests what data policies do to the runner of each
+	// statement, so its stored rows are read only while that holds.
+	resultPolicies resultaccess.Policies
 	// audit records data operations (#45; call sites #43).
 	audit audit.Recorder
 	// reconcileEngine reconciles a federated engine's bindings (#37).
@@ -118,6 +122,10 @@ func (a *Activities) SetAuditExporter(e *auditexport.Exporter) { a.auditExport =
 
 // SetAudit wires the audit recorder (#45).
 func (a *Activities) SetAudit(r audit.Recorder) { a.audit = r }
+
+// SetResultPolicies wires what records the data policy effect of each
+// statement; the zero value records nothing.
+func (a *Activities) SetResultPolicies(p resultaccess.Policies) { a.resultPolicies = p }
 
 // SetWebhook wires the best-effort webhook publisher (ADR 0022).
 func (a *Activities) SetWebhook(fn func(ctx context.Context, ev webhooks.Event)) { a.webhook = fn }

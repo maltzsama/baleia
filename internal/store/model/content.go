@@ -143,26 +143,32 @@ type QueryStatement struct {
 	ExecutionID UUID `gorm:"column:execution_id;not null;index:idx_query_statements_execution,priority:1"`
 	// ExecutionStartedAt is the parent execution's started_at, denormalized so
 	// the statement stays inside the parent's month partition (ADR 0024).
-	ExecutionStartedAt time.Time       `gorm:"column:execution_started_at;primaryKey;not null"`
-	Position           int32           `gorm:"column:position;not null"`
-	SQL                string          `gorm:"column:sql;not null"`
-	Status             string          `gorm:"column:status;not null"`
-	EngineQueryID      *string         `gorm:"column:engine_query_id"`
-	RowsReturned       *int64          `gorm:"column:rows_returned"`
-	DurationMs         *int64          `gorm:"column:duration_ms"`
-	ErrorMessage       *string         `gorm:"column:error_message"`
-	StartedAt          time.Time       `gorm:"column:started_at;not null;default:CURRENT_TIMESTAMP(3)"`
-	FinishedAt         *time.Time      `gorm:"column:finished_at"`
-	ResultKey          *string         `gorm:"column:result_key"`
-	ResultBytes        *int64          `gorm:"column:result_bytes"`
-	Truncated          bool            `gorm:"column:truncated;not null;default:false"`
-	QueryHandle        *JSON           `gorm:"column:query_handle"`
-	ResultSets         JSON            `gorm:"column:result_sets;not null;default:('[]')"`
-	ErrorCode          *string         `gorm:"column:error_code"`
-	UpdateCount        *int64          `gorm:"column:update_count"` // rows a write affected; NULL is not reported, never zero (#1209)
-	ErrorLine          *int32          `gorm:"column:error_line"`   // 1-based position inside this statement's SQL (#1204)
-	ErrorColumn        *int32          `gorm:"column:error_column"`
-	Execution          *QueryExecution `gorm:"foreignKey:ExecutionID,ExecutionStartedAt;references:ID,StartedAt;constraint:OnDelete:CASCADE"`
+	ExecutionStartedAt time.Time  `gorm:"column:execution_started_at;primaryKey;not null"`
+	Position           int32      `gorm:"column:position;not null"`
+	SQL                string     `gorm:"column:sql;not null"`
+	Status             string     `gorm:"column:status;not null"`
+	EngineQueryID      *string    `gorm:"column:engine_query_id"`
+	RowsReturned       *int64     `gorm:"column:rows_returned"`
+	DurationMs         *int64     `gorm:"column:duration_ms"`
+	ErrorMessage       *string    `gorm:"column:error_message"`
+	StartedAt          time.Time  `gorm:"column:started_at;not null;default:CURRENT_TIMESTAMP(3)"`
+	FinishedAt         *time.Time `gorm:"column:finished_at"`
+	ResultKey          *string    `gorm:"column:result_key"`
+	ResultBytes        *int64     `gorm:"column:result_bytes"`
+	Truncated          bool       `gorm:"column:truncated;not null;default:false"`
+	QueryHandle        *JSON      `gorm:"column:query_handle"`
+	ResultSets         JSON       `gorm:"column:result_sets;not null;default:('[]')"`
+	ErrorCode          *string    `gorm:"column:error_code"`
+	UpdateCount        *int64     `gorm:"column:update_count"` // rows a write affected; NULL is not reported, never zero (#1209)
+	ErrorLine          *int32     `gorm:"column:error_line"`   // 1-based position inside this statement's SQL (#1204)
+	ErrorColumn        *int32     `gorm:"column:error_column"`
+	// PolicyEffect digests what data policies did to the runner when the
+	// statement ran (datapolicy.Effect); NULL is not known.
+	PolicyEffect *string `gorm:"column:policy_effect;size:64"`
+	// PolicyScope lists the catalog ids the statement could reach on an engine
+	// that applies no data policy; NULL otherwise.
+	PolicyScope *JSON           `gorm:"column:policy_scope"`
+	Execution   *QueryExecution `gorm:"foreignKey:ExecutionID,ExecutionStartedAt;references:ID,StartedAt;constraint:OnDelete:CASCADE"`
 }
 
 func (QueryStatement) TableName() string { return "query_statements" }

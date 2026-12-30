@@ -431,6 +431,23 @@ func (r *DataPolicies) RecordEngineStatus(ctx context.Context, s datapolicy.Engi
 	}).Create(&row).Error
 }
 
+// EngineStatus returns one engine's latest OPA status report, or
+// datapolicy.ErrNotFound when it never reported.
+func (r *DataPolicies) EngineStatus(ctx context.Context, engineID uuid.UUID) (datapolicy.EngineStatus, error) {
+	var row model.DataPolicyEngineStatus
+	err := r.db.WithContext(ctx).Where("engine_id = ?", engineID.String()).First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return datapolicy.EngineStatus{}, datapolicy.ErrNotFound
+	}
+	if err != nil {
+		return datapolicy.EngineStatus{}, err
+	}
+	return datapolicy.EngineStatus{
+		EngineID: engineID, ReportedAt: row.ReportedAt.UTC(), ActiveRevision: string(row.ActiveRevision),
+		PolicyDigest: string(row.PolicyDigest), Code: string(row.Code), Message: string(row.Message),
+	}, nil
+}
+
 // ListEngineStatuses returns every engine's latest OPA status report.
 func (r *DataPolicies) ListEngineStatuses(ctx context.Context) ([]datapolicy.EngineStatus, error) {
 	var rows []model.DataPolicyEngineStatus

@@ -2280,6 +2280,11 @@ type StartMetadataSyncRunRow struct {
 type StartQueryStatementParams struct {
 	ExecutionID UUID  `json:"execution_id"`
 	Position    int32 `json:"position"`
+	// PolicyEffect is recorded before the statement runs; nil is not known.
+	PolicyEffect *string `json:"policy_effect"`
+	// PolicyScope is the JSON list of catalog ids the statement could reach on
+	// an engine without data policies; nil is none recorded.
+	PolicyScope []byte `json:"policy_scope"`
 }
 
 type SuspendUserParams struct {

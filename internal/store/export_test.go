@@ -54,3 +54,6 @@ var UsageTrackingBegan = usageTrackingBegan
 
 // AddSavedQueryParameters runs migration 31 for the upgrade test.
 var AddSavedQueryParameters = addSavedQueryParameters
+
+// AddStatementPolicyEffect exposes migration 37 to the external tests.
+var AddStatementPolicyEffect = addStatementPolicyEffect

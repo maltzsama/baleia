@@ -268,6 +268,52 @@ An operator may also run their own Rego that reads the same bundle. In that
 case, set `BALEIA_DATA_POLICY_REGO_DIGEST` to its manifest revision, so that
 Baleia does not report the engine as unhealthy (`data_policy_digest_mismatch`).
 
+## Stored results
+
+A query's rows are stored as the engine returned them, so they carry the filters
+and masks of the moment it ran. Only who ran the query reads them
+([workbench](guides/workbench.md#results)), and only while the policies still do
+the same to that person:
+
+- Before each statement runs, the worker records a digest of what the policies
+  do to its runner: the row filters and column masks that apply to them, taken
+  from the revision the engine's OPA last reported active. Policy names and
+  changes that concern other people do not change it, so a re-issue keeps every
+  result readable.
+- Each read compares it with the published revision. A new, changed or removed
+  filter or mask that concerns the runner, including through their teams and
+  groups, refuses the read with `results_policy_changed`. When no policy applies
+  to them anymore, the rows are served.
+- On an engine that applies policies, results of a federated engine are
+  compared over every catalog, since a query joins across them, and results of
+  a direct engine over its own catalog only.
+- A federated engine that applies no data policy, such as [SQE](sqe.md) or a
+  Trino with them off, has no effect to record. The worker records instead the
+  catalogs the run could reach, and a read is refused only when a policy of one
+  of those applies to the runner now. On SQE they are the workspace's catalogs
+  on the engine. On any other engine they are every catalog bound to it, since
+  Baleia cannot verify that the engine's catalog guard holds a run to the
+  workspace. Catalogs withheld from the engine for their policies are left
+  out, so running a query again, without the catalog that gained a policy,
+  gives a result that can be read.
+- Nothing is recorded when the engine that applies policies has not reported a
+  revision, when the revision it reports does not yet match the published one
+  for the runner, when the worker cannot read the policies or the catalogs, and
+  for results stored before this was recorded. Those results are refused to
+  anyone a policy applies to on any catalog (their own catalog alone, on a
+  direct engine). Running the query again helps once the cause is gone.
+
+What this does **not** detect, so a stored result can outlive it:
+
+- a grant or role changed in the catalog manager or in the engine;
+- a change in the data of a mapping table that a filter or mask expression
+  reads;
+- a change to the data or the definition of a table or view;
+- a Trino without the catalog guard that reads a catalog withheld from it, or
+  one with no binding in Baleia;
+- an engine with several OPA instances, or one that activates a revision and
+  stops reporting, running a statement under a revision Baleia was not told of.
+
 ## Deployment requirements
 
 Data policies hold only if the deployment closes the paths around Trino:

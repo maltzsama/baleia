@@ -80,4 +80,14 @@ describe('error catalog', () => {
 		expect(described.title).toBe('Unexpected error');
 		expect(described.requestId).toBe('req-1');
 	});
+
+	it('does not send the reader to an engine message they did not get', () => {
+		expect(describeError({ code: 'internal' }, 'statement').remediation).toBeUndefined();
+		expect(
+			describeError({ code: 'internal', message: 'boom' }, 'statement').remediation
+		).toBeDefined();
+		expect(describeError({ code: 'editor_rejected' }, 'statement').title).toBe(
+			'Statement rejected'
+		);
+	});
 });

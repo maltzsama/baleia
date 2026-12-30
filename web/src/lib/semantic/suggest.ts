@@ -134,7 +134,7 @@ export function suggestValues(args: {
 			rows
 		);
 		if (cancelled) throw new SuggestError('cancelled', 'cancelled');
-		if (store.error) throw new SuggestError(store.error, 'internal');
+		if (store.error) throw new SuggestError(store.error, store.refusal || 'internal');
 		const column = store.columns[0];
 		const values: unknown[] = [];
 		let hasNull = false;

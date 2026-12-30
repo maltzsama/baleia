@@ -744,6 +744,8 @@ const (
 	ErrorCodeRefused                   ErrorCode = "refused"
 	ErrorCodeReservedName              ErrorCode = "reserved_name"
 	ErrorCodeResourceExhausted         ErrorCode = "resource_exhausted"
+	ErrorCodeResultsPolicyChanged      ErrorCode = "results_policy_changed"
+	ErrorCodeResultsRunnerOnly         ErrorCode = "results_runner_only"
 	ErrorCodeServiceUnavailable        ErrorCode = "service_unavailable"
 	ErrorCodeSlugConflict              ErrorCode = "slug_conflict"
 	ErrorCodeSnapshotExpired           ErrorCode = "snapshot_expired"
@@ -781,6 +783,11 @@ const (
 	ExecutionStatusFinished  ExecutionStatus = "finished"
 	ExecutionStatusQueued    ExecutionStatus = "queued"
 	ExecutionStatusRunning   ExecutionStatus = "running"
+)
+
+// Defines values for ExecutionAllowedAction.
+const (
+	ExecutionAllowedActionReadResults ExecutionAllowedAction = "read_results"
 )
 
 // Defines values for ExecutionQueueClass.
@@ -3817,7 +3824,8 @@ type ErrorCode string
 
 // Execution defines model for Execution.
 type Execution struct {
-	DurationMs *int `json:"duration_ms"`
+	AllowedActions *[]ExecutionAllowedAction `json:"allowed_actions,omitempty"`
+	DurationMs     *int                      `json:"duration_ms"`
 
 	// EngineQueryId The statement's id on its engine (a Trino query id, …). Was trino_query_id
 	EngineQueryId *string            `json:"engine_query_id"`
@@ -3855,6 +3863,9 @@ type Execution struct {
 
 // ExecutionStatus defines model for Execution.Status.
 type ExecutionStatus string
+
+// ExecutionAllowedAction `read_results`: the caller ran the query, so they may read its stored rows and its engine error text. The data policy check of a read is not part of it.
+type ExecutionAllowedAction string
 
 // ExecutionDetails defines model for ExecutionDetails.
 type ExecutionDetails struct {

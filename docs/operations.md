@@ -20,6 +20,23 @@ Baleia's own schema is defined by GORM models and evolved by versioned Go migrat
 
 The migration numbers in the upgrade notes below (`00060`, `00062`–`00077`, …) are historical: they describe the goose schema at those releases. Upgrades from a goose-managed version run through the baseline adoption above; no manual SQL step is needed.
 
+## Upgrading to 0.13.1
+
+One store migration runs (37). It adds two columns to `query_statements`; no row
+is rewritten.
+
+| Change | Effect | Action |
+|---|---|---|
+| The live stream of an execution follows who may read it | The WebSocket stream answers 404 to a member who did not run the execution and is not the workspace owner or an administrator | None |
+| Every read of a stored result is audited | `results.download` now also covers `GET .../results` and the agent tools | None |
+| Only who ran a query reads its stored rows | Workspace owners and administrators still see the execution, its SQL, status and metrics, and get `403 results_runner_only` on the rows | None. Whoever needs the data runs the query |
+| Engine error messages can quote data values | The message of a failed statement is shown only to who ran it; others get the error code and position | None |
+| The monitoring query detail drops others' error messages | An administrator gets the engine's error message only for their own queries | None |
+| Stored rows are read only under the same [data policies](data-policies.md#stored-results) | With `BALEIA_DATA_POLICIES=opa`, results stored before the upgrade are refused (`results_policy_changed`) to anyone a policy applies to | Run the query again |
+
+Upgrade the API and the worker together: a worker of the previous version
+records nothing, so its results are refused to anyone a policy applies to.
+
 ## Upgrading to 0.13.0
 
 Three store migrations run (34 to 36). They change constraints and add one column; no row is rewritten. Most deployments have nothing to do:

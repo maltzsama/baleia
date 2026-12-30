@@ -11,9 +11,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/maltzsama/baleia/internal/auth"
+	"github.com/maltzsama/baleia/internal/authz"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/realtime"
 	"github.com/maltzsama/baleia/internal/temporal/workflows"
+	"github.com/maltzsama/baleia/internal/workbench/resultaccess"
 	"github.com/maltzsama/baleia/internal/wsticket"
 	"go.temporal.io/sdk/client"
 )
@@ -38,19 +40,18 @@ var upgrader = websocket.Upgrader{
 }
 
 type Querier interface {
-	CheckWorkspaceAccess(ctx context.Context, arg QuerierCheckWorkspaceAccessParams) (bool, error)
+	// MayStream reports whether the user may read the execution of the
+	// workspace now; false also when there is no such execution in it.
+	MayStream(ctx context.Context, userID, workspaceID, executionID db.UUID) (bool, error)
 	GetQueryExecutionByIDAndWorkspace(ctx context.Context, id db.UUID, workspaceID db.UUID) (QuerierQueryExecution, error)
 	ListQueryStatementsByWorkspace(ctx context.Context, executionID db.UUID, workspaceID db.UUID) ([]QuerierQueryStatement, error)
 }
 
-type QuerierCheckWorkspaceAccessParams struct {
-	ID     db.UUID
-	UserID db.UUID
-}
-
 type QuerierQueryExecution struct {
-	ID             db.UUID
-	WorkspaceID    db.UUID
+	ID          db.UUID
+	WorkspaceID db.UUID
+	// UserID is who ran it.
+	UserID         db.UUID
 	Status         string
 	Sql            string
 	RowsReturned   *int64
@@ -240,12 +241,16 @@ func (h *Handler) StreamExecution(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hasAccess, err := h.queries.CheckWorkspaceAccess(r.Context(), QuerierCheckWorkspaceAccessParams{
-		ID:     wsID,
-		UserID: userID,
-	})
-	if err != nil || !hasAccess {
-		http.Error(w, "workspace not found", http.StatusNotFound)
+	// Decided before the upgrade, so nothing is sent otherwise. One answer for
+	// an execution the user cannot read and one that is not there.
+	allowed, err := h.queries.MayStream(r.Context(), userID, wsID, execID)
+	if err != nil {
+		h.logger.ErrorContext(r.Context(), "websocket: check execution access", "execution_id", executionID, "err", err)
+		http.Error(w, "service unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if !allowed {
+		http.Error(w, "execution not found", http.StatusNotFound)
 		return
 	}
 
@@ -265,7 +270,7 @@ func (h *Handler) StreamExecution(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), maxDuration)
 	defer cancel()
 
-	st := &streamState{}
+	st := &streamState{viewer: userID}
 	updates := make(chan struct{}, 1)
 	wake := func() {
 		select {
@@ -344,6 +349,8 @@ func (h *Handler) StreamExecution(w http.ResponseWriter, r *http.Request) {
 
 // streamState is the per-connection diff the poll keeps between events.
 type streamState struct {
+	// viewer is the user the ticket was issued to.
+	viewer         db.UUID
 	lastStatus     string
 	lastQueuePos   int
 	seenStatements map[int32]string
@@ -408,6 +415,14 @@ func (h *Handler) poll(ctx context.Context, conn *websocket.Conn, executionID st
 	if err != nil {
 		h.logger.WarnContext(ctx, "websocket: list statements", "execution_id", executionID, "err", err)
 		return true
+	}
+
+	// The engine's error text can quote data values: only who ran the query
+	// gets it. A ticket is only ever a person's.
+	if !resultaccess.Runner(authz.Principal{UserID: st.viewer}, db.QueryExecution{UserID: execution.UserID}) {
+		for i := range statements {
+			statements[i].ErrorMessage = nil
+		}
 	}
 
 	// The first message of every connection replaces the client state.

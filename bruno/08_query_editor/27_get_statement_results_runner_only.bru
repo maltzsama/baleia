@@ -1,0 +1,28 @@
+meta {
+  name: Get Statement Results Of Another User's Run
+  type: http
+  seq: 27
+}
+
+get {
+  url: {{base_url}}/workspaces/{{workspace_id}}/executions/{{member_execution_id}}/statements/1/results
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+script:post-response {
+  // Leave the workspace as personal as it was.
+  const axios = require("axios");
+  const api = bru.getEnvVar("base_url") + "/workspaces/" + bru.getVar("workspace_id") + "/members";
+  const auth = { headers: { Authorization: "Bearer " + bru.getVar("token") } };
+  await axios.delete(api + "/" + bru.getVar("outsider_user_id"), auth);
+}
+
+assert {
+  res.status: eq 403
+  res.body.code: eq results_runner_only
+}

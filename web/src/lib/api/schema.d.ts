@@ -3781,6 +3781,12 @@ export interface paths {
          *     `format=csv|tsv|jsonl`, the object is converted as it streams. With
          *     `view`, the stored result is sorted, filtered and searched first; a
          *     result stored in the older stream format has no view and answers 422.
+         *     Only who ran the query reads its rows: anyone else who sees the
+         *     execution, admins and the workspace owner included, gets 403
+         *     `results_runner_only`. When data policies are on and no longer filter
+         *     the runner as they did when the query ran, or nothing says they do, it
+         *     answers 403 `results_policy_changed`: run the query again. Every read is
+         *     audited as `results.download`.
          */
         get: operations["getStatementResults"];
         put?: never;
@@ -3803,7 +3809,13 @@ export interface paths {
         };
         /**
          * Execution results as Arrow IPC stream
-         * @description Returns complete results via Arrow IPC. Uses Trino spooling protocol — segments are fetched in parallel from object storage.
+         * @description Streams the stored result of the execution's last statement that
+         *     returned rows, from object storage. Only who ran the query reads it:
+         *     anyone else who sees the execution, admins and the workspace owner
+         *     included, gets 403 `results_runner_only`. When data policies are on and
+         *     no longer filter the runner as they did when the query ran, or nothing
+         *     says they do, it answers 403 `results_policy_changed`: run the query
+         *     again. Every read is audited as `results.download`.
          */
         get: operations["getResults"];
         put?: never;
@@ -4703,7 +4715,7 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @enum {string} */
-        ErrorCode: "account_suspended" | "agent_token_not_allowed" | "already_exists" | "assistant_disabled" | "bad_request" | "binding_busy" | "binding_disabled" | "binding_exists" | "binding_is_primary" | "binding_not_managed" | "binding_unsupported" | "cancel_failed" | "cancelled" | "catalog_in_use" | "catalog_not_managed" | "catalog_read_only" | "concurrent_change" | "conflict" | "connection_error" | "connection_in_use" | "credentials_unreadable" | "custom_sql_forbidden" | "custom_sql_requires_read_only" | "data_policies_disabled" | "data_policies_unenforced" | "data_policies_unsupported" | "data_policy_invalid" | "destination_not_eligible" | "destination_table_exists" | "drop_failed" | "encryption_failed" | "encryption_unavailable" | "engine_error" | "engine_in_use" | "engine_required" | "engine_unavailable" | "engine_unreachable" | "engine_unsupported" | "executions_running" | "folder_cycle" | "forbidden" | "grain_not_allowed" | "idp_unavailable" | "internal" | "internal_error" | "invalid_bundle" | "invalid_credentials" | "invalid_definition" | "invalid_identifier" | "invalid_sql" | "invalid_time_range" | "maintenance_external" | "name_conflict" | "name_in_use" | "not_direct" | "not_found" | "not_running" | "not_supported" | "payload_too_large" | "permission_denied" | "property_not_overridable" | "provider_in_use" | "provider_unsupported" | "queue_full" | "queue_timeout" | "rate_limited" | "read_only_unsupported" | "refused" | "reserved_name" | "resource_exhausted" | "service_unavailable" | "slug_conflict" | "snapshot_expired" | "space_missing" | "space_not_found" | "sync_in_progress" | "syntax" | "target_not_granted" | "target_required" | "target_unavailable" | "timeout" | "turn_running" | "unauthorized" | "unsupported_bundle_version" | "unsupported_syntax" | "user_in_use" | "user_owns_workspace" | "user_sign_in_required" | "user_token_client_mismatch" | "user_token_expired" | "user_token_unsupported" | "validation_error" | "version_conflict" | "worker_lost" | "workspace_member_not_in_team" | "workspace_not_found" | "workspace_owner_role_fixed" | "workspace_personal";
+        ErrorCode: "account_suspended" | "agent_token_not_allowed" | "already_exists" | "assistant_disabled" | "bad_request" | "binding_busy" | "binding_disabled" | "binding_exists" | "binding_is_primary" | "binding_not_managed" | "binding_unsupported" | "cancel_failed" | "cancelled" | "catalog_in_use" | "catalog_not_managed" | "catalog_read_only" | "concurrent_change" | "conflict" | "connection_error" | "connection_in_use" | "credentials_unreadable" | "custom_sql_forbidden" | "custom_sql_requires_read_only" | "data_policies_disabled" | "data_policies_unenforced" | "data_policies_unsupported" | "data_policy_invalid" | "destination_not_eligible" | "destination_table_exists" | "drop_failed" | "encryption_failed" | "encryption_unavailable" | "engine_error" | "engine_in_use" | "engine_required" | "engine_unavailable" | "engine_unreachable" | "engine_unsupported" | "executions_running" | "folder_cycle" | "forbidden" | "grain_not_allowed" | "idp_unavailable" | "internal" | "internal_error" | "invalid_bundle" | "invalid_credentials" | "invalid_definition" | "invalid_identifier" | "invalid_sql" | "invalid_time_range" | "maintenance_external" | "name_conflict" | "name_in_use" | "not_direct" | "not_found" | "not_running" | "not_supported" | "payload_too_large" | "permission_denied" | "property_not_overridable" | "provider_in_use" | "provider_unsupported" | "queue_full" | "queue_timeout" | "rate_limited" | "read_only_unsupported" | "refused" | "reserved_name" | "resource_exhausted" | "results_policy_changed" | "results_runner_only" | "service_unavailable" | "slug_conflict" | "snapshot_expired" | "space_missing" | "space_not_found" | "sync_in_progress" | "syntax" | "target_not_granted" | "target_required" | "target_unavailable" | "timeout" | "turn_running" | "unauthorized" | "unsupported_bundle_version" | "unsupported_syntax" | "user_in_use" | "user_owns_workspace" | "user_sign_in_required" | "user_token_client_mismatch" | "user_token_expired" | "user_token_unsupported" | "validation_error" | "version_conflict" | "worker_lost" | "workspace_member_not_in_team" | "workspace_not_found" | "workspace_owner_role_fixed" | "workspace_personal";
         /** @enum {string} */
         Locale: "en" | "pt-BR";
         /** @enum {string} */
@@ -8090,7 +8102,13 @@ export interface components {
             origin?: string;
             queue?: components["schemas"]["ExecutionQueue"];
             session_end?: components["schemas"]["ExecutionSessionEnd"];
+            readonly allowed_actions?: components["schemas"]["ExecutionAllowedAction"][];
         };
+        /**
+         * @description `read_results`: the caller ran the query, so they may read its stored rows and its engine error text. The data policy check of a read is not part of it.
+         * @enum {string}
+         */
+        ExecutionAllowedAction: "read_results";
         /** @description Where the session of a finished, failed or cancelled run was left, when its finished statements (USE, SET CATALOG) moved it from the target it started on. Only the read of one execution has it. */
         ExecutionSessionEnd: {
             engine_catalog: string;
@@ -15845,6 +15863,7 @@ export interface operations {
         responses: {
             200: components["responses"]["ArrowStream"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             /** @description Statement has no result set yet */
             409: {
@@ -15872,6 +15891,7 @@ export interface operations {
         responses: {
             200: components["responses"]["ArrowStream"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             /** @description Execution not yet completed */
             409: {

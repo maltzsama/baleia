@@ -4,6 +4,7 @@ import { apiErrorMessage } from '#lib/api/errors.js';
 // never materializes fully in the browser.
 import type { RecordBatch } from 'apache-arrow';
 import { apiFetch } from '#lib/api/client.js';
+import { resultsRefusal } from '#lib/errors/catalog.js';
 import { UNLOADED, columnMeta, type ColumnMeta } from './format';
 import { emptyView, isViewActive, serializeView, type ResultView } from './view';
 
@@ -28,32 +29,36 @@ function countBytes(
 	);
 }
 
-async function responseError(response: Response): Promise<string> {
-	const fallback = `Could not load the results (HTTP ${response.status})`;
-	const text = await response.text().catch(() => '');
-	if (!text) return fallback;
-	try {
-		const body = JSON.parse(text) as { message?: string };
-		return body.message ?? fallback;
-	} catch {
-		return text.slice(0, 200);
-	}
-}
-
-/** A failed read of the results, with the HTTP status it came back with. */
+/** A failed read of the results, with the HTTP status and code it came back with. */
 class ResultsHttpError extends Error {
 	constructor(
 		message: string,
-		readonly status: number
+		readonly status: number,
+		// Not `code`: the message is shown as the server wrote it, unless refused.
+		readonly apiCode?: string
 	) {
 		super(message);
 	}
 }
 
-/** Results that were removed from storage: reading them again cannot succeed. */
-function isGone(error: unknown): boolean {
-	return error instanceof ResultsHttpError && (error.status === 404 || error.status === 410);
+export async function responseError(response: Response): Promise<ResultsHttpError> {
+	const fallback = `Could not load the results (HTTP ${response.status})`;
+	const text = await response.text().catch(() => '');
+	let message = text ? text.slice(0, 200) : fallback;
+	let code: string | undefined;
+	try {
+		const body = JSON.parse(text) as { message?: string; code?: string };
+		message = body.message ?? fallback;
+		code = body.code;
+	} catch {
+		// Not the API's error body: the text is all there is.
+	}
+	return new ResultsHttpError(message, response.status, code);
 }
+
+// The answers that mean these rows may not be shown, as opposed to a read that
+// failed on the way.
+const WITHHELD = new Set([401, 403, 404, 410]);
 
 function isAbort(error: unknown): boolean {
 	return error instanceof DOMException && error.name === 'AbortError';
@@ -73,12 +78,13 @@ export class ResultsStore {
 	done = $state(false);
 	loading = $state(false);
 	error = $state('');
-	/** The results are no longer stored (HTTP 404 or 410): a retry cannot bring them back. */
-	gone = $state(false);
+	/**
+	 * The errors catalog code saying why the rows are not served (policies changed,
+	 * no longer stored): a retry cannot bring them back.
+	 */
+	refusal = $state('');
 	/** A page fetched while scrolling failed; the grid offers a retry. */
 	pageError = $state('');
-	// The failed page is gone for good (HTTP 404/410), so trying again cannot help.
-	pageGone = $state(false);
 	/** How the grid looks at the result: sorted, filtered, searched, laid out (#1203). */
 	view = $state<ResultView>(emptyView());
 	/** The rows of the stored result, whatever the view keeps of them. */
@@ -118,9 +124,8 @@ export class ResultsStore {
 		this.done = false;
 		this.loading = false;
 		this.error = '';
-		this.gone = false;
+		this.refusal = '';
 		this.pageError = '';
-		this.pageGone = false;
 		this.view = emptyView();
 		this.totalRows = 0;
 		this.viewLoading = false;
@@ -152,10 +157,7 @@ export class ResultsStore {
 			await this.ensurePage(0, true);
 			this.done = true;
 		} catch (error) {
-			if (!isAbort(error)) {
-				this.gone = isGone(error);
-				this.error = apiErrorMessage(error);
-			}
+			if (!isAbort(error)) this.error = apiErrorMessage(error);
 		} finally {
 			this.loading = false;
 		}
@@ -200,7 +202,6 @@ export class ResultsStore {
 		this.version++;
 		this.viewError = '';
 		this.pageError = '';
-		this.pageGone = false;
 		this.viewLoading = true;
 		if (this.viewKey === '') this.rowCount = this.totalRows;
 		try {
@@ -208,9 +209,7 @@ export class ResultsStore {
 		} catch (error) {
 			if (!isAbort(error) && generation === this.generation) {
 				this.viewError = apiErrorMessage(error);
-				this.gone = isGone(error);
 				this.pageError = '';
-				this.pageGone = false;
 				this.rowCount = 0;
 			}
 		} finally {
@@ -232,12 +231,11 @@ export class ResultsStore {
 			.then(() => {
 				if (generation !== this.generation) return;
 				this.pageError = '';
-				this.pageGone = false;
 			})
 			.catch((err) => {
 				if (!isAbort(err) && generation === this.generation) {
-					this.pageError = apiErrorMessage(err);
-					this.pageGone = isGone(err);
+					if (err instanceof ResultsHttpError && WITHHELD.has(err.status)) this.withhold(err);
+					else this.pageError = apiErrorMessage(err);
 				}
 				// Re-throw so the initial load can surface it; callers that only
 				// want the retry banner pass `.catch(() => {})`.
@@ -250,6 +248,31 @@ export class ResultsStore {
 			});
 		this.inflight.set(page, pending);
 		return pending;
+	}
+
+	/**
+	 * Takes every row off the screen once the server stops serving them, so none
+	 * that were already read stays visible. Also for a read made outside the
+	 * store, such as an export.
+	 */
+	withhold(error: ResultsHttpError): void {
+		this.cancel();
+		this.generation++;
+		this.pages.clear();
+		this.inflight.clear();
+		this.columns = [];
+		this.rowCount = 0;
+		this.totalRows = 0;
+		this.bytes = 0;
+		this.totalBytes = 0;
+		this.done = false;
+		this.loading = false;
+		this.viewLoading = false;
+		this.viewError = '';
+		this.pageError = '';
+		this.error = apiErrorMessage({ code: error.apiCode, message: error.message });
+		this.refusal = resultsRefusal(error.status, error.apiCode);
+		this.version++;
 	}
 
 	/** Keeps only the pages closest to the viewport, so scrolling cannot grow memory. */
@@ -271,7 +294,7 @@ export class ResultsStore {
 		const unfiltered = this.viewKey === '';
 		const response = await apiFetch(url, { signal: this.controller?.signal });
 		if (generation !== this.generation) return;
-		if (!response.ok) throw new ResultsHttpError(await responseError(response), response.status);
+		if (!response.ok) throw await responseError(response);
 		if (!response.body) throw new Error('The result stream is empty');
 
 		const total = response.headers.get('X-Total-Rows');

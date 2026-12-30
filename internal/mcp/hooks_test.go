@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/maltzsama/baleia/internal/agentpolicy"
+	"github.com/maltzsama/baleia/internal/api"
 	"github.com/maltzsama/baleia/internal/audit"
 )
 
@@ -31,6 +32,7 @@ func TestAuditHooks_OneEventPerCall(t *testing.T) {
 		{"refused", Outcome{Allowed: false, Reason: agentpolicy.ReasonPolicy}, audit.Denied, "policy"},
 		{"not found", Outcome{Allowed: true, Err: errNotFound}, audit.Denied, "not_found"},
 		{"invalid", Outcome{Allowed: true, Err: errInvalid}, audit.Denied, "validation"},
+		{"policies changed", Outcome{Allowed: true, Err: api.ErrResultsPolicyChanged}, audit.Denied, "policy_changed"},
 		{"internal", Outcome{Allowed: true, Err: errors.New("boom")}, audit.Error, "internal"},
 	}
 	for _, tc := range cases {

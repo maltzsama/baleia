@@ -190,6 +190,57 @@ describe('history page', () => {
 		expect(screen.getByText(/lake\.sales\.orders/)).toBeTruthy();
 	});
 
+	it("shows someone else's run without asking for its rows", async () => {
+		server.use(
+			http.get('/workspaces/{id}/executions', ({ response }) =>
+				response(200).json({
+					data: [makeExecution({ allowed_actions: [] })],
+					next_cursor: null
+				})
+			),
+			http.get('/workspaces/{id}/executions/{execution_id}/statements', ({ response }) =>
+				response(200).json([
+					{
+						id: '00000000-0000-0000-0000-0000000000f1',
+						execution_id: EXEC,
+						position: 1,
+						sql: 'SELECT 1',
+						status: 'finished',
+						rows_returned: 1,
+						result_sets: [{ result_index: 0, rows: 1, bytes: 10, truncated: false }]
+					},
+					{
+						id: '00000000-0000-0000-0000-0000000000f2',
+						execution_id: EXEC,
+						position: 2,
+						sql: 'SELECT boom',
+						status: 'failed',
+						error_code: 'internal'
+					}
+				])
+			)
+		);
+		const fetched = vi.spyOn(globalThis, 'fetch');
+
+		render(HistoryPage);
+		await fireEvent.click(await screen.findByText('SELECT * FROM orders'));
+		// The failure is told by its code alone.
+		expect(await screen.findByText('Statement failed')).toBeTruthy();
+		expect(screen.queryByText('Read the engine message below.')).toBeNull();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Results' }));
+		expect(await screen.findByText('Only who ran the query can see its rows')).toBeTruthy();
+		const urls = fetched.mock.calls.map(([input]) =>
+			input instanceof Request ? input.url : String(input)
+		);
+		expect(urls.filter((url) => url.includes('/results'))).toEqual([]);
+		fetched.mockRestore();
+
+		const opens = screen.getAllByRole('button', { name: 'Open in editor' });
+		await fireEvent.click(opens[opens.length - 1]);
+		await waitFor(() => expect(goto).toHaveBeenCalledWith('/sql'));
+	});
+
 	it('states that a direct engine has no profile', async () => {
 		server.use(
 			http.get('/workspaces/{id}/executions', ({ response }) =>

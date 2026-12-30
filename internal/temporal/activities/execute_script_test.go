@@ -34,6 +34,8 @@ type stmtRow struct {
 	// What the statement recorded about itself (#1209, #1204).
 	updated      *int64
 	line, column *int32
+	// effect is the data policy effect recorded when it started.
+	effect *string
 }
 
 // statementStore keeps an execution's statements in memory with the same
@@ -78,7 +80,7 @@ func (st *statementStore) StartQueryStatement(_ context.Context, p db.StartQuery
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if r := st.rows[p.Position]; r != nil && r.status == "pending" {
-		r.status = "running"
+		r.status, r.effect = "running", p.PolicyEffect
 		return 1, nil
 	}
 	return 0, nil

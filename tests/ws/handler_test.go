@@ -19,14 +19,14 @@ import (
 )
 
 type mockQuerier struct {
-	accessCheck func(ctx context.Context, arg ws.QuerierCheckWorkspaceAccessParams) (bool, error)
-	execution   func(ctx context.Context, id db.UUID, workspaceID db.UUID) (ws.QuerierQueryExecution, error)
-	statements  func(ctx context.Context, executionID db.UUID, workspaceID db.UUID) ([]ws.QuerierQueryStatement, error)
+	mayStream  func(ctx context.Context, userID, workspaceID, executionID db.UUID) (bool, error)
+	execution  func(ctx context.Context, id db.UUID, workspaceID db.UUID) (ws.QuerierQueryExecution, error)
+	statements func(ctx context.Context, executionID db.UUID, workspaceID db.UUID) ([]ws.QuerierQueryStatement, error)
 }
 
-func (m *mockQuerier) CheckWorkspaceAccess(ctx context.Context, arg ws.QuerierCheckWorkspaceAccessParams) (bool, error) {
-	if m.accessCheck != nil {
-		return m.accessCheck(ctx, arg)
+func (m *mockQuerier) MayStream(ctx context.Context, userID, workspaceID, executionID db.UUID) (bool, error) {
+	if m.mayStream != nil {
+		return m.mayStream(ctx, userID, workspaceID, executionID)
 	}
 	return true, nil
 }
@@ -123,7 +123,7 @@ func TestWebSocketTicketScopedToAnotherExecution(t *testing.T) {
 func TestWebSocketNoAccess(t *testing.T) {
 	t.Parallel()
 	mock := &mockQuerier{
-		accessCheck: func(ctx context.Context, arg ws.QuerierCheckWorkspaceAccessParams) (bool, error) {
+		mayStream: func(context.Context, db.UUID, db.UUID, db.UUID) (bool, error) {
 			return false, nil
 		},
 	}
@@ -151,9 +151,6 @@ func TestWebSocketStreamFinished(t *testing.T) {
 	userID := "00000000-0000-0000-0000-000000000006"
 
 	mock := &mockQuerier{
-		accessCheck: func(ctx context.Context, arg ws.QuerierCheckWorkspaceAccessParams) (bool, error) {
-			return true, nil
-		},
 		execution: func(ctx context.Context, id db.UUID, workspaceID db.UUID) (ws.QuerierQueryExecution, error) {
 			return finishedExecution(), nil
 		},
@@ -216,9 +213,6 @@ func TestWebSocketWithStatements(t *testing.T) {
 
 	callCount := 0
 	mock := &mockQuerier{
-		accessCheck: func(ctx context.Context, arg ws.QuerierCheckWorkspaceAccessParams) (bool, error) {
-			return true, nil
-		},
 		execution: func(ctx context.Context, id db.UUID, workspaceID db.UUID) (ws.QuerierQueryExecution, error) {
 			callCount++
 			if callCount < 3 {

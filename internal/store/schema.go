@@ -376,6 +376,14 @@ func AllMigrations() (*Registry, error) {
 				return recreateCheck(db, &model.Catalog{}, "catalogs_source_has_trino_columns")
 			},
 		},
+		Migration{
+			// What data policies did to the runner of each statement, or the
+			// catalogs it could reach where none apply, so stored rows are read
+			// only while that holds.
+			Version: 37,
+			Name:    "add statement policy effect",
+			Up:      addStatementPolicyEffect,
+		},
 	)
 }
 
@@ -472,6 +480,21 @@ func addStatementUpdateCount(db *gorm.DB) error {
 // table is partitioned (ADR 0024).
 func addStatementErrorPosition(db *gorm.DB) error {
 	for _, field := range []string{"ErrorLine", "ErrorColumn"} {
+		if db.Migrator().HasColumn(&model.QueryStatement{}, field) {
+			continue
+		}
+		if err := db.Migrator().AddColumn(&model.QueryStatement{}, field); err != nil {
+			return fmt.Errorf("add query_statements.%s: %w", field, err)
+		}
+	}
+	return nil
+}
+
+// addStatementPolicyEffect adds the nullable policy_effect and policy_scope
+// columns to query_statements. Like migration 26 it adds only the columns: the
+// table is partitioned (ADR 0024).
+func addStatementPolicyEffect(db *gorm.DB) error {
+	for _, field := range []string{"PolicyEffect", "PolicyScope"} {
 		if db.Migrator().HasColumn(&model.QueryStatement{}, field) {
 			continue
 		}

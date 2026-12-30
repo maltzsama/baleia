@@ -170,11 +170,11 @@ func matrixRow(name string, a access) authorizationMatrixRow {
 			row.workspaceRole = "none"
 			row.scope = "internal event ingestion"
 			row.denial = "401"
-		case hasCall(a, "CheckWorkspaceAccess"):
+		case hasCall(a, "MayStream"):
 			row.actor = "authenticated session"
-			row.globalRole = "none"
-			row.workspaceRole = "workspace member"
-			row.scope = "workspace websocket"
+			row.globalRole = "none, or admin"
+			row.workspaceRole = "workspace member who ran it, or workspace owner"
+			row.scope = "execution stream"
 			row.denial = "401 or 404"
 		case hasCall(a, "Connection", "Catalog", "CatalogOfConnection", "Engine"):
 			row.scope = "admin plane resource ownership"
@@ -531,9 +531,9 @@ var operationAccess = map[string]access{
 	"GetExecutionDetails": checked("requireWorkspaceAccess", "canSeeExecution"),
 	"GetStatementPlan":    checked("requireWorkspaceAccess", "canSeeExecution"),
 	"CancelExecution":     checked("requireWorkspaceAccess", "canSeeExecution"),
-	"GetResults":          checked("requireWorkspaceAccess", "canSeeExecution"),
+	"GetResults":          checked("requireWorkspaceAccess", "canSeeExecution", "canReadResults", "executionResultsCurrent"),
 	"ListStatements":      checked("requireWorkspaceAccess", "canSeeExecution"),
-	"GetStatementResults": checked("requireWorkspaceAccess", "canSeeExecution"),
+	"GetStatementResults": checked("requireWorkspaceAccess", "canSeeExecution", "canReadResults", "resultsCurrent"),
 	"ListFolders":         {kind: kindChecked, calls: wsMember},
 	"CreateFolder":        checked("requireWorkspaceAccess", "spaceForWrite"),
 	"DeleteFolder":        checked("requireWorkspaceAccess", "requireSpace"),
@@ -742,7 +742,7 @@ var routeAccess = map[string]access{
 
 	// The WebSocket authenticates with a single-use ticket issued by
 	// POST /ws-tickets; the JWT never appears in the URL (#26).
-	"GET /api/v1/ws/workspaces/{id}/executions/{execution_id}": {kind: kindChecked, pkg: "../ws", calls: []string{"Consume", "CheckWorkspaceAccess"}},
+	"GET /api/v1/ws/workspaces/{id}/executions/{execution_id}": {kind: kindChecked, pkg: "../ws", calls: []string{"Consume", "MayStream"}},
 
 	"GET /workspaces/{id}/catalogs": checked("Workspace"),
 }

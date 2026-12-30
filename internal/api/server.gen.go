@@ -25247,6 +25247,15 @@ func (response GetResults401JSONResponse) VisitGetResultsResponse(w http.Respons
 	return json.NewEncoder(w).Encode(response)
 }
 
+type GetResults403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetResults403JSONResponse) VisitGetResultsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type GetResults404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response GetResults404JSONResponse) VisitGetResultsResponse(w http.ResponseWriter) error {
@@ -25390,6 +25399,15 @@ type GetStatementResults401JSONResponse struct{ UnauthorizedJSONResponse }
 func (response GetStatementResults401JSONResponse) VisitGetStatementResultsResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetStatementResults403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetStatementResults403JSONResponse) VisitGetStatementResultsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 
 	return json.NewEncoder(w).Encode(response)
 }

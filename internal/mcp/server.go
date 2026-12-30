@@ -176,6 +176,9 @@ func (s *Server) dispatch(ctx context.Context, call agentpolicy.Call, run func(c
 	out, err := run(ctx, dec.Effective)
 	if err != nil {
 		s.hooks.OnToolCall(ctx, call, Outcome{Allowed: true, Err: err, Duration: time.Since(start)})
+		if errors.Is(err, api.ErrResultsPolicyChanged) {
+			return toolError(string(api.ErrorCodeResultsPolicyChanged), api.ErrResultsPolicyChanged.Error())
+		}
 		return toolError("internal", err.Error())
 	}
 	rows, truncated := summarize(out)

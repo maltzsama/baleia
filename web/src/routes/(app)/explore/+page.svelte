@@ -770,7 +770,7 @@
 					</div>
 				{:else if executionId}
 					<div class="h-96">
-						<ResultsPanel {executionId} enabled={runStatus === 'finished'} />
+						<ResultsPanel {executionId} enabled={runStatus === 'finished'} onrunagain={run} />
 					</div>
 				{:else}
 					<EmptyState
