@@ -71,11 +71,12 @@ values. Baleia checks four rules at upload:
   allowed.
 - **`attribute` always has a value.** For a reader without the attribute it is an empty list, not
   undefined, so an `else` chain does not skip the branch that uses it.
-- **Names given to the library's functions are literals, and Baleia must know them:** a tag from the
+- **Names of tags, teams, groups and claims given to the library's functions are literals, and Baleia must
+  know them.** A column's name may be a variable that comes from `lib.columns`. Baleia knows a tag from the
   deployment's list (0033), an existing team, a claim the admin listed, and a group that some user had at
   their latest sign-in, which is all Baleia stores (0028). Any other group is accepted only if the upload
-  declares it, and the publish shows it. This covers a new group and one whose last member left. A module that needs a pattern reads `groups`, as in
-  `some g in lib.groups; startswith(g, "sales-")`.
+  declares it, and the publish shows it. This covers a new group and one whose last member left. A module
+  that needs a pattern reads `groups`, as in `some g in lib.groups; startswith(g, "sales-")`.
 
 These rules are for the module. Its tests are ordinary Rego, may use `input` (they need `with input as`),
 and are not published in the bundle.
@@ -256,8 +257,11 @@ Then:
 
 - **An upload is a draft.** Publishing shows what changes for each sample subject.
 - **Publishing repeats the last check**, since tables and tags may have changed.
-- **A table or tag that changes later is not checked before it takes effect.** The core's table above
-  decides what happens then.
+- **A new or renamed table is checked before it enters the bundle**, for the subject with nothing at all.
+  When a metadata sync brings a table that fails, because a rule opens it by name, Baleia leaves it out of
+  the revision and the policy screen says why. The core then shows no rows of it.
+- **Nothing else that changes later is checked before it takes effect**, a tag included. The core's table
+  above decides what happens then.
 - **Only global admins** and the service accounts they allow may upload or publish, because one module
   can affect every catalog it governs.
 
