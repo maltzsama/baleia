@@ -163,12 +163,12 @@ The policy does not include `default-src`, `script-src`, `style-src` or `connect
 
 ## Store backend
 
-Baleia's own metadata (users, workspaces, content, models, connections, catalogs, audit, snapshots) lives in PostgreSQL by default. MySQL 8 and MariaDB 11.4 and 11.8 are supported through GORM's MySQL dialector. The `DATABASE_URL` DSN alone selects the dialector; there is no separate backend setting.
+Baleia's own metadata (users, workspaces, content, models, connections, catalogs, audit, snapshots) lives in PostgreSQL by default. MySQL 8 and MariaDB 11.8 are supported through GORM's MySQL dialector. The `DATABASE_URL` DSN alone selects the dialector; there is no separate backend setting.
 
 | Backend | `DATABASE_URL` example |
 |---|---|
 | PostgreSQL | `postgresql://baleia:baleia@localhost:5432/baleia?sslmode=disable` |
-| MySQL 8 / MariaDB 11.4 or 11.8 | `baleia:baleia@tcp(localhost:3306)/baleia?parseTime=true` |
+| MySQL 8 / MariaDB 11.8 | `baleia:baleia@tcp(localhost:3306)/baleia?parseTime=true` |
 
 Baleia infers the backend from the DSN: `postgres://`/`postgresql://` → PostgreSQL, `@tcp(`/`@unix(` → MySQL. A MySQL/MariaDB DSN must use the go-sql-driver form, not a URL.
 
