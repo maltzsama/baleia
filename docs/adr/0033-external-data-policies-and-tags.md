@@ -174,9 +174,12 @@ row_filters contains {"expression": "region = 'BR'"} if {
 
 tags(column) := data.acme.tags[column.catalogName][column.schemaName][column.tableName][column.columnName]
 
-masked(column) if "pii" in tags(column)
+masked(column) if {
+	"pii" in tags(column)
+	not in_group("privacy")
+}
 
-# A column the data does not list, except Trino's own hidden ones.
+# A column the data does not list, for every group, except Trino's own hidden ones.
 masked(column) if {
 	not tags(column)
 	not startswith(column.columnName, "$")
@@ -186,7 +189,6 @@ batch_column_masks contains {"index": i, "viewExpression": {"expression": "NULL"
 	not trusted
 	some i, resource in input.action.filterResources
 	masked(resource.column)
-	not in_group("privacy")
 }
 ```
 
