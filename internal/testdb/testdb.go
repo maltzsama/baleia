@@ -108,8 +108,10 @@ func DSN(t *testing.T) string {
 
 // createDatabase makes a test database on the test server and registers its
 // drop. On Postgres it clones the migrated template (see ensurePostgresTemplate)
-// and reports cloned=true so the caller skips migrating it again. The slot is
-// registered first, so it is given back last: after the drop.
+// and reports cloned=true so the caller skips migrating it again; on
+// MySQL/MariaDB it copies the migrated template (see ensureMySQLTemplate) for
+// the same reason. The slot is registered first, so it is given back last:
+// after the drop.
 func createDatabase(t *testing.T) (dsn string, cloned bool) {
 	t.Helper()
 	admin := os.Getenv("BALEIA_TEST_DATABASE_URL")
@@ -167,6 +169,18 @@ func createDatabase(t *testing.T) (dsn string, cloned bool) {
 		_ = adminDB.Exec(drop).Error
 		_ = closeDB(adminDB)
 	})
+	if backend == store.MySQL && !cloned {
+		template, err := ensureMySQLTemplate()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if template != "" {
+			if err := cloneMySQLTemplate(ctx, adminDB, child, template); err != nil {
+				t.Fatal(err)
+			}
+			cloned = true
+		}
+	}
 	return child, cloned
 }
 
@@ -261,6 +275,197 @@ func createPostgresTemplate() (string, error) {
 		return "", fmt.Errorf("finish the test template: %w", err)
 	}
 	return name, nil
+}
+
+// mysqlTemplateLockName serializes template creation across the package
+// processes that share the test server. MySQL has no advisory lock; GET_LOCK
+// holds a session lock, and openAdmin caps the pool at one connection so the
+// lock and its release always run on the same session.
+const mysqlTemplateLockName = "baleia_test_template_mysql"
+
+// mysqlTemplateReadyTable marks a complete template. MySQL cannot rename a
+// database into place the way Postgres can, so a crash mid-migration could
+// otherwise leave a half-migrated template for the next run to copy.
+const mysqlTemplateReadyTable = "baleia_test_template_ready"
+
+var (
+	mysqlTemplateOnce sync.Once
+	mysqlTemplateName string
+	mysqlTemplateErr  error
+)
+
+// ensureMySQLTemplate returns the name of a MySQL/MariaDB database already
+// migrated to the latest schema and shared by every test database on the
+// server. MySQL has no CREATE DATABASE ... TEMPLATE, so each test copies this
+// template's tables and rows instead of re-running the migrations, which
+// dominated the suite. The name is versioned by the latest migration, so a
+// schema change rotates to a fresh template.
+func ensureMySQLTemplate() (string, error) {
+	mysqlTemplateOnce.Do(func() {
+		mysqlTemplateName, mysqlTemplateErr = createMySQLTemplate()
+	})
+	return mysqlTemplateName, mysqlTemplateErr
+}
+
+func createMySQLTemplate() (string, error) {
+	admin := os.Getenv("BALEIA_TEST_DATABASE_URL")
+	backend, err := store.BackendFromDSN(admin)
+	if err != nil {
+		return "", err
+	}
+	if backend != store.MySQL {
+		return "", nil
+	}
+	reg, err := store.AllMigrations()
+	if err != nil {
+		return "", err
+	}
+	var latest int64
+	for _, m := range reg.All() {
+		latest = max(latest, m.Version)
+	}
+	name := fmt.Sprintf("baleia_test_template_mysql_v%d", latest)
+	create := "CREATE DATABASE `" + name + "`"
+	drop := "DROP DATABASE IF EXISTS `" + name + "`"
+
+	ctx := context.Background()
+	adminDSN, templateDSN, _, _, err := mysqlTestDSNs(admin, name)
+	if err != nil {
+		return "", err
+	}
+	adminDB, err := openAdmin(ctx, adminDSN, backend)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = closeDB(adminDB) }()
+
+	var locked int64
+	if err := adminDB.WithContext(ctx).
+		Raw("SELECT GET_LOCK(?, 120)", mysqlTemplateLockName).Row().Scan(&locked); err != nil {
+		return "", fmt.Errorf("lock the MySQL test template: %w", err)
+	}
+	if locked != 1 {
+		return "", fmt.Errorf("lock the MySQL test template: timed out")
+	}
+	defer func() {
+		_ = adminDB.WithContext(context.WithoutCancel(ctx)).
+			Exec("SELECT RELEASE_LOCK(?)", mysqlTemplateLockName).Error
+	}()
+
+	ready, err := mysqlTemplateReady(ctx, adminDB, name)
+	if err != nil {
+		return "", fmt.Errorf("look up the MySQL test template: %w", err)
+	}
+	if ready {
+		return name, nil
+	}
+	_ = adminDB.WithContext(ctx).Exec(drop).Error
+	if err := adminDB.WithContext(ctx).Exec(create).Error; err != nil {
+		return "", fmt.Errorf("create the MySQL test template: %w", err)
+	}
+	if err := migrate(ctx, templateDSN); err != nil {
+		_ = adminDB.WithContext(context.WithoutCancel(ctx)).Exec(drop).Error
+		return "", err
+	}
+	if err := adminDB.WithContext(ctx).
+		Exec("CREATE TABLE `" + name + "`.`" + mysqlTemplateReadyTable + "` (id int primary key)").Error; err != nil {
+		return "", fmt.Errorf("mark the MySQL test template ready: %w", err)
+	}
+	return name, nil
+}
+
+// mysqlTemplateReady reports whether the named template has its ready table,
+// meaning the migration ran to completion.
+func mysqlTemplateReady(ctx context.Context, adminDB *gorm.DB, name string) (bool, error) {
+	var count int64
+	err := adminDB.WithContext(ctx).
+		Raw("SELECT count(*) FROM information_schema.tables WHERE table_schema = ? AND table_name = ?",
+			name, mysqlTemplateReadyTable).
+		Scan(&count).Error
+	if err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// mysqlTableDef is one table of the MySQL template: its name and the CREATE
+// TABLE statement MySQL reports for it (partitions, indexes, checks and foreign
+// keys included). The template is immutable once ready, so the definitions are
+// read once per process instead of once per clone.
+type mysqlTableDef struct {
+	name   string
+	create string
+}
+
+var (
+	mysqlDDLOnce sync.Once
+	mysqlDDL     []mysqlTableDef
+	mysqlDDLErr  error
+)
+
+func mysqlTemplateDDL(ctx context.Context, adminDB *gorm.DB, template string) ([]mysqlTableDef, error) {
+	mysqlDDLOnce.Do(func() {
+		var tables []string
+		if err := adminDB.WithContext(ctx).
+			Raw("SELECT table_name FROM information_schema.tables WHERE table_schema = ? AND table_name <> ? ORDER BY table_name",
+				template, mysqlTemplateReadyTable).
+			Scan(&tables).Error; err != nil {
+			mysqlDDLErr = fmt.Errorf("list the MySQL test template tables: %w", err)
+			return
+		}
+		defs := make([]mysqlTableDef, 0, len(tables))
+		for _, table := range tables {
+			var name, stmt string
+			if err := adminDB.WithContext(ctx).
+				Raw("SHOW CREATE TABLE `"+template+"`.`"+table+"`").
+				Row().Scan(&name, &stmt); err != nil {
+				mysqlDDLErr = fmt.Errorf("read the definition of %s: %w", table, err)
+				return
+			}
+			defs = append(defs, mysqlTableDef{name: table, create: stmt})
+		}
+		mysqlDDL = defs
+	})
+	return mysqlDDL, mysqlDDLErr
+}
+
+// cloneMySQLTemplate copies the migrated template into the fresh database named
+// by childDSN: each table's CREATE TABLE as MySQL reports it (partitions,
+// indexes, checks and foreign keys included) and its rows (the seed rows the
+// migrations write; the template has no test data). A single connection runs
+// the whole clone, because FOREIGN_KEY_CHECKS is session state; with it off,
+// MySQL accepts the tables in any order even when a foreign key references one
+// not created yet.
+func cloneMySQLTemplate(ctx context.Context, adminDB *gorm.DB, childDSN, template string) error {
+	defs, err := mysqlTemplateDDL(ctx, adminDB, template)
+	if err != nil {
+		return err
+	}
+	child, err := store.Open(ctx, childDSN, store.MySQL, store.Options{
+		MaxOpenConns: 1, Logger: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		return fmt.Errorf("open the cloned MySQL test database: %w", err)
+	}
+	defer func() { _ = closeDB(child) }()
+	if err := child.WithContext(ctx).Exec("SET FOREIGN_KEY_CHECKS=0").Error; err != nil {
+		return fmt.Errorf("disable foreign key checks: %w", err)
+	}
+	defer func() {
+		_ = child.WithContext(context.WithoutCancel(ctx)).Exec("SET FOREIGN_KEY_CHECKS=1").Error
+	}()
+	for _, def := range defs {
+		if err := child.WithContext(ctx).Exec(def.create).Error; err != nil {
+			return fmt.Errorf("create table %s: %w", def.name, err)
+		}
+	}
+	for _, def := range defs {
+		if err := child.WithContext(ctx).
+			Exec("INSERT INTO `" + def.name + "` SELECT * FROM `" + template + "`.`" + def.name + "`").Error; err != nil {
+			return fmt.Errorf("copy rows of %s: %w", def.name, err)
+		}
+	}
+	return nil
 }
 
 // mysqlTestDSNs splits the go-sql-driver DSN into the admin DSN (no database),
