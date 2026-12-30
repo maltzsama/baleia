@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/maltzsama/baleia/internal/catalogs"
 	"github.com/maltzsama/baleia/internal/datapolicy"
 	"github.com/maltzsama/baleia/internal/db"
 	"gorm.io/gorm"
@@ -25,6 +26,15 @@ type warehouseFixture struct {
 func newWarehouseFixture(t *testing.T) *warehouseFixture {
 	t.Helper()
 	return &warehouseFixture{followFixture: newFollowFixture(t)}
+}
+
+// newPolicyFixture is a warehouseFixture whose connections are not Polaris
+// ones, so that only the rule of the published policies can refuse them.
+func newPolicyFixture(t *testing.T) *warehouseFixture {
+	t.Helper()
+	f := newWarehouseFixture(t)
+	f.source = f.connection("lakekeeper")
+	return f
 }
 
 // at creates a connection of a kind at an address.
@@ -106,12 +116,12 @@ func (f *warehouseFixture) allowed(step string, err error) {
 // warehouse of a catalog with published policies.
 func TestWarehouseGuard_SecondCatalog(t *testing.T) {
 	t.Parallel()
-	f := newWarehouseFixture(t)
+	f := newPolicyFixture(t)
 	ctx := context.Background()
 	policied := f.catalog(f.source, "policied", "wh")
-	same := f.at("polaris", "HTTP://Polaris.test/", `{}`)
-	elsewhere := f.at("polaris", "http://other.test", `{}`)
-	otherKind := f.at("lakekeeper", "http://polaris.test", `{}`)
+	same := f.at("lakekeeper", "HTTP://Lakekeeper.test/", `{}`)
+	elsewhere := f.at("lakekeeper", "http://other.test", `{}`)
+	otherKind := f.at("nessie", "http://lakekeeper.test", `{}`)
 	free := f.catalog(f.source, "free", "wh2")
 	f.catalog(elsewhere, "far", "wh")
 	off := f.catalog(same, "off", "wh")
@@ -126,7 +136,7 @@ func TestWarehouseGuard_SecondCatalog(t *testing.T) {
 	f.refused("create on a connection at the same address", create(same, "second", "wh"), "policied")
 	f.refused("move to the warehouse", f.move(free, "Wh"), "policied")
 	f.refused("move the policied catalog to a taken warehouse", f.move(policied, "wh2"), "free")
-	f.refused("move a connection to the address", f.readdress(elsewhere, "http://POLARIS.test"), "policied")
+	f.refused("move a connection to the address", f.readdress(elsewhere, "http://LAKEKEEPER.test"), "policied")
 	f.refused("move the policied connection to a taken address", f.readdress(f.source, "http://other.test"), "far")
 	f.refused("enable a catalog on the warehouse", f.setEnabled(off, true), "policied")
 
@@ -203,9 +213,9 @@ func TestWarehouseGuard_FirstPublish(t *testing.T) {
 	for _, reason := range []datapolicy.RevisionReason{datapolicy.ReasonPublish, datapolicy.ReasonRollback} {
 		t.Run(string(reason), func(t *testing.T) {
 			t.Parallel()
-			f := newWarehouseFixture(t)
+			f := newPolicyFixture(t)
 			a := f.catalog(f.source, "a", "wh")
-			b := f.catalog(f.at("polaris", "http://polaris.test", `{}`), "b", "WH")
+			b := f.catalog(f.at("lakekeeper", "http://lakekeeper.test", `{}`), "b", "WH")
 			wantRefused := func(step string) {
 				t.Helper()
 				var refused *datapolicy.RefusedError
@@ -230,14 +240,14 @@ func TestWarehouseGuard_FirstPublish(t *testing.T) {
 // working. Neither its policies nor an edit that leaves it as it is are refused.
 func TestWarehouseGuard_ExistingPair(t *testing.T) {
 	t.Parallel()
-	f := newWarehouseFixture(t)
+	f := newPolicyFixture(t)
 	policied := f.catalog(f.source, "policied", "wh")
 	f.mustPublish(policied)
 	// As a release without the guard left it.
-	conn := f.at("polaris", "http://elsewhere.test", `{}`)
+	conn := f.at("lakekeeper", "http://elsewhere.test", `{}`)
 	second := f.catalog(conn, "second", "wh")
 	if err := f.gdb.Table("catalog_connections").Where("id = ?", UUIDString(conn)).
-		Update("url", "http://polaris.test").Error; err != nil {
+		Update("url", "http://lakekeeper.test").Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -246,7 +256,7 @@ func TestWarehouseGuard_ExistingPair(t *testing.T) {
 	}
 	f.allowed("edit the policied catalog", f.move(policied, "wh"))
 	f.allowed("edit the second catalog", f.move(second, "wh"))
-	f.allowed("save the connection again", f.readdress(conn, "http://polaris.test/"))
+	f.allowed("save the connection again", f.readdress(conn, "http://lakekeeper.test/"))
 	var refused *datapolicy.RefusedError
 	if err := f.publish(datapolicy.ReasonPublish, policied, second); !errors.As(err, &refused) {
 		t.Errorf("the first policy of the second catalog = %v, want a refusal", err)
@@ -259,7 +269,7 @@ func TestWarehouseGuard_ExistingPair(t *testing.T) {
 // a disable of it is about to commit, is refused: the disable ends the pair.
 func TestWarehouseGuard_EnableBesideDisable(t *testing.T) {
 	t.Parallel()
-	f := newWarehouseFixture(t)
+	f := newPolicyFixture(t)
 	ctx := context.Background()
 	f.mustPublish(f.catalog(f.source, "policied", "wh"))
 	// A pair as a release without the guard left it.
@@ -303,7 +313,7 @@ func TestWarehouseGuard_EnableBesideDisable(t *testing.T) {
 // have any number of catalogs.
 func TestWarehouseGuard_NoPolicies(t *testing.T) {
 	t.Parallel()
-	f := newWarehouseFixture(t)
+	f := newPolicyFixture(t)
 	f.catalog(f.source, "a", "wh")
 	b := f.catalog(f.source, "b", "wh")
 	f.mustPublish()
@@ -318,7 +328,7 @@ func TestWarehouseGuard_NoPolicies(t *testing.T) {
 // of a second one on its warehouse, on a connection of its own, one is refused.
 func TestWarehouseGuard_Race(t *testing.T) {
 	t.Parallel()
-	f := newWarehouseFixture(t)
+	f := newPolicyFixture(t)
 	f.mustPublish()
 	var policied []db.Catalog
 	for i := range 10 {
@@ -332,7 +342,7 @@ func TestWarehouseGuard_Race(t *testing.T) {
 					return err
 				}
 				conn, err := tx.CreateCatalogConnection(ctx, db.CreateCatalogConnectionParams{
-					ID: db.UUID{Bytes: uuid.New(), Valid: true}, Name: "second " + name, Type: "polaris", Url: "http://polaris.test", Config: []byte(`{}`),
+					ID: db.UUID{Bytes: uuid.New(), Valid: true}, Name: "second " + name, Type: "lakekeeper", Url: "http://lakekeeper.test", Config: []byte(`{}`),
 				})
 				if err != nil {
 					return err
@@ -352,5 +362,283 @@ func TestWarehouseGuard_Race(t *testing.T) {
 		default:
 			t.Fatalf("round %d: publish = %v, create = %v; want exactly one refused", i, publishErr, createErr)
 		}
+	}
+}
+
+// registered asserts that err refuses a second registration of a Polaris
+// catalog and names the first one.
+func (f *warehouseFixture) registered(step string, err error, existing string) {
+	f.t.Helper()
+	var again *catalogs.AlreadyRegisteredError
+	if !errors.As(err, &again) || again.Existing != existing {
+		f.t.Errorf("%s = %v, want it refused as registered by %q", step, err, existing)
+	}
+}
+
+func (f *warehouseFixture) create(conn db.UUID, name, warehouse string) error {
+	f.t.Helper()
+	_, err := f.r.CreateCatalog(context.Background(), catalogParams(conn, name, warehouse))
+	return err
+}
+
+func (f *warehouseFixture) reconfigure(conn db.UUID, config string) error {
+	f.t.Helper()
+	_, err := f.r.UpdateCatalogConnection(context.Background(), db.UpdateCatalogConnectionParams{ID: conn, Config: []byte(config)})
+	return err
+}
+
+// duplicate creates a catalog and then puts it on a warehouse another one has,
+// as a release without the guard left it.
+func (f *warehouseFixture) duplicate(conn db.UUID, name, warehouse string) db.Catalog {
+	f.t.Helper()
+	c := f.catalog(conn, name, "free-"+name)
+	if err := f.gdb.Table("catalogs").Where("id = ?", UUIDString(c.ID)).
+		Updates(map[string]any{"warehouse": warehouse, "source_ref": warehouse}).Error; err != nil {
+		f.t.Fatal(err)
+	}
+	c.Warehouse = &warehouse
+	return c
+}
+
+// TestWarehouseGuard_PolarisOnce: no write registers a Polaris catalog a second
+// time, whether or not data policies were ever published.
+func TestWarehouseGuard_PolarisOnce(t *testing.T) {
+	t.Parallel()
+	for _, published := range []bool{false, true} {
+		t.Run(fmt.Sprintf("published=%t", published), func(t *testing.T) {
+			t.Parallel()
+			f := newWarehouseFixture(t)
+			if published {
+				f.mustPublish()
+			}
+			f.catalog(f.source, "first", "wh")
+			same := f.at("polaris", "HTTP://Polaris.test/", `{}`)
+			elsewhere := f.at("polaris", "http://other.test", `{}`)
+			free := f.catalog(f.source, "free", "wh2")
+			f.catalog(elsewhere, "far", "wh")
+			off := f.catalog(same, "off", "wh3")
+			f.enable(off, false)
+
+			f.registered("create on the connection", f.create(f.source, "second", "WH"), "first")
+			f.registered("create on a connection at the same address", f.create(same, "second", "wh"), "first")
+			f.registered("move to the warehouse", f.move(free, "Wh"), "first")
+			f.registered("move a connection to the address", f.readdress(elsewhere, "http://POLARIS.test"), "first")
+			f.allowed("move a removed catalog to the warehouse", f.move(off, "wh"))
+			f.registered("enable a catalog on the warehouse", f.setEnabled(off, true), "first")
+
+			if rows, err := f.r.ListCatalogsByConnection(context.Background(), f.source); err != nil || len(rows) != 2 {
+				t.Errorf("the connection has %d catalogs, %v; want the 2 it had", len(rows), err)
+			}
+			f.allowed("create on another warehouse", f.create(f.source, "third", "wh4"))
+			f.allowed("create at another address", f.create(elsewhere, "fourth", "wh4"))
+			f.allowed("edit a catalog in place", f.move(free, "wh2"))
+		})
+	}
+}
+
+// TestWarehouseGuard_BothRules: a write that breaks both rules is refused as a
+// second registration.
+func TestWarehouseGuard_BothRules(t *testing.T) {
+	t.Parallel()
+	f := newWarehouseFixture(t)
+	f.mustPublish(f.catalog(f.source, "policied", "wh"))
+	f.registered("create", f.create(f.source, "second", "wh"), "policied")
+}
+
+// TestWarehouseGuard_PolarisDefaultWarehouse: a catalog without a warehouse is
+// registered on its connection's own.
+func TestWarehouseGuard_PolarisDefaultWarehouse(t *testing.T) {
+	t.Parallel()
+	f := newWarehouseFixture(t)
+	conn := f.at("polaris", "http://default.test", `{"warehouse":"main"}`)
+	f.catalog(conn, "first", "")
+	other := f.at("polaris", "http://default.test", `{"warehouse":"dev"}`)
+	f.catalog(other, "other", "")
+
+	f.registered("create on the connection's warehouse", f.create(conn, "second", "main"), "first")
+	f.registered("change a connection's warehouse", f.reconfigure(other, `{"warehouse":"main"}`), "first")
+}
+
+// TestWarehouseGuard_PolarisRealm: two realms of one server hold two catalogs,
+// and a connection without a realm is in the default one.
+func TestWarehouseGuard_PolarisRealm(t *testing.T) {
+	t.Parallel()
+	f := newWarehouseFixture(t)
+	f.catalog(f.source, "first", "wh")
+	tenant := f.at("polaris", "http://polaris.test", `{"realm":"tenant"}`)
+	f.allowed("create in another realm", f.create(tenant, "second", "wh"))
+	upper := f.at("polaris", "http://polaris.test", `{"realm":"TENANT"}`)
+	f.allowed("create in a realm of another letter case", f.create(upper, "third", "wh"))
+	named := f.at("polaris", "http://polaris.test", `{"realm":"POLARIS"}`)
+	f.registered("create in the default realm, by name", f.create(named, "fourth", "wh"), "first")
+
+	f.registered("move a connection to a taken realm", f.reconfigure(tenant, `{"realm":"TENANT"}`), "third")
+	f.registered("move a connection to the default realm", f.reconfigure(tenant, `{}`), "first")
+	f.allowed("move a connection to a free realm", f.reconfigure(tenant, `{"realm":"free"}`))
+}
+
+// TestWarehouseGuard_PolicyIgnoresRealm: a catalog with published policies
+// stays alone on its warehouse across realms (ADR 0033).
+func TestWarehouseGuard_PolicyIgnoresRealm(t *testing.T) {
+	t.Parallel()
+	f := newWarehouseFixture(t)
+	f.mustPublish(f.catalog(f.source, "policied", "wh"))
+	tenant := f.at("polaris", "http://polaris.test", `{"realm":"tenant"}`)
+	f.refused("create in another realm", f.create(tenant, "second", "wh"), "policied")
+}
+
+// TestWarehouseGuard_PolarisDuplicates: two registrations from before the
+// guard keep working, and can be edited and removed.
+func TestWarehouseGuard_PolarisDuplicates(t *testing.T) {
+	t.Parallel()
+	f := newWarehouseFixture(t)
+	ctx := context.Background()
+	first := f.catalog(f.source, "first", "wh")
+	second := f.duplicate(f.source, "second", "wh")
+	conn := f.at("polaris", "http://polaris.test", `{}`)
+	third := f.duplicate(conn, "third", "wh")
+
+	description := "edited"
+	_, err := f.r.UpdateCatalog(ctx, db.UpdateCatalogParams{
+		ID: second.ID, Name: "renamed", Description: &description, Warehouse: second.Warehouse,
+		Connector: second.Connector, ExtraProps: []byte(`{"a":"b"}`),
+	})
+	f.allowed("rename and edit", err)
+	name, creds := "renamed connection", "sealed"
+	_, err = f.r.UpdateCatalogConnection(ctx, db.UpdateCatalogConnectionParams{
+		ID: conn, Name: &name, CredentialsEnc: &creds, Config: []byte(`{}`),
+	})
+	f.allowed("change the connection's name and credentials", err)
+	f.allowed("save the address again", f.readdress(conn, "http://polaris.test/"))
+	f.allowed("disable", f.setEnabled(second, false))
+	f.registered("enable beside the others", f.setEnabled(second, true), "first")
+	f.allowed("move a duplicate away", f.move(third, "wh2"))
+	f.registered("move it back", f.move(third, "wh"), "first")
+	f.allowed("delete", f.r.DeleteCatalog(ctx, first.ID))
+	f.allowed("enable the only one left", f.setEnabled(second, true))
+}
+
+// TestWarehouseGuard_PolarisRemoved: a removed catalog can be registered again,
+// unless its policies are still published.
+func TestWarehouseGuard_PolarisRemoved(t *testing.T) {
+	t.Parallel()
+	f := newWarehouseFixture(t)
+	f.mustPublish()
+	removed := f.catalog(f.source, "removed", "wh")
+	policied := f.catalog(f.source, "policied", "wh2")
+	f.mustPublish(policied)
+	f.enable(removed, false)
+	f.enable(policied, false)
+
+	f.allowed("register the removed catalog again", f.create(f.source, "again", "wh"))
+	f.refused("register the policied one again", f.create(f.source, "once more", "wh2"), "policied")
+}
+
+// TestWarehouseGuard_OtherKinds: another kind of connection may register
+// several catalogs on one warehouse.
+func TestWarehouseGuard_OtherKinds(t *testing.T) {
+	t.Parallel()
+	f := newWarehouseFixture(t)
+	f.mustPublish()
+	for _, kind := range []string{"lakekeeper", "hive"} {
+		conn := f.at(kind, "http://"+kind+".test", `{}`)
+		f.catalog(conn, kind+" one", "wh")
+		f.allowed("a second catalog on "+kind, f.create(conn, kind+" two", "wh"))
+	}
+}
+
+// TestWarehouseGuard_FirstPublishOfDuplicate: a duplicate from before the
+// guard does not make the pair an old one for the policy rule.
+func TestWarehouseGuard_FirstPublishOfDuplicate(t *testing.T) {
+	t.Parallel()
+	for _, published := range []bool{false, true} {
+		t.Run(fmt.Sprintf("published=%t", published), func(t *testing.T) {
+			t.Parallel()
+			f := newWarehouseFixture(t)
+			if published {
+				f.mustPublish()
+			}
+			a := f.catalog(f.source, "a", "wh")
+			f.duplicate(f.source, "b", "wh")
+			var refused *datapolicy.RefusedError
+			err := f.publish(datapolicy.ReasonPublish, a)
+			if !errors.As(err, &refused) || len(refused.Problems) != 1 || refused.Problems[0].Detail != "b" {
+				t.Errorf("publish = %v, want one refusal that names b", err)
+			}
+		})
+	}
+}
+
+// TestWarehouseGuard_PolarisRace: of two concurrent registrations of a Polaris
+// catalog, on two connections and with nothing ever published, one is refused.
+func TestWarehouseGuard_PolarisRace(t *testing.T) {
+	t.Parallel()
+	f := newWarehouseFixture(t)
+	ctx := context.Background()
+	other := f.at("polaris", "http://polaris.test", `{}`)
+	for i := range 10 {
+		name := fmt.Sprintf("wh%d", i)
+		start := make(chan struct{})
+		results := make(chan error, 2)
+		for j, conn := range []db.UUID{f.source, other} {
+			go func() {
+				<-start
+				_, err := f.r.CreateCatalog(ctx, catalogParams(conn, fmt.Sprintf("%s-%d", name, j), name))
+				results <- err
+			}()
+		}
+		close(start)
+		a, b := <-results, <-results
+		if a != nil {
+			a, b = b, a
+		}
+		var again *catalogs.AlreadyRegisteredError
+		if a != nil || !errors.As(b, &again) {
+			t.Fatalf("round %d: %v and %v; want exactly one refused", i, a, b)
+		}
+	}
+}
+
+// TestWarehouseGuard_WritesDoNotDeadlock: catalog writes, connection writes, an
+// engine that follows the connection and publications, the first one included,
+// take their locks in one order.
+func TestWarehouseGuard_WritesDoNotDeadlock(t *testing.T) {
+	t.Parallel()
+	f := newWarehouseFixture(t)
+	ctx := context.Background()
+	var catalogs []db.Catalog
+	for i := range 3 {
+		name := fmt.Sprintf("c%d", i)
+		catalogs = append(catalogs, f.catalog(f.source, name, name))
+	}
+	other := f.at("polaris", "http://other.test", `{}`)
+
+	for round := range 5 {
+		var wg sync.WaitGroup
+		run := func(step string, write func() error) {
+			wg.Go(func() {
+				if err := write(); err != nil {
+					t.Errorf("round %d: %s: %v", round, step, err)
+				}
+			})
+		}
+		name := fmt.Sprintf("r%d", round)
+		run("publish", func() error { return f.publish(datapolicy.ReasonPublish, catalogs[0]) })
+		run("create on the followed connection", func() error { return f.create(f.source, name, name) })
+		run("create on another connection", func() error { return f.create(other, "other "+name, "other-"+name) })
+		run("edit", func() error { return f.move(catalogs[1], catalogs[1].WarehouseName()) })
+		run("disable and enable", func() error {
+			if err := f.setEnabled(catalogs[2], false); err != nil {
+				return err
+			}
+			return f.setEnabled(catalogs[2], true)
+		})
+		run("save the address", func() error { return f.readdress(f.source, "http://polaris.test/") })
+		engineConn := f.connection("sqe")
+		run("register an engine", func() error {
+			_, err := f.r.CreateEngine(ctx, followingEngineParams("sqe "+name, engineConn, f.source))
+			return err
+		})
+		wg.Wait()
 	}
 }

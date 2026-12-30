@@ -69,8 +69,9 @@ func (r *Repo) ListVisibleCatalogConnections(ctx context.Context, arg db.ListVis
 
 // UpdateCatalogConnection applies a partial update; nil fields keep their
 // value, so concurrent patches to different fields do not overwrite each other.
-// It fails with a datapolicy.SharedWarehouseError when the new address or
-// warehouse is one of a catalog with published policies.
+// It fails, as CreateCatalog does, when the new address, realm or warehouse
+// would register a Polaris catalog twice or share the warehouse of a catalog
+// with published policies.
 func (r *Repo) UpdateCatalogConnection(ctx context.Context, arg db.UpdateCatalogConnectionParams) (db.CatalogConnection, error) {
 	if !arg.ID.Valid {
 		return db.CatalogConnection{}, db.ErrNoRows

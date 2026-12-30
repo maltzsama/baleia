@@ -16,6 +16,9 @@ import (
 // connection's principal.
 const Scope = "PRINCIPAL_ROLE:ALL"
 
+// DefaultRealm is the realm of a connection that names none.
+const DefaultRealm = "POLARIS"
+
 type Provider struct {
 	dialer *connections.Dialer
 }
@@ -47,7 +50,7 @@ func (*Provider) Status() connections.Status {
 func (*Provider) ConfigSchema() []connections.Field {
 	return append([]connections.Field{
 		{Key: "url", Label: "Polaris URL", Type: connections.FieldURL, Required: true, Help: "Server root, e.g. http://polaris:8181 (without /api/catalog)"},
-		{Key: "realm", Label: "Realm", Type: connections.FieldText, Default: "POLARIS"},
+		{Key: "realm", Label: "Realm", Type: connections.FieldText, Default: DefaultRealm},
 		{Key: "client_id", Label: "Client ID", Type: connections.FieldText, Required: true},
 		{Key: "client_secret", Label: "Client secret", Type: connections.FieldSecret, Required: true},
 		connections.UserIdentityField,
@@ -81,7 +84,7 @@ func realm(cfg connections.Config) string {
 	if r := cfg.Value("realm"); r != "" {
 		return r
 	}
-	return "POLARIS"
+	return DefaultRealm
 }
 
 func (p *Provider) management(cfg connections.Config) *icebergrest.Client {
