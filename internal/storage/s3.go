@@ -300,6 +300,11 @@ func (r *ObjectReaderAt) ReadAt(p []byte, off int64) (int, error) {
 	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
 		return n, fmt.Errorf("s3 read range: %w", err)
 	}
+	if int64(n) < length {
+		// The object has this many bytes, so the response was cut: an io.EOF
+		// here would pass part of a range off as the end of the object.
+		return n, fmt.Errorf("s3 read range: %w", io.ErrUnexpectedEOF)
+	}
 	if n < len(p) {
 		return n, io.EOF
 	}

@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -160,5 +162,45 @@ func TestS3Client_ObjectNotFound(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// rangeStore answers a stat with size bytes and every read with get.
+func rangeStore(t *testing.T, size int, get http.HandlerFunc) *S3Client {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			w.Header().Set("Content-Length", strconv.Itoa(size))
+			w.Header().Set("Last-Modified", "Mon, 02 Jan 2006 15:04:05 GMT")
+			return
+		}
+		get(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	c, err := New(Options{Endpoint: srv.URL, AccessKey: "key", SecretKey: "secret", Bucket: "results", Region: "us-east-1"})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	return c
+}
+
+// TestObjectReaderAt_ShortRange: a range answered with fewer bytes than the
+// object holds is a failure, never the end of the object.
+func TestObjectReaderAt_ShortRange(t *testing.T) {
+	t.Parallel()
+	c := rangeStore(t, 100, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Range", "bytes 0-9/100")
+		w.Header().Set("Content-Length", "10")
+		w.Header().Set("Last-Modified", "Mon, 02 Jan 2006 15:04:05 GMT")
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write(make([]byte, 10))
+	})
+	ra, err := c.NewReaderAt(context.Background(), "k")
+	if err != nil {
+		t.Fatalf("NewReaderAt: %v", err)
+	}
+	n, err := ra.ReadAt(make([]byte, 50), 0)
+	if !errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
+		t.Fatalf("ReadAt of a cut range = %d, %v; want io.ErrUnexpectedEOF", n, err)
 	}
 }
