@@ -2083,6 +2083,11 @@
 			<div class="mt-3">
 				<ErrorPanel error={{ code: 'engine_error', message: selectedQuery.error_message }} />
 			</div>
+		{:else if selectedQuery.state === 'failed'}
+			<!-- The engine's text can quote data, so it is not sent for another user's query. -->
+			<p class="mt-3 text-[11px] text-slate-600 dark:text-slate-300">
+				{m.monitoring_query_failed_message_hidden()}
+			</p>
 		{/if}
 	{/if}
 </Drawer>

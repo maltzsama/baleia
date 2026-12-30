@@ -484,6 +484,7 @@
 	"connections_providers_engines_catalogs_and_the_engines": "Providers, engines, catalogs and the engines each catalog is bound to.",
 	"monitoring_query_detail": "Query detail",
 	"history_query_history": "Query history",
+	"monitoring_query_failed_message_hidden": "This query failed. Only who ran it sees the engine's message.",
 	"monitoring_query_id": "Query id",
 	"monitoring_query_id_2": "query id",
 	"components_queryeditor_query_target": "Query target",

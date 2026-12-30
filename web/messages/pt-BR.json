@@ -484,6 +484,7 @@
 	"connections_providers_engines_catalogs_and_the_engines": "Provedores, motores, catálogos e os motores aos quais cada catálogo está vinculado.",
 	"monitoring_query_detail": "Detalhe da consulta",
 	"history_query_history": "Histórico de consultas",
+	"monitoring_query_failed_message_hidden": "Esta query falhou. Somente quem a executou vê a mensagem do motor.",
 	"monitoring_query_id": "ID da consulta",
 	"monitoring_query_id_2": "ID da consulta",
 	"components_queryeditor_query_target": "Destino da consulta",
