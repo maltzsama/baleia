@@ -204,3 +204,21 @@ func TestObjectReaderAt_ShortRange(t *testing.T) {
 		t.Fatalf("ReadAt of a cut range = %d, %v; want io.ErrUnexpectedEOF", n, err)
 	}
 }
+
+// TestObjectReaderAt_Gone: an object deleted after it was opened reads as
+// ErrNotFound.
+func TestObjectReaderAt_Gone(t *testing.T) {
+	t.Parallel()
+	c := rangeStore(t, 100, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`<Error><Code>NoSuchKey</Code><Message>NoSuchKey</Message></Error>`))
+	})
+	ra, err := c.NewReaderAt(context.Background(), "k")
+	if err != nil {
+		t.Fatalf("NewReaderAt: %v", err)
+	}
+	if _, err := ra.ReadAt(make([]byte, 50), 0); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("ReadAt of a deleted object = %v, want ErrNotFound", err)
+	}
+}
