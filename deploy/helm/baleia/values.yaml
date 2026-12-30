@@ -1,6 +1,6 @@
 # Baleia Helm values.
 # Secrets keys when secrets.create is true or existingSecret is set:
-#   JWT_SECRET, BALEIA_ENCRYPTION_KEY (>= 32 chars, differs from JWT_SECRET),
+#   JWT_SECRET, BALEIA_ENCRYPTION_KEY (required: >= 32 chars, differs from JWT_SECRET),
 #   BALEIA_ENCRYPTION_KEY_PREVIOUS (rotation only), DATABASE_URL, BALEIA_TRINO_DB_PASSWORD,
 #   BALEIA_REGISTRY_KEY (Phase B registry encryption, >= 32 chars, differs from
 #   JWT_SECRET and BALEIA_ENCRYPTION_KEY), BALEIA_REGISTRY_KEY_PREVIOUS (rotation only),

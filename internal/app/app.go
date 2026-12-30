@@ -92,7 +92,9 @@ type Core struct {
 	// when registry encryption is disabled.
 	Keyring         *crypto.Keyring
 	RegistryKeyring *crypto.Keyring
-	Temporal        client.Client
+	// ResultKeyring seals the data key of each stored query result.
+	ResultKeyring *crypto.Keyring
+	Temporal      client.Client
 	// Dialer is the SSRF-safe dialer every outbound connection goes through
 	// (docs/adr/0011).
 	Dialer      *connections.Dialer
@@ -151,6 +153,14 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *Core, err er
 	// Before anything is dialed, so that a bad key stops the start at once.
 	if c.SQEScopeKeys, err = loadSQEScopeKeys(cfg); err != nil {
 		return nil, err
+	}
+	// Credentials and stored results are encrypted with BALEIA_ENCRYPTION_KEY
+	// (never JWT_SECRET): there is no start without it.
+	if c.Keyring, err = bootstrap.LoadKeyring(cfg); err != nil {
+		return nil, fmt.Errorf("credential keyring: %w", err)
+	}
+	if c.ResultKeyring, err = bootstrap.LoadResultKeyring(cfg); err != nil {
+		return nil, fmt.Errorf("result keyring: %w", err)
 	}
 
 	shutdownTracing, err := obs.Setup(ctx, c.Logger, cfg.TracingEnabled, opts.Service)
@@ -211,12 +221,6 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *Core, err er
 		c.Notifier = c.Outbox
 	}
 
-	// Credentials are sealed with BALEIA_ENCRYPTION_KEY (never JWT_SECRET).
-	// With stored credentials and no key, refuse to start rather than serve
-	// rows that cannot be read.
-	if c.Keyring, err = bootstrap.LoadKeyring(ctx, c.Logger, cfg, c.Queries.CountEncryptedConnections); err != nil {
-		return nil, fmt.Errorf("credential keyring: %w", err)
-	}
 	if c.RegistryKeyring, err = bootstrap.LoadRegistryKeyring(cfg); err != nil {
 		return nil, fmt.Errorf("registry keyring: %w", err)
 	}

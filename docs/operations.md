@@ -33,6 +33,7 @@ Two store migrations run (37 and 38). The first adds two columns to
 | Engine error messages can quote data values | The message of a failed statement is shown only to who ran it; others get the error code and position | None |
 | The monitoring query detail drops others' error messages | An administrator gets the engine's error message only for their own queries | None |
 | Stored rows are read only under the same [data policies](data-policies.md#stored-results) | With `BALEIA_DATA_POLICIES=opa`, results stored before the upgrade are refused (`results_policy_changed`) to anyone a policy applies to | Run the query again |
+| The API and the worker need `BALEIA_ENCRYPTION_KEY` | Neither starts without it, also on an install with no stored credentials | Generate one (`openssl rand -hex 32`) and give both the same value before upgrading |
 
 Upgrade the API and the worker together: a worker of the previous version
 records nothing, so its results are refused to anyone a policy applies to.

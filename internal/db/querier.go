@@ -54,8 +54,6 @@ type Querier interface {
 	CountCatalogAccessImpact(ctx context.Context, arg CountCatalogAccessImpactParams) (CountCatalogAccessImpactRow, error)
 	CountCatalogImpact(ctx context.Context, catalogID UUID) (CountCatalogImpactRow, error)
 	CountConnectionImpact(ctx context.Context, connectionID UUID) (CountConnectionImpactRow, error)
-	// Whether any credential is stored, so a missing encryption key is fatal.
-	CountEncryptedConnections(ctx context.Context) (int64, error)
 	// What stops an engine from being deleted: managed bindings and executions
 	// still running on it. Native bindings go with the engine.
 	CountEngineBlockers(ctx context.Context, engineID UUID) (CountEngineBlockersRow, error)

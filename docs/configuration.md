@@ -11,7 +11,7 @@ Baleia (the API and the worker) is configured with environment variables. The de
 | `PORT` | `8080` | HTTP listen port |
 | `DATABASE_URL` | `postgresql://baleia:baleia@localhost:5432/baleia?sslmode=disable` | Connection string of Baleia's own store. The DSN selects the GORM dialector: a `postgres://` URL for PostgreSQL, or the MySQL go-sql-driver DSN (`user:pass@tcp(host:port)/db`) for MySQL/MariaDB |
 | `JWT_SECRET` | `change-me-in-production` | Key for signing JWTs |
-| `BALEIA_ENCRYPTION_KEY` | _(unset)_ | Key that encrypts stored connection credentials (≥ 32 characters, must differ from `JWT_SECRET`). Required once any credential is stored; the API refuses to start without it. Derived with HKDF-SHA256; each value is bound to its connection row |
+| `BALEIA_ENCRYPTION_KEY` | _(unset)_ | **Required.** Key that encrypts stored connection credentials and query results (≥ 32 characters, must differ from `JWT_SECRET`; generate one with `openssl rand -hex 32`). The API and the worker refuse to start without it, and both need the same value. Derived with HKDF-SHA256; each value is bound to its connection row |
 | `BALEIA_ENCRYPTION_KEY_PREVIOUS` | _(unset)_ | Previous encryption key, set only during rotation: values are read with the current or previous key and always written with the current one |
 | `BALEIA_ACCESS_TOKEN_TTL` | `15m` | Lifetime of an access token |
 | `BALEIA_REFRESH_TOKEN_TTL` | `720h` (30 days) | Lifetime of a refresh token; a password change or reset, a role change, a suspension or a removal revokes them earlier |
@@ -183,7 +183,7 @@ Caveats:
 
 Connection credentials are stored as `v1:<key-id>:<base64>` envelopes: AES-256-GCM under a key derived (HKDF-SHA256) from `BALEIA_ENCRYPTION_KEY`, with the connection id as additional authenticated data, so a ciphertext copied to another connection does not open. A value that cannot be opened is reported as `credentials_unreadable`; it is never used as if it were the secret.
 
-- **Fresh install:** set `BALEIA_ENCRYPTION_KEY` before saving the first credential. Without it the API starts with a warning and refuses to store credentials.
+- **Fresh install:** set `BALEIA_ENCRYPTION_KEY` to a random value (`openssl rand -hex 32`) before the first start. Neither the API nor the worker starts without it.
 - **Upgrading from `JWT_SECRET`-encrypted credentials:** set `BALEIA_ENCRYPTION_KEY`, keep the existing `JWT_SECRET`, then run the one-shot, idempotent migration (`make migrate-credentials`, or `/migrate -cmd=credentials` in the image). It requires a valid `JWT_SECRET` to open the legacy values. Rows that cannot be decrypted are listed by id and left untouched; re-enter those credentials.
 - **Rotating the key:** move the old value to `BALEIA_ENCRYPTION_KEY_PREVIOUS` and set the new `BALEIA_ENCRYPTION_KEY`. Values are read with either key, but reading never re-seals them. Run `make migrate-credentials` (or `/migrate -cmd=credentials`) to move every envelope, and the data key of every stored query result, to the new key; only after it reports no failures is it safe to drop `BALEIA_ENCRYPTION_KEY_PREVIOUS`. Envelopes left on the old key become `credentials_unreadable` once it is removed, and results left on it can no longer be read.
 

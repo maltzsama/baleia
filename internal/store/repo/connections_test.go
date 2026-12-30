@@ -87,9 +87,6 @@ func TestConnectionsAndCatalogsRoundTrip(t *testing.T) {
 	if exists, err := r.CatalogConnectionNameExists(ctx, "polaris-prod"); err != nil || !exists {
 		t.Errorf("CatalogConnectionNameExists = %v, %v", exists, err)
 	}
-	if n, err := r.CountEncryptedConnections(ctx); err != nil || n != 1 {
-		t.Errorf("CountEncryptedConnections = %d, %v", n, err)
-	}
 	if own, err := r.ListCatalogConnections(ctx, ownerID); err != nil || len(own) != 1 {
 		t.Errorf("ListCatalogConnections = %d, %v", len(own), err)
 	}

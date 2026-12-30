@@ -110,7 +110,7 @@ func TestStartWithoutTrino(t *testing.T) {
 		"JWT_SECRET":               strings.Repeat("s", config.MinJWTSecretLen),
 		"BALEIA_DB_MAX_CONNS":      "4",
 		"BALEIA_REDIS_URL":         "",
-		"BALEIA_ENCRYPTION_KEY":    "",
+		"BALEIA_ENCRYPTION_KEY":    strings.Repeat("e", config.MinEncryptionKeyLen),
 		"BALEIA_TRINO_PASSWORD":    "",
 		"BALEIA_TRINO_CA_FILE":     "",
 		"BALEIA_DATA_POLICIES":     "",
