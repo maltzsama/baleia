@@ -559,6 +559,7 @@ retention is gated on.
   | Setting | Default | Meaning |
   |---|---|---|
   | `BALEIA_<STREAM>_COLD_BUCKET`, `_COLD_PREFIX` | off | The cold sink |
+  | `BALEIA_COLD_S3_*` | `S3_*` | Store and credential of both cold sinks ([Storage credentials](#storage-credentials)) |
   | `BALEIA_<STREAM>_RETENTION` | `45d` | Hot window, at least `1d`; written as `45d` or `1080h` |
   | `BALEIA_<STREAM>_RETENTION_CADENCE` | `weekly` | `daily` (03:00 UTC), `weekly` (Sunday 03:00 UTC) or a five-field cron expression in UTC |
   | `BALEIA_<STREAM>_OFFLOAD_BEFORE_DROP` | `true` | `false` drops on age alone, with no cold copy (see below) |
@@ -567,6 +568,9 @@ retention is gated on.
 
   A value that cannot be read (`45 days`, `0`, `FALSE`, a cron with six fields) stops the worker at
   startup instead of falling back to a default: these settings decide when data is deleted.
+- **Encryption in transit:** the cold copies hold SQL text. With TLS off (`S3_USE_SSL=false`, the
+  default, which `BALEIA_COLD_S3_USE_SSL` inherits) it crosses the network in clear: enable TLS for
+  any store that is not on the same host.
 - **Schedules:** `audit-offload` and `query-history-offload` (hourly, only with a cold bucket), and
   `audit-retention` / `query-history-retention`, on each stream's cadence. A stream's retention
   schedule exists when it has a cold bucket, or when it opted out of the gate; a stream with
@@ -610,6 +614,33 @@ retention is gated on.
   rollback (`store-migrate-down`) is the opposite: its row is still the applied migration, so
   restore the applied schema and set `dirty` to false to retry, or delete the row if you
   finished the rollback by hand.
+
+## Storage credentials
+
+By default one credential, `S3_ACCESS_KEY` and `S3_SECRET_KEY`, does everything, and it can
+therefore touch the cold copies and the data policy bundles as well as the query results. To
+separate them, give the cold copies (`BALEIA_COLD_S3_*`) and the bundles
+(`BALEIA_DATA_POLICY_S3_*`) keys of their own and limit each key in your object store. Set them on
+the API and the worker alike, and on wherever you run `migrate -cmd=audit-prune`, which reads the
+cold manifests. Baleia does not create any of these buckets: create them first.
+
+The least each credential needs, in AWS IAM terms:
+
+| Credential | Objects | Object permissions | Notes |
+|---|---|---|---|
+| Query results (`S3_*`) | `S3_BUCKET`, `query-results/` | `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` | Without `BALEIA_DATA_POLICY_S3_*` it also needs get and put on `data-policies/bundles/` |
+| Cold copies (`BALEIA_COLD_S3_*`) | the two cold buckets | `s3:GetObject`, `s3:PutObject` | No delete |
+| Policy bundles (`BALEIA_DATA_POLICY_S3_*`) | the bundle bucket, `data-policies/bundles/` | `s3:GetObject`, `s3:PutObject` | No delete |
+
+Each also needs, on its buckets:
+
+- `s3:ListBucket`. Without it AWS answers `AccessDenied` instead of "not found" for a missing
+  object, which the offload and the [bundle fallback](data-policies.md#where-the-bundles-are-stored)
+  rely on; the object storage health check needs it too.
+- `s3:GetBucketLocation`, when the region setting is empty.
+- `s3:AbortMultipartUpload` on the objects, so that a large upload that fails is cleaned up.
+
+The system status page checks the results bucket and, when set, the bundle bucket.
 
 ## Binding reconciliation
 

@@ -36,7 +36,9 @@ Baleia (the API and the worker) is configured with environment variables. The de
 | `S3_SECRET_KEY` | `rustfsadmin` | S3 secret key |
 | `S3_BUCKET` | `baleia` | S3 bucket for query results |
 | `S3_REGION` | _(empty)_ | SigV4 signing region. Empty discovers it (AWS, RustFS, MinIO); set it for stores that require it, e.g. `sa-saopaulo-1` on Oracle Object Storage |
-| `S3_USE_SSL` | `false` | Enable TLS for S3 connections |
+| `S3_USE_SSL` | `false` | Enable TLS for S3 connections. Off, query results and SQL text cross the network in clear, and the API and worker warn about it at startup unless the endpoint is loopback |
+| `BALEIA_COLD_S3_ENDPOINT` / `_REGION` / `_USE_SSL` / `_ACCESS_KEY` / `_SECRET_KEY` | the `S3_*` value | Store and credential of the audit and query history [cold copies](operations.md#storage-credentials). The buckets are `BALEIA_AUDIT_COLD_BUCKET` and `BALEIA_QUERY_HISTORY_COLD_BUCKET`. The two keys go together, and an endpoint of its own needs both: the process does not start otherwise. `_USE_SSL` is `true` or `false` |
+| `BALEIA_DATA_POLICY_S3_BUCKET` / `_ENDPOINT` / `_REGION` / `_USE_SSL` / `_ACCESS_KEY` / `_SECRET_KEY` | the `S3_*` value | Store and credential of the signed [data policy bundles](data-policies.md#where-the-bundles-are-stored), under the same rules. Unset, they stay in `S3_BUCKET` |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASSWORD` / `SMTP_FROM` | — | Outbound email (password reset, invites) |
 | `BALEIA_DEFAULT_LOCALE` | `en` | Fallback language for transactional e-mails when the recipient has no `users.locale` (`en` or `pt-BR`) |
 | `RATE_LIMIT_RPS` | `60` | Max requests per second (rate limiter) |
