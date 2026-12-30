@@ -13,7 +13,7 @@ The chart does not install Baleia's dependencies. Before installing, have:
 
 | Dependency | Setting |
 |---|---|
-| A database for Baleia's own data: PostgreSQL (CI and the dev stacks run 18), or MySQL 8 / MariaDB 11.8 (the `DATABASE_URL` DSN selects the dialector) | `DATABASE_URL` (secret) |
+| A database for Baleia's own data: PostgreSQL (CI and the dev stacks run 18), or MySQL 8 / MariaDB (the `DATABASE_URL` DSN selects the dialector) | `DATABASE_URL` (secret) |
 | [Temporal](https://temporal.io) (self-hosted or Temporal Cloud) | `config.TEMPORAL_HOST` |
 | S3-compatible object storage for query results | `config.S3_ENDPOINT`, `config.S3_BUCKET`, `config.S3_REGION`, `config.S3_USE_SSL`; `S3_ACCESS_KEY` and `S3_SECRET_KEY` (secret) |
 | SMTP, for invitations and password resets (optional) | `config.SMTP_*`; `SMTP_PASSWORD` (secret) |
