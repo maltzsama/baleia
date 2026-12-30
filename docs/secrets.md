@@ -6,6 +6,25 @@ Connection credentials are sealed with `BALEIA_ENCRYPTION_KEY` (AEAD, bound to
 the connection row) in `catalog_connections.credentials_enc`. `JWT_SECRET` never
 encrypts them.
 
+The data keys of stored query results are sealed under the same key, in a
+derivation domain of their own. To rotate it, set the new key, keep the old one
+in `BALEIA_ENCRYPTION_KEY_PREVIOUS` and run `migrate -cmd=credentials`, as
+described in [Rotating the encryption key](operations.md#rotating-the-encryption-key).
+
+## Query results at rest
+
+The rows of a query are encrypted by the worker before they reach object storage,
+each result under a key of its own. That key is sealed with
+`BALEIA_ENCRYPTION_KEY` and kept in Baleia's database, never in the bucket
+([ADR 0036](adr/0036-encrypted-query-results.md)). Results are deleted, key and
+object, after `BALEIA_RESULT_RETENTION`.
+
+A reader of the bucket or of its backups sees ciphertext, object names and sizes.
+Whoever has the bucket, the database and the encryption key reads every result
+that still has a key. Deleted keys stay, sealed, in database backups until those
+expire, and the cold copies of the query history, which hold the SQL but no rows,
+are not encrypted.
+
 ## Identity-provider tokens
 
 With an OIDC provider, Baleia keeps each user's access and refresh tokens from

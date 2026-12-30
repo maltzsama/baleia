@@ -10,6 +10,7 @@ import (
 	"github.com/maltzsama/baleia/internal/content"
 	"github.com/maltzsama/baleia/internal/content/history"
 	"github.com/maltzsama/baleia/internal/crypto"
+	"github.com/maltzsama/baleia/internal/datapolicy"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/dialect"
 	"github.com/maltzsama/baleia/internal/identity/bikeys"
@@ -19,6 +20,7 @@ import (
 	"github.com/maltzsama/baleia/internal/metadata/browse"
 	"github.com/maltzsama/baleia/internal/monitoring/events"
 	"github.com/maltzsama/baleia/internal/realtime"
+	"github.com/maltzsama/baleia/internal/resultstore"
 	"github.com/maltzsama/baleia/internal/storage"
 	"github.com/maltzsama/baleia/internal/store/repo"
 	wsaccess "github.com/maltzsama/baleia/internal/workspaces/access"
@@ -65,8 +67,11 @@ type core struct {
 	// functionsCache: binding id → the engine's function catalog (#788),
 	// introspected on demand and refreshed hourly.
 	functionsCache cacheStore[[]metadata.FunctionReference]
-	// s3 holds query results and exports (object storage).
-	s3 *storage.S3Client
+	// s3 is the object storage; stored query results are read through results.
+	s3      *storage.S3Client
+	results *resultstore.Store
+	// bundles keeps the data policy bundles when they are apart from s3.
+	bundles datapolicy.ObjectStore
 	// connections holds every connection provider (docs/adr/0002).
 	connections *connections.Registry
 	// engines runs SQL (docs/adr/0002), built at the wiring site.

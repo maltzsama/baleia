@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"net/http"
 	"strconv"
@@ -1061,21 +1062,26 @@ func (h *QueryHandlers) GetResults(ctx context.Context, request GetResultsReques
 		return nil, err
 	}
 
-	reader, contentType, err := h.s3.GetReader(ctx, *execution.ResultKey)
+	reader, err := h.results.Open(ctx, *execution.ResultKey)
 	if errors.Is(err, storage.ErrNotFound) {
-		return notFound("the stored result is gone"), nil
+		h.audited(ctx, ev.Failed(audit.ReasonNotFound))
+		return GetResults404JSONResponse{NotFoundJSONResponse: resultsExpired}, nil
 	}
 	if err != nil {
 		h.audited(ctx, ev.Failed(audit.ReasonInternal))
 		return nil, err
 	}
-	if contentType == "" {
-		contentType = "application/vnd.apache.arrow.stream"
-	}
-
 	h.audited(ctx, ev.Allowed())
-	return arrowStreamResponse{reader: reader, contentType: contentType}, nil
+	return arrowStreamResponse{logger: h.logger, reader: reader, contentType: storedResultContentType}, nil
 }
+
+// storedResultContentType is what the stored object holds once decrypted.
+const storedResultContentType = "application/vnd.apache.arrow.file"
+
+// resultsExpired answers for a result that was stored and is no longer kept.
+var resultsExpired = NotFoundJSONResponse{Code: ErrorCodeResultsExpired, Message: resultsExpiredMessage}
+
+const resultsExpiredMessage = "the stored result is no longer kept; run the query again"
 
 // resultsRunnerOnly answers someone who sees an execution but did not run it.
 var resultsRunnerOnly = ForbiddenJSONResponse{Code: ErrorCodeResultsRunnerOnly, Message: "only who ran the query can read its results"}
@@ -1095,6 +1101,8 @@ type arrowStreamResponse struct {
 	// totalRows is the statement's full row count for a paged read; nil when the
 	// whole result is streamed.
 	totalRows *int64
+	// logger takes the reason a response was cut short.
+	logger *slog.Logger
 }
 
 func (r arrowStreamResponse) VisitGetResultsResponse(w http.ResponseWriter) error {
@@ -1115,8 +1123,16 @@ func (r arrowStreamResponse) write(w http.ResponseWriter) error {
 		w.Header().Set("X-Total-Rows", strconv.FormatInt(*r.totalRows, 10))
 	}
 	w.WriteHeader(http.StatusOK)
-	_, err := io.Copy(w, r.reader)
-	return err
+	if _, err := io.Copy(w, r.reader); err != nil {
+		// The 200 is sent and may be on the wire: only cutting the connection
+		// tells the client that what it has is not the whole result. Returning
+		// the error would end the response well, with an error body appended.
+		if r.logger != nil {
+			r.logger.Warn("result response aborted", "err", err)
+		}
+		panic(http.ErrAbortHandler)
+	}
+	return nil
 }
 
 // GetStatementResults streams a single statement's result set, scoped to the
@@ -1241,6 +1257,7 @@ func (h *QueryHandlers) GetStatementResults(ctx context.Context, request GetStat
 		}
 		h.audited(ctx, ev.Allowed())
 		return arrowStreamResponse{
+			logger:      h.logger,
 			reader:      io.NopCloser(bytes.NewReader(page)),
 			contentType: "application/vnd.apache.arrow.stream",
 			disposition: disposition,
@@ -1248,17 +1265,18 @@ func (h *QueryHandlers) GetStatementResults(ctx context.Context, request GetStat
 		}, nil
 	}
 
-	reader, contentType, err := h.s3.GetReader(ctx, resultKey)
+	reader, err := h.results.Open(ctx, resultKey)
 	if err != nil {
 		return h.resultReadFailed(ctx, ev, err)
 	}
-	if contentType == "" || format != exportArrow {
-		contentType = format.contentType()
+	contentType := format.contentType()
+	if format == exportArrow {
+		contentType = storedResultContentType
 	}
 
 	h.audited(ctx, ev.Allowed())
 	if format == exportArrow {
-		return arrowStreamResponse{reader: reader, contentType: contentType, disposition: disposition}, nil
+		return arrowStreamResponse{logger: h.logger, reader: reader, contentType: contentType, disposition: disposition}, nil
 	}
 
 	// Convert as the object streams out of storage; the pipe keeps memory
@@ -1268,7 +1286,7 @@ func (h *QueryHandlers) GetStatementResults(ctx context.Context, request GetStat
 		defer reader.Close()
 		pw.CloseWithError(convertResult(pw, reader, format))
 	}()
-	return arrowStreamResponse{reader: pr, contentType: contentType, disposition: disposition}, nil
+	return arrowStreamResponse{logger: h.logger, reader: pr, contentType: contentType, disposition: disposition}, nil
 }
 
 // resultViewChunk is how many rows of a view are read and written at a time.
@@ -1283,7 +1301,7 @@ const resultViewChunk = 250000
 // or streamed whole for an export.
 func (h *QueryHandlers) viewedResults(ctx context.Context, ev audit.Event, key string, spec resultview.Spec, format exportFormat, offset, limit int, disposition string) (GetStatementResultsResponseObject, error) {
 	view, err := h.resultViews.Get(ctx, key+"\x00"+spec.Key(), func(ctx context.Context) (*resultview.View, error) {
-		ra, err := h.s3.NewReaderAt(ctx, key)
+		ra, err := h.results.OpenReaderAt(ctx, key)
 		if err != nil {
 			return nil, err
 		}
@@ -1303,7 +1321,7 @@ func (h *QueryHandlers) viewedResults(ctx context.Context, ev audit.Event, key s
 	totalRows := int64(len(view.Rows))
 
 	if format == exportArrow && limit > 0 {
-		ra, err := h.s3.NewReaderAt(ctx, key)
+		ra, err := h.results.OpenReaderAt(ctx, key)
 		if err != nil {
 			return h.resultReadFailed(ctx, ev, err)
 		}
@@ -1313,6 +1331,7 @@ func (h *QueryHandlers) viewedResults(ctx context.Context, ev audit.Event, key s
 		}
 		h.audited(ctx, ev.Allowed())
 		return arrowStreamResponse{
+			logger:      h.logger,
 			reader:      io.NopCloser(&page),
 			contentType: "application/vnd.apache.arrow.stream",
 			disposition: disposition,
@@ -1320,7 +1339,7 @@ func (h *QueryHandlers) viewedResults(ctx context.Context, ev audit.Event, key s
 		}, nil
 	}
 
-	ra, err := h.s3.NewReaderAt(ctx, key)
+	ra, err := h.results.OpenReaderAt(ctx, key)
 	if err != nil {
 		return h.resultReadFailed(ctx, ev, err)
 	}
@@ -1329,7 +1348,7 @@ func (h *QueryHandlers) viewedResults(ctx context.Context, ev audit.Event, key s
 	pr, pw := io.Pipe()
 	if format == exportArrow {
 		go func() { pw.CloseWithError(arrowipc.TakeRows(pw, ra, rows, resultViewChunk)) }()
-		return arrowStreamResponse{reader: pr, contentType: format.contentType(), disposition: disposition, totalRows: &totalRows}, nil
+		return arrowStreamResponse{logger: h.logger, reader: pr, contentType: format.contentType(), disposition: disposition, totalRows: &totalRows}, nil
 	}
 	// Convert the view as it is read, as a stored result is.
 	arrowRead, arrowWrite := io.Pipe()
@@ -1339,7 +1358,7 @@ func (h *QueryHandlers) viewedResults(ctx context.Context, ev audit.Event, key s
 		_ = arrowRead.CloseWithError(err)
 		pw.CloseWithError(err)
 	}()
-	return arrowStreamResponse{reader: pr, contentType: format.contentType(), disposition: disposition}, nil
+	return arrowStreamResponse{logger: h.logger, reader: pr, contentType: format.contentType(), disposition: disposition}, nil
 }
 
 // resultReadFailed answers a failed read of a stored result. An object that is
@@ -1351,19 +1370,25 @@ func (h *QueryHandlers) resultReadFailed(ctx context.Context, ev audit.Event, er
 		return nil, err
 	}
 	h.audited(ctx, ev.Failed(audit.ReasonNotFound))
-	return GetStatementResults404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "the stored result is gone"}}, nil
+	return GetStatementResults404JSONResponse{NotFoundJSONResponse: resultsExpired}, nil
 }
 
-// pageOf returns rows [offset, offset+limit) of a stored result. New results are
-// Arrow files (seek by footer, no full download); legacy stream results are
-// decoded and sliced.
+// pageOf returns rows [offset, offset+limit) of a stored result. Results are
+// Arrow files (seek by footer, no full download); only the oldest, stored as
+// plain streams, are decoded from the start and sliced.
 func (h *QueryHandlers) pageOf(ctx context.Context, key string, offset, limit int64) ([]byte, error) {
-	if ra, err := h.s3.NewReaderAt(ctx, key); err == nil {
-		if page, serr := arrowipc.SliceRows(ra, offset, limit); serr == nil {
-			return page, nil
-		}
+	ra, err := h.results.OpenReaderAt(ctx, key)
+	if err != nil {
+		return nil, err
 	}
-	data, _, err := h.s3.Get(ctx, key)
+	file, err := arrowipc.IsFile(ra)
+	if err != nil {
+		return nil, err
+	}
+	if file {
+		return arrowipc.SliceRows(ra, offset, limit)
+	}
+	data, err := io.ReadAll(io.NewSectionReader(ra, 0, ra.Size()))
 	if err != nil {
 		return nil, err
 	}

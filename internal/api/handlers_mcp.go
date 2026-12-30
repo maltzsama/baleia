@@ -44,6 +44,10 @@ func (h *AgentHandlers) AgentWorkspaces(ctx context.Context) ([]Workspace, error
 // not produce; the agent runs the query again.
 var ErrResultsPolicyChanged = fmt.Errorf("%w: "+resultsPolicyChangedMessage, resultaccess.ErrPolicyChanged)
 
+// ErrResultsExpired is a stored result that is no longer kept; the agent runs
+// the query again.
+var ErrResultsExpired = fmt.Errorf("%w: "+resultsExpiredMessage, storage.ErrNotFound)
+
 // MCPResults reads a bounded page of a stored Arrow result for an agent tool
 func (h *AgentHandlers) MCPResults(ctx context.Context, workspaceID, executionID openapi_types.UUID, offset, limit, maxRows, maxBytes int) (results.Result, error) {
 	if err := requireWorkspaceAccess(ctx, h.access, workspaceID); err != nil {
@@ -71,7 +75,7 @@ func (h *AgentHandlers) MCPResults(ctx context.Context, workspaceID, executionID
 		h.audited(ctx, ev.Failed(audit.ReasonNotFound))
 		return results.Result{}, ErrWorkspaceNotFound
 	}
-	if h.s3 == nil {
+	if h.results == nil {
 		return results.Result{}, errors.New("results storage is not configured")
 	}
 	if err := h.executionResultsCurrent(ctx, exec); errors.Is(err, resultaccess.ErrPolicyChanged) {
@@ -81,10 +85,10 @@ func (h *AgentHandlers) MCPResults(ctx context.Context, workspaceID, executionID
 		h.audited(ctx, ev.Failed(audit.ReasonInternal))
 		return results.Result{}, err
 	}
-	res, err := results.Read(ctx, h.s3, *exec.ResultKey, offset, limit, maxRows, maxBytes)
+	res, err := results.Read(ctx, h.results, *exec.ResultKey, offset, limit, maxRows, maxBytes)
 	if errors.Is(err, storage.ErrNotFound) {
 		h.audited(ctx, ev.Failed(audit.ReasonNotFound))
-		return results.Result{}, ErrWorkspaceNotFound
+		return results.Result{}, ErrResultsExpired
 	}
 	if err != nil {
 		h.audited(ctx, ev.Failed(audit.ReasonInternal))

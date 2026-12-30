@@ -149,6 +149,8 @@ const (
 	// DirectoryReconcile suspends/ reinstates users from the LDAP directory
 	// (#257).
 	DirectoryReconcile = "directory-reconcile"
+	// ResultRetention deletes stored query results past their retention.
+	ResultRetention = "result-retention"
 	// TablePopularity recomputes the popular tables of every workspace (#562).
 	TablePopularity = "table-popularity"
 	// DataPolicyReissue re-issues the published data policy revision when

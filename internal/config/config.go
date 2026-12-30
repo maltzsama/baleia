@@ -279,6 +279,9 @@ type Config struct {
 	QueryHistoryColdPrefix string
 	QueryHistoryColdGrace  time.Duration
 	PruneMaxPartitions     int
+	// ResultRetention is how long stored query results are kept: after it their
+	// data keys and objects are deleted.
+	ResultRetention time.Duration
 	// PartitionDaysAhead is how many days past today audit-partitions keeps
 	// provisioned (ADR 0026).
 	PartitionDaysAhead int
@@ -294,6 +297,12 @@ type Config struct {
 	// Config that was never loaded can only be fail-closed.
 	AuditDropWithoutOffload        bool
 	QueryHistoryDropWithoutOffload bool
+
+	// ColdS3 and DataPolicyS3 are the stores or credentials of the cold copies
+	// and of the data policy bundles (storage.go).
+	ColdS3       S3Override
+	DataPolicyS3 S3Override
+
 	// problems are the settings Load could not read; Validate reports them.
 	problems []string
 
@@ -504,6 +513,7 @@ func Load() *Config {
 		AuditExportCAFile:           getEnv("BALEIA_AUDIT_EXPORT_CA_FILE", ""),
 		AuditExportBatch:            getEnvInt("BALEIA_AUDIT_EXPORT_BATCH", 500),
 		AuditExportInterval:         getEnvDuration("BALEIA_AUDIT_EXPORT_INTERVAL", 30*time.Second),
+		ResultRetention:             st.retention("BALEIA_RESULT_RETENTION", DefaultResultRetention),
 		AuditRetention:              st.retention("BALEIA_AUDIT_RETENTION", DefaultRetention),
 		AuditColdBucket:             getEnv("BALEIA_AUDIT_COLD_BUCKET", ""),
 		AuditColdPrefix:             getEnv("BALEIA_AUDIT_COLD_PREFIX", "audit"),
@@ -512,6 +522,8 @@ func Load() *Config {
 		QueryHistoryColdBucket:      getEnv("BALEIA_QUERY_HISTORY_COLD_BUCKET", ""),
 		QueryHistoryColdPrefix:      getEnv("BALEIA_QUERY_HISTORY_COLD_PREFIX", "query_history"),
 		QueryHistoryColdGrace:       st.positiveDuration("BALEIA_QUERY_HISTORY_COLD_GRACE", DefaultColdGrace),
+		ColdS3:                      loadS3Override(coldS3Prefix),
+		DataPolicyS3:                loadDataPolicyS3(),
 		PruneMaxPartitions:          st.positiveInt("BALEIA_PRUNE_MAX_PARTITIONS", DefaultPruneMaxPartitions),
 		PartitionDaysAhead:          getEnvInt("BALEIA_PARTITION_DAYS_AHEAD", 14),
 		DBMaxConns:                  getEnvInt("BALEIA_DB_MAX_CONNS", 0),
@@ -640,6 +652,9 @@ func (c *Config) validateDataPolicies() error {
 // Validate rejects configuration that must not reach production.
 func (c *Config) Validate() error {
 	if err := ValidateSecret(c.JWTSecret); err != nil {
+		return err
+	}
+	if err := c.validateStorage(); err != nil {
 		return err
 	}
 	if err := c.validateDataPolicies(); err != nil {

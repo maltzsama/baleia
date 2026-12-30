@@ -669,3 +669,53 @@ func TestCatalogScopeSingleSource(t *testing.T) {
 		}
 	}
 }
+
+// TestResultObjectsOnlyThroughResultstore: stored query results are encrypted,
+// so only internal/resultstore reads, writes, lists or deletes them. Anything
+// else that reached the object would answer with ciphertext, store rows in the
+// clear, or delete what retention must not.
+func TestResultObjectsOnlyThroughResultstore(t *testing.T) {
+	t.Parallel()
+	owns := func(rel string, dirs ...string) bool {
+		for _, d := range dirs {
+			if strings.HasPrefix(rel, d) {
+				return true
+			}
+		}
+		return false
+	}
+	goSources(t, func(rel string, f *ast.File) {
+		// The adapter, its one encrypted client, and the config that keeps
+		// cold copies away from the prefix.
+		if owns(rel, "internal/storage/", "internal/resultstore/") {
+			return
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.BasicLit:
+				if n.Kind == token.STRING && strings.Contains(n.Value, "query-results") && rel != "internal/config/retention.go" {
+					t.Errorf("%s names the result prefix; stored results are reached through internal/resultstore", rel)
+				}
+			case *ast.SelectorExpr:
+				switch n.Sel.Name {
+				case "ResultPrefix", "ListResults", "DeleteResults":
+					t.Errorf("%s uses %s; only internal/resultstore does", rel, n.Sel.Name)
+				case "NewReaderAt", "PutStream":
+					t.Errorf("%s calls %s on object storage; stored results are reached through internal/resultstore", rel, n.Sel.Name)
+				case "GetReader":
+					// The data policy bundles are objects of their own.
+					if !owns(rel, "internal/datapolicy/") {
+						t.Errorf("%s calls GetReader on object storage; stored results are reached through internal/resultstore", rel)
+					}
+				case "Get", "Put", "Has":
+					// The same calls on the storage client, by the names the
+					// code gives it.
+					if x, ok := n.X.(*ast.SelectorExpr); ok && (x.Sel.Name == "s3" || x.Sel.Name == "Storage") {
+						t.Errorf("%s calls %s.%s; stored results are reached through internal/resultstore", rel, x.Sel.Name, n.Sel.Name)
+					}
+				}
+			}
+			return true
+		})
+	})
+}

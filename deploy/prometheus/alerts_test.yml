@@ -21,6 +21,24 @@ tests:
               description: The last successful pass of lens-query-poller was 5m 0s ago.
               runbook: https://github.com/maltzsama/baleia/blob/main/docs/operations.md#baleiaschedulestale
 
+  - name: result retention is stale after three days without a pass
+    interval: 1h
+    input_series:
+      - series: 'baleia_schedule_last_success_timestamp_seconds{schedule="result-retention",instance="w1"}'
+        values: '0x80'
+    alert_rule_test:
+      - eval_time: 72h
+        alertname: BaleiaScheduleStale
+        exp_alerts: []
+      - eval_time: 73h
+        alertname: BaleiaScheduleStale
+        exp_alerts:
+          - exp_labels: {severity: warning, schedule: result-retention}
+            exp_annotations:
+              summary: Schedule result-retention has not succeeded in 3 intervals
+              description: The last successful pass of result-retention was 3d 1h 0m 0s ago.
+              runbook: https://github.com/maltzsama/baleia/blob/main/docs/operations.md#baleiaschedulestale
+
   - name: a Lens poller is judged by the interval it exports
     interval: 1m
     input_series:

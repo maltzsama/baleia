@@ -136,15 +136,6 @@ func (r *Repo) CatalogConnectionNameExists(ctx context.Context, name string) (bo
 	return count > 0, err
 }
 
-// CountEncryptedConnections counts the connections with stored credentials.
-func (r *Repo) CountEncryptedConnections(ctx context.Context) (int64, error) {
-	var count int64
-	err := r.Users.db.WithContext(ctx).Model(&model.CatalogConnection{}).
-		Where("credentials_enc IS NOT NULL").
-		Count(&count).Error
-	return count, err
-}
-
 func toDBCatalogConnection(c model.CatalogConnection) db.CatalogConnection {
 	return db.CatalogConnection{
 		ID:                  PGUUID(string(c.ID)),

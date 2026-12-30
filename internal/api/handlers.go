@@ -21,6 +21,7 @@ import (
 	"github.com/maltzsama/baleia/internal/content"
 	"github.com/maltzsama/baleia/internal/content/history"
 	"github.com/maltzsama/baleia/internal/crypto"
+	"github.com/maltzsama/baleia/internal/datapolicy"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/dialect"
 	"github.com/maltzsama/baleia/internal/identity/bikeys"
@@ -33,6 +34,7 @@ import (
 	"github.com/maltzsama/baleia/internal/monitoring/events"
 	"github.com/maltzsama/baleia/internal/queryengine"
 	"github.com/maltzsama/baleia/internal/realtime"
+	"github.com/maltzsama/baleia/internal/resultstore"
 	"github.com/maltzsama/baleia/internal/sqescope"
 	"github.com/maltzsama/baleia/internal/storage"
 	"github.com/maltzsama/baleia/internal/store/repo"
@@ -187,6 +189,10 @@ type Deps struct {
 	Keyring  *crypto.Keyring
 	Temporal client.Client
 	Storage  *storage.S3Client
+	// Results is the only way to stored query results: they are encrypted.
+	Results *resultstore.Store
+	// Bundles keeps the data policy bundles; nil means Storage.
+	Bundles datapolicy.ObjectStore
 	// Assistant receives the turn runner once the server has built it; nil
 	// when the assistant is not provisioned.
 	Assistant *assistant.RunnerSlot
@@ -252,6 +258,7 @@ func NewAPI(d Deps) (*API, error) {
 		"Data.Store":          d.Data.Store == nil,
 		"Temporal":            d.Temporal == nil,
 		"Storage":             d.Storage == nil,
+		"Results":             d.Results == nil,
 		"Engines.Connections": d.Engines.Connections == nil,
 		"Engines.Engines":     d.Engines.Engines == nil,
 		"Engines.Kinds":       d.Engines.Kinds == nil,
@@ -272,6 +279,8 @@ func NewAPI(d Deps) (*API, error) {
 		rt:             d.Realtime,
 		versionCache:   newCache[engineProbe](d.Realtime, "engine-version", engineVersionTTL),
 		s3:             d.Storage,
+		results:        d.Results,
+		bundles:        d.Bundles,
 		queries:        d.Data.Queries,
 		store:          d.Data.Store,
 		tx:             storeTx{db: d.Data.Store},

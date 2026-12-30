@@ -45,6 +45,7 @@ func All() []any {
 		&PasswordResetToken{},
 		&QueryExecution{},
 		&QueryFolder{},
+		&QueryResultKey{},
 		&QueryStatement{},
 		&RefreshToken{},
 		&ResourceGroup{},

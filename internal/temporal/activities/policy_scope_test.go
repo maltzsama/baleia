@@ -66,7 +66,7 @@ func TestExecuteScript_RecordsTheCatalogScope(t *testing.T) {
 	must(err)
 
 	policies := resultaccess.Policies{Enabled: true, Revisions: repo.NewDataPolicies(gdb), Engines: q}
-	a := &Activities{dialects: dialect.NewRegistry(), store: q, engines: &fakeEngine{Engine: testTrino}, s3: &fakeS3{}, cfg: testActivitiesConfig()}
+	a := &Activities{dialects: dialect.NewRegistry(), store: q, engines: &fakeEngine{Engine: testTrino}, results: &fakeS3{}, cfg: testActivitiesConfig()}
 	a.SetResultPolicies(policies)
 	p := scriptParams("SELECT 1")
 	p.ExecutionID = uuid.UUID(exec.ID.Bytes).String()

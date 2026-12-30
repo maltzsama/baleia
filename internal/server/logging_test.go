@@ -178,3 +178,22 @@ func TestStructuredLoggerCarriesTraceID(t *testing.T) {
 		t.Errorf("log does not carry the span id: %s", buf.String())
 	}
 }
+
+// TestStructuredLoggerLogsAbortedRequests: a handler that cuts its response
+// short is logged, and the panic still reaches the server.
+func TestStructuredLoggerLogsAbortedRequests(t *testing.T) {
+	t.Parallel()
+	var log bytes.Buffer
+	h := StructuredLogger(slog.New(slog.NewJSONHandler(&log, nil)))(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		panic(http.ErrAbortHandler)
+	}))
+	defer func() {
+		if recover() != http.ErrAbortHandler { //nolint:errorlint // the value itself, as net/http compares it
+			t.Error("the panic did not reach the server")
+		}
+		if !strings.Contains(log.String(), "http_request") {
+			t.Errorf("not logged: %q", log.String())
+		}
+	}()
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/x", nil))
+}

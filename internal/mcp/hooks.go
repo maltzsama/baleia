@@ -37,7 +37,7 @@ func (h AuditHooks) OnToolCall(ctx context.Context, c agentpolicy.Call, o Outcom
 	case o.Err != nil:
 		outcome = audit.Error
 		reason = audit.ReasonInternal
-		if errors.Is(o.Err, errNotFound) {
+		if errors.Is(o.Err, errNotFound) || errors.Is(o.Err, api.ErrResultsExpired) {
 			outcome, reason = audit.Denied, audit.ReasonNotFound
 		}
 		if errors.Is(o.Err, api.ErrResultsPolicyChanged) {

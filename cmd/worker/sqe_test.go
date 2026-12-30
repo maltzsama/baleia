@@ -33,7 +33,7 @@ func TestSQEIsOfferedByItsSetting(t *testing.T) {
 				"BALEIA_SQE_ENABLED": strconv.FormatBool(offered), "BALEIA_SQE_SCOPE_KEY": key,
 				"BALEIA_SQE_SCOPE_KEY_SECONDARY": "", "TRINO_URL": "", "DATABASE_URL": dsn,
 				"TEMPORAL_HOST": temporal, "JWT_SECRET": strings.Repeat("s", config.MinJWTSecretLen),
-				"BALEIA_DB_MAX_CONNS": "4", "BALEIA_REDIS_URL": "", "BALEIA_ENCRYPTION_KEY": "",
+				"BALEIA_DB_MAX_CONNS": "4", "BALEIA_REDIS_URL": "", "BALEIA_ENCRYPTION_KEY": strings.Repeat("e", config.MinEncryptionKeyLen),
 				"BALEIA_TRINO_PASSWORD": "", "BALEIA_TRINO_CA_FILE": "", "BALEIA_DATA_POLICIES": "",
 				"BALEIA_BI_GATEWAY_ADDR": "", "BALEIA_TRACING_ENABLED": "", "BALEIA_DEFAULT_ENGINE_ID": "",
 			} {

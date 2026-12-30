@@ -9,6 +9,7 @@ import (
 	"github.com/maltzsama/baleia/internal/audit"
 	"github.com/maltzsama/baleia/internal/auth"
 	"github.com/maltzsama/baleia/internal/authz"
+	"github.com/maltzsama/baleia/internal/datapolicy"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/version"
 	"go.temporal.io/sdk/client"
@@ -152,7 +153,14 @@ func (h *OpsHandlers) objectStorageStatusSection(ctx context.Context) SystemStat
 		if h.s3 == nil {
 			return errors.New("no object storage client")
 		}
-		return h.s3.Health(ctx)
+		if err := h.s3.Health(ctx); err != nil {
+			return err
+		}
+		// A store of their own for the data policy bundles is checked too.
+		if own, ok := h.bundles.(*datapolicy.FallbackStore); ok {
+			return own.Health(ctx)
+		}
+		return nil
 	})
 }
 

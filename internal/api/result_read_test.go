@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -15,12 +16,13 @@ func TestResultGoneFromStorage(t *testing.T) {
 	t.Parallel()
 	f := newResultFixture(t)
 	id := f.run(t, runSpec{agentID: f.agentID, gone: true})
-	if code, body := f.readResults(t, f.runnerCtx, id); code != 404 {
-		t.Fatalf("read of a removed object: %d %s, want 404", code, body)
+	// Both routes say the rows expired, not that there is no such execution.
+	if code, body := f.readResults(t, f.runnerCtx, id); code != 404 || strings.Count(body, `"results_expired"`) != 2 {
+		t.Fatalf("read of a removed object: %d %s, want 404 results_expired", code, body)
 	}
 	f.wantDownloads(t, "gone", 2, audit.Error, audit.ReasonNotFound)
-	if _, err := f.h.MCPResults(f.agentCtx, f.ws, id, 0, 10, 10, 1<<20); !errors.Is(err, ErrWorkspaceNotFound) {
-		t.Fatalf("agent read of a removed object: %v, want not found", err)
+	if _, err := f.h.MCPResults(f.agentCtx, f.ws, id, 0, 10, 10, 1<<20); !errors.Is(err, ErrResultsExpired) {
+		t.Fatalf("agent read of a removed object: %v, want expired", err)
 	}
 	f.wantDownloads(t, "gone over the agent tools", 1, audit.Error, audit.ReasonNotFound)
 }

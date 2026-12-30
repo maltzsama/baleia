@@ -176,3 +176,49 @@ func TestOpen_Legacy(t *testing.T) {
 		t.Fatal("OpenLegacy opened with the wrong secret")
 	}
 }
+
+// TestResultKeyringIsDomainSeparated proves the keyring of stored results never
+// opens a credential or registry envelope and vice versa, from the same secret,
+// and that a rotation keeps the previous key readable.
+func TestResultKeyringIsDomainSeparated(t *testing.T) {
+	t.Parallel()
+	res, err := NewResultKeyring(keyA, "")
+	if err != nil {
+		t.Fatalf("NewResultKeyring: %v", err)
+	}
+	reg, err := NewRegistryKeyring(keyA, "")
+	if err != nil {
+		t.Fatalf("NewRegistryKeyring: %v", err)
+	}
+	for name, other := range map[string]*Keyring{"credential": mustKeyring(t, keyA, ""), "registry": reg} {
+		env, err := res.Seal([]byte("data key"), "aad")
+		if err != nil {
+			t.Fatalf("Seal: %v", err)
+		}
+		if _, err := other.Open(env, "aad"); !errors.Is(err, ErrUnknownKey) {
+			t.Errorf("the %s keyring opened a result envelope: %v", name, err)
+		}
+		foreign, err := other.Seal([]byte("secret"), "aad")
+		if err != nil {
+			t.Fatalf("Seal: %v", err)
+		}
+		if _, err := res.Open(foreign, "aad"); !errors.Is(err, ErrUnknownKey) {
+			t.Errorf("the result keyring opened a %s envelope: %v", name, err)
+		}
+	}
+
+	old, err := res.Seal([]byte("data key"), "aad")
+	if err != nil {
+		t.Fatalf("Seal: %v", err)
+	}
+	rotated, err := NewResultKeyring(keyB, keyA)
+	if err != nil {
+		t.Fatalf("NewResultKeyring: %v", err)
+	}
+	if got, err := rotated.Open(old, "aad"); err != nil || string(got) != "data key" {
+		t.Fatalf("rotated keyring Open = %q, %v", got, err)
+	}
+	if rotated.IsCurrent(old) {
+		t.Error("an envelope of the previous key is reported current")
+	}
+}

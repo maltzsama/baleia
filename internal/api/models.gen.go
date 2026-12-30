@@ -744,6 +744,7 @@ const (
 	ErrorCodeRefused                   ErrorCode = "refused"
 	ErrorCodeReservedName              ErrorCode = "reserved_name"
 	ErrorCodeResourceExhausted         ErrorCode = "resource_exhausted"
+	ErrorCodeResultsExpired            ErrorCode = "results_expired"
 	ErrorCodeResultsPolicyChanged      ErrorCode = "results_policy_changed"
 	ErrorCodeResultsRunnerOnly         ErrorCode = "results_runner_only"
 	ErrorCodeServiceUnavailable        ErrorCode = "service_unavailable"

@@ -205,6 +205,39 @@ describe('monitoring page', () => {
 		expect(nav.goto).toHaveBeenCalledWith(`/history?execution=${EXECUTION}`);
 	});
 
+	// The API sends the engine's message only to who ran the query.
+	it.each([
+		['failed', undefined, true],
+		['failed', 'Column secret not found', false],
+		['finished', undefined, false]
+	] as const)('explains a %s query without the message', async (state, message, explained) => {
+		const query = {
+			trino_query_id: 'q-failed',
+			state,
+			user: 'ada',
+			sql_first_line: 'SELECT broken',
+			catalog: 'lake',
+			created_at: '2026-10-01T12:00:00Z',
+			elapsed_ms: 100
+		};
+		server.use(
+			http.get('/engines/{id}/monitoring/queries', ({ response }) =>
+				response(200).json({ items: [query] })
+			),
+			http.get('/engines/{id}/monitoring/queries/{query_id}', ({ response }) =>
+				response(200).json({ ...query, sql: 'SELECT broken', error_message: message })
+			)
+		);
+		render(MonitoringPage);
+
+		await fireEvent.click(await screen.findByRole('tab', { name: 'Queries' }));
+		await fireEvent.click(await screen.findByText('SELECT broken'));
+		await screen.findByText('Query id');
+
+		const hidden = "This query failed. Only who ran it sees the engine's message.";
+		expect(screen.queryByText(hidden) !== null).toBe(explained);
+	});
+
 	// #1238: duration and CPU are ordered by the server across every page, and a
 	// costly query that is not on the first page can be loaded.
 	it('asks the server to sort by duration and shows its order', async () => {

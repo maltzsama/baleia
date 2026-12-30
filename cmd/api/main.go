@@ -36,9 +36,9 @@ func run(ctx context.Context, cfg *config.Config, logger *slog.Logger) error {
 		Store: core.Store, Keyring: core.Keyring, TrinoCA: core.TrinoCA, Connections: core.Connections,
 	}
 	// Data policies (ADR 0028): the signing key is loaded only while they are on.
-	if core.DataPolicySigningKey != nil && core.Storage != nil {
+	if core.DataPolicySigningKey != nil && core.Bundles != nil {
 		state.DataPolicies = &datapolicy.Publisher{
-			Store: repo.NewDataPolicies(core.Store), Objects: core.Storage, Key: core.DataPolicySigningKey,
+			Store: repo.NewDataPolicies(core.Store), Objects: core.Bundles, Key: core.DataPolicySigningKey,
 			Lease: cfg.DataPolicyLease, IdentityMode: cfg.TrinoUserIdentity,
 		}
 	}

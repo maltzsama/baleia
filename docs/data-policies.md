@@ -131,6 +131,26 @@ For someone who can manage data policies, the tab also shows the engine's
 reported state: healthy or not, why, the active revision and when OPA last
 reported. The same state is on the Governance page.
 
+### Where the bundles are stored
+
+Signed bundles are written under `data-policies/bundles/` in `S3_BUCKET`. To keep the credential of
+the query results away from them, set `BALEIA_DATA_POLICY_S3_BUCKET`, `_ACCESS_KEY` and
+`_SECRET_KEY` (and `_ENDPOINT`, `_REGION`, `_USE_SSL` for a store of its own) on the API and the
+worker; unset ones fall back to `S3_*`. Create the bucket first. The permissions are in
+[Storage credentials](operations.md#storage-credentials).
+
+With any of these set, bundles are written to the new store only. A bundle the new store does not
+have is still read from `S3_BUCKET`, so OPA keeps getting the published one until the next
+revision, which a publish or a lease renewal writes to the new store. Any other error, a refused
+credential included, is not hidden that way: the bundle request fails. OPA verifies every bundle's
+signature, so what is read from the old location cannot inject a policy Baleia did not sign.
+
+- Keep read access to `data-policies/bundles/` on the results credential until a revision newer
+  than the change is published.
+- While the API and worker pods roll out, a replica without the setting cannot serve a revision
+  that a configured one has just published; OPA retries and keeps its last bundle.
+- Before removing the settings, copy `data-policies/bundles/` back to `S3_BUCKET`.
+
 ## Writing and publishing policies
 
 Policies live under **Governance** (`/governance`), shown to global admins and

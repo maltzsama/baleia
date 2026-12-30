@@ -384,6 +384,14 @@ func AllMigrations() (*Registry, error) {
 			Name:    "add statement policy effect",
 			Up:      addStatementPolicyEffect,
 		},
+		Migration{
+			// The data keys of stored query results.
+			Version: 38,
+			Name:    "add query result keys",
+			Up: func(db *gorm.DB) error {
+				return AutoMigrate(db, &model.QueryResultKey{})
+			},
+		},
 	)
 }
 

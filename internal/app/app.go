@@ -92,7 +92,9 @@ type Core struct {
 	// when registry encryption is disabled.
 	Keyring         *crypto.Keyring
 	RegistryKeyring *crypto.Keyring
-	Temporal        client.Client
+	// ResultKeyring seals the data key of each stored query result.
+	ResultKeyring *crypto.Keyring
+	Temporal      client.Client
 	// Dialer is the SSRF-safe dialer every outbound connection goes through
 	// (docs/adr/0011).
 	Dialer      *connections.Dialer
@@ -102,6 +104,9 @@ type Core struct {
 	// Engines run SQL (docs/adr/0002).
 	Engines *queryengine.Manager
 	Storage *storage.S3Client
+	// Bundles keeps the signed data policy bundles: Storage, unless a
+	// BALEIA_DATA_POLICY_S3_* setting gives them a store of their own.
+	Bundles datapolicy.ObjectStore
 	// TrinoAdmin is the catalog DDL identity (docs/adr/0005); Binder uses it.
 	TrinoAdmin *trino.Client
 	// OIDC runs OIDC sign-ins and refreshes identity-provider tokens;
@@ -148,6 +153,14 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *Core, err er
 	// Before anything is dialed, so that a bad key stops the start at once.
 	if c.SQEScopeKeys, err = loadSQEScopeKeys(cfg); err != nil {
 		return nil, err
+	}
+	// Credentials and stored results are encrypted with BALEIA_ENCRYPTION_KEY
+	// (never JWT_SECRET): there is no start without it.
+	if c.Keyring, err = bootstrap.LoadKeyring(cfg); err != nil {
+		return nil, fmt.Errorf("credential keyring: %w", err)
+	}
+	if c.ResultKeyring, err = bootstrap.LoadResultKeyring(cfg); err != nil {
+		return nil, fmt.Errorf("result keyring: %w", err)
 	}
 
 	shutdownTracing, err := obs.Setup(ctx, c.Logger, cfg.TracingEnabled, opts.Service)
@@ -208,12 +221,6 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *Core, err er
 		c.Notifier = c.Outbox
 	}
 
-	// Credentials are sealed with BALEIA_ENCRYPTION_KEY (never JWT_SECRET).
-	// With stored credentials and no key, refuse to start rather than serve
-	// rows that cannot be read.
-	if c.Keyring, err = bootstrap.LoadKeyring(ctx, c.Logger, cfg, c.Queries.CountEncryptedConnections); err != nil {
-		return nil, fmt.Errorf("credential keyring: %w", err)
-	}
 	if c.RegistryKeyring, err = bootstrap.LoadRegistryKeyring(cfg); err != nil {
 		return nil, fmt.Errorf("registry keyring: %w", err)
 	}
@@ -299,11 +306,17 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *Core, err er
 		Bucket:    cfg.S3Bucket,
 		Region:    cfg.S3Region,
 		UseSSL:    cfg.S3UseSSL,
+		Logger:    c.Logger,
 	})
 	if err != nil {
 		return nil, err
 	}
-	c.Storage.SetMetrics(c.Metrics.Storage())
+	// Storage() registers its collectors: once, shared by both clients.
+	storageMetrics := c.Metrics.Storage()
+	c.Storage.SetMetrics(storageMetrics)
+	if c.Bundles, err = newBundleStore(cfg, c.Storage, c.Logger, storageMetrics); err != nil {
+		return nil, err
+	}
 
 	if cfg.TrinoCAFile != "" {
 		ca, err := os.ReadFile(cfg.TrinoCAFile)
@@ -360,6 +373,24 @@ func (c *Core) Close() {
 
 // ErrNoService is returned by New when Options.Service is empty.
 var ErrNoService = errors.New("app: Options.Service is required")
+
+// newBundleStore chooses where the data policy bundles are written and read.
+func newBundleStore(cfg *config.Config, results *storage.S3Client, logger *slog.Logger, m *metrics.Storage) (datapolicy.ObjectStore, error) {
+	o, separate, err := cfg.DataPolicyStorage()
+	if err != nil {
+		return nil, err
+	}
+	if !separate {
+		return results, nil
+	}
+	o.Logger = logger
+	own, err := storage.New(o)
+	if err != nil {
+		return nil, fmt.Errorf("data policy bundle store: %w", err)
+	}
+	own.SetMetrics(m)
+	return &datapolicy.FallbackStore{Primary: own, Legacy: results}, nil
+}
 
 // loadDataPolicySigningKey resolves BALEIA_DATA_POLICY_SIGNING_KEY, normally
 // an @baleia-secret reference to a mounted Secret, and parses the key. A

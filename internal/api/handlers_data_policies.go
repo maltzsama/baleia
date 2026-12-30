@@ -58,8 +58,12 @@ func newDataPolicyHandlers(c *core, key *rsa.PrivateKey) *DataPolicyHandlers {
 				trusted[name] = true
 			}
 		}
+		var objects datapolicy.ObjectStore = c.s3
+		if c.bundles != nil {
+			objects = c.bundles
+		}
 		h.publisher = &datapolicy.Publisher{
-			Store: h.policies, Objects: c.s3, Key: key, Lease: c.settings.DataPolicy.Lease,
+			Store: h.policies, Objects: objects, Key: key, Lease: c.settings.DataPolicy.Lease,
 			IdentityMode: c.settings.DataPolicy.IdentityMode, Trusted: trusted,
 		}
 	}

@@ -80,6 +80,7 @@ groups:
           # metadata-sync runs every BALEIA_METADATA_SYNC_INTERVAL (default 15m).
           or (time() - max by (schedule) (baleia_schedule_last_success_timestamp_seconds{schedule="metadata-sync"}) > 3 * 900)
           or (time() - max by (schedule) (baleia_schedule_last_success_timestamp_seconds{schedule="audit-partitions"}) > 3 * 86400)
+          or (time() - max by (schedule) (baleia_schedule_last_success_timestamp_seconds{schedule="result-retention"}) > 3 * 86400)
         for: 0m
         labels:
           severity: warning

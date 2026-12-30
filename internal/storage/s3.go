@@ -2,11 +2,15 @@ package storage
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"net"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/maltzsama/baleia/internal/metrics"
@@ -25,6 +29,7 @@ var ErrNotFound = errors.New("s3 object not found")
 // carries ErrNotFound: minio.ToErrorResponse only sees an unwrapped error, so
 // the code is looked up through the chain here, before the caller wraps it again.
 func objectErr(op string, err error) error {
+	err = withoutURL(err)
 	var resp minio.ErrorResponse
 	if errors.As(err, &resp) && resp.Code == "NoSuchKey" {
 		return fmt.Errorf("%s: %w: %w", op, ErrNotFound, err)
@@ -55,6 +60,9 @@ type Options struct {
 	// Storage reject that lookup and need it set (#510).
 	Region string
 	UseSSL bool
+	// Logger takes the warning about an unencrypted endpoint; nil means the
+	// default logger.
+	Logger *slog.Logger
 }
 
 // New creates the adapter. It fails only on an unusable configuration.
@@ -65,6 +73,9 @@ func New(o Options) (*S3Client, error) {
 	}
 
 	opts := &minio.Options{Secure: o.UseSSL, Region: o.Region, Transport: obs.Transport(nil)}
+	if !o.UseSSL {
+		warnPlaintext(o.Logger, ep)
+	}
 	if o.AccessKey != "" || o.SecretKey != "" {
 		opts.Creds = credentials.NewStaticV4(o.AccessKey, o.SecretKey, "")
 	}
@@ -75,6 +86,29 @@ func New(o Options) (*S3Client, error) {
 	}
 
 	return &S3Client{bucket: o.Bucket, client: mc}, nil
+}
+
+// warnedPlaintext holds the hosts already warned about, so that a process that
+// builds several clients for one store says it once.
+var warnedPlaintext sync.Map
+
+// warnPlaintext says that objects, which hold query results and SQL text, cross
+// the network in clear. A loopback endpoint never leaves the host.
+func warnPlaintext(logger *slog.Logger, endpoint string) {
+	// The host alone: anything before an @ is a credential.
+	host := endpoint[strings.LastIndex(endpoint, "@")+1:]
+	name := host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		name = h
+	}
+	name = strings.Trim(name, "[]")
+	if ip := net.ParseIP(name); strings.EqualFold(name, "localhost") || ip != nil && ip.IsLoopback() {
+		return
+	}
+	if _, seen := warnedPlaintext.LoadOrStore(host, true); seen {
+		return
+	}
+	cmp.Or(logger, slog.Default()).Warn("object storage traffic is not encrypted: enable TLS for this endpoint", "endpoint", host)
 }
 
 // MakeBucket ensures the bucket exists (idempotent).
@@ -109,10 +143,10 @@ func (c *S3Client) Health(ctx context.Context) error {
 func (c *S3Client) Has(ctx context.Context, key string) (bool, error) {
 	_, err := c.client.StatObject(ctx, c.bucket, key, minio.StatObjectOptions{})
 	if err != nil {
-		if minio.ToErrorResponse(err).Code == "NoSuchKey" {
+		if err = c.readErr(ctx, "s3 stat", err); errors.Is(err, ErrNotFound) {
 			return false, nil
 		}
-		return false, fmt.Errorf("s3 stat: %w", err)
+		return false, err
 	}
 	return true, nil
 }
@@ -154,7 +188,7 @@ func (c *S3Client) PutStream(ctx context.Context, key string, r io.Reader, conte
 		ContentType: contentType,
 	})
 	if err != nil {
-		return 0, fmt.Errorf("s3 putstream: %w", err)
+		return 0, fmt.Errorf("s3 putstream: %w", withoutURL(err))
 	}
 	return info.Size, nil
 }
@@ -195,13 +229,13 @@ func (c *S3Client) GetReader(ctx context.Context, key string) (_ io.ReadCloser, 
 func (c *S3Client) getReader(ctx context.Context, key string) (io.ReadCloser, string, error) {
 	obj, err := c.client.GetObject(ctx, c.bucket, key, minio.GetObjectOptions{})
 	if err != nil {
-		return nil, "", objectErr("s3 get", err)
+		return nil, "", c.readErr(ctx, "s3 get", err)
 	}
 
 	st, err := obj.Stat()
 	if err != nil {
 		obj.Close()
-		return nil, "", objectErr("s3 get stat", err)
+		return nil, "", c.readErr(ctx, "s3 get stat", err)
 	}
 
 	return obj, st.ContentType, nil
@@ -231,11 +265,29 @@ type ObjectReaderAt struct {
 	pos    int64
 }
 
+// readErr is objectErr for the calls a store may answer with HEAD, which has no
+// body: a missing bucket then looks like a missing key. Before reporting an
+// object as not there, it checks that the bucket is, so a mistyped S3_BUCKET
+// does not read as data that was deleted. Only the failure path pays for it.
+func (c *S3Client) readErr(ctx context.Context, op string, err error) error {
+	out := objectErr(op, err)
+	if !errors.Is(out, ErrNotFound) {
+		return out
+	}
+	switch exists, berr := c.client.BucketExists(ctx, c.bucket); {
+	case berr != nil:
+		return fmt.Errorf("%s: check the bucket: %w", op, berr)
+	case !exists:
+		return fmt.Errorf("%s: bucket %q is missing", op, c.bucket)
+	}
+	return out
+}
+
 // NewReaderAt stats the object and returns a range reader over it.
 func (c *S3Client) NewReaderAt(ctx context.Context, key string) (*ObjectReaderAt, error) {
 	st, err := c.client.StatObject(ctx, c.bucket, key, minio.StatObjectOptions{})
 	if err != nil {
-		return nil, objectErr("s3 stat", err)
+		return nil, c.readErr(ctx, "s3 stat", err)
 	}
 	return &ObjectReaderAt{ctx: ctx, client: c.client, bucket: c.bucket, key: key, size: st.Size}, nil
 }
@@ -265,7 +317,13 @@ func (r *ObjectReaderAt) ReadAt(p []byte, off int64) (int, error) {
 	defer obj.Close()
 	n, err := io.ReadFull(obj, p[:length])
 	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
-		return n, fmt.Errorf("s3 read range: %w", err)
+		// The object may be gone since it was opened (retention).
+		return n, objectErr("s3 read range", err)
+	}
+	if int64(n) < length {
+		// The object has this many bytes, so the response was cut: an io.EOF
+		// here would pass part of a range off as the end of the object.
+		return n, fmt.Errorf("s3 read range: %w", io.ErrUnexpectedEOF)
 	}
 	if n < len(p) {
 		return n, io.EOF

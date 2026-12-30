@@ -10,7 +10,7 @@ The chart does not install Baleia's dependencies:
 
 - a database for Baleia's own data: PostgreSQL, MySQL 8 or MariaDB (`DATABASE_URL`);
 - [Temporal](https://temporal.io), self-hosted or Temporal Cloud (`config.TEMPORAL_HOST`);
-- S3-compatible object storage for query results (`config.S3_*`);
+- S3-compatible object storage for query results (`config.S3_*`), with credentials allowed to put, get, list and delete under `query-results/`. Results are deleted after `config.BALEIA_RESULT_RETENTION` (default `7d`), older ones at the first pass after an upgrade;
 - an Ingress or a load balancer in front of the `baleia-api` Service (`config.PUBLIC_URL`).
 
 ## Choose the engine setup
@@ -46,7 +46,11 @@ The chart does not run SQE (experimental). To use one that you run, set `config.
 
 ## Install
 
-Put the credentials in a Secret (`JWT_SECRET`, `BALEIA_ENCRYPTION_KEY`, `DATABASE_URL`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `BALEIA_BI_GATEWAY_SECRET`) and name it in `existingSecret`. `SMTP_PASSWORD` and `BALEIA_TRINO_DB_PASSWORD` are optional; add them when you use SMTP or the in-chart Trino. `BALEIA_BI_GATEWAY_SECRET` is needed only while the BI gateway is on:
+Put the credentials in a Secret (`JWT_SECRET`, `BALEIA_ENCRYPTION_KEY`, `DATABASE_URL`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `BALEIA_BI_GATEWAY_SECRET`) and name it in `existingSecret`. The API and the worker do not start without `BALEIA_ENCRYPTION_KEY`. `SMTP_PASSWORD` and `BALEIA_TRINO_DB_PASSWORD` are optional; add them when you use SMTP or the in-chart Trino. `BALEIA_BI_GATEWAY_SECRET` is needed only while the BI gateway is on.
+
+The audit and query history cold copies and the data policy bundles can use credentials of their own, so that the one for query results does not reach them: add `BALEIA_COLD_S3_ACCESS_KEY` and `BALEIA_COLD_S3_SECRET_KEY`, or `BALEIA_DATA_POLICY_S3_ACCESS_KEY` and `BALEIA_DATA_POLICY_S3_SECRET_KEY`, to the Secret, and the matching `BALEIA_COLD_S3_*` or `BALEIA_DATA_POLICY_S3_*` settings to `config` ([storage credentials](https://github.com/maltzsama/baleia/blob/main/docs/operations.md#storage-credentials)).
+
+For example:
 
 ```bash
 kubectl create namespace baleia

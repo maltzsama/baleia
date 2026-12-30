@@ -80,30 +80,33 @@ func StructuredLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 			ctx := auth.WithLogActorHolder(r.Context())
 			r = r.WithContext(ctx)
 
+			// Deferred: a handler that cuts a response short panics, and the
+			// request is logged all the same.
+			defer func() {
+				if rec.status == 0 {
+					rec.status = http.StatusOK
+				}
+
+				attrs := []any{
+					"request_id", middleware.GetReqID(r.Context()), //nolint:contextcheck // as the handler left it
+					"method", r.Method,
+					"route", routePattern(r),
+					"status", rec.status,
+					"duration_ms", time.Since(start).Milliseconds(),
+					"bytes", rec.bytes,
+				}
+				actor := auth.LogActor(r.Context()) //nolint:contextcheck // as the handler left it
+				if actor == "" {
+					actor = auth.UserIDFromContext(r.Context()) //nolint:contextcheck // as the handler left it
+				}
+				if actor != "" {
+					attrs = append(attrs, "actor_id", actor)
+				}
+				// The logger's handler adds trace_id and span_id from the context
+				// (obs.NewLogger, #379).
+				logger.InfoContext(ctx, "http_request", attrs...)
+			}()
 			next.ServeHTTP(rec, r)
-
-			if rec.status == 0 {
-				rec.status = http.StatusOK
-			}
-
-			attrs := []any{
-				"request_id", middleware.GetReqID(r.Context()),
-				"method", r.Method,
-				"route", routePattern(r),
-				"status", rec.status,
-				"duration_ms", time.Since(start).Milliseconds(),
-				"bytes", rec.bytes,
-			}
-			actor := auth.LogActor(r.Context())
-			if actor == "" {
-				actor = auth.UserIDFromContext(r.Context())
-			}
-			if actor != "" {
-				attrs = append(attrs, "actor_id", actor)
-			}
-			// The logger's handler adds trace_id and span_id from the context
-			// (obs.NewLogger, #379).
-			logger.InfoContext(ctx, "http_request", attrs...)
 		})
 	}
 }

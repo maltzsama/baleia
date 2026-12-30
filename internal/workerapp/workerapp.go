@@ -19,6 +19,7 @@ import (
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/metadata"
 	"github.com/maltzsama/baleia/internal/obs"
+	"github.com/maltzsama/baleia/internal/resultstore"
 	"github.com/maltzsama/baleia/internal/store/repo"
 	"github.com/maltzsama/baleia/internal/temporal/activities"
 	"github.com/maltzsama/baleia/internal/temporal/workflows"
@@ -53,7 +54,8 @@ func New(core *app.Core, cfg *config.Config, logger *slog.Logger, lens *monitor.
 // wireActivities builds and configures the worker's activities.
 func wireActivities(core *app.Core, cfg *config.Config, logger *slog.Logger, lens *monitor.Monitor) (*activities.Activities, error) {
 	reg := core.Metrics
-	act := activities.New(logger, core.Notifier, core.StoreRepo, cfg, core.Keyring, core.Connections, core.Engines, nil, core.Storage, core.Dialects)
+	results := resultstore.New(resultstore.S3(core.Storage), core.StoreRepo, core.ResultKeyring)
+	act := activities.New(logger, core.Notifier, core.StoreRepo, cfg, core.Keyring, core.Connections, core.Engines, nil, results, core.Dialects)
 	act.SetLensMonitor(lens)
 	act.SetStore(core.StoreRepo)
 	act.SetDirectoryDialer(core.Dialer)
@@ -67,7 +69,7 @@ func wireActivities(core *app.Core, cfg *config.Config, logger *slog.Logger, len
 	// Data policies (ADR 0028): the key is loaded only while they are on.
 	if core.DataPolicySigningKey != nil {
 		act.SetDataPolicyPublisher(&datapolicy.Publisher{
-			Store: repo.NewDataPolicies(core.Store), Objects: core.Storage, Key: core.DataPolicySigningKey,
+			Store: repo.NewDataPolicies(core.Store), Objects: core.Bundles, Key: core.DataPolicySigningKey,
 			Lease: cfg.DataPolicyLease, IdentityMode: cfg.TrinoUserIdentity,
 		})
 	}
@@ -81,6 +83,7 @@ func wireActivities(core *app.Core, cfg *config.Config, logger *slog.Logger, len
 		wireBinder(act, core, cfg)
 	}
 	act.SetAudit(core.Audit)
+	act.SetResultRetention(results, cfg.ResultRetentionWindow())
 	if cfg.WebhooksEnabled && core.Realtime.Enabled() {
 		act.SetWebhook(func(ctx context.Context, ev webhooks.Event) {
 			_ = core.Outbox.Notify(ctx, "webhook", ev.Marshal())
@@ -174,6 +177,7 @@ func registerWorkflows(w worker.Worker) {
 	w.RegisterWorkflow(workflows.DirectoryReconcileWorkflow)
 	w.RegisterWorkflow(workflows.EphemeralCatalogSweepWorkflow)
 	w.RegisterWorkflow(workflows.TokenCleanupWorkflow)
+	w.RegisterWorkflow(workflows.ResultRetentionWorkflow)
 	w.RegisterWorkflow(workflows.RefreshTablePopularityWorkflow)
 	w.RegisterWorkflow(workflows.DataPolicyReissueWorkflow)
 }

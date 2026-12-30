@@ -26,7 +26,7 @@ Put the credentials in a Secret and name it in `existingSecret`. These keys are 
 | Key | |
 |---|---|
 | `JWT_SECRET` | Signs sessions |
-| `BALEIA_ENCRYPTION_KEY` | Seals stored connection credentials; at least 32 characters, different from `JWT_SECRET` |
+| `BALEIA_ENCRYPTION_KEY` | Encrypts stored connection credentials and query results; at least 32 characters, different from `JWT_SECRET`. The API and the worker do not start without it |
 | `DATABASE_URL` | Baleia's store; the DSN selects PostgreSQL or the MySQL/MariaDB go-sql-driver DSN |
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Result storage |
 | `BALEIA_BI_GATEWAY_SECRET` | Signs the BI gateway's Trino URIs (on by default); at least 32 characters, the same on every API replica. Not needed with `biGateway.enabled: false` |
@@ -45,7 +45,17 @@ kubectl -n baleia create secret generic baleia-secrets \
   --from-literal=BALEIA_BI_GATEWAY_SECRET="$(openssl rand -hex 32)"
 ```
 
-Keep `BALEIA_ENCRYPTION_KEY` safe: without it, stored connection credentials cannot be read.
+Keep `BALEIA_ENCRYPTION_KEY` safe: without it, stored connection credentials and query results cannot be read. Upgrading an install that never set it: generate one and add it to the Secret before the upgrade.
+
+## Result storage
+
+The bucket holds the rows that queries returned. Treat it as you treat the data:
+
+- Give Baleia a bucket, and credentials, of its own. Block public access, and let nothing else read or write it: access to the bucket does not go through Baleia's permissions.
+- Set `config.S3_USE_SSL: "true"` for any store that is not on a network you trust. The default is `false`, for the local stacks.
+- The credential needs to put, get, list and delete objects under `query-results/`; the permissions of each credential are listed in [Storage credentials](operations.md#storage-credentials), where the cold copies and the data policy bundles can also be given keys of their own.
+
+Results are deleted after `BALEIA_RESULT_RETENTION` (7 days), see [Result retention](operations.md#result-retention).
 
 ## Choose the engine setup
 

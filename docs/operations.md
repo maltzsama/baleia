@@ -22,8 +22,8 @@ The migration numbers in the upgrade notes below (`00060`, `00062`â€“`00077`, â€
 
 ## Upgrading to 0.13.1
 
-One store migration runs (37). It adds two columns to `query_statements`; no row
-is rewritten.
+Two store migrations run (37 and 38). The first adds two columns to
+`query_statements`, the second creates `query_result_keys`; no row is rewritten.
 
 | Change | Effect | Action |
 |---|---|---|
@@ -33,6 +33,10 @@ is rewritten.
 | Engine error messages can quote data values | The message of a failed statement is shown only to who ran it; others get the error code and position | None |
 | The monitoring query detail drops others' error messages | An administrator gets the engine's error message only for their own queries | None |
 | Stored rows are read only under the same [data policies](data-policies.md#stored-results) | With `BALEIA_DATA_POLICIES=opa`, results stored before the upgrade are refused (`results_policy_changed`) to anyone a policy applies to | Run the query again |
+| The API and the worker need `BALEIA_ENCRYPTION_KEY` | Neither starts without it, also on an install with no stored credentials | Generate one (`openssl rand -hex 32`) and give both the same value before upgrading |
+| Stored results are deleted after `BALEIA_RESULT_RETENTION` (default `7d`) | The first pass of [result retention](#result-retention) after the upgrade deletes every older result | To keep them longer, set it before upgrading |
+| The results credential lists and deletes under `query-results/` | Without `s3:ListBucket` and `s3:DeleteObject` the daily pass fails | Grant them ([Storage credentials](#storage-credentials)) |
+| Stored query results are [encrypted](secrets.md#query-results-at-rest) | New results are written as `.arrow.enc`; older ones are read as they are until retention deletes them. A result that is no longer kept answers `404 results_expired` | Roll out the API before the worker: an API of the previous version cannot read an encrypted result |
 
 Upgrade the API and the worker together: a worker of the previous version
 records nothing, so its results are refused to anyone a policy applies to.
@@ -194,6 +198,12 @@ The chart's TLS Secret is generated once and kept across upgrades
 (`helm.sh/resource-policy: keep`). A render without access to the cluster,
 such as `helm template`, generates a new one; apply such output only together
 with the restart above.
+
+## Rotating the encryption key
+
+1. Move the value of `BALEIA_ENCRYPTION_KEY` to `BALEIA_ENCRYPTION_KEY_PREVIOUS`, set a new `BALEIA_ENCRYPTION_KEY` (`openssl rand -hex 32`), and roll out the API and the worker. Both read with either key and write with the new one.
+2. Once every pod runs with the new key, run `make migrate-credentials`, or `/migrate -cmd=credentials` in the image. It re-seals the connection credentials and the data key of every stored query result, the latter in batches, and logs `result keys re-sealed` with how many were re-sealed, already current and failed. It can be run again at any time.
+3. When it reports no failures, remove `BALEIA_ENCRYPTION_KEY_PREVIOUS`. What was left on the old key cannot be read from then on.
 
 ## Rotating the SQE scope key
 
@@ -559,6 +569,7 @@ retention is gated on.
   | Setting | Default | Meaning |
   |---|---|---|
   | `BALEIA_<STREAM>_COLD_BUCKET`, `_COLD_PREFIX` | off | The cold sink |
+  | `BALEIA_COLD_S3_*` | `S3_*` | Store and credential of both cold sinks ([Storage credentials](#storage-credentials)) |
   | `BALEIA_<STREAM>_RETENTION` | `45d` | Hot window, at least `1d`; written as `45d` or `1080h` |
   | `BALEIA_<STREAM>_RETENTION_CADENCE` | `weekly` | `daily` (03:00 UTC), `weekly` (Sunday 03:00 UTC) or a five-field cron expression in UTC |
   | `BALEIA_<STREAM>_OFFLOAD_BEFORE_DROP` | `true` | `false` drops on age alone, with no cold copy (see below) |
@@ -567,6 +578,9 @@ retention is gated on.
 
   A value that cannot be read (`45 days`, `0`, `FALSE`, a cron with six fields) stops the worker at
   startup instead of falling back to a default: these settings decide when data is deleted.
+- **Encryption in transit:** the cold copies hold SQL text. With TLS off (`S3_USE_SSL=false`, the
+  default, which `BALEIA_COLD_S3_USE_SSL` inherits) it crosses the network in clear: enable TLS for
+  any store that is not on the same host.
 - **Schedules:** `audit-offload` and `query-history-offload` (hourly, only with a cold bucket), and
   `audit-retention` / `query-history-retention`, on each stream's cadence. A stream's retention
   schedule exists when it has a cold bucket, or when it opted out of the gate; a stream with
@@ -610,6 +624,49 @@ retention is gated on.
   rollback (`store-migrate-down`) is the opposite: its row is still the applied migration, so
   restore the applied schema and set `dirty` to false to retry, or delete the row if you
   finished the rollback by hand.
+
+## Storage credentials
+
+By default one credential, `S3_ACCESS_KEY` and `S3_SECRET_KEY`, does everything, and it can
+therefore touch the cold copies and the data policy bundles as well as the query results. To
+separate them, give the cold copies (`BALEIA_COLD_S3_*`) and the bundles
+(`BALEIA_DATA_POLICY_S3_*`) keys of their own and limit each key in your object store. Set them on
+the API and the worker alike, and on wherever you run `migrate -cmd=audit-prune`, which reads the
+cold manifests. Baleia does not create any of these buckets: create them first.
+
+The least each credential needs, in AWS IAM terms:
+
+| Credential | Objects | Object permissions | Notes |
+|---|---|---|---|
+| Query results (`S3_*`) | `S3_BUCKET`, `query-results/` | `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` | Without `BALEIA_DATA_POLICY_S3_*` it also needs get and put on `data-policies/bundles/` |
+| Cold copies (`BALEIA_COLD_S3_*`) | the two cold buckets | `s3:GetObject`, `s3:PutObject` | No delete |
+| Policy bundles (`BALEIA_DATA_POLICY_S3_*`) | the bundle bucket, `data-policies/bundles/` | `s3:GetObject`, `s3:PutObject` | No delete |
+
+Each also needs, on its buckets:
+
+- `s3:ListBucket`. Without it AWS answers `AccessDenied` instead of "not found" for a missing
+  object, which the offload and the [bundle fallback](data-policies.md#where-the-bundles-are-stored)
+  rely on; the object storage health check needs it too, and [result retention](#result-retention)
+  lists `query-results/` with it.
+- `s3:GetBucketLocation`, when the region setting is empty.
+- `s3:AbortMultipartUpload` on the objects, so that a large upload that fails is cleaned up.
+
+The system status page checks the results bucket and, when set, the bundle bucket.
+
+## Result retention
+
+Every statement that returns rows stores them under `query-results/` in `S3_BUCKET`. They are kept for `BALEIA_RESULT_RETENTION` (default `7d`). The window must be at least `1d` and at least `BALEIA_EXECUTION_TIMEOUT` plus one hour, so that a running script keeps its results; the API and the worker refuse to start otherwise.
+
+The `result-retention` schedule runs once a day in the worker. It deletes first the data keys older than the window, which makes those results unreadable at once, and then the objects older than it, by their age in the store. That covers objects with no key: of failed uploads, and the ones stored before results were encrypted. The history of the executions is not touched.
+
+- The worker logs `result retention: deleted expired results` with the number of keys, objects and bytes, and how many objects could not be deleted.
+- A large backlog is deleted in batches. A pass that fails halfway, or leaves objects it could not delete, continues the next day; a pass with such objects fails in Temporal, and [BaleiaScheduleStale](#baleiaschedulestale) fires after three days.
+- **The first pass after an upgrade deletes every result older than the window.** To keep them longer, set `BALEIA_RESULT_RETENTION` before upgrading.
+- Nothing outside `query-results/` is deleted. The bucket can also hold data policy bundles and the cold copies of the audit trail and query history; the API and the worker refuse to start with a cold prefix under `query-results/` in that bucket.
+
+The permissions the pass needs, `s3:ListBucket` and `s3:DeleteObject` among them, are in [Storage credentials](#storage-credentials).
+
+On a **versioned bucket** a delete leaves the earlier version behind. Add a lifecycle rule that expires noncurrent versions under `query-results/`; the objects stored before results were encrypted are readable until it does. A lifecycle rule that aborts incomplete multipart uploads under the same prefix removes what an interrupted upload leaves, which no listing shows.
 
 ## Binding reconciliation
 
@@ -1123,6 +1180,7 @@ A recurring job has not succeeded in three of its intervals:
 | `lens-table-health` | 1 h |
 | `metadata-sync` | `BALEIA_METADATA_SYNC_INTERVAL` (15 min) |
 | `audit-partitions` | 24 h |
+| `result-retention` | 24 h |
 
 1. Check that a worker is running and polling. A worker that is down raises [BaleiaWorkerDown](#baleiaworkerdown). If `temporal_worker_task_slots_available` is flat or `temporal_*` is missing, no worker is polling.
 2. In the Temporal UI, open the schedule (its ID is the alert's `schedule` label). Read the last runs' failures.

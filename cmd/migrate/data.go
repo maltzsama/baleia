@@ -8,6 +8,8 @@ import (
 	"github.com/maltzsama/baleia/internal/config"
 	"github.com/maltzsama/baleia/internal/crypto"
 	"github.com/maltzsama/baleia/internal/migrate"
+	"github.com/maltzsama/baleia/internal/store"
+	"gorm.io/gorm"
 )
 
 // migrateCredentials re-seals legacy connection credentials (encrypted under
@@ -23,6 +25,10 @@ func migrateCredentials(ctx context.Context, logger *slog.Logger, cfg *config.Co
 	}
 	kr, err := crypto.NewKeyring(cfg.EncryptionKey, cfg.EncryptionKeyPrevious)
 	if err != nil {
+		return err
+	}
+	// Its own transactions, and first: it runs on every backend.
+	if err := resealResultKeys(ctx, logger, cfg); err != nil {
 		return err
 	}
 	db, closeDB, err := openSQLDB(ctx, logger, cfg)
@@ -49,6 +55,31 @@ func migrateCredentials(ctx context.Context, logger *slog.Logger, cfg *config.Co
 		logger.WarnContext(ctx, "credentials left untouched: could not be decrypted with JWT_SECRET, re-enter them", "connection_id", id)
 	}
 	return nil
+}
+
+// resealResultKeys moves the data keys of stored results sealed under
+// BALEIA_ENCRYPTION_KEY_PREVIOUS to the current key, in batches.
+func resealResultKeys(ctx context.Context, logger *slog.Logger, cfg *config.Config) error {
+	kr, err := crypto.NewResultKeyring(cfg.EncryptionKey, cfg.EncryptionKeyPrevious)
+	if err != nil {
+		return err
+	}
+	gdb, err := openStore(ctx, logger, cfg)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = store.Close(gdb) }()
+
+	res, err := migrate.MigrateResultKeys(ctx, func(fn func(migrate.ResultKeyStore) error) error {
+		return gdb.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			return fn(migrate.NewResultKeyStore(tx))
+		})
+	}, kr)
+	logger.InfoContext(ctx, "result keys re-sealed", "resealed", res.Resealed, "already_current", res.Skipped, "failed", res.Failed)
+	if res.Failed > 0 {
+		logger.WarnContext(ctx, "result keys left untouched: sealed by neither configured key; their results cannot be read", "failed", res.Failed)
+	}
+	return err
 }
 
 // migrateOIDCProviders seals legacy plaintext auth_providers.config_enc values

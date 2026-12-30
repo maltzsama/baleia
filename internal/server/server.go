@@ -38,7 +38,7 @@ import (
 	"github.com/maltzsama/baleia/internal/obs"
 	"github.com/maltzsama/baleia/internal/queryengine"
 	"github.com/maltzsama/baleia/internal/realtime"
-	"github.com/maltzsama/baleia/internal/storage"
+	"github.com/maltzsama/baleia/internal/resultstore"
 	"github.com/maltzsama/baleia/internal/store/repo"
 	"github.com/maltzsama/baleia/internal/trinoidentity"
 	"github.com/maltzsama/baleia/internal/ws"
@@ -57,7 +57,7 @@ type Server struct {
 	queries         db.Querier
 	metrics         *metrics.Registry
 	// storage holds the data policy bundles OPA downloads (ADR 0028).
-	storage *storage.S3Client
+	storage datapolicy.ObjectStore
 
 	handlers *api.API
 	// background is the handlers' work that outlives a request; Run waits
@@ -94,7 +94,7 @@ type drainer interface {
 // session and sweeper) ends with it.
 func New(ctx context.Context, core *app.Core) (*Server, error) {
 	cfg := core.Config
-	s := &Server{logger: core.Logger, cfg: cfg, mux: chi.NewRouter(), store: core.Store, queries: core.Queries, metrics: core.Metrics, storage: core.Storage}
+	s := &Server{logger: core.Logger, cfg: cfg, mux: chi.NewRouter(), store: core.Store, queries: core.Queries, metrics: core.Metrics, storage: core.Bundles}
 	proxies, err := clientip.ParseCIDRs(cfg.TrustedProxyCIDRs)
 	if err != nil {
 		return nil, fmt.Errorf("BALEIA_TRUSTED_PROXY_CIDRS: %w", err)
@@ -116,7 +116,8 @@ func New(ctx context.Context, core *app.Core) (*Server, error) {
 	// they get the slot now and the runner once it is built (#363).
 	runner := &assistant.RunnerSlot{}
 	h, err := api.NewAPI(api.Deps{
-		Data: api.DataDeps{Queries: core.Queries, Store: core.Store},
+		Results: resultstore.New(resultstore.S3(core.Storage), core.StoreRepo, core.ResultKeyring),
+		Data:    api.DataDeps{Queries: core.Queries, Store: core.Store},
 		Engines: api.EngineDeps{
 			Connections: core.Connections,
 			Engines:     core.Engines,
@@ -130,6 +131,7 @@ func New(ctx context.Context, core *app.Core) (*Server, error) {
 		Keyring:       core.Keyring,
 		Temporal:      core.Temporal,
 		Storage:       core.Storage,
+		Bundles:       core.Bundles,
 		WSTickets:     tickets,
 		Assistant:     runner,
 		Identity:      api.IdentityDeps{OIDC: core.OIDC, IDPTokens: core.IDPTokens},

@@ -371,6 +371,7 @@ func (h *core) expectedScheduleIDs() []string {
 		schedules.AuditPartitions,
 		schedules.EphemeralCatalogSweeper,
 		schedules.TokenCleanup,
+		schedules.ResultRetention,
 	}
 	if h.settings.Ops.ReconcileInterval > 0 {
 		ids = append(ids, schedules.CatalogReconcile)

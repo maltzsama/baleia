@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/maltzsama/baleia/internal/bootstrap"
 	"github.com/maltzsama/baleia/internal/config"
 )
 
@@ -21,6 +22,18 @@ func TestNew_RequiresService(t *testing.T) {
 	t.Parallel()
 	if _, err := New(context.Background(), &config.Config{}, Options{}); !errors.Is(err, ErrNoService) {
 		t.Fatalf("err = %v, want ErrNoService", err)
+	}
+}
+
+// TestNew_RequiresEncryptionKey: neither service starts without the key that
+// encrypts credentials and results, and nothing is dialed first.
+func TestNew_RequiresEncryptionKey(t *testing.T) {
+	t.Parallel()
+	for _, service := range []string{"api", "worker"} {
+		_, err := New(context.Background(), &config.Config{}, Options{Service: service})
+		if !errors.Is(err, bootstrap.ErrEncryptionKeyRequired) {
+			t.Errorf("%s: New() = %v, want ErrEncryptionKeyRequired", service, err)
+		}
 	}
 }
 
