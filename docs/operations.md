@@ -510,19 +510,22 @@ lists them, newest first: admins see every event, anyone else only their own.
 - **Partitions:** the table is partitioned by UTC day (native `RANGE` where the engine has it,
   ADR 0024 and 0026), with partition names ending in `yyyymmdd` (`audit_events_20261101`). The
   `audit-partitions` schedule, daily, keeps the partitions `BALEIA_PARTITION_DAYS_AHEAD` days
-  past today (14 by default) and never drops one. PostgreSQL has no default partition: an event
+  past today (14 by default) and never drops one. On PostgreSQL, history that was older than 46
+  days when migration 14 converted it has one partition per month instead, ending in `yyyymm`
+  (ADR 0037). PostgreSQL has no default partition: an event
   whose day has no partition fails to write, so the horizon is how long the schedule can stay
   down before writes start failing.
 - **Retention:** `BALEIA_AUDIT_RETENTION` (45 days by default, at least 1 day). The
-  `audit-retention` schedule, weekly by default, drops a day's partition only after the cold
-  offload has sealed that day and the day's manifest validates; it is fail-closed and never drops
+  `audit-retention` schedule, weekly by default, drops a partition only after the cold
+  offload has sealed every day of it and each day's manifest validates; it is fail-closed and never drops
   data that has not been offloaded, unless the stream opts out (see the next section). Audit older
   than the window lives only in the cold store, so the bucket's lifecycle and legal-hold policy is
   what keeps the audit trail for compliance.
 - **Manual prune:** `migrate -cmd=audit-prune -before=YYYY-MM-DD` (or `YYYY-MM` for the first of
   a month) drains the same gated path by hand (it refuses without a cold bucket and refuses
   today or later). `--dry-run` reports the partitions that would be dropped without dropping
-  them. `-before` **overrides the hot-retention window** (including the 45-day default), so it
+  them. A partition is dropped only when all of it is before `-before`, so a day in the middle of a
+  monthly partition keeps the whole month. `-before` **overrides the hot-retention window** (including the 45-day default), so it
   is the cutoff to choose carefully.
 
 ## Audit export
@@ -563,7 +566,8 @@ retention is gated on.
   exist. A very large day is split into several objects, all in the day's manifest. The cursor
   advances past a day only after its manifest is written. A day with no rows still gets a
   manifest, so its empty partition can be dropped. That is about 365 manifests per stream per
-  year.
+  year. The first pass of a stream starts on the 1st of the month of its oldest row, so the
+  days before that row have manifests too.
 - **Configuration**, per stream (`AUDIT` and `QUERY_HISTORY`):
 
   | Setting | Default | Meaning |
@@ -574,7 +578,7 @@ retention is gated on.
   | `BALEIA_<STREAM>_RETENTION_CADENCE` | `weekly` | `daily` (03:00 UTC), `weekly` (Sunday 03:00 UTC) or a five-field cron expression in UTC |
   | `BALEIA_<STREAM>_OFFLOAD_BEFORE_DROP` | `true` | `false` drops on age alone, with no cold copy (see below) |
   | `BALEIA_<STREAM>_COLD_GRACE` | `1d` | Margin past the window before a day is droppable |
-  | `BALEIA_PRUNE_MAX_PARTITIONS` | `14` | Days dropped per run, per stream |
+  | `BALEIA_PRUNE_MAX_PARTITIONS` | `14` | Days dropped per run, per stream; a partition counts all its days, and a run drops at least one |
 
   A value that cannot be read (`45 days`, `0`, `FALSE`, a cron with six fields) stops the worker at
   startup instead of falling back to a default: these settings decide when data is deleted.
@@ -586,8 +590,8 @@ retention is gated on.
   schedule exists when it has a cold bucket, or when it opted out of the gate; a stream with
   neither never drops anything, and raises [BaleiaRetentionBacklog](#baleiaretentionbacklog) once
   its oldest partition is past the allowance.
-- **Fail-closed:** a partition is dropped only if the cold cursor has advanced past it and its
-  day's manifest exists and validates: the manifest names that stream and day, and every object
+- **Fail-closed:** a partition is dropped only if the cold cursor has advanced past it and the
+  manifest of every day it spans exists and validates: the manifest names that stream and day, and every object
   it lists is in the cold store with the recorded checksum and row count. A day that fails the
   check is skipped, with the reason in the worker log (`reason`), and holds only itself. An
   unconfigured or unreachable cold sink grows the database (with alerts) rather than losing data.
@@ -597,10 +601,13 @@ retention is gated on.
   offload still runs but a partition is dropped without checking that it finished, so a copy may
   exist and is not guaranteed. It is loud: the worker logs a warning at startup that says which of
   the two applies, and every dropped partition writes an audit event (`partition.drop`, reason
-  `offload_gate_skipped`) naming the stream, the day and whether a cold bucket was configured. With the default (`true`) an unconfigured cold sink
+  `offload_gate_skipped`) naming the stream, the day (and the last day of a partition that spans several) and whether a cold bucket was configured. With the default (`true`) an unconfigured cold sink
   still blocks every drop.
-- **Draining a backlog:** a retention run drops at most `BALEIA_PRUNE_MAX_PARTITIONS` days (14 by
-  default). With the weekly default one more week of days becomes droppable between runs, so a run
+- **Draining a backlog:** a retention run drops partitions until they add up to
+  `BALEIA_PRUNE_MAX_PARTITIONS` days (14 by default). A monthly partition is more than that, so
+  where history is monthly (PostgreSQL, upgraded from 0.7.0) a run drops one month by default:
+  with the weekly default, three years of history catch up in about 35 weeks. With daily
+  partitions and the weekly default one more week of days becomes droppable between runs, so a run
   that drops 14 days shrinks the backlog by 7 days per week: a database that holds 400 days with a
   46-day window (window plus grace) needs about 51 weeks to catch up. To go faster, raise the cap or run
   the stream on `daily`. For the **audit** stream only, `migrate -cmd=audit-prune -before=YYYY-MM-DD`
@@ -610,14 +617,13 @@ retention is gated on.
   [BaleiaRetentionBacklog](#baleiaretentionbacklog) fires during the drain, because the oldest
   partition is past the allowance; that is expected.
 - **Upgrading from 0.7.0:** store migration 14 converts `audit_events`, `query_executions` and
-  `query_statements` to one partition per day, from the oldest row through today plus the
-  horizon. It runs in stages (preparation, one transaction per table, then one per foreign key)
-  and checks each copy day by day (row count and a checksum over the ids) before it drops the
-  old table, so a mismatch aborts that table and keeps its rows. One partition per day of
-  history multiplies the relations PostgreSQL locks: with the default
-  `max_locks_per_transaction` (64) a database converts about two years of dense history, and a
-  longer history fails with `out of shared memory`. Raise `max_locks_per_transaction` (a server
-  restart) before upgrading a database with more history than that. If a run fails, the tables
+  `query_statements` to partitions, from the oldest row through today plus the horizon. They are
+  daily, except on PostgreSQL, where the months before the one holding the day 46 days ago get one
+  partition each, so that a long history fits the default lock table: there is no lock setting to
+  raise (ADR 0037).
+  It runs in stages (preparation, one transaction per old foreign key, one per table, then one per
+  new foreign key) and checks each copy day by day (row count and a checksum over the ids) before
+  it drops the old table, so a mismatch aborts that table and keeps its rows. If a run fails, the tables
   converted so far stay converted and the rest keep their rows: fix the cause, delete the dirty
   ledger row the runner names (do not just set `dirty` to false: that marks the migration as
   applied and it is skipped, leaving the schema incomplete), and run it again. A failed
@@ -1190,7 +1196,7 @@ A recurring job has not succeeded in three of its intervals:
 
 The oldest partition of a stream (`audit` or `query_history`) is older than retention allows: the retention window, the grace, the cadence of the retention schedule and one day. The worker exports the start of the last day of that partition (`baleia_retention_oldest_partition_start_timestamp_seconds{stream}`) and the allowance (`baleia_retention_allowed_age_seconds{stream}`) and the alert compares them. A stream with no cold bucket and no opt-out never drops anything, and it raises this alert too, once its oldest partition is past the allowance.
 
-1. **Expected after an upgrade.** A database that already held more history than its window has a backlog, and a run drops at most `BALEIA_PRUNE_MAX_PARTITIONS` days. The alert stays until the backlog is gone: see **Draining a backlog** under [Cold offload and retention](#cold-offload-and-retention), or, for the audit stream only, drain it at once with `migrate -cmd=audit-prune` (it needs `BALEIA_AUDIT_COLD_BUCKET` even when the stream opted out of the gate, and it does not touch the query history, which is drained with the cap and the cadence).
+1. **Expected after an upgrade.** A database that already held more history than its window has a backlog, and a run drops about `BALEIA_PRUNE_MAX_PARTITIONS` days, or one month where history is monthly. The alert stays until the backlog is gone: see **Draining a backlog** under [Cold offload and retention](#cold-offload-and-retention), or, for the audit stream only, drain it at once with `migrate -cmd=audit-prune` (it needs `BALEIA_AUDIT_COLD_BUCKET` even when the stream opted out of the gate, and it does not touch the query history, which is drained with the cap and the cadence).
 2. In the Temporal UI, open the stream's retention schedule (`audit-retention` or `query-history-retention`) and read the last runs. A run that failed delays the drop by a whole cadence.
 3. Read the worker log for `partition skipped` lines. Each carries the day and the reason:
    - `cursor not advanced` or a failed offload: the offload has not reached that day. A failed offload stalls at one day, so no later day can be dropped either. Fix the offload first (the cold bucket, its credentials, its reachability).

@@ -46,6 +46,7 @@ Format: [MADR](https://adr.github.io/madr/), one decision per file, numbered in 
 | [0034](0034-custom-rego-data-policies.md) | Custom Rego for data policies | Proposed, pending a spike; extends 0028, 0031 and 0033 |
 | [0035](0035-polaris-enforces-object-access.md) | Polaris enforces object access through OPA, Trino enforces rows and columns | Proposed, pending a spike; would supersede parts of 0028, adjusts 0027, extends 0033 |
 | [0036](0036-encrypted-query-results.md) | Encrypted query results | Accepted; builds on 0024 |
+| [0037](0037-monthly-partitions-for-old-history.md) | Monthly partitions for old history where every partition is locked | Accepted; amends 0026 |
 
 ## Owner decisions
 
