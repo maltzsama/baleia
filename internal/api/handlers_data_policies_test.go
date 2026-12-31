@@ -423,6 +423,16 @@ func TestDataPolicies_ExternalIsReadOnly(t *testing.T) {
 	} else if r, ok := resp.(RollbackDataPolicyRevision409JSONResponse); !ok || r.Code != ErrorCodeDataPoliciesExternal {
 		t.Errorf("rollback = %+v, want 409 data_policies_external", resp)
 	}
+	if resp, err := f.h.GetCatalogDataPolicyChanges(ctx, GetCatalogDataPolicyChangesRequestObject{Id: f.catalog}); err != nil {
+		t.Fatal(err)
+	} else if r, ok := resp.(GetCatalogDataPolicyChanges409JSONResponse); !ok || r.Code != ErrorCodeDataPoliciesExternal {
+		t.Errorf("changes = %+v, want 409 data_policies_external", resp)
+	}
+	if resp, err := f.h.PreviewDataPolicyRollback(ctx, PreviewDataPolicyRollbackRequestObject{Id: first.Id}); err != nil {
+		t.Fatal(err)
+	} else if r, ok := resp.(PreviewDataPolicyRollback409JSONResponse); !ok || r.Code != ErrorCodeDataPoliciesExternal {
+		t.Errorf("rollback preview = %+v, want 409 data_policies_external", resp)
+	}
 
 	listResp, err := f.h.ListCatalogDataPolicies(ctx, ListCatalogDataPoliciesRequestObject{Id: f.catalog})
 	if err != nil {
@@ -457,6 +467,25 @@ func TestDataPolicies_ExternalIsReadOnly(t *testing.T) {
 	}
 	if _, ok := previewResp.(PreviewCatalogDataPolicies200JSONResponse); !ok {
 		t.Errorf("preview = %+v, want 200", previewResp)
+	}
+}
+
+// TestDataPolicies_DeleteWhileOff: deleting a policy while data policies are
+// off stays allowed, as before the external mode.
+func TestDataPolicies_DeleteWhileOff(t *testing.T) {
+	t.Parallel()
+	f := newDataPolicyFixture(t)
+	code, body, row := f.create(t, f.admin, rowFilterBody("eu", "region = 'EU'"))
+	if code != 201 {
+		t.Fatalf("create = %d %s", code, body)
+	}
+	f.h.settings.DataPolicy.Enabled = false
+	resp, err := f.h.DeleteDataPolicy(f.admin, DeleteDataPolicyRequestObject{Id: row.Id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := resp.(DeleteDataPolicy204Response); !ok {
+		t.Fatalf("delete while off = %+v, want 204", resp)
 	}
 }
 

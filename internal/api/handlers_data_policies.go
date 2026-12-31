@@ -50,8 +50,7 @@ func newDataPolicyHandlers(c *core, key *rsa.PrivateKey) *DataPolicyHandlers {
 	if c.store == nil {
 		return h
 	}
-	h.policies = repo.NewDataPolicies(c.store)
-	h.policies.SetDataPoliciesExternal(func() bool { return c.settings.DataPolicy.External })
+	h.policies = c.dataPoliciesStore()
 	if key != nil && c.s3 != nil {
 		trusted := map[string]bool{}
 		for _, name := range c.settings.DataPolicy.Trusted {
@@ -376,9 +375,11 @@ func (h *DataPolicyHandlers) DeleteDataPolicy(ctx context.Context, request Delet
 	case err != nil:
 		return nil, err
 	}
-	if refusal, refused := h.dataPoliciesRefusal(); refused {
+	// Deleting while data policies are off stays allowed; in external mode the
+	// policies are read-only.
+	if h.settings.DataPolicy.External {
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
-		return DeleteDataPolicy409JSONResponse{ConflictJSONResponse: refusal}, nil
+		return DeleteDataPolicy409JSONResponse{ConflictJSONResponse: dataPoliciesExternal()}, nil
 	}
 	if _, err := h.policies.Delete(ctx, request.Id); err != nil {
 		return nil, err
