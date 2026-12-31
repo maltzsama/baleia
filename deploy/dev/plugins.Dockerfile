@@ -6,7 +6,7 @@
 # /baleia-catalog-store and, from release 0.11.0, the OPA policy bundle and
 # access-control properties (ADR 0028) at /opa.
 FROM alpine:3.25
-ARG K8S_PLUGIN_VERSION=0.11.0
+ARG K8S_PLUGIN_VERSION=0.12.0
 RUN apk add --no-cache wget \
  && wget -qO /tmp/p.tgz https://github.com/maltzsama/baleia-trino-catalog-store/releases/download/v${K8S_PLUGIN_VERSION}/baleia-catalog-store-${K8S_PLUGIN_VERSION}+trino484.tar.gz \
  && wget -qO /tmp/p.sha256 https://github.com/maltzsama/baleia-trino-catalog-store/releases/download/v${K8S_PLUGIN_VERSION}/baleia-catalog-store-${K8S_PLUGIN_VERSION}+trino484.tar.gz.sha256 \
