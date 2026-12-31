@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/maltzsama/baleia/internal/db"
@@ -11,19 +12,69 @@ import (
 	"gorm.io/gorm"
 )
 
-// failWrites makes every write matching event (e.g. "INSERT ON
-// password_reset_tokens") fail, so a test can break the second write of a
-// handler and check the first one was rolled back.
+// failWrites makes every write matching event fail, so a test can break the
+// second write of a handler and check the first one was rolled back. An event
+// is "INSERT ON <table>" or "UPDATE OF <column> ON <table>". It registers GORM
+// callbacks rather than a database trigger, so it is portable across
+// PostgreSQL, MySQL and MariaDB (ADR 0020).
 func failWrites(t *testing.T, pool *gorm.DB, event string) {
 	t.Helper()
-	ctx := context.Background()
-	if err := pool.WithContext(ctx).Exec(`CREATE FUNCTION test_fail_write() RETURNS trigger LANGUAGE plpgsql AS
-		$$ BEGIN RAISE EXCEPTION 'test: write refused'; END $$`).Error; err != nil {
-		t.Fatal(err)
+	refused := errors.New("test: write refused")
+	switch {
+	case strings.HasPrefix(event, "INSERT ON "):
+		table := strings.TrimPrefix(event, "INSERT ON ")
+		if err := pool.Callback().Create().Before("gorm:create").Register("test:fail_writes:create:"+table, func(db *gorm.DB) {
+			if statementTable(db) == table {
+				_ = db.AddError(refused)
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	case strings.HasPrefix(event, "UPDATE OF "):
+		column, table, ok := strings.Cut(strings.TrimPrefix(event, "UPDATE OF "), " ON ")
+		if !ok {
+			t.Fatalf("failWrites: unknown event %q", event)
+		}
+		if err := pool.Callback().Update().Before("gorm:update").Register("test:fail_writes:update:"+table+":"+column, func(db *gorm.DB) {
+			if statementTable(db) == table && statementSets(db, column) {
+				_ = db.AddError(refused)
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	default:
+		t.Fatalf("failWrites: unknown event %q", event)
 	}
-	if err := pool.WithContext(ctx).Exec(`CREATE TRIGGER test_fail_write BEFORE ` + event + ` FOR EACH ROW EXECUTE FUNCTION test_fail_write()`).Error; err != nil {
-		t.Fatal(err)
+}
+
+// statementTable is the table a statement writes to.
+func statementTable(db *gorm.DB) string {
+	if db.Statement.Table != "" {
+		return db.Statement.Table
 	}
+	if db.Statement.Schema != nil {
+		return db.Statement.Schema.Table
+	}
+	return ""
+}
+
+// statementSets reports whether an UPDATE sets column. A map update keeps the
+// column names as keys of Statement.Dest; a struct update names the written
+// columns in Statement.Selects.
+func statementSets(db *gorm.DB, column string) bool {
+	if dest, ok := db.Statement.Dest.(map[string]any); ok {
+		_, set := dest[column]
+		return set
+	}
+	if len(db.Statement.Selects) > 0 {
+		for _, name := range db.Statement.Selects {
+			if name == column || name == "*" {
+				return true
+			}
+		}
+		return false
+	}
+	return true
 }
 
 // TestInviteUser_TokenFailureLeavesNoUser: when the invite token cannot be
