@@ -162,8 +162,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Vet
-        run: go vet ./...
       - name: Test
         env:
           BALEIA_TEST_DATABASE_URL: postgres://postgres:baleia_dev@127.0.0.1:5432/postgres?sslmode=disable
@@ -262,7 +260,7 @@ jobs:
         env:
           BALEIA_TEST_DATABASE_URL: ${{ matrix.url }}
           BALEIA_TESTDB_MAX_TESTS: "8"
-        run: go test -race -shuffle=on -parallel 8 -count=1 -timeout 60m ./internal/store/... ./internal/persistence/partitioning
+        run: go test -race -shuffle=on -parallel 8 -count=1 -timeout 60m ./internal/store/... ./internal/persistence/partitioning ./internal/testdb
 
   # One job for the static checks that share a checkout and a Go build cache,
   # instead of four that each recompile the module and hold a runner slot.
@@ -411,6 +409,9 @@ jobs:
         with:
           cache-map: |
             { "go-build-cache": "/root/.cache/go-build" }
+          # Saving the compiler cache back costs ~2 min. Only push runs need
+          # to write it: PRs restore the cache a push wrote.
+          skip-extraction: ${{ github.event_name != 'push' }}
       - uses: docker/build-push-action@v7
         with:
           context: .
