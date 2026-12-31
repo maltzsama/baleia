@@ -42,8 +42,8 @@ Format: [MADR](https://adr.github.io/madr/), one decision per file, numbered in 
 | [0030](0030-semantic-catalog-through-the-bi-gateway.md) | External catalogs read the semantic catalog through the BI gateway | Accepted; extends 0017 |
 | [0031](0031-data-policy-preview.md) | Data policy preview | Accepted; builds on 0028 |
 | [0032](0032-sqe-experimental-engine.md) | SQE as an experimental federated engine | Accepted; builds on 0002, 0006, 0015, 0018 and 0028 |
-| [0033](0033-external-data-policies-and-tags.md) | An external OPA in place of Baleia's, and column tags for data policies | Proposed; extends 0028 and 0032 |
-| [0034](0034-custom-rego-data-policies.md) | The customer's Rego uses the contract of the engine that asks | Accepted; extends 0033 |
+| [0033](0033-external-data-policies-and-tags.md) | An external OPA in place of Baleia's, and column tags for data policies | Accepted; extends 0028 and 0032 |
+| [0034](0034-custom-rego-data-policies.md) | Custom Rego for data policies, hosted in Baleia, in the engine's contract | Accepted; extends 0028 and 0033 |
 | [0035](0035-polaris-enforces-object-access.md) | Polaris enforces object access through OPA, Trino enforces rows and columns | Proposed, pending a spike; would supersede parts of 0028, adjusts 0027, extends 0033 |
 | [0036](0036-encrypted-query-results.md) | Encrypted query results | Accepted; builds on 0024 |
 | [0037](0037-monthly-partitions-for-old-history.md) | Monthly partitions for old history where every partition is locked | Accepted; amends 0026 |

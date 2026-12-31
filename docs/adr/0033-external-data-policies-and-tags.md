@@ -1,6 +1,6 @@
 # 0033. An external OPA in place of Baleia's, and column tags for data policies
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-30
 - Issues: #1561
 - Extends: [0028](0028-data-policies-opa-trino.md), [0032](0032-sqe-experimental-engine.md)
@@ -31,8 +31,9 @@ Facts the design must respect:
   set and remove, and every column has an id that a rename does not change. The metadata sync already
   receives both from the catalog.
 
-The customer's Rego follows the contract of the engine that asks
-([0034](0034-custom-rego-data-policies.md)). Baleia takes no Rego from users.
+The Rego follows the contract of the engine that asks
+([0034](0034-custom-rego-data-policies.md)): the policy an admin writes in Baleia's OPA, and the one an
+external OPA runs.
 
 ## Decision
 
@@ -43,7 +44,7 @@ The customer's Rego follows the contract of the engine that asks
 | Value | Who writes the rules | What Baleia does |
 |---|---|---|
 | `off` (default) | Nobody | Nothing |
-| `opa` | Baleia's admins | Publishes, distributes and checks the policies (0028) |
+| `opa` | Baleia's admins | Publishes, distributes and checks the policies (0028, 0034) |
 | `external` | The customer, in their own OPA | Checks that OPA, and keeps catalogs off engines that do not ask it |
 
 - **It is one or the other**, for the whole deployment.
@@ -92,11 +93,10 @@ the policy protects. Baleia sends the questions Trino would send and reads the a
   network failure between the two would stop every query.
 - **An OPA that Baleia cannot reach is shown as not verified**, never as healthy. This is the normal state
   of a sidecar that listens on the loopback address only. The setup can be saved like that, after a
-  confirmation, and the command below can ask the running OPA from inside its pod.
+  confirmation.
 
-**The files, before they are deployed.** A command, `policy-check`, runs `opa check --strict` and the
-checks above on a folder of Rego and data, for the customer's CI. Given an address instead of a folder, it
-asks a running OPA. It needs no running Baleia.
+**The files, before they are deployed.** `opa check --strict` and `opa test`, with the checks above, run
+on a folder of Rego and data in the customer's CI, without a running Baleia.
 
 Both find known mistakes in security. Neither can say that a rule is the right one for the business.
 
@@ -253,7 +253,7 @@ it yet. The policy screen says so.
 
 1. One warehouse, one set of policies. It matters today, without the rest.
 2. The `external` value, the withheld catalogs and their release.
-3. The tested starting point in Rego, the checks on a running OPA, and the command.
+3. The tested starting point in Rego and the checks on a running OPA.
 4. Tags in the metadata, their approval, and masks by tag.
 
 ## Open questions
