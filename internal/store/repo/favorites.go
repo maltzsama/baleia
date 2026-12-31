@@ -74,8 +74,19 @@ func (r *Repo) MarkFavorite(ctx context.Context, user, workspace db.UUID, kind s
 		if held >= MaxFavorites {
 			return ErrFavoritesFull
 		}
-		markedAt = row.CreatedAt
-		return tx.Create(&row).Error
+		if err := tx.Create(&row).Error; err != nil {
+			return err
+		}
+		// Answer with the time the database actually stored: MySQL and
+		// MariaDB keep milliseconds on created_at, so the value read back can
+		// differ from row.CreatedAt below the millisecond (#1609).
+		var stored model.Favorite
+		if err := tx.Select("created_at").Where("user_id = ? AND workspace_id = ? AND kind = ? AND resource_id = ?",
+			row.UserID, row.WorkspaceID, row.Kind, row.ResourceID).Take(&stored).Error; err != nil {
+			return err
+		}
+		markedAt = stored.CreatedAt
+		return nil
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return markedAt, err
 }
