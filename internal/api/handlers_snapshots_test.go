@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/db"
@@ -313,7 +314,7 @@ func (f *snapshotFixture) plainTable(t *testing.T) openapi_types.UUID {
 	}
 	table := model.MetadataTable{
 		ID: model.UUID(repo.NewUUID()), CatalogID: catalog.ID, Namespace: model.StringArray{"public"}, Name: "t",
-		Kind: "table", Fingerprint: "f",
+		Kind: "table", Fingerprint: "f", LastSeenAt: time.Now(), LastChangedAt: time.Now(),
 	}
 	create(&table)
 	return openapi_types.UUID(repo.PGUUID(string(table.ID)).Bytes)
