@@ -86,8 +86,16 @@ opa.policy.column-masking-uri=http://localhost:8181/v1/data/acme/trino/column_ma
 opa.policy.batch-column-masking-uri=http://localhost:8181/v1/data/acme/trino/batch_column_masks
 ```
 
-Set all five. Trino reads an unset address, or a rule your policy does not define,
-as "no filter" or "no mask", without an error.
+Set all five, and define all five rules. What Trino does without one of them:
+
+- `row_filters` or `column_mask` undefined, or the row filters address unset: no
+  filter or no mask, without an error.
+- The batch column masking address unset: Trino asks `column-masking-uri`, one
+  column at a time. With both unset: no masks, without an error.
+- The batch column masking address set and `batch_column_masks` undefined: the
+  query fails. The rule must always return a list, empty when there is no mask, as
+  the `contains` rule in the policy does.
+- `allow` or `batch` undefined: access is denied, or nothing is listed.
 
 If OPA cannot be reached, every statement on that engine fails, Baleia's own
 included.
@@ -106,7 +114,7 @@ Keep these when you change the policy:
 | Deny `ImpersonateUser` to everyone but the trusted identities | A user could become a trusted identity | the second `allow` |
 | Mask columns the data does not list | A new column stays hidden until somebody lists it | the second `masked` |
 | Close the side doors | They show a table's values under another name, where no filter or mask applies | `side_door` |
-| Answer all five endpoints | Trino reads a missing answer as "none" | `allow`, `batch`, `row_filters`, `column_mask`, `batch_column_masks` |
+| Answer all five endpoints | A missing row filter or column mask can show the data without an error | `allow`, `batch`, `row_filters`, `column_mask`, `batch_column_masks` |
 
 ### Columns that are not masked
 
