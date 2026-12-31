@@ -347,6 +347,99 @@ func TestListWorkspaceWithheldCatalogs(t *testing.T) {
 	}
 }
 
+// TestExternalDataPolicies_WithholdsEveryCatalog: with an external OPA every
+// catalog is withheld from an engine that does not ask an OPA (SQE, or a Trino
+// engine with data_policies off), even without any published policy; a query on
+// a withheld catalog fails with data_policies_unenforced. A Trino engine that
+// asks it serves the catalog, and turning its data_policies off is allowed.
+func TestExternalDataPolicies_WithholdsEveryCatalog(t *testing.T) {
+	t.Parallel()
+	f := newWithheldFixture(t)
+	f.h.settings.DataPolicy.Enabled = true
+	f.h.settings.DataPolicy.External = true
+	f.q = repo.New(f.gdb, repo.WithDataPoliciesExternal(func() bool { return true }))
+	ctx := context.Background()
+
+	if got := f.targets(t); !slices.Equal(got, []string{"sales_trino"}) {
+		t.Fatalf("targets = %v, want [sales_trino]", got)
+	}
+
+	// Turning the Trino engine's data_policies off is allowed: its catalogs are
+	// withheld instead of the change refused.
+	engineUUID := openapi_types.UUID(f.trino.Bytes)
+	resp, err := f.h.UpdateEngine(f.admin, UpdateEngineRequestObject{Id: engineUUID, Body: request[UpdateEngineJSONRequestBody](t, `{"data_policies":false}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := resp.(UpdateEngine200JSONResponse); !ok {
+		t.Fatalf("turning data_policies off = %#v", resp)
+	}
+	if got := f.targets(t); len(got) != 0 {
+		t.Fatalf("targets = %v, want none", got)
+	}
+
+	// Choosing the withheld Trino binding is data_policies_unenforced.
+	ws, err := f.q.GetWorkspaceByID(ctx, f.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalogID := f.sales
+	if _, err := f.h.ResolveTarget(ctx, ws, &TargetRequest{CatalogId: &catalogID, EngineId: &engineUUID}); err == nil {
+		t.Fatal("a withheld target resolved")
+	} else if te, ok := asTargetError(err); !ok || string(te.code) != string(ErrorCodeDataPoliciesUnenforced) {
+		t.Fatalf("error = %v, want data_policies_unenforced", err)
+	}
+
+	// Binding the catalog to the non-enforcing engine is allowed: the binding
+	// stays and the catalog is withheld.
+	cat, err := f.q.GetCatalogByID(ctx, db.UUID{Bytes: f.sales, Valid: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng, err := f.q.GetEngineByID(ctx, f.trino)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unenforced, err := f.h.policiesUnenforced(ctx, cat, eng); err != nil || unenforced {
+		t.Fatalf("binding a catalog with an external OPA = %v, %v; want allowed", unenforced, err)
+	}
+}
+
+// TestWithheldCatalog_PoliciedCatalogOnNonEnforcingFederatedEngine: in opa
+// mode, a catalog with published policies bound to a federated engine that
+// does not enforce them (a state an external mode allowed) is withheld from
+// the targets and reports withheld_reason on its binding.
+func TestWithheldCatalog_PoliciedCatalogOnNonEnforcingFederatedEngine(t *testing.T) {
+	t.Parallel()
+	f := newWithheldFixture(t)
+	f.publish(t, f.sales)
+	if err := f.gdb.Model(&model.Engine{}).Where("id = ?", idString(f.trino)).
+		Update("data_policies", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := f.targets(t); slices.Contains(got, "sales_trino") {
+		t.Fatalf("targets = %v, want sales_trino withheld", got)
+	}
+	resp, err := f.h.ListCatalogBindings(f.admin, ListCatalogBindingsRequestObject{Id: f.sales})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trino := openapi_types.UUID(f.trino.Bytes)
+	var found bool
+	for _, b := range resp.(ListCatalogBindings200JSONResponse) {
+		if b.EngineId != trino {
+			continue
+		}
+		found = true
+		if b.WithheldReason == nil || *b.WithheldReason != CatalogBindingWithheldReasonDataPolicies {
+			t.Errorf("trino binding = %s, want withheld_reason data_policies", render(t, b))
+		}
+	}
+	if !found {
+		t.Fatal("trino binding missing")
+	}
+}
+
 // policyLater withholds every catalog from the second question on.
 type policyLater struct {
 	fakePolicyGuard

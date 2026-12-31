@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/maltzsama/baleia/internal/db"
-	"github.com/maltzsama/baleia/internal/store/repo"
 )
 
 // catalogGrantStore is the grant flow's persistence. *repo.Repo implements it over the GORM store (#771).
@@ -28,7 +27,7 @@ type catalogGrantStore interface {
 // catalogGrants returns the grant store: GORM when configured, sqlc otherwise.
 func (h *core) catalogGrants() catalogGrantStore {
 	if h.store != nil {
-		return repo.New(h.store)
+		return h.repo(h.store)
 	}
 	return h.queries
 }

@@ -149,6 +149,9 @@ func (a *Activities) retrieverRefresh(ctx context.Context, params RetrieverRefre
 			return a.failRefresh(ctx, retrieverID, history.ID, fmt.Errorf("retriever %s: %w", retriever.ID, err2))
 		}
 	}
+	if err := a.checkRetrieverWithheld(ctx, retriever, engineID, destCatalog); err != nil {
+		return a.failRefresh(ctx, retrieverID, history.ID, fmt.Errorf("retriever %s: %w", retriever.ID, err))
+	}
 	sql, err := buildRefreshSQL(eng.Dialect(), destCatalog, retriever.DestNamespace, retriever.DestTable, retriever.DefinitionSql)
 	if err != nil {
 		return a.failRefresh(ctx, retrieverID, history.ID, fmt.Errorf("retriever %s has an invalid destination: %w", retriever.ID, err))
@@ -271,6 +274,37 @@ func (a *Activities) failRefresh(ctx context.Context, retrieverID, historyID db.
 // fails with where no default Trino engine exists.
 var errNoDefaultDestination = queryengine.NewError(queryengine.CodeUnavailable, "trino", "",
 	"it has no destination binding and no default Trino engine exists: choose a destination catalog")
+
+// errRetrieverWithheld refuses a refresh whose destination catalog is withheld
+// from its engine (ADR 0033), before a session is opened.
+var errRetrieverWithheld = queryengine.NewError(queryengine.CodeDataPoliciesUnenforced, "baleia", "",
+	"the destination catalog is withheld from its engine because it does not apply the data policies")
+
+// checkRetrieverWithheld reports whether the retriever's destination is
+// withheld from its engine for data policies.
+func (a *Activities) checkRetrieverWithheld(ctx context.Context, retriever db.Retriever, engineID db.UUID, catalog string) error {
+	rows, err := a.store.ListWorkspaceTargets(ctx, retriever.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if row.EngineID.Bytes != engineID.Bytes || !row.BindingEnabled || !row.EngineEnabled || !row.CatalogEnabled {
+			continue
+		}
+		if retriever.DestBindingID.Valid {
+			if row.BindingID.Bytes != retriever.DestBindingID.Bytes {
+				continue
+			}
+		} else if row.EngineCatalogName != catalog {
+			continue
+		}
+		if row.PolicyWithheld {
+			return errRetrieverWithheld
+		}
+		return nil
+	}
+	return nil
+}
 
 // retrieverMaxResultRows bounds what a refresh statement may return: a CREATE
 // TABLE AS answers with one row.

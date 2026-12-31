@@ -31,7 +31,7 @@ primary may be in it. */}}
 {{- fail "config.BALEIA_SQE_ENABLED needs BALEIA_SQE_SCOPE_KEY: the API and worker refuse to start without it" }}
 {{- end }}
 {{- if and (include "baleia.dataPolicies" .) (hasKey .Values.config "BALEIA_DATA_POLICIES") (ne .Values.config.BALEIA_DATA_POLICIES "opa") }}
-{{- fail "trino.dataPolicies.enabled sets BALEIA_DATA_POLICIES=opa; remove config.BALEIA_DATA_POLICIES or set it to opa" }}
+{{- fail "trino.dataPolicies.enabled runs Baleia's OPA and sets BALEIA_DATA_POLICIES=opa; for an external OPA leave trino.dataPolicies.enabled off and set config.BALEIA_DATA_POLICIES=external" }}
 {{- end }}
 {{- if and (include "baleia.dataPolicies" .) (not .Values.trino.dataPolicies.publicKey) }}
 {{- fail "trino.dataPolicies.publicKey is required while trino.dataPolicies.enabled: the PEM public key of BALEIA_DATA_POLICY_SIGNING_KEY" }}

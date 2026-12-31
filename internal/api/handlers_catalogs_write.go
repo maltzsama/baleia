@@ -16,7 +16,6 @@ import (
 	"github.com/maltzsama/baleia/internal/catalogs/admin"
 	"github.com/maltzsama/baleia/internal/connections"
 	"github.com/maltzsama/baleia/internal/db"
-	"github.com/maltzsama/baleia/internal/store/repo"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
@@ -36,7 +35,7 @@ const catalogDDLTimeout = 30 * time.Second
 func (h *core) authz() *authz.Checker {
 	var q authz.Store = h.queries
 	if h.store != nil {
-		q = repo.New(h.store)
+		q = h.repo(h.store)
 	}
 	c := authz.New(q)
 	if h.metrics.authz != nil {

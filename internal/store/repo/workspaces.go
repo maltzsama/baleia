@@ -16,7 +16,7 @@ import (
 // TxWorkspace runs fn in one transaction over the workspace store.
 func (r *Repo) TxWorkspace(ctx context.Context, fn func(wsmanage.TxStore) error) error {
 	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return fn(New(tx))
+		return fn(r.tx(tx))
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 

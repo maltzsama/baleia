@@ -659,7 +659,7 @@ func (r *Repo) TxMetadata(ctx context.Context, runID db.UUID, fn func(*Repo) err
 		if run.Status != "running" {
 			return ErrMetadataSyncTakenOver
 		}
-		return fn(New(tx))
+		return fn(r.tx(tx))
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 

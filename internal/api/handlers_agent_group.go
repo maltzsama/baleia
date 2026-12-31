@@ -7,7 +7,6 @@ import (
 	"github.com/maltzsama/baleia/internal/assistant"
 	"github.com/maltzsama/baleia/internal/connections"
 	"github.com/maltzsama/baleia/internal/db"
-	"github.com/maltzsama/baleia/internal/store/repo"
 )
 
 // AgentHandlers serves agents, their policy and tokens, the assistant and the MCP surface (#365).
@@ -34,7 +33,7 @@ func newAgentHandlers(c *core, svc *assistant.Service, runner *assistant.RunnerS
 	var store agentmanage.Store = c.queries
 	var agentTx agentmanage.Tx = tx
 	if c.store != nil {
-		r := repo.New(c.store)
+		r := c.repo(c.store)
 		store, agentTx = r, r.TxAgents
 	}
 	return &AgentHandlers{core: c, assistant: svc, assistantRunner: runner, dialer: dialer, agents: agentmanage.New(store, agentTx)}

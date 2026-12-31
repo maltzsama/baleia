@@ -270,10 +270,11 @@ func (h *CatalogHandlers) UpdateEngine(ctx context.Context, request UpdateEngine
 		ClearCostThreshold: body.ClearCostThreshold,
 	}
 	var eng db.Engine
-	if body.DataPolicies != nil && !*body.DataPolicies && !follows {
+	if body.DataPolicies != nil && !*body.DataPolicies && !follows && !h.settings.DataPolicy.External {
 		// Turning data policies off checks the engine's bindings and writes
 		// under the engine's row lock, which a new binding also takes, so a
-		// catalog with policies cannot be bound in between (ADR 0028).
+		// catalog with policies cannot be bound in between (ADR 0028). With an
+		// external OPA the engine's catalogs are withheld instead (ADR 0033).
 		err = h.inTx(ctx, func(qtx db.Querier) error {
 			if _, err := qtx.LockEngineForUpdate(ctx, id); err != nil {
 				return err

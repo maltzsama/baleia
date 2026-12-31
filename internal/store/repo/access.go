@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/maltzsama/baleia/internal/datapolicy"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/store/model"
 	"gorm.io/gorm"
@@ -63,13 +64,16 @@ func (r *Repo) ListWorkspaceTargets(ctx context.Context, workspaceID db.UUID) ([
 		CatalogEnabled    bool
 
 		EngineFollowsConnection bool
+		EngineDataPolicies      bool
+		EngineClass             string
 	}
 	err := r.Users.db.WithContext(ctx).
 		Table("workspace_catalog_grants AS g").
 		Select(`b.id AS binding_id, b.engine_catalog_name, b.mode, b.enabled AS binding_enabled,
-			e.id AS engine_id, e.name AS engine_name, e.kind AS engine_kind, e.enabled AS engine_enabled,
+			e.id AS engine_id, e.name AS engine_name, e.kind AS engine_kind, e.class AS engine_class,
+			e.enabled AS engine_enabled,
 			c.id AS catalog_id, c.name AS catalog_name, c.enabled AS catalog_enabled,
-			e.catalog_connection_id IS NOT NULL AS engine_follows_connection`).
+			e.catalog_connection_id IS NOT NULL AS engine_follows_connection, e.data_policies AS engine_data_policies`).
 		Joins("JOIN catalogs c ON c.id = g.catalog_id").
 		Joins("JOIN catalog_bindings b ON b.catalog_id = c.id").
 		Joins("JOIN engines e ON e.id = b.engine_id").
@@ -95,25 +99,53 @@ func (r *Repo) ListWorkspaceTargets(ctx context.Context, workspaceID db.UUID) ([
 			CatalogEnabled:    row.CatalogEnabled,
 
 			EngineFollowsConnection: row.EngineFollowsConnection,
+			EngineDataPolicies:      row.EngineDataPolicies,
+			EngineClass:             row.EngineClass,
 		}
 	}
 	r.withholdPolicied(ctx, out)
 	return out, nil
 }
 
-// withholdPolicied marks the rows an engine that follows a connection must not
-// reach. The published revision is read only when there is such a row.
+// withholdPolicied marks the rows an engine must not reach. A direct engine's
+// own database never went through OPA, so its catalogs are never withheld.
+// With an external OPA every catalog is withheld from a federated engine that
+// does not ask an OPA (SQE, or a Trino engine with data_policies off), whatever
+// its policies: the customer's OPA is the one that decides. Otherwise a catalog
+// is withheld from an engine that follows a connection when it, or a catalog on
+// its warehouse, has published policies, and a catalog with published policies
+// is withheld from any federated engine that does not enforce them (it can
+// hold one after an external mode allowed it); the published revision is read
+// only when there is such a row.
 func (r *Repo) withholdPolicied(ctx context.Context, rows []db.ListWorkspaceTargetsRow) {
-	var withheld func(uuid.UUID) bool
+	external := r.externalDataPoliciesOn()
+	var withheld, policied func(uuid.UUID) bool
 	for i := range rows {
-		if !rows[i].EngineFollowsConnection {
+		if rows[i].EngineClass == "direct" {
 			continue
 		}
-		if withheld == nil {
-			withheld = NewDataPolicies(r.Users.db).PolicyWithheld(ctx)
+		switch {
+		case external:
+			rows[i].PolicyWithheld = datapolicy.WithheldFromForeignOPA(rows[i].EngineClass, engineEnforcesPolicies(rows[i]))
+		case rows[i].EngineFollowsConnection:
+			if withheld == nil {
+				withheld = r.dataPoliciesStore().PolicyWithheld(ctx)
+			}
+			rows[i].PolicyWithheld = withheld(uuid.UUID(rows[i].CatalogID.Bytes))
+		case !rows[i].EngineDataPolicies:
+			if policied == nil {
+				policied = r.policiedWithheld(ctx)
+			}
+			rows[i].PolicyWithheld = policied(uuid.UUID(rows[i].CatalogID.Bytes))
 		}
-		rows[i].PolicyWithheld = withheld(uuid.UUID(rows[i].CatalogID.Bytes))
 	}
+}
+
+// engineEnforcesPolicies reports whether an engine asks the deployment's data
+// policy OPA (ADR 0028): its data_policies flag is on and it does not follow a
+// connection.
+func engineEnforcesPolicies(r db.ListWorkspaceTargetsRow) bool {
+	return r.EngineDataPolicies && !r.EngineFollowsConnection
 }
 
 // ListWorkspacePrincipalUsers lists the users who are members of the

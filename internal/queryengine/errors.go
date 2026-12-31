@@ -30,6 +30,9 @@ const (
 	CodeNotSupported  ErrorCode = "not_supported"
 	// CodeWorkerLost is a node of a distributed engine stopping mid-statement.
 	CodeWorkerLost ErrorCode = "worker_lost"
+	// CodeDataPoliciesUnenforced is a catalog withheld from an engine that does
+	// not apply the data policies (ADR 0028, ADR 0033).
+	CodeDataPoliciesUnenforced ErrorCode = "data_policies_unenforced"
 )
 
 // Why an engine reached per user refuses a principal (ADR 0032).

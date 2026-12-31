@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/maltzsama/baleia/internal/db"
-	"github.com/maltzsama/baleia/internal/store/repo"
 )
 
 // biGatewayPublicURLReady reports whether raw is an http(s) origin the BI files
@@ -179,7 +178,7 @@ func (h *core) countRunningBI(ctx context.Context) (int64, error) {
 		return counter.CountRunningBIExecutions(ctx)
 	}
 	if h.store != nil {
-		return repo.New(h.store).CountRunningBIExecutions(ctx)
+		return h.repo(h.store).CountRunningBIExecutions(ctx)
 	}
 	return 0, errors.New("no store")
 }

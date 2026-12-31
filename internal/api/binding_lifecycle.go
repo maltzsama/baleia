@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/bindings"
+	"github.com/maltzsama/baleia/internal/datapolicy"
 	"github.com/maltzsama/baleia/internal/db"
 )
 
@@ -162,13 +163,28 @@ func (h *CatalogHandlers) bindingResponses(ctx context.Context, list []db.Catalo
 	return out
 }
 
-// withheldFrom reports whether b's catalog is kept from its engine, which
-// follows says is one that follows a connection.
-func withheldFrom(ctx context.Context, b db.CatalogBinding, follows bool, read func(context.Context) func(uuid.UUID) bool) bool {
-	if !follows {
+// withheldFrom reports whether b's catalog is kept from its engine. With an
+// external OPA every catalog is withheld from an engine that does not ask an
+// OPA; otherwise only a catalog an engine that follows a connection (ADR 0032)
+// does not apply is withheld. An engine that cannot be read is taken to follow
+// a connection.
+func (h *CatalogHandlers) withheldFrom(ctx context.Context, b db.CatalogBinding, engine db.Engine, engineErr error, read func(context.Context) func(uuid.UUID) bool) bool {
+	if engineErr != nil {
+		return read(ctx)(uuid.UUID(b.CatalogID.Bytes))
+	}
+	if h.settings.DataPolicy.External {
+		return datapolicy.WithheldFromForeignOPA(engine.Class, datapolicy.Enforced(engine))
+	}
+	if engine.Class == "direct" {
 		return false
 	}
-	return read(ctx)(uuid.UUID(b.CatalogID.Bytes))
+	if engine.CatalogConnectionID.Valid {
+		return read(ctx)(uuid.UUID(b.CatalogID.Bytes))
+	}
+	if !engine.DataPolicies {
+		return h.dataPolicies.PoliciedWithheld(ctx)(uuid.UUID(b.CatalogID.Bytes))
+	}
+	return false
 }
 
 func (h *CatalogHandlers) bindingResponseWith(ctx context.Context, b db.CatalogBinding, version string, read func(context.Context) func(uuid.UUID) bool) CatalogBinding {
@@ -177,7 +193,7 @@ func (h *CatalogHandlers) bindingResponseWith(ctx context.Context, b db.CatalogB
 	// is withheld, and not for what may be done.
 	engine, err := h.topology.Engine(ctx, b.EngineID)
 	follows := err == nil && engine.CatalogConnectionID.Valid
-	if withheldFrom(ctx, b, follows || err != nil, read) {
+	if h.withheldFrom(ctx, b, engine, err, read) {
 		reason := CatalogBindingWithheldReasonDataPolicies
 		out.WithheldReason = &reason
 	}

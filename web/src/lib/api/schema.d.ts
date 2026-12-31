@@ -4478,7 +4478,7 @@ export interface paths {
         put?: never;
         /**
          * Add a row filter or column mask to one of the catalog's tables
-         * @description The expression is checked against the restricted language and typed by an engine that enforces data policies; an invalid one is stored as an invalid draft (validation invalid), which cannot be published. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off, name_in_use when the table already has a policy of that name. 422 data_policies_unenforced (the catalog is bound to an engine without data_policies, or to none that has it), data_policies_unsupported (the catalog is not an Iceberg REST catalog, whose views Baleia can read), validation_error.
+         * @description The expression is checked against the restricted language and typed by an engine that enforces data policies; an invalid one is stored as an invalid draft (validation invalid), which cannot be published. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off, data_policies_external while an external OPA governs (the policies are read-only), name_in_use when the table already has a policy of that name. 422 data_policies_unenforced (the catalog is bound to an engine without data_policies, or to none that has it), data_policies_unsupported (the catalog is not an Iceberg REST catalog, whose views Baleia can read), validation_error.
          */
         post: operations["createDataPolicy"];
         delete?: never;
@@ -4500,7 +4500,7 @@ export interface paths {
         put?: never;
         /**
          * Publish the catalog's current policies in a new signed revision
-         * @description Builds a revision with this catalog's enabled policies and every other catalog as published, signs it, stores it and moves the published pointer. 422 data_policy_invalid lists every problem: invalid or unchecked policies, two masks with one priority on a column, an engine catalog name another catalog has, catalogs bound to enforcing engines whose views cannot be read, trusted-owned DEFINER views over a policied table, a catalog that gets its first policy while another one is on its warehouse. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off. With a `review` (from GET .../changes) the publish makes exactly the change that was read: 409 concurrent_change when the draft or what is published for the catalog is no longer the one reviewed. Without one it publishes whatever is current.
+         * @description Builds a revision with this catalog's enabled policies and every other catalog as published, signs it, stores it and moves the published pointer. 422 data_policy_invalid lists every problem: invalid or unchecked policies, two masks with one priority on a column, an engine catalog name another catalog has, catalogs bound to enforcing engines whose views cannot be read, trusted-owned DEFINER views over a policied table, a catalog that gets its first policy while another one is on its warehouse. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off, data_policies_external while an external OPA governs (the policies are read-only). With a `review` (from GET .../changes) the publish makes exactly the change that was read: 409 concurrent_change when the draft or what is published for the catalog is no longer the one reviewed. Without one it publishes whatever is current.
          */
         post: operations["publishCatalogDataPolicies"];
         delete?: never;
@@ -4588,11 +4588,14 @@ export interface paths {
         get: operations["getDataPolicy"];
         /**
          * Replace a data policy and check it again
-         * @description 409 version_conflict when the policy changed since the version read, name_in_use, data_policies_disabled. The change is a draft until the catalog is published.
+         * @description 409 version_conflict when the policy changed since the version read, name_in_use, data_policies_disabled, data_policies_external. The change is a draft until the catalog is published.
          */
         put: operations["updateDataPolicy"];
         post?: never;
-        /** Remove a data policy; it stays in force until the catalog is published */
+        /**
+         * Remove a data policy; it stays in force until the catalog is published
+         * @description 409 data_policies_external while an external OPA governs (the policies are read-only). Deleting stays allowed while BALEIA_DATA_POLICIES is off.
+         */
         delete: operations["deleteDataPolicy"];
         options?: never;
         head?: never;
@@ -4698,7 +4701,7 @@ export interface paths {
         put?: never;
         /**
          * Publish an earlier revision's policies again with a fresh lease (global admin)
-         * @description The earlier revision stays as it is; the new revision copies its policies with today's subjects. Refused like a publish (422 data_policy_invalid). With a `review` (from GET .../rollback-preview) it makes exactly the change that was read: 409 concurrent_change when the published revision, a catalog's names or the revision are no longer the ones reviewed. Without one it rolls back whatever is current.
+         * @description The earlier revision stays as it is; the new revision copies its policies with today's subjects. Refused like a publish (422 data_policy_invalid). With a `review` (from GET .../rollback-preview) it makes exactly the change that was read: 409 concurrent_change when the published revision, a catalog's names or the revision are no longer the ones reviewed. Without one it rolls back whatever is current. 409 data_policies_external while an external OPA governs (the policies are read-only).
          */
         post: operations["rollbackDataPolicyRevision"];
         delete?: never;
@@ -4729,7 +4732,7 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @enum {string} */
-        ErrorCode: "account_suspended" | "agent_token_not_allowed" | "already_exists" | "assistant_disabled" | "bad_request" | "binding_busy" | "binding_disabled" | "binding_exists" | "binding_is_primary" | "binding_not_managed" | "binding_unsupported" | "cancel_failed" | "cancelled" | "catalog_already_registered" | "catalog_in_use" | "catalog_not_managed" | "catalog_read_only" | "concurrent_change" | "conflict" | "connection_error" | "connection_in_use" | "credentials_unreadable" | "custom_sql_forbidden" | "custom_sql_requires_read_only" | "data_policies_disabled" | "data_policies_unenforced" | "data_policies_unsupported" | "data_policy_invalid" | "destination_not_eligible" | "destination_table_exists" | "drop_failed" | "encryption_failed" | "encryption_unavailable" | "engine_error" | "engine_in_use" | "engine_required" | "engine_unavailable" | "engine_unreachable" | "engine_unsupported" | "executions_running" | "folder_cycle" | "forbidden" | "grain_not_allowed" | "idp_unavailable" | "internal" | "internal_error" | "invalid_bundle" | "invalid_credentials" | "invalid_definition" | "invalid_identifier" | "invalid_sql" | "invalid_time_range" | "maintenance_external" | "name_conflict" | "name_in_use" | "not_direct" | "not_found" | "not_running" | "not_supported" | "payload_too_large" | "permission_denied" | "property_not_overridable" | "provider_in_use" | "provider_unsupported" | "queue_full" | "queue_timeout" | "rate_limited" | "read_only_unsupported" | "refused" | "reserved_name" | "resource_exhausted" | "results_expired" | "results_policy_changed" | "results_runner_only" | "service_unavailable" | "slug_conflict" | "snapshot_expired" | "space_missing" | "space_not_found" | "sync_in_progress" | "syntax" | "target_not_granted" | "target_required" | "target_unavailable" | "timeout" | "turn_running" | "unauthorized" | "unsupported_bundle_version" | "unsupported_syntax" | "user_in_use" | "user_owns_workspace" | "user_sign_in_required" | "user_token_client_mismatch" | "user_token_expired" | "user_token_unsupported" | "validation_error" | "version_conflict" | "warehouse_shared" | "worker_lost" | "workspace_member_not_in_team" | "workspace_not_found" | "workspace_owner_role_fixed" | "workspace_personal";
+        ErrorCode: "account_suspended" | "agent_token_not_allowed" | "already_exists" | "assistant_disabled" | "bad_request" | "binding_busy" | "binding_disabled" | "binding_exists" | "binding_is_primary" | "binding_not_managed" | "binding_unsupported" | "cancel_failed" | "cancelled" | "catalog_already_registered" | "catalog_in_use" | "catalog_not_managed" | "catalog_read_only" | "concurrent_change" | "conflict" | "connection_error" | "connection_in_use" | "credentials_unreadable" | "custom_sql_forbidden" | "custom_sql_requires_read_only" | "data_policies_disabled" | "data_policies_external" | "data_policies_unenforced" | "data_policies_unsupported" | "data_policy_invalid" | "destination_not_eligible" | "destination_table_exists" | "drop_failed" | "encryption_failed" | "encryption_unavailable" | "engine_error" | "engine_in_use" | "engine_required" | "engine_unavailable" | "engine_unreachable" | "engine_unsupported" | "executions_running" | "folder_cycle" | "forbidden" | "grain_not_allowed" | "idp_unavailable" | "internal" | "internal_error" | "invalid_bundle" | "invalid_credentials" | "invalid_definition" | "invalid_identifier" | "invalid_sql" | "invalid_time_range" | "maintenance_external" | "name_conflict" | "name_in_use" | "not_direct" | "not_found" | "not_running" | "not_supported" | "payload_too_large" | "permission_denied" | "property_not_overridable" | "provider_in_use" | "provider_unsupported" | "queue_full" | "queue_timeout" | "rate_limited" | "read_only_unsupported" | "refused" | "reserved_name" | "resource_exhausted" | "results_expired" | "results_policy_changed" | "results_runner_only" | "service_unavailable" | "slug_conflict" | "snapshot_expired" | "space_missing" | "space_not_found" | "sync_in_progress" | "syntax" | "target_not_granted" | "target_required" | "target_unavailable" | "timeout" | "turn_running" | "unauthorized" | "unsupported_bundle_version" | "unsupported_syntax" | "user_in_use" | "user_owns_workspace" | "user_sign_in_required" | "user_token_client_mismatch" | "user_token_expired" | "user_token_unsupported" | "validation_error" | "version_conflict" | "warehouse_shared" | "worker_lost" | "workspace_member_not_in_team" | "workspace_not_found" | "workspace_owner_role_fixed" | "workspace_personal";
         /** @enum {string} */
         Locale: "en" | "pt-BR";
         /** @enum {string} */
@@ -7309,9 +7312,15 @@ export interface components {
             /** @description Its SQL could not be parsed, so it is taken to read every policied table */
             unreadable: boolean;
         };
+        /**
+         * @description BALEIA_DATA_POLICIES: off, opa (Baleia runs OPA) or external (the customer's own OPA governs)
+         * @enum {string}
+         */
+        DataPolicyGovernanceMode: "off" | "opa" | "external";
         CatalogDataPolicies: {
-            /** @description BALEIA_DATA_POLICIES=opa */
+            /** @description Data policies are on: BALEIA_DATA_POLICIES=opa or external */
             enabled: boolean;
+            mode?: components["schemas"]["DataPolicyGovernanceMode"];
             /** @description The catalog's names on the engines that enforce data policies */
             names: string[];
             /** @description The catalog's policies differ from the published revision */
@@ -7507,8 +7516,9 @@ export interface components {
             reported_at?: string | null;
         };
         DataPolicyStatus: {
-            /** @description BALEIA_DATA_POLICIES=opa */
+            /** @description Data policies are on: BALEIA_DATA_POLICIES=opa or external */
             enabled: boolean;
+            mode?: components["schemas"]["DataPolicyGovernanceMode"];
             published?: components["schemas"]["DataPolicyRevision"] | null;
             /** @description The Rego digest engines must report */
             expected_policy_digest?: string;
@@ -17230,6 +17240,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     listDataPolicyRevisions: {

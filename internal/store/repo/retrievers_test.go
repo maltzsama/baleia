@@ -6,9 +6,50 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/maltzsama/baleia/internal/datapolicy"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/store/model"
 )
+
+// TestRetrieverDestinations_ExcludeWithheld: a withheld binding is no
+// destination, in external mode and in opa after an external mode left a
+// policied catalog on an engine that does not enforce policies.
+func TestRetrieverDestinations_ExcludeWithheld(t *testing.T) {
+	t.Parallel()
+	f := newWorkbenchFixture(t)
+	ctx := context.Background()
+	if err := f.gdb.Model(&model.CatalogBinding{}).
+		Where("id = ?", string(f.binding)).
+		Updates(map[string]any{"connector": "iceberg", "lifecycle_state": "active"}).Error; err != nil {
+		t.Fatalf("shape binding: %v", err)
+	}
+	enforce(t, f, false)
+	external := New(f.gdb, WithDataPoliciesExternal(func() bool { return true }))
+	if got, err := external.ListRetrieverDestinations(ctx, f.wsID()); err != nil || len(got) != 0 {
+		t.Fatalf("external destinations = %+v, %v; want none", got, err)
+	}
+	enforce(t, f, true)
+	if got, err := external.ListRetrieverDestinations(ctx, f.wsID()); err != nil || len(got) != 1 {
+		t.Fatalf("external destinations with data_policies on = %+v, %v; want one", got, err)
+	}
+
+	f2, r, catalogID, author := dataPolicyFixture(t)
+	if err := f2.gdb.Model(&model.CatalogBinding{}).
+		Where("id = ?", string(f2.binding)).
+		Updates(map[string]any{"connector": "iceberg", "lifecycle_state": "active"}).Error; err != nil {
+		t.Fatalf("shape binding: %v", err)
+	}
+	enforce(t, f2, true)
+	if _, err := r.PublishRevision(ctx, datapolicy.NewRevision(datapolicy.ReasonPublish,
+		policiedContent(t, catalogID, author), time.Now().Add(time.Hour), &author), uuid.Nil); err != nil {
+		t.Fatal(err)
+	}
+	enforce(t, f2, false)
+	if got, err := f2.r.ListRetrieverDestinations(ctx, f2.wsID()); err != nil || len(got) != 0 {
+		t.Fatalf("opa destinations of a policied catalog on a non-enforcing engine = %+v, %v; want none", got, err)
+	}
+}
 
 // TestRetrieverStore covers the GORM replacement for retrievers.sql (#118,
 // #774): CRUD, destinations and refresh history.

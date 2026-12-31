@@ -10,7 +10,6 @@ import (
 	"github.com/maltzsama/baleia/internal/lookup"
 	"github.com/maltzsama/baleia/internal/monitoring"
 	"github.com/maltzsama/baleia/internal/ops/signals"
-	"github.com/maltzsama/baleia/internal/store/repo"
 	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/client"
 )
@@ -97,7 +96,7 @@ func newOpsHandlers(c *core, schema schemaVersioner) *OpsHandlers {
 	var trailStore trail.Store = c.queries
 	var lookupStore lookup.Store = noLookup{}
 	if c.store != nil {
-		r := repo.New(c.store)
+		r := c.repo(c.store)
 		lineageStore = r
 		monitorStore = r
 		signalStore = r

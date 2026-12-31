@@ -17,6 +17,7 @@ type dataPolicyGuard interface {
 	CatalogHasPolicies(ctx context.Context, catalogID uuid.UUID) (bool, error)
 	EngineServesPoliciedCatalogs(ctx context.Context, engineID uuid.UUID) (bool, error)
 	PolicyWithheld(ctx context.Context) func(catalogID uuid.UUID) bool
+	PoliciedWithheld(ctx context.Context) func(catalogID uuid.UUID) bool
 }
 
 // enforcesDataPolicies reports whether an engine applies data policies.
@@ -44,10 +45,15 @@ func (noDataPolicies) PolicyWithheld(context.Context) func(uuid.UUID) bool {
 	return func(uuid.UUID) bool { return false }
 }
 
+func (noDataPolicies) PoliciedWithheld(context.Context) func(uuid.UUID) bool {
+	return func(uuid.UUID) bool { return false }
+}
+
 // policiesUnenforced reports whether binding catalog to engine would leave
-// the catalog's data policies unenforced.
+// the catalog's data policies unenforced. With an external OPA the binding is
+// allowed and the catalog is withheld from the engine instead (ADR 0033).
 func (h *CatalogHandlers) policiesUnenforced(ctx context.Context, catalog db.Catalog, engine db.Engine) (bool, error) {
-	if engine.DataPolicies {
+	if engine.DataPolicies || h.settings.DataPolicy.External {
 		return false, nil
 	}
 	return h.dataPolicies.CatalogHasPolicies(ctx, uuid.UUID(catalog.ID.Bytes))

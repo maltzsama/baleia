@@ -97,6 +97,158 @@ func TestDataPolicies_WithheldFromFollowingEngine(t *testing.T) {
 	}
 }
 
+// TestDataPolicies_ExternalWithholdsEveryCatalog: with an external OPA every
+// catalog is withheld from an engine that does not ask an OPA (SQE, or a Trino
+// engine with data_policies off), whether it has policies or not, and a Trino
+// engine that asks it reaches it.
+func TestDataPolicies_ExternalWithholdsEveryCatalog(t *testing.T) {
+	t.Parallel()
+	f, _, _, _ := dataPolicyFixture(t)
+	ctx := context.Background()
+	sqe := follower(t, f)
+	external := New(f.gdb, WithDataPoliciesExternal(func() bool { return true }))
+
+	withheld := func(step string, trinoEnforces bool) {
+		t.Helper()
+		rows, err := external.ListWorkspaceTargets(ctx, f.wsID())
+		if err != nil || len(rows) != 2 {
+			t.Fatalf("%s: targets = %d rows, %v; want 2", step, len(rows), err)
+		}
+		for _, row := range rows {
+			want := row.EngineID == sqe || !trinoEnforces
+			if row.PolicyWithheld != want {
+				t.Errorf("%s: %s withheld = %v, want %v", step, row.EngineName, row.PolicyWithheld, want)
+			}
+		}
+	}
+	enforce(t, f, true)
+	withheld("trino enforces", true)
+	enforce(t, f, false)
+	withheld("trino does not enforce", false)
+	dp := NewDataPolicies(f.gdb)
+	dp.SetDataPoliciesExternal(func() bool { return true })
+	if !dp.PolicyWithheld(ctx)(uuid.New()) {
+		t.Error("with an external OPA a DataPolicies withholds every catalog")
+	}
+}
+
+// directEngine creates a direct engine and its native catalog, grants the
+// catalog to the fixture's workspace and binds it, returning both ids.
+func directEngine(t *testing.T, f *workbenchFixture) (engine, catalog db.UUID) {
+	t.Helper()
+	now := time.Now().UTC()
+	conn := model.CatalogConnection{
+		ID: model.UUID(NewUUID()), Name: model.Text("pg-" + NewUUID()[:8]), Type: "postgresql",
+		URL: "postgres://db.test", CreatedAt: now, UpdatedAt: now,
+	}
+	if err := f.gdb.Create(&conn).Error; err != nil {
+		t.Fatal(err)
+	}
+	e := model.Engine{
+		ID: model.UUID(NewUUID()), Name: model.Text("pg-" + NewUUID()[:8]), Kind: "postgresql", Class: "direct",
+		ConnectionID: conn.ID, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := f.gdb.Create(&e).Error; err != nil {
+		t.Fatal(err)
+	}
+	c := model.Catalog{
+		ID: model.UUID(NewUUID()), ConnectionID: conn.ID, Name: model.Text("pgdb_" + NewUUID()[:8]),
+		Origin: "native", CreatedAt: now, UpdatedAt: now,
+	}
+	if err := f.gdb.Create(&c).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gdb.Create(&model.CatalogBinding{
+		ID: model.UUID(NewUUID()), CatalogID: c.ID, EngineID: e.ID,
+		EngineCatalogName: "pgdb", Mode: "native", CreatedAt: now, UpdatedAt: now,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gdb.Create(&model.WorkspaceCatalogGrant{
+		WorkspaceID: f.ws, CatalogID: c.ID, GrantedBy: f.owner, GrantedAt: now,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	return PGUUID(string(e.ID)), PGUUID(string(c.ID))
+}
+
+// TestDataPolicies_ExternalNeverWithholdsDirectEngines: a direct engine's own
+// database never went through OPA (ADR 0033), so external mode leaves it
+// reachable.
+func TestDataPolicies_ExternalNeverWithholdsDirectEngines(t *testing.T) {
+	t.Parallel()
+	f := newWorkbenchFixture(t)
+	ctx := context.Background()
+	engine, catalog := directEngine(t, f)
+	external := New(f.gdb, WithDataPoliciesExternal(func() bool { return true }))
+	rows, err := external.ListWorkspaceTargets(ctx, f.wsID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, row := range rows {
+		if row.EngineID != engine {
+			continue
+		}
+		found = true
+		if row.PolicyWithheld || row.CatalogID != catalog {
+			t.Errorf("direct engine row = %+v, want it reachable", row)
+		}
+	}
+	if !found {
+		t.Fatalf("direct engine target missing: %+v", rows)
+	}
+}
+
+// TestDataPolicies_PoliciedCatalogStaysWithheldOnNonEnforcingEngine: in opa
+// mode too, a catalog with published policies bound to a federated engine
+// that does not enforce them (a state an external mode allowed) is withheld.
+func TestDataPolicies_PoliciedCatalogStaysWithheldOnNonEnforcingEngine(t *testing.T) {
+	t.Parallel()
+	f, r, catalogID, author := dataPolicyFixture(t)
+	ctx := context.Background()
+	enforce(t, f, true)
+	if _, err := r.PublishRevision(ctx, datapolicy.NewRevision(datapolicy.ReasonPublish,
+		policiedContent(t, catalogID, author), time.Now().Add(time.Hour), &author), uuid.Nil); err != nil {
+		t.Fatal(err)
+	}
+	enforce(t, f, false)
+	rows, err := f.r.ListWorkspaceTargets(ctx, f.wsID())
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("targets = %d, %v; want 1", len(rows), err)
+	}
+	if !rows[0].PolicyWithheld {
+		t.Error("a catalog with published policies is not withheld from a federated engine that does not enforce them")
+	}
+}
+
+// TestDataPolicies_TransactionsCarryTheExternalMode: a Repo built with the
+// external option passes it to the stores bound to its transactions.
+func TestDataPolicies_TransactionsCarryTheExternalMode(t *testing.T) {
+	t.Parallel()
+	f, _, _, _ := dataPolicyFixture(t)
+	ctx := context.Background()
+	enforce(t, f, false)
+	opa, err := f.r.ListWorkspaceTargets(ctx, f.wsID())
+	if err != nil || len(opa) != 1 || opa[0].PolicyWithheld {
+		t.Fatalf("opa targets = %+v, %v; want one reachable", opa, err)
+	}
+	external := New(f.gdb, WithDataPoliciesExternal(func() bool { return true }))
+	err = external.TxCatalogWrite(ctx, func(tx *Repo) error {
+		rows, err := tx.ListWorkspaceTargets(ctx, f.wsID())
+		if err != nil {
+			return err
+		}
+		if len(rows) != 1 || !rows[0].PolicyWithheld {
+			t.Errorf("transaction targets = %+v, want the catalog withheld", rows)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDataPolicies_FollowingEngineNeverEnforces(t *testing.T) {
 	t.Parallel()
 	f := newWorkbenchFixture(t)

@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/maltzsama/baleia/internal/db"
-	"github.com/maltzsama/baleia/internal/store/repo"
 	wsmanage "github.com/maltzsama/baleia/internal/workspaces/manage"
 	"github.com/maltzsama/baleia/internal/workspaces/teams"
 )
@@ -26,7 +25,7 @@ func newWorkspaceHandlers(c *core) *WorkspaceHandlers {
 	var wsStore wsmanage.Store = c.queries
 	var wsTx wsmanage.Tx = tx
 	if c.store != nil {
-		r := repo.New(c.store)
+		r := c.repo(c.store)
 		teamStore, wsStore, wsTx = r, r, r.TxWorkspace
 	}
 	return &WorkspaceHandlers{core: c, teams: teams.New(teamStore), workspaces: wsmanage.New(wsStore, wsTx)}

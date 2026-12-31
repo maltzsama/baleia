@@ -30,6 +30,9 @@ var (
 	ErrNotFound = errors.New("bi key not found")
 	// ErrTargetUnavailable covers an engine with no usable binding in scope.
 	ErrTargetUnavailable = errors.New("bi target unavailable")
+	// ErrTargetWithheld covers an engine whose only bindings in scope are
+	// withheld from it for data policies (ADR 0028, ADR 0033).
+	ErrTargetWithheld = errors.New("bi target withheld for data policies")
 )
 
 // Store is the persistence the service needs; *repo.Repo implements it.
@@ -216,12 +219,14 @@ func (s *Service) Revoke(ctx context.Context, workspaceID, keyID, actorID db.UUI
 	return key, nil
 }
 
-// target reports the workspace's usable Trino binding on the key's engine.
+// target reports the workspace's usable Trino binding on the key's engine. A
+// binding withheld from it for data policies is not usable.
 func (s *Service) target(ctx context.Context, workspaceID, engineID db.UUID) (db.ListWorkspaceTargetsRow, error) {
 	rows, err := s.store.ListWorkspaceTargets(ctx, workspaceID)
 	if err != nil {
 		return db.ListWorkspaceTargetsRow{}, err
 	}
+	withheld := false
 	for _, row := range rows {
 		if row.EngineID.Bytes != engineID.Bytes || !row.BindingEnabled || !row.EngineEnabled || !row.CatalogEnabled {
 			continue
@@ -229,7 +234,14 @@ func (s *Service) target(ctx context.Context, workspaceID, engineID db.UUID) (db
 		if row.EngineKind != "trino" {
 			continue
 		}
+		if row.PolicyWithheld {
+			withheld = true
+			continue
+		}
 		return row, nil
+	}
+	if withheld {
+		return db.ListWorkspaceTargetsRow{}, ErrTargetWithheld
 	}
 	return db.ListWorkspaceTargetsRow{}, ErrTargetUnavailable
 }

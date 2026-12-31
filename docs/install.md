@@ -108,7 +108,7 @@ Other behavior:
 - A retriever that has no destination catalog of its own fails once, with a clear message.
 - SQL on direct engines (PostgreSQL, MySQL and the others registered in the UI) works.
 
-The chart refuses to render without a Trino while `biGateway.enabled`, `trino.dataPolicies.enabled`, `trino.queryEvents.enabled` or `config.BALEIA_DATA_POLICIES=opa` is set.
+The chart refuses to render without a Trino while `biGateway.enabled`, `trino.dataPolicies.enabled`, `trino.queryEvents.enabled` or `config.BALEIA_DATA_POLICIES=opa` is set (`external` does not need one).
 
 ## Values
 

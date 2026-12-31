@@ -67,9 +67,13 @@ func testAPI(f handlerFields) *API {
 		audit:          f.audit,
 		dialer:         cmp.Or(f.dialer, &connections.Dialer{Timeout: 10 * time.Second}),
 	}
+	if t, ok := c.tx.(storeTx); ok {
+		t.external = func() bool { return c.settings.DataPolicy.External }
+		c.tx = t
+	}
 	c.history = history.New(c.queries)
 	if c.store != nil {
-		contentStore := repo.New(c.store)
+		contentStore := c.repo(c.store)
 		c.queries = contentStore
 		c.content = content.New(contentStore, contentStore.TxContent)
 		c.history = history.New(contentStore)
@@ -77,7 +81,7 @@ func testAPI(f handlerFields) *API {
 	c.spaces = spacesOver(c, c.queries)
 	c.access = wsaccess.New(c.queries)
 	if c.store != nil {
-		r := repo.New(c.store)
+		r := c.repo(c.store)
 		c.browse = browse.New(r)
 		c.access = wsaccess.New(r)
 		c.topology = topology.New(r)

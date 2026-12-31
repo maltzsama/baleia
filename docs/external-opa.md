@@ -14,12 +14,13 @@ The policy is ordinary Rego for
 It is yours: copy it, rename the package and change the rules. The design is in
 [ADR 0033](adr/0033-external-data-policies-and-tags.md).
 
-> **Baleia does not know about your OPA yet.** The `external` mode of ADR 0033 is
-> not implemented. Until it is:
->
-> - leave `BALEIA_DATA_POLICIES=off` and the engine's **Data policies** flag off;
-> - bind the catalogs your OPA protects only to engines that ask it.
->   [SQE](sqe.md) never does, so it would return their data unfiltered.
+> **Set `BALEIA_DATA_POLICIES=external`** ([data policies](data-policies.md#the-customers-own-opa)):
+> Baleia's policy screens become read-only, and every catalog is withheld from
+> engines that do not ask your OPA: [SQE](sqe.md) always, and Trino engines
+> whose **Data policies** flag is off. A Trino engine asks it when that flag is
+> on. The checks on a running OPA and the release of a catalog for engines that
+> do not ask it are recorded in [ADR 0033](adr/0033-external-data-policies-and-tags.md)
+> and not implemented yet.
 
 ## What you get
 
@@ -155,8 +156,9 @@ OPA protects only what goes through Trino. Close the
 Trino runs a `SECURITY DEFINER` view as its owner and does not tell OPA who is
 reading it. A `DEFINER` view owned by a trusted identity therefore returns the
 table's rows unfiltered and unmasked to whoever may read the view, and no Rego can
-detect it. With `BALEIA_DATA_POLICIES=off`, Baleia does not look for these views
-either: its publish-time check belongs to policies written in Baleia.
+detect it. With `BALEIA_DATA_POLICIES=off` or `external`, Baleia does not check
+these views for your policy: its publish-time check belongs to policies written
+in Baleia.
 
 No trusted identity may own a `SECURITY DEFINER` view over a table that your policy
 filters or masks. Create such views as `SECURITY INVOKER`, which applies each

@@ -117,6 +117,11 @@ func (h *WorkspaceHandlers) CreateBiKey(ctx context.Context, request CreateBiKey
 		return CreateBiKey422JSONResponse{UnprocessableEntityJSONResponse: unprocessableFields(
 			"engine_id must be an enabled Trino target of the workspace", FieldError{Field: "engine_id", Code: FieldCodeInvalidFormat},
 		)}, nil
+	case errors.Is(err, bikeys.ErrTargetWithheld):
+		h.audited(ctx, ev.Denied(audit.ReasonValidation))
+		return CreateBiKey422JSONResponse{UnprocessableEntityJSONResponse: dataPoliciesUnenforced(
+			"the engine's catalogs are withheld from it because it does not apply the data policies",
+		)}, nil
 	case errors.Is(err, bikeys.ErrInvalid):
 		h.audited(ctx, ev.Denied(audit.ReasonValidation))
 		return CreateBiKey422JSONResponse{UnprocessableEntityJSONResponse: unprocessableFields(

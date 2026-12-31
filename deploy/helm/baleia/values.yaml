@@ -260,9 +260,14 @@ trino:
   #                                   put any fresh UUID there.
   # The coordinator must not be reachable by end users, nor the catalog manager
   # and the storage of restricted tables (docs/data-policies.md).
-  # For an OPA you run yourself, leave this off and set
-  # config.BALEIA_DATA_POLICIES=opa: BALEIA_DATA_POLICY_SIGNING_KEY and
+  # For an OPA you run yourself that reads Baleia's bundle, leave this off and
+  # set config.BALEIA_DATA_POLICIES=opa: BALEIA_DATA_POLICY_SIGNING_KEY and
   # BALEIA_OPA_TOKEN are then required, and neither is generated.
+  # For the customer's own OPA (ADR 0033), leave this off and set
+  # config.BALEIA_DATA_POLICIES=external: Baleia's policy screens are read-only,
+  # and every catalog is withheld from engines that do not ask it (SQE, Trino
+  # engines with data_policies off). No signing key or OPA token is needed and
+  # no sidecar is rendered.
   dataPolicies:
     enabled: false
     # PEM public key of BALEIA_DATA_POLICY_SIGNING_KEY. OPA refuses a bundle

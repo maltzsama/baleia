@@ -48,7 +48,7 @@ func (r *Repo) LockMaintenanceCapacity(ctx context.Context) error {
 // commit together (#773).
 func (r *Repo) TxOps(ctx context.Context, fn func(*Repo) error) error {
 	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return fn(New(tx))
+		return fn(r.tx(tx))
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 

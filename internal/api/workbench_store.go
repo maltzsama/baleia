@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/maltzsama/baleia/internal/db"
-	"github.com/maltzsama/baleia/internal/store/repo"
 )
 
 // workbenchReads are the workbench reads that have a GORM path (#770): the
@@ -22,7 +21,7 @@ type workbenchReads interface {
 // otherwise.
 func (h *core) workbenchReader() workbenchReads {
 	if h.store != nil {
-		return repo.New(h.store)
+		return h.repo(h.store)
 	}
 	return h.queries
 }

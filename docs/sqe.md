@@ -293,14 +293,16 @@ Keep **TLS** on. Every statement carries the user's access token.
   nothing in Polaris.
 - A catalog with published [data policies](data-policies.md) is not available on
   SQE, nor is a catalog on the same warehouse, and the editor says so. Both stay
-  available on Trino.
+  available on Trino. With `BALEIA_DATA_POLICIES=external` every catalog is left
+  off SQE, since SQE does not ask the customer's OPA ([ADR 0033](adr/0033-external-data-policies-and-tags.md)).
 
 ## Limitations
 
 - **Sign-in:** only OIDC users. No local or LDAP accounts.
 - **Catalogs:** Iceberg in Polaris only.
 - **Data policies:** none. A catalog with a published policy is left off SQE,
-  and so is a catalog on its warehouse.
+  and so is a catalog on its warehouse; with `BALEIA_DATA_POLICIES=external`
+  every catalog is.
 - **No transactions.** Every statement commits on its own. `BEGIN`,
   `START TRANSACTION`, `COMMIT`, `ROLLBACK`, `END`, `ABORT`, `SAVEPOINT` and
   `RELEASE` are refused, and so are `SET` and `RESET` of `WRITE_BRANCH` and

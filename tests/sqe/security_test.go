@@ -366,6 +366,47 @@ func checkDataPolicy(t *testing.T, s stack, sqeID, trinoID string) {
 	sameRows(t, s, target)
 }
 
+// checkExternalDataPolicies: with BALEIA_DATA_POLICIES=external (ADR 0033)
+// every catalog is withheld from engines that do not ask the customer's OPA:
+// SQE, and the Trino engine while its data_policies flag is off. A query on
+// the withheld catalog fails with data_policies_unenforced on both, and the
+// Trino engine that asks the OPA is not withheld.
+func checkExternalDataPolicies(t *testing.T, s stack, sqeID, trinoID string) {
+	t.Helper()
+	type binding struct {
+		CatalogID string `json:"catalog_id"`
+		EngineID  string `json:"engine_id"`
+	}
+	withheldFrom := func() []binding {
+		var withheld []binding
+		s.user.do(http.MethodGet, "/workspaces/"+s.workspace+"/withheld-catalogs", nil, &withheld)
+		return withheld
+	}
+	refused := func(engineID string) {
+		s.user.refused("data_policies_unenforced", s.workspace, "SELECT count(*) FROM numbers", s.target(engineID))
+	}
+	sq, trino := binding{CatalogID: s.catalog, EngineID: sqeID}, binding{CatalogID: s.catalog, EngineID: trinoID}
+	refused(sqeID)
+	refused(trinoID)
+	if got := withheldFrom(); !slices.Contains(got, sq) || !slices.Contains(got, trino) {
+		t.Errorf("withheld-catalogs = %+v, want lake withheld from SQE and Trino", got)
+	}
+
+	// A Trino engine that states it asks the external OPA serves the catalog.
+	s.admin.do(http.MethodPatch, "/engines/"+trinoID, map[string]bool{"data_policies": true}, nil)
+	t.Cleanup(func() {
+		s.admin.do(http.MethodPatch, "/engines/"+trinoID, map[string]bool{"data_policies": false}, nil)
+	})
+	var targets []binding
+	s.user.do(http.MethodGet, "/workspaces/"+s.workspace+"/targets", nil, &targets)
+	if !slices.Contains(targets, trino) {
+		t.Errorf("targets = %+v, want lake on Trino once it asks the OPA", targets)
+	}
+	if code, said := s.user.outcome(s.workspace, "SELECT 1", s.target(trinoID)); code != "" {
+		t.Errorf("Trino query with data_policies on: %s %s", code, said)
+	}
+}
+
 // checkUnion: in union mode SQE verifies the scope and does not apply it, so
 // Baleia refuses the server.
 func checkUnion(t *testing.T, s stack, engineID string) {

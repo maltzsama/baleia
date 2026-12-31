@@ -27,7 +27,6 @@ import (
 	"github.com/maltzsama/baleia/internal/queryengine"
 	"github.com/maltzsama/baleia/internal/resultview"
 	"github.com/maltzsama/baleia/internal/storage"
-	"github.com/maltzsama/baleia/internal/store/repo"
 	"github.com/maltzsama/baleia/internal/workbench/executions"
 	"github.com/maltzsama/baleia/internal/workbench/folders"
 	"github.com/maltzsama/baleia/internal/workbench/resultaccess"
@@ -845,9 +844,9 @@ func (h *core) canReadResults(ctx context.Context, exec db.QueryExecution) bool 
 // resultPolicies compares the data policy effect recorded with stored rows
 // with today's.
 func (h *core) resultPolicies() resultaccess.Policies {
-	p := resultaccess.Policies{Enabled: h.settings.DataPolicy.Enabled, Engines: h.queries}
+	p := resultaccess.Policies{Enabled: h.settings.DataPolicy.Enabled && !h.settings.DataPolicy.External, Engines: h.queries}
 	if h.store != nil {
-		p.Revisions = repo.NewDataPolicies(h.store)
+		p.Revisions = h.dataPoliciesStore()
 	}
 	return p
 }
@@ -865,7 +864,7 @@ func (h *core) resultsCurrent(ctx context.Context, exec db.QueryExecution, state
 // executionResultsCurrent is resultsCurrent for the rows the execution itself
 // points at: those of its last statement that returned any.
 func (h *core) executionResultsCurrent(ctx context.Context, exec db.QueryExecution) error {
-	if !h.settings.DataPolicy.Enabled {
+	if !h.settings.DataPolicy.Enabled || h.settings.DataPolicy.External {
 		return nil
 	}
 	statements, err := h.queries.ListQueryStatementsByWorkspace(ctx, db.ListQueryStatementsByWorkspaceParams{ExecutionID: exec.ID, WorkspaceID: exec.WorkspaceID})

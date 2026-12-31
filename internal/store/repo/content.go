@@ -20,7 +20,7 @@ var _ content.Store = (*Repo)(nil)
 // content service to write an entity and its version atomically (ADR 0020).
 func (r *Repo) TxContent(ctx context.Context, fn func(content.Store) error) error {
 	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return fn(New(tx))
+		return fn(r.tx(tx))
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 

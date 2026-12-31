@@ -344,6 +344,10 @@ func TestConfig_DataPolicies(t *testing.T) {
 	if got := Load().DataPolicies; got != DataPoliciesOPA {
 		t.Fatalf("opa = %q, want %q", got, DataPoliciesOPA)
 	}
+	t.Setenv("BALEIA_DATA_POLICIES", "external")
+	if got := Load().DataPolicies; got != DataPoliciesExternal {
+		t.Fatalf("external = %q, want %q", got, DataPoliciesExternal)
+	}
 	for _, value := range []string{"", DataPoliciesOff, DataPoliciesOPA} {
 		c := &Config{
 			JWTSecret: "a-long-random-value-not-the-default", DataPolicies: value,
@@ -352,6 +356,20 @@ func TestConfig_DataPolicies(t *testing.T) {
 		if err := c.Validate(); err != nil {
 			t.Errorf("Validate with %q: %v", value, err)
 		}
+	}
+	// External needs none of the bundle settings: the customer's OPA governs.
+	external := &Config{JWTSecret: "a-long-random-value-not-the-default", DataPolicies: DataPoliciesExternal}
+	if err := external.Validate(); err != nil {
+		t.Fatalf("Validate with external: %v", err)
+	}
+	if !external.DataPoliciesOn() || external.DataPoliciesEnabled() {
+		t.Fatalf("external: on = %v, enabled = %v; want on, not enabled", external.DataPoliciesOn(), external.DataPoliciesEnabled())
+	}
+	if got := (&Config{DataPolicies: DataPoliciesOff}).DataPoliciesOn(); got {
+		t.Fatal("off must not be on")
+	}
+	if got := (&Config{DataPolicies: DataPoliciesOPA}).DataPoliciesOn(); !got {
+		t.Fatal("opa must be on")
 	}
 	c := &Config{JWTSecret: "a-long-random-value-not-the-default", DataPolicies: "on"}
 	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "BALEIA_DATA_POLICIES") {

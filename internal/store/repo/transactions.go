@@ -14,7 +14,7 @@ import (
 // or deleting an engine with its native catalogs.
 func (r *Repo) TxEngines(ctx context.Context, fn func(manage.TxStore) error) error {
 	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return fn(New(tx))
+		return fn(r.tx(tx))
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
@@ -22,7 +22,7 @@ func (r *Repo) TxEngines(ctx context.Context, fn func(manage.TxStore) error) err
 // disabling a catalog with its managed bindings.
 func (r *Repo) TxCatalogs(ctx context.Context, fn func(admin.TxStore) error) error {
 	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return fn(New(tx))
+		return fn(r.tx(tx))
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
@@ -31,7 +31,7 @@ func (r *Repo) TxCatalogs(ctx context.Context, fn func(admin.TxStore) error) err
 // together.
 func (r *Repo) TxCatalogWrite(ctx context.Context, fn func(*Repo) error) error {
 	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return fn(New(tx))
+		return fn(r.tx(tx))
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
@@ -39,7 +39,7 @@ func (r *Repo) TxCatalogWrite(ctx context.Context, fn func(*Repo) error) error {
 // first-admin check and insert commit together (#375).
 func (r *Repo) TxSetup(ctx context.Context, fn func(setup.Store) error) error {
 	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return fn(New(tx))
+		return fn(r.tx(tx))
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
@@ -48,6 +48,6 @@ func (r *Repo) TxSetup(ctx context.Context, fn func(setup.Store) error) error {
 // mappings together (#257).
 func (r *Repo) TxDirectory(ctx context.Context, fn func(*Repo) error) error {
 	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return fn(New(tx))
+		return fn(r.tx(tx))
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }

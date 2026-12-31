@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/maltzsama/baleia/internal/db"
-	"github.com/maltzsama/baleia/internal/store/repo"
 )
 
 // opsReads are the operational reads and writes with a GORM path (#773):
@@ -34,7 +33,7 @@ type workloadRuleStore interface {
 // opsStore selects the GORM store when it is configured, sqlc otherwise.
 func (h *core) opsStore() opsReads {
 	if h.store != nil {
-		return repo.New(h.store)
+		return h.repo(h.store)
 	}
 	return h.queries
 }
@@ -43,7 +42,7 @@ func (h *core) opsStore() opsReads {
 // otherwise.
 func (h *core) workloadRulesStore() workloadRuleStore {
 	if h.store != nil {
-		return repo.New(h.store)
+		return h.repo(h.store)
 	}
 	return h.queries
 }

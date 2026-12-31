@@ -41,7 +41,7 @@ func (s sqlEngineQueueTxStore) PublishTrinoResourceGroups(ctx context.Context, e
 // otherwise.
 func (h *core) capacityStore() engineQueueReader {
 	if h.store != nil {
-		return repo.New(h.store)
+		return h.repo(h.store)
 	}
 	return h.queries
 }
@@ -50,7 +50,7 @@ func (h *core) capacityStore() engineQueueReader {
 // and on the pool otherwise.
 func (h *core) engineQueueTx(ctx context.Context, fn func(engineQueueTxStore) error) error {
 	if h.store != nil {
-		return repo.New(h.store).TxEngineQueues(ctx, func(r *repo.Repo) error { return fn(r) })
+		return h.repo(h.store).TxEngineQueues(ctx, func(r *repo.Repo) error { return fn(r) })
 	}
 	return h.inTx(ctx, func(q db.Querier) error { return fn(sqlEngineQueueTxStore{Querier: q}) })
 }

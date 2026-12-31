@@ -373,6 +373,125 @@ func TestDataPolicies_AuthoringRefusals(t *testing.T) {
 	}
 }
 
+// TestDataPolicies_ExternalIsReadOnly: with an external OPA
+// (BALEIA_DATA_POLICIES=external) Baleia's own policies are kept but read-only
+// (no create, update, delete, publish or rollback), the views stay available,
+// and the mode is reported.
+func TestDataPolicies_ExternalIsReadOnly(t *testing.T) {
+	t.Parallel()
+	f := newDataPolicyFixture(t)
+	ctx := f.admin
+	code, body, row := f.create(t, ctx, rowFilterBody("eu", "region = 'EU'"))
+	if code != 201 {
+		t.Fatalf("create = %d %s", code, body)
+	}
+	pubResp, err := f.h.PublishCatalogDataPolicies(ctx, PublishCatalogDataPoliciesRequestObject{Id: f.catalog})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, ok := pubResp.(PublishCatalogDataPolicies201JSONResponse)
+	if !ok {
+		t.Fatalf("publish = %+v", pubResp)
+	}
+
+	f.h.settings.DataPolicy.External = true
+
+	if code, body, _ := f.create(t, ctx, rowFilterBody("uk", "region = 'UK'")); code != 409 || !strings.Contains(body, "data_policies_external") {
+		t.Errorf("create = %d %s, want 409 data_policies_external", code, body)
+	}
+	update := UpdateDataPolicyRequest{
+		Name: "eu", Kind: DataPolicyKindRowFilter, Schema: "sales", Table: "orders", Mode: ptr(DataPolicyModeRestrictive),
+		Subjects: row.Subjects, Expression: "region IN ('EU', 'UK')", Version: 1,
+	}
+	if resp, err := f.h.UpdateDataPolicy(ctx, UpdateDataPolicyRequestObject{Id: row.Id, Body: &update}); err != nil {
+		t.Fatal(err)
+	} else if r, ok := resp.(UpdateDataPolicy409JSONResponse); !ok || r.Code != ErrorCodeDataPoliciesExternal {
+		t.Errorf("update = %+v, want 409 data_policies_external", resp)
+	}
+	if resp, err := f.h.DeleteDataPolicy(ctx, DeleteDataPolicyRequestObject{Id: row.Id}); err != nil {
+		t.Fatal(err)
+	} else if r, ok := resp.(DeleteDataPolicy409JSONResponse); !ok || r.Code != ErrorCodeDataPoliciesExternal {
+		t.Errorf("delete = %+v, want 409 data_policies_external", resp)
+	}
+	if resp, err := f.h.PublishCatalogDataPolicies(ctx, PublishCatalogDataPoliciesRequestObject{Id: f.catalog}); err != nil {
+		t.Fatal(err)
+	} else if r, ok := resp.(PublishCatalogDataPolicies409JSONResponse); !ok || r.Code != ErrorCodeDataPoliciesExternal {
+		t.Errorf("publish = %+v, want 409 data_policies_external", resp)
+	}
+	if resp, err := f.h.RollbackDataPolicyRevision(ctx, RollbackDataPolicyRevisionRequestObject{Id: first.Id}); err != nil {
+		t.Fatal(err)
+	} else if r, ok := resp.(RollbackDataPolicyRevision409JSONResponse); !ok || r.Code != ErrorCodeDataPoliciesExternal {
+		t.Errorf("rollback = %+v, want 409 data_policies_external", resp)
+	}
+	if resp, err := f.h.GetCatalogDataPolicyChanges(ctx, GetCatalogDataPolicyChangesRequestObject{Id: f.catalog}); err != nil {
+		t.Fatal(err)
+	} else if r, ok := resp.(GetCatalogDataPolicyChanges409JSONResponse); !ok || r.Code != ErrorCodeDataPoliciesExternal {
+		t.Errorf("changes = %+v, want 409 data_policies_external", resp)
+	}
+	if resp, err := f.h.PreviewDataPolicyRollback(ctx, PreviewDataPolicyRollbackRequestObject{Id: first.Id}); err != nil {
+		t.Fatal(err)
+	} else if r, ok := resp.(PreviewDataPolicyRollback409JSONResponse); !ok || r.Code != ErrorCodeDataPoliciesExternal {
+		t.Errorf("rollback preview = %+v, want 409 data_policies_external", resp)
+	}
+
+	listResp, err := f.h.ListCatalogDataPolicies(ctx, ListCatalogDataPoliciesRequestObject{Id: f.catalog})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, ok := listResp.(ListCatalogDataPolicies200JSONResponse)
+	if !ok || !list.Enabled || list.Mode == nil || *list.Mode != DataPolicyGovernanceModeExternal {
+		t.Errorf("list = %+v, want enabled and mode external", listResp)
+	}
+	if len(list.Policies) != 1 || list.Policies[0].AllowedActions == nil || len(*list.Policies[0].AllowedActions) != 0 {
+		t.Errorf("policies in external mode advertise actions: %+v", list.Policies)
+	}
+
+	statusResp, err := f.h.GetDataPolicyStatus(ctx, GetDataPolicyStatusRequestObject{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, ok := statusResp.(GetDataPolicyStatus200JSONResponse)
+	if !ok || !status.Enabled || status.Mode == nil || *status.Mode != DataPolicyGovernanceModeExternal {
+		t.Errorf("status = %+v, want enabled and mode external", statusResp)
+	}
+	// Baleia runs no OPA in external mode: the engine's OPA health is off.
+	for _, e := range status.Engines {
+		if e.Health != DataPolicyHealthDisabled {
+			t.Errorf("engine %s health = %s, want disabled in external mode", e.EngineName, e.Health)
+		}
+	}
+
+	// The preview stays readable: it evaluates the kept policies without data.
+	previewResp, err := f.h.PreviewCatalogDataPolicies(ctx, PreviewCatalogDataPoliciesRequestObject{
+		Id: f.catalog, Body: &DataPolicyPreviewRequest{Subject: DataPolicySubject{Everyone: ptr(true)}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := previewResp.(PreviewCatalogDataPolicies200JSONResponse); !ok {
+		t.Errorf("preview = %+v, want 200", previewResp)
+	}
+}
+
+// TestDataPolicies_DeleteWhileOff: deleting a policy while data policies are
+// off stays allowed, as before the external mode.
+func TestDataPolicies_DeleteWhileOff(t *testing.T) {
+	t.Parallel()
+	f := newDataPolicyFixture(t)
+	code, body, row := f.create(t, f.admin, rowFilterBody("eu", "region = 'EU'"))
+	if code != 201 {
+		t.Fatalf("create = %d %s", code, body)
+	}
+	f.h.settings.DataPolicy.Enabled = false
+	resp, err := f.h.DeleteDataPolicy(f.admin, DeleteDataPolicyRequestObject{Id: row.Id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := resp.(DeleteDataPolicy204Response); !ok {
+		t.Fatalf("delete while off = %+v, want 204", resp)
+	}
+}
+
 func TestDataPolicies_PublishAndRollback(t *testing.T) {
 	t.Parallel()
 	f := newDataPolicyFixture(t)

@@ -119,16 +119,29 @@ func (h *core) biSettings() biSettingsStore {
 		return s
 	}
 	if h.store != nil {
-		return repo.New(h.store)
+		return h.repo(h.store)
 	}
 	return nil
+}
+
+// repo builds a store that carries the deployment's data policy mode.
+func (h *core) repo(db *gorm.DB) *repo.Repo {
+	return repo.New(db, repo.WithDataPoliciesExternal(func() bool { return h.settings.DataPolicy.External }))
+}
+
+// dataPoliciesStore builds a data policy store that carries the deployment's
+// data policy mode.
+func (h *core) dataPoliciesStore() *repo.DataPolicies {
+	dp := repo.NewDataPolicies(h.store)
+	dp.SetDataPoliciesExternal(func() bool { return h.settings.DataPolicy.External })
+	return dp
 }
 
 // spacesOver builds the spaces service over store, creating a space and its
 // first manager in one transaction of c.
 func spacesOver(c *core, store spaces.Store) *spaces.Service {
 	if c.store != nil {
-		r := repo.New(c.store)
+		r := c.repo(c.store)
 		return spaces.New(r, r.TxSpaces)
 	}
 	return spaces.New(store, func(ctx context.Context, fn func(spaces.TxStore) error) error {

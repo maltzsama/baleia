@@ -32,7 +32,7 @@ func newSemanticHandlers(c *core) *SemanticHandlers {
 		searchStore search.Store  = search.Unindexed{Reader: c.queries}
 	)
 	if c.store != nil {
-		r := repo.New(c.store)
+		r := c.repo(c.store)
 		docStore, metricStore, modelStore, searchStore = r, r, r, r
 	}
 	var glossary *repo.SearchSynonyms

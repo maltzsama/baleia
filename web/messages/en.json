@@ -23,6 +23,7 @@
 	"error_custom_sql_forbidden": "Custom SQL may not contain DDL or multiple statements.",
 	"error_custom_sql_requires_read_only": "Custom SQL requires a read-only engine.",
 	"error_data_policies_disabled": "Data policies are off in this deployment.",
+	"error_data_policies_external": "Data policies are governed by an external OPA; Baleia's policy screens are read-only.",
 	"error_data_policies_unenforced": "This catalog, or one on the same warehouse, has data policies, and the engine does not enforce them.",
 	"error_data_policies_unsupported": "Data policies need a catalog whose views Baleia can read (Iceberg REST).",
 	"error_data_policy_invalid": "The data policy is invalid and cannot be published.",

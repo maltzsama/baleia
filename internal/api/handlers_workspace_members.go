@@ -8,7 +8,6 @@ import (
 	"github.com/maltzsama/baleia/internal/audit"
 	"github.com/maltzsama/baleia/internal/authz"
 	"github.com/maltzsama/baleia/internal/db"
-	"github.com/maltzsama/baleia/internal/store/repo"
 )
 
 func workspaceMemberToPublic(r db.ListWorkspaceMembersRow) WorkspaceMember {
@@ -32,7 +31,7 @@ type workspaceMemberStore interface {
 
 func (h *core) memberStore() workspaceMemberStore {
 	if h.store != nil {
-		return repo.New(h.store)
+		return h.repo(h.store)
 	}
 	return h.queries
 }

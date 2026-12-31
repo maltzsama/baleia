@@ -388,6 +388,10 @@ func (g fakePolicyGuard) PolicyWithheld(context.Context) func(uuid.UUID) bool {
 	return func(uuid.UUID) bool { return g.catalog }
 }
 
+func (g fakePolicyGuard) PoliciedWithheld(context.Context) func(uuid.UUID) bool {
+	return func(uuid.UUID) bool { return g.catalog }
+}
+
 // TestUpdateEngine_DataPolicies: the flag is stored and returned, and it
 // cannot be turned off while the engine serves a catalog with data policies
 // (ADR 0028).

@@ -40,7 +40,9 @@ biGateway:
 
 Without a Trino the BI gateway, data policies (`trino.dataPolicies`, `config.BALEIA_DATA_POLICIES=opa`) and query events are not available, and the render fails if one of them is on.
 
-To use an OPA that you run yourself, set `config.BALEIA_DATA_POLICIES=opa` and leave `trino.dataPolicies.enabled` off. The Secret then needs `BALEIA_DATA_POLICY_SIGNING_KEY` and `BALEIA_OPA_TOKEN` ([data policies](https://github.com/maltzsama/baleia/blob/main/docs/data-policies.md#an-external-trino)).
+To use an OPA that you run yourself and that reads Baleia's bundle, set `config.BALEIA_DATA_POLICIES=opa` and leave `trino.dataPolicies.enabled` off. The Secret then needs `BALEIA_DATA_POLICY_SIGNING_KEY` and `BALEIA_OPA_TOKEN` ([data policies](https://github.com/maltzsama/baleia/blob/main/docs/data-policies.md#an-external-trino)).
+
+To let the customer's own OPA govern (ADR 0033), set `config.BALEIA_DATA_POLICIES=external` and leave `trino.dataPolicies.enabled` off. Baleia's policy screens are read-only, every catalog is withheld from engines that do not ask that OPA, and no signing key, OPA token or sidecar is needed ([data policies](https://github.com/maltzsama/baleia/blob/main/docs/data-policies.md)).
 
 The chart does not run SQE (experimental). To use one that you run, set `config.BALEIA_SQE_ENABLED: "true"` and add `BALEIA_SQE_SCOPE_KEY` to the Secret ([SQE](https://github.com/maltzsama/baleia/blob/main/docs/sqe.md)).
 

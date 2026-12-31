@@ -66,6 +66,10 @@ func TestSQE(t *testing.T) { //nolint:paralleltest // the tests share one stack
 	case "trino":
 		checkSQEOff(t, s)
 		checkTrino(t, s, s.trinoEngine(t))
+	case "external":
+		engine := s.sqeEngine(t)
+		trino := s.trinoEngine(t)
+		checkExternalDataPolicies(t, s, engine, trino)
 	default:
 		t.Fatalf("unknown SQE_E2E_SETUP %q", setup)
 	}

@@ -22,7 +22,6 @@ import (
 	"github.com/maltzsama/baleia/internal/connections/icebergrest"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/queryengine"
-	"github.com/maltzsama/baleia/internal/store/repo"
 )
 
 // Connection tests (#12): the same checks for settings not saved yet and for
@@ -495,7 +494,7 @@ func (h *CatalogHandlers) TestConnectionDraft(ctx context.Context, request TestC
 // GORM when the store is configured, sqlc otherwise (#771).
 func (h *core) ephemeralStore() bindtrino.EphemeralStore {
 	if h.store != nil {
-		return repo.New(h.store)
+		return h.repo(h.store)
 	}
 	return h.queries
 }

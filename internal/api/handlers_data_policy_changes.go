@@ -110,7 +110,10 @@ func (h *DataPolicyHandlers) GetCatalogDataPolicyChanges(ctx context.Context, re
 	if err != nil {
 		return nil, err
 	}
-	if !h.settings.DataPolicy.Enabled || h.publisher == nil {
+	if refusal, refused := h.dataPoliciesRefusal(); refused {
+		return GetCatalogDataPolicyChanges409JSONResponse{ConflictJSONResponse: refusal}, nil
+	}
+	if h.publisher == nil {
 		return GetCatalogDataPolicyChanges409JSONResponse{ConflictJSONResponse: dataPoliciesDisabled()}, nil
 	}
 	names, _, err := h.catalogNames(ctx, cat, conn)
@@ -290,7 +293,10 @@ func (h *DataPolicyHandlers) PreviewDataPolicyRollback(ctx context.Context, requ
 	case errors.Is(err, authz.ErrForbidden):
 		return PreviewDataPolicyRollback403JSONResponse{ForbiddenJSONResponse: forbiddenDataPolicyAdmin()}, nil
 	}
-	if !h.settings.DataPolicy.Enabled || h.publisher == nil {
+	if refusal, refused := h.dataPoliciesRefusal(); refused {
+		return PreviewDataPolicyRollback409JSONResponse{ConflictJSONResponse: refusal}, nil
+	}
+	if h.publisher == nil {
 		return PreviewDataPolicyRollback409JSONResponse{ConflictJSONResponse: dataPoliciesDisabled()}, nil
 	}
 	from, to, review, err := h.publisher.RollbackPreview(ctx, uuid.UUID(request.Id), h.rollbackNames)
