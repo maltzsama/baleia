@@ -39,15 +39,17 @@ type (
 	EvalResponse  = opaclient.EvalResponse
 )
 
-// Capabilities is OPA's own capabilities minus the network and environment
-// functions: validation must not reach the network or the server's
-// environment.
+// Capabilities is OPA's own capabilities minus the network, environment and
+// nondeterministic functions: validation must not reach the network or the
+// server's environment, and a policy must not depend on values that change
+// between evaluations (time, random, uuids), which would make its published
+// answer and its stored-result effect unstable.
 func Capabilities() *ast.Capabilities {
 	caps := ast.CapabilitiesForThisVersion()
 	builtins := make([]*ast.Builtin, 0, len(caps.Builtins))
 	for _, b := range caps.Builtins {
 		switch {
-		case b.Name == "http.send", b.Name == "opa.runtime", strings.HasPrefix(b.Name, "net."):
+		case b.Name == "http.send", b.Name == "opa.runtime", strings.HasPrefix(b.Name, "net."), b.Nondeterministic:
 			continue
 		}
 		builtins = append(builtins, b)

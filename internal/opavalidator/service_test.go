@@ -96,6 +96,18 @@ allow if data[root].bundle.format_version == 2
 	if err != nil || len(bracket.Errors) != 0 {
 		t.Fatalf("bracket package = %+v, %v; want it accepted", bracket, err)
 	}
+
+	// time.now_ns is nondeterministic: a policy that depends on it would change
+	// its answer between evaluations, so it is refused.
+	nondet, err := Check(ctx, CheckRequest{Package: "catalogs.lake", Policy: `package catalogs.lake
+
+import rego.v1
+
+allow if time.now_ns() < 9999999999999999999
+`}, time.Second)
+	if err != nil || len(nondet.Errors) == 0 {
+		t.Fatalf("time.now_ns = %+v, %v; want it refused", nondet, err)
+	}
 }
 
 func TestTest(t *testing.T) {
