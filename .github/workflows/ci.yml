@@ -127,6 +127,7 @@ jobs:
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     # DB-backed tests (internal/testdb) fail instead of skipping when CI=true.
+    # The databases are thrown away with the job, so they live in memory.
     services:
       redis:
         image: redis:7-alpine
@@ -139,6 +140,7 @@ jobs:
           POSTGRES_PASSWORD: baleia_dev
         ports: ["5432:5432"]
         options: >-
+          --tmpfs /var/lib/postgresql
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
       mysql:
         image: mysql:8.4
@@ -147,6 +149,7 @@ jobs:
           MYSQL_ROOT_HOST: "%"
         ports: ["3306:3306"]
         options: >-
+          --tmpfs /var/lib/mysql
           --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pbaleia_dev" --health-interval 5s --health-timeout 5s --health-retries 20
       mariadb:
         image: mariadb:11.8
@@ -155,6 +158,7 @@ jobs:
           MARIADB_ROOT_HOST: "%"
         ports: ["3307:3306"]
         options: >-
+          --tmpfs /var/lib/mysql
           --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@v7
@@ -251,18 +255,21 @@ jobs:
           - db: postgres
             image: postgres:18
             port: 5432
+            data: /var/lib/postgresql
             health: pg_isready -U postgres
             command: postgres -c max_connections=300
             url: postgres://postgres:baleia_dev@127.0.0.1:5432/postgres?sslmode=disable
           - db: mysql
             image: mysql:8.4
             port: 3306
+            data: /var/lib/mysql
             health: mysqladmin ping -h 127.0.0.1 -uroot -pbaleia_dev
             command: mysqld --max-connections=300
             url: root:baleia_dev@tcp(127.0.0.1:3306)/
           - db: mariadb
             image: mariadb:11.8
             port: 3306
+            data: /var/lib/mysql
             health: healthcheck.sh --connect --innodb_initialized
             command: mariadbd --max-connections=300
             url: root:baleia_dev@tcp(127.0.0.1:3306)/
@@ -280,6 +287,7 @@ jobs:
           MARIADB_ROOT_HOST: "%"
         ports: ["${{ matrix.port }}:${{ matrix.port }}"]
         options: >-
+          --tmpfs ${{ matrix.data }}
           --health-cmd "${{ matrix.health }}" --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@v7
