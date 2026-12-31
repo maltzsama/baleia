@@ -19,10 +19,19 @@ import (
 // DataPolicies persists data policies and their immutable revisions (ADR
 // 0028, #1143). Revisions have no update or delete here: a revision is built
 // once and never rewritten.
-type DataPolicies struct{ db *gorm.DB }
+type DataPolicies struct {
+	db *gorm.DB
+	// external reports whether an external OPA governs
+	// (BALEIA_DATA_POLICIES=external). Nil means no.
+	external func() bool
+}
 
 // NewDataPolicies builds the data policy store.
 func NewDataPolicies(db *gorm.DB) *DataPolicies { return &DataPolicies{db: db} }
+
+// SetDataPoliciesExternal wires whether an external OPA governs
+// (BALEIA_DATA_POLICIES=external). Call it once, at startup.
+func (r *DataPolicies) SetDataPoliciesExternal(external func() bool) { r.external = external }
 
 // Create stores a new policy at version 1. A second policy with the same name
 // on the same table fails with datapolicy.ErrNameTaken.
@@ -188,11 +197,15 @@ func (r *DataPolicies) publishedCatalogs(ctx context.Context) (map[uuid.UUID]boo
 }
 
 // PolicyWithheld reports which catalogs must be kept out of the scope of an
-// engine that follows a connection, which applies no data policy (ADR 0032):
-// those the published revision holds policies for and those that share a
+// engine that applies no data policy (ADR 0032, ADR 0033). With an external OPA
+// every catalog is withheld: the customer's OPA governs them all. Otherwise it
+// is those the published revision holds policies for and those that share a
 // warehouse with one of them, and every catalog when either cannot be read.
 // Both are read once, by this call.
 func (r *DataPolicies) PolicyWithheld(ctx context.Context) func(uuid.UUID) bool {
+	if r.external != nil && r.external() {
+		return func(uuid.UUID) bool { return true }
+	}
 	withheld, err := r.withheldCatalogs(ctx)
 	if err != nil {
 		r.db.Logger.Warn(ctx, "the published data policies cannot be read; catalogs are withheld from engines that do not apply them: %v", err)

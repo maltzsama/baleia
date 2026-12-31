@@ -70,6 +70,7 @@ func testAPI(f handlerFields) *API {
 	c.history = history.New(c.queries)
 	if c.store != nil {
 		contentStore := repo.New(c.store)
+		contentStore.SetDataPoliciesExternal(func() bool { return c.settings.DataPolicy.External })
 		c.queries = contentStore
 		c.content = content.New(contentStore, contentStore.TxContent)
 		c.history = history.New(contentStore)
@@ -78,6 +79,7 @@ func testAPI(f handlerFields) *API {
 	c.access = wsaccess.New(c.queries)
 	if c.store != nil {
 		r := repo.New(c.store)
+		r.SetDataPoliciesExternal(func() bool { return c.settings.DataPolicy.External })
 		c.browse = browse.New(r)
 		c.access = wsaccess.New(r)
 		c.topology = topology.New(r)

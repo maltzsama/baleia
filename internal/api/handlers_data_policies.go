@@ -51,6 +51,7 @@ func newDataPolicyHandlers(c *core, key *rsa.PrivateKey) *DataPolicyHandlers {
 		return h
 	}
 	h.policies = repo.NewDataPolicies(c.store)
+	h.policies.SetDataPoliciesExternal(func() bool { return c.settings.DataPolicy.External })
 	if key != nil && c.s3 != nil {
 		trusted := map[string]bool{}
 		for _, name := range c.settings.DataPolicy.Trusted {

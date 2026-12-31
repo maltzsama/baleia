@@ -308,6 +308,7 @@ func NewAPI(d Deps) (*API, error) {
 	// Every service persists through the GORM store (ADR 0020); the
 	// sqlc-shaped interface is only the narrow surface they consume.
 	storeRepo := repo.New(c.store)
+	storeRepo.SetDataPoliciesExternal(func() bool { return c.settings.DataPolicy.External })
 	c.queries = storeRepo
 	c.biKeys = bikeys.New(storeRepo)
 	c.content = content.New(storeRepo, storeRepo.TxContent)

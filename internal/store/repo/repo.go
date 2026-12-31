@@ -28,10 +28,20 @@ type Repo struct {
 	// vocabularies keep each scope's distinct terms in memory for the fuzzy
 	// fallback of a search (ADR 0023).
 	vocabularies vocabularies
+	// externalDataPolicies reports whether an external OPA governs
+	// (BALEIA_DATA_POLICIES=external): every catalog is withheld from engines
+	// that do not ask an OPA. Nil means no.
+	externalDataPolicies func() bool
 }
 
 // SetEnqueue wires the durable notification hook. Call it once, at startup.
 func (r *Repo) SetEnqueue(fn func(tx *gorm.DB, channel, payload string) error) { r.enqueue = fn }
+
+// SetDataPoliciesExternal wires whether an external OPA governs
+// (BALEIA_DATA_POLICIES=external). Call it once, at startup.
+func (r *Repo) SetDataPoliciesExternal(external func() bool) {
+	r.externalDataPolicies = external
+}
 
 // enqueueTx records a notification in tx when a hook is set. A failed insert
 // fails the surrounding transaction, so a write never commits without its

@@ -93,7 +93,9 @@ func newCatalogHandlers(c *core, binder *bindtrino.Binder) *CatalogHandlers {
 		r := repo.New(c.store)
 		connStore, engineStore, catalogStore = r, r, r
 		lineageStore, popularStore = r, r
-		policies = repo.NewDataPolicies(c.store)
+		dp := repo.NewDataPolicies(c.store)
+		dp.SetDataPoliciesExternal(func() bool { return c.settings.DataPolicy.External })
+		policies = dp
 		engineTx = func(ctx context.Context, fn func(manage.TxStore) error) error {
 			return r.TxEngines(ctx, fn)
 		}

@@ -23,10 +23,15 @@ type Settings struct {
 	DataPolicy  DataPolicySettings
 }
 
-// DataPolicySettings are the deployment's data policy settings (ADR 0028).
+// DataPolicySettings are the deployment's data policy settings (ADR 0028,
+// ADR 0033).
 type DataPolicySettings struct {
-	// Enabled is BALEIA_DATA_POLICIES=opa.
+	// Enabled reports whether data policies are on (BALEIA_DATA_POLICIES=opa
+	// or external).
 	Enabled bool
+	// External reports BALEIA_DATA_POLICIES=external: the customer's own OPA
+	// governs, and Baleia's own policies are read-only.
+	External bool
 	// IdentityMode is BALEIA_TRINO_USER_IDENTITY, which the subject map
 	// follows.
 	IdentityMode string
@@ -173,7 +178,8 @@ func SettingsFromConfig(c *config.Config) Settings {
 		},
 		Connections: ConnectionSettings{AdminsOnly: c.ConnectionsCreate == "admins"},
 		DataPolicy: DataPolicySettings{
-			Enabled:        c.DataPoliciesEnabled(),
+			Enabled:        c.DataPoliciesOn(),
+			External:       c.DataPolicies == config.DataPoliciesExternal,
 			IdentityMode:   c.TrinoUserIdentity,
 			Lease:          c.DataPolicyLease,
 			Trusted:        []string{c.TrinoAdminUser, c.TrinoServiceUser},

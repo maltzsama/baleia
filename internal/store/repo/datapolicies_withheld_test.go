@@ -97,6 +97,42 @@ func TestDataPolicies_WithheldFromFollowingEngine(t *testing.T) {
 	}
 }
 
+// TestDataPolicies_ExternalWithholdsEveryCatalog: with an external OPA every
+// catalog is withheld from an engine that does not ask an OPA (SQE, or a Trino
+// engine with data_policies off), whether it has policies or not, and a Trino
+// engine that asks it reaches it.
+func TestDataPolicies_ExternalWithholdsEveryCatalog(t *testing.T) {
+	t.Parallel()
+	f, _, _, _ := dataPolicyFixture(t)
+	ctx := context.Background()
+	sqe := follower(t, f)
+	f.r.SetDataPoliciesExternal(func() bool { return true })
+
+	withheld := func(step string, trinoEnforces bool) {
+		t.Helper()
+		rows, err := f.r.ListWorkspaceTargets(ctx, f.wsID())
+		if err != nil || len(rows) != 2 {
+			t.Fatalf("%s: targets = %d rows, %v; want 2", step, len(rows), err)
+		}
+		for _, row := range rows {
+			want := row.EngineID == sqe || !trinoEnforces
+			if row.PolicyWithheld != want {
+				t.Errorf("%s: %s withheld = %v, want %v", step, row.EngineName, row.PolicyWithheld, want)
+			}
+		}
+	}
+	enforce(t, f, true)
+	withheld("trino enforces", true)
+	enforce(t, f, false)
+	withheld("trino does not enforce", false)
+	dp := NewDataPolicies(f.gdb)
+	dp.SetDataPoliciesExternal(func() bool { return true })
+	if !dp.PolicyWithheld(ctx)(uuid.New()) {
+		t.Error("with an external OPA a DataPolicies withholds every catalog")
+	}
+	f.r.SetDataPoliciesExternal(nil)
+}
+
 func TestDataPolicies_FollowingEngineNeverEnforces(t *testing.T) {
 	t.Parallel()
 	f := newWorkbenchFixture(t)
