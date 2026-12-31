@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -228,6 +229,47 @@ func (s warehouseState) pairs() (map[catalogPair]bool, error) {
 	for _, sharing := range on {
 		add(policiedAlone, sharing, func(id model.UUID) bool { return policied[id] })
 	}
+	return out, nil
+}
+
+// SharedWarehouse is a catalog with data policies and another one on its
+// warehouse, which reads the same data without them.
+type SharedWarehouse struct {
+	CatalogID, OtherID uuid.UUID
+	Catalog, Other     string
+}
+
+// SharedWarehouses returns the catalogs that share a warehouse when those of
+// policied are the ones with data policies, by the name of the policied catalog
+// and then by the other's. It reads nothing when none has them.
+func (r *DataPolicies) SharedWarehouses(ctx context.Context, policied map[uuid.UUID]bool) ([]SharedWarehouse, error) {
+	if !slices.Contains(slices.Collect(maps.Values(policied)), true) {
+		return nil, nil
+	}
+	state, err := readWarehouseState(r.db.WithContext(ctx), policied)
+	if err != nil {
+		return nil, err
+	}
+	pairs, err := state.pairs()
+	if err != nil {
+		return nil, err
+	}
+	var out []SharedWarehouse
+	for p := range pairs {
+		if p.rule != policiedAlone {
+			continue
+		}
+		// pairs has parsed both ids.
+		out = append(out, SharedWarehouse{
+			CatalogID: uuid.MustParse(string(p.catalog)), OtherID: uuid.MustParse(string(p.other)),
+			Catalog: string(state.catalogs[p.catalog].Name), Other: string(state.catalogs[p.other].Name),
+		})
+	}
+	// A name is unique only in its connection.
+	slices.SortFunc(out, func(a, b SharedWarehouse) int {
+		return cmp.Or(cmp.Compare(a.Catalog, b.Catalog), cmp.Compare(a.Other, b.Other),
+			bytes.Compare(a.CatalogID[:], b.CatalogID[:]), bytes.Compare(a.OtherID[:], b.OtherID[:]))
+	})
 	return out, nil
 }
 

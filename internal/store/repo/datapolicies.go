@@ -189,15 +189,32 @@ func (r *DataPolicies) publishedCatalogs(ctx context.Context) (map[uuid.UUID]boo
 
 // PolicyWithheld reports which catalogs must be kept out of the scope of an
 // engine that follows a connection, which applies no data policy (ADR 0032):
-// those the published revision holds policies for, and every catalog when the
-// revision cannot be read. The revision is read once, by this call.
+// those the published revision holds policies for and those that share a
+// warehouse with one of them, and every catalog when either cannot be read.
+// Both are read once, by this call.
 func (r *DataPolicies) PolicyWithheld(ctx context.Context) func(uuid.UUID) bool {
-	published, err := r.publishedCatalogs(ctx)
+	withheld, err := r.withheldCatalogs(ctx)
 	if err != nil {
 		r.db.Logger.Warn(ctx, "the published data policies cannot be read; catalogs are withheld from engines that do not apply them: %v", err)
 		return func(uuid.UUID) bool { return true }
 	}
-	return func(id uuid.UUID) bool { return published[id] }
+	return func(id uuid.UUID) bool { return withheld[id] }
+}
+
+// withheldCatalogs are the catalogs PolicyWithheld reports.
+func (r *DataPolicies) withheldCatalogs(ctx context.Context) (map[uuid.UUID]bool, error) {
+	published, err := r.publishedCatalogs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	shared, err := r.SharedWarehouses(ctx, published)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range shared {
+		published[s.OtherID] = true
+	}
+	return published, nil
 }
 
 // CreateRevision stores a revision under the next number without publishing
