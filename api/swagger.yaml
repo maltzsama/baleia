@@ -226,6 +226,7 @@ components:
         - ErrorCodeCustomSqlForbidden
         - ErrorCodeCustomSqlRequiresReadOnly
         - ErrorCodeDataPoliciesDisabled
+        - ErrorCodeDataPoliciesExternal
         - ErrorCodeDataPoliciesUnenforced
         - ErrorCodeDataPoliciesUnsupported
         - ErrorCodeDataPolicyInvalid
@@ -330,6 +331,7 @@ components:
         - custom_sql_forbidden
         - custom_sql_requires_read_only
         - data_policies_disabled
+        - data_policies_external
         - data_policies_unenforced
         - data_policies_unsupported
         - data_policy_invalid
@@ -3663,11 +3665,18 @@ components:
         trusted: { type: boolean, description: "Owned by a trusted identity: it reads unfiltered and blocks publishing" }
         unreadable: { type: boolean, description: "Its SQL could not be parsed, so it is taken to read every policied table" }
 
+    DataPolicyGovernanceMode:
+      type: string
+      description: "BALEIA_DATA_POLICIES: off, opa (Baleia runs OPA) or external (the customer's own OPA governs)"
+      x-enum-varnames: [DataPolicyGovernanceModeOff, DataPolicyGovernanceModeOPA, DataPolicyGovernanceModeExternal]
+      enum: [off, opa, external]
+
     CatalogDataPolicies:
       type: object
       required: [enabled, names, draft, policies, shared_warehouses]
       properties:
-        enabled: { type: boolean, description: "BALEIA_DATA_POLICIES=opa" }
+        enabled: { type: boolean, description: "Data policies are on: BALEIA_DATA_POLICIES=opa or external" }
+        mode: { $ref: "#/components/schemas/DataPolicyGovernanceMode" }
         names:
           type: array
           items: { type: string }
@@ -3904,7 +3913,8 @@ components:
       type: object
       required: [enabled, engines]
       properties:
-        enabled: { type: boolean, description: "BALEIA_DATA_POLICIES=opa" }
+        enabled: { type: boolean, description: "Data policies are on: BALEIA_DATA_POLICIES=opa or external" }
+        mode: { $ref: "#/components/schemas/DataPolicyGovernanceMode" }
         published:
           allOf: [{ $ref: "#/components/schemas/DataPolicyRevision" }]
           nullable: true
@@ -12238,8 +12248,10 @@ paths:
         The expression is checked against the restricted language and typed by
         an engine that enforces data policies; an invalid one is stored as an
         invalid draft (validation invalid), which cannot be published. 409
-        data_policies_disabled while BALEIA_DATA_POLICIES is off, name_in_use
-        when the table already has a policy of that name. 422
+        data_policies_disabled while BALEIA_DATA_POLICIES is off,
+        data_policies_external while an external OPA governs (the policies are
+        read-only), name_in_use when the table already has a policy of that
+        name. 422
         data_policies_unenforced (the catalog is bound to an engine without
         data_policies, or to none that has it), data_policies_unsupported (the
         catalog is not an Iceberg REST catalog, whose views Baleia can read),
@@ -12276,8 +12288,10 @@ paths:
         catalog name another catalog has, catalogs bound to enforcing engines
         whose views cannot be read, trusted-owned DEFINER views over a policied
         table, a catalog that gets its first policy while another one is on its
-        warehouse. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off.
-        With a `review` (from GET .../changes) the publish makes exactly the
+        warehouse. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off,
+        data_policies_external while an external OPA governs (the policies are
+        read-only). With a `review` (from GET .../changes) the publish makes
+        exactly the
         change that was read: 409 concurrent_change when the draft or what is
         published for the catalog is no longer the one reviewed. Without one it
         publishes whatever is current.
@@ -12405,8 +12419,8 @@ paths:
       summary: "Replace a data policy and check it again"
       description: >
         409 version_conflict when the policy changed since the version read,
-        name_in_use, data_policies_disabled. The change is a draft until the
-        catalog is published.
+        name_in_use, data_policies_disabled, data_policies_external. The change
+        is a draft until the catalog is published.
       requestBody:
         required: true
         content:
@@ -12427,11 +12441,13 @@ paths:
       tags: [DataPolicies]
       operationId: deleteDataPolicy
       summary: "Remove a data policy; it stays in force until the catalog is published"
+      description: "409 data_policies_disabled while BALEIA_DATA_POLICIES is off, data_policies_external while an external OPA governs (the policies are read-only)."
       responses:
         "204": { $ref: "#/components/responses/NoContent" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
 
   /data-policies/revisions:
     get:
@@ -12530,7 +12546,9 @@ paths:
         data_policy_invalid). With a `review` (from GET .../rollback-preview)
         it makes exactly the change that was read: 409 concurrent_change when
         the published revision, a catalog's names or the revision are no longer
-        the ones reviewed. Without one it rolls back whatever is current.
+        the ones reviewed. Without one it rolls back whatever is current. 409
+        data_policies_external while an external OPA governs (the policies are
+        read-only).
       requestBody:
         required: false
         content:

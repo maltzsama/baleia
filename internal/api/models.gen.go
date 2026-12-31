@@ -509,6 +509,13 @@ const (
 	DataPolicyHealthUnhealthy DataPolicyEngineStateHealth = "unhealthy"
 )
 
+// Defines values for DataPolicyGovernanceMode.
+const (
+	DataPolicyGovernanceModeExternal DataPolicyGovernanceMode = "external"
+	DataPolicyGovernanceModeOPA      DataPolicyGovernanceMode = "opa"
+	DataPolicyGovernanceModeOff      DataPolicyGovernanceMode = "off"
+)
+
 // Defines values for DataPolicyKind.
 const (
 	DataPolicyKindColumnMask DataPolicyKind = "column_mask"
@@ -700,6 +707,7 @@ const (
 	ErrorCodeCustomSqlForbidden        ErrorCode = "custom_sql_forbidden"
 	ErrorCodeCustomSqlRequiresReadOnly ErrorCode = "custom_sql_requires_read_only"
 	ErrorCodeDataPoliciesDisabled      ErrorCode = "data_policies_disabled"
+	ErrorCodeDataPoliciesExternal      ErrorCode = "data_policies_external"
 	ErrorCodeDataPoliciesUnenforced    ErrorCode = "data_policies_unenforced"
 	ErrorCodeDataPoliciesUnsupported   ErrorCode = "data_policies_unsupported"
 	ErrorCodeDataPolicyInvalid         ErrorCode = "data_policy_invalid"
@@ -2513,8 +2521,11 @@ type CatalogDataPolicies struct {
 	// Draft The catalog's policies differ from the published revision
 	Draft bool `json:"draft"`
 
-	// Enabled BALEIA_DATA_POLICIES=opa
+	// Enabled Data policies are on: BALEIA_DATA_POLICIES=opa or external
 	Enabled bool `json:"enabled"`
+
+	// Mode BALEIA_DATA_POLICIES: off, opa (Baleia runs OPA) or external (the customer's own OPA governs)
+	Mode *DataPolicyGovernanceMode `json:"mode,omitempty"`
 
 	// Names The catalog's names on the engines that enforce data policies
 	Names    []string     `json:"names"`
@@ -3365,6 +3376,9 @@ type DataPolicyEngineState struct {
 // DataPolicyEngineStateHealth defines model for DataPolicyEngineState.Health.
 type DataPolicyEngineStateHealth string
 
+// DataPolicyGovernanceMode BALEIA_DATA_POLICIES: off, opa (Baleia runs OPA) or external (the customer's own OPA governs)
+type DataPolicyGovernanceMode string
+
 // DataPolicyKind defines model for DataPolicyKind.
 type DataPolicyKind string
 
@@ -3542,13 +3556,16 @@ type DataPolicyState string
 
 // DataPolicyStatus defines model for DataPolicyStatus.
 type DataPolicyStatus struct {
-	// Enabled BALEIA_DATA_POLICIES=opa
+	// Enabled Data policies are on: BALEIA_DATA_POLICIES=opa or external
 	Enabled bool                    `json:"enabled"`
 	Engines []DataPolicyEngineState `json:"engines"`
 
 	// ExpectedPolicyDigest The Rego digest engines must report
-	ExpectedPolicyDigest *string             `json:"expected_policy_digest,omitempty"`
-	Published            *DataPolicyRevision `json:"published"`
+	ExpectedPolicyDigest *string `json:"expected_policy_digest,omitempty"`
+
+	// Mode BALEIA_DATA_POLICIES: off, opa (Baleia runs OPA) or external (the customer's own OPA governs)
+	Mode      *DataPolicyGovernanceMode `json:"mode,omitempty"`
+	Published *DataPolicyRevision       `json:"published"`
 }
 
 // DataPolicySubject One reference a policy applies to: exactly one of user, team, group (identity-provider group name), service_account or everyone. everyone may carry except, a list of named references.

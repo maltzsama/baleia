@@ -21274,6 +21274,15 @@ func (response DeleteDataPolicy404JSONResponse) VisitDeleteDataPolicyResponse(w 
 	return json.NewEncoder(w).Encode(response)
 }
 
+type DeleteDataPolicy409JSONResponse struct{ ConflictJSONResponse }
+
+func (response DeleteDataPolicy409JSONResponse) VisitDeleteDataPolicyResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type GetDataPolicyRequestObject struct {
 	Id PathId `json:"id"`
 }

@@ -196,7 +196,8 @@ func (h *DataPolicyHandlers) ListCatalogDataPolicies(ctx context.Context, reques
 	if err != nil {
 		return nil, err
 	}
-	out := CatalogDataPolicies{Enabled: h.settings.DataPolicy.Enabled, Names: []string{}, Policies: make([]DataPolicy, 0, len(policies))}
+	mode := dataPolicyMode(h.settings.DataPolicy)
+	out := CatalogDataPolicies{Enabled: h.settings.DataPolicy.Enabled, Mode: &mode, Names: []string{}, Policies: make([]DataPolicy, 0, len(policies))}
 	for _, p := range policies {
 		out.Policies = append(out.Policies, dataPolicyToPublic(p))
 	}
@@ -239,9 +240,9 @@ func (h *DataPolicyHandlers) CreateDataPolicy(ctx context.Context, request Creat
 	if err != nil {
 		return nil, err
 	}
-	if !h.settings.DataPolicy.Enabled {
+	if refusal, refused := h.dataPoliciesRefusal(); refused {
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
-		return CreateDataPolicy409JSONResponse{ConflictJSONResponse: dataPoliciesDisabled()}, nil
+		return CreateDataPolicy409JSONResponse{ConflictJSONResponse: refusal}, nil
 	}
 	if request.Body == nil {
 		h.audited(ctx, ev.Failed(audit.ReasonValidation))
@@ -315,9 +316,9 @@ func (h *DataPolicyHandlers) UpdateDataPolicy(ctx context.Context, request Updat
 	case err != nil:
 		return nil, err
 	}
-	if !h.settings.DataPolicy.Enabled {
+	if refusal, refused := h.dataPoliciesRefusal(); refused {
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
-		return UpdateDataPolicy409JSONResponse{ConflictJSONResponse: dataPoliciesDisabled()}, nil
+		return UpdateDataPolicy409JSONResponse{ConflictJSONResponse: refusal}, nil
 	}
 	if request.Body == nil {
 		h.audited(ctx, ev.Failed(audit.ReasonValidation))
@@ -374,6 +375,10 @@ func (h *DataPolicyHandlers) DeleteDataPolicy(ctx context.Context, request Delet
 		return DeleteDataPolicy403JSONResponse{ForbiddenJSONResponse: forbiddenDataPolicies()}, nil
 	case err != nil:
 		return nil, err
+	}
+	if refusal, refused := h.dataPoliciesRefusal(); refused {
+		h.audited(ctx, ev.Failed(audit.ReasonConflict))
+		return DeleteDataPolicy409JSONResponse{ConflictJSONResponse: refusal}, nil
 	}
 	if _, err := h.policies.Delete(ctx, request.Id); err != nil {
 		return nil, err
@@ -529,7 +534,11 @@ func (h *DataPolicyHandlers) PublishCatalogDataPolicies(ctx context.Context, req
 	if err != nil {
 		return nil, err
 	}
-	if !h.settings.DataPolicy.Enabled || h.publisher == nil {
+	if refusal, refused := h.dataPoliciesRefusal(); refused {
+		h.audited(ctx, ev.Failed(audit.ReasonConflict))
+		return PublishCatalogDataPolicies409JSONResponse{ConflictJSONResponse: refusal}, nil
+	}
+	if h.publisher == nil {
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
 		return PublishCatalogDataPolicies409JSONResponse{ConflictJSONResponse: dataPoliciesDisabled()}, nil
 	}
@@ -718,7 +727,11 @@ func (h *DataPolicyHandlers) RollbackDataPolicyRevision(ctx context.Context, req
 		h.audited(ctx, ev.Denied(audit.ReasonForbidden))
 		return RollbackDataPolicyRevision403JSONResponse{ForbiddenJSONResponse: forbiddenDataPolicyAdmin()}, nil
 	}
-	if !h.settings.DataPolicy.Enabled || h.publisher == nil {
+	if refusal, refused := h.dataPoliciesRefusal(); refused {
+		h.audited(ctx, ev.Failed(audit.ReasonConflict))
+		return RollbackDataPolicyRevision409JSONResponse{ConflictJSONResponse: refusal}, nil
+	}
+	if h.publisher == nil {
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
 		return RollbackDataPolicyRevision409JSONResponse{ConflictJSONResponse: dataPoliciesDisabled()}, nil
 	}
@@ -789,7 +802,8 @@ func (h *DataPolicyHandlers) GetDataPolicyStatus(ctx context.Context, _ GetDataP
 	case errors.Is(err, authz.ErrForbidden):
 		return GetDataPolicyStatus403JSONResponse{ForbiddenJSONResponse: forbiddenDataPolicyAdmin()}, nil
 	}
-	out := DataPolicyStatus{Enabled: h.settings.DataPolicy.Enabled, Engines: []DataPolicyEngineState{}}
+	mode := dataPolicyMode(h.settings.DataPolicy)
+	out := DataPolicyStatus{Enabled: h.settings.DataPolicy.Enabled, Mode: &mode, Engines: []DataPolicyEngineState{}}
 	if digest := h.settings.DataPolicy.ExpectedDigest; digest != "" {
 		out.ExpectedPolicyDigest = &digest
 	}
@@ -821,7 +835,7 @@ func (h *DataPolicyHandlers) GetDataPolicyStatus(ctx context.Context, _ GetDataP
 		}
 		id := uuid.UUID(eng.ID.Bytes)
 		in := datapolicy.HealthInput{
-			DeploymentEnabled: h.settings.DataPolicy.Enabled, EngineEnabled: eng.DataPolicies,
+			DeploymentEnabled: h.settings.DataPolicy.Enabled && !h.settings.DataPolicy.External, EngineEnabled: eng.DataPolicies,
 			ExpectedDigest: h.settings.DataPolicy.ExpectedDigest, StaleAfter: dataPolicyStatusStale, Now: now,
 		}
 		if s, ok := byEngine[id]; ok {
@@ -893,6 +907,37 @@ func dataPolicyNotFound() NotFoundJSONResponse {
 
 func dataPoliciesDisabled() ConflictJSONResponse {
 	return ConflictJSONResponse{Code: ErrorCodeDataPoliciesDisabled, Message: "data policies are off (BALEIA_DATA_POLICIES)"}
+}
+
+// dataPoliciesExternal refuses a change to Baleia's own data policies while an
+// external OPA governs (ADR 0033): they are kept but read-only.
+func dataPoliciesExternal() ConflictJSONResponse {
+	return ConflictJSONResponse{Code: ErrorCodeDataPoliciesExternal, Message: "data policies are governed by an external OPA; Baleia's policy screens are read-only"}
+}
+
+// dataPoliciesRefusal refuses a change to Baleia's own data policies: external
+// mode keeps them read-only, and off turns them off.
+func (h *DataPolicyHandlers) dataPoliciesRefusal() (ConflictJSONResponse, bool) {
+	switch {
+	case h.settings.DataPolicy.External:
+		return dataPoliciesExternal(), true
+	case !h.settings.DataPolicy.Enabled:
+		return dataPoliciesDisabled(), true
+	}
+	return ConflictJSONResponse{}, false
+}
+
+// dataPolicyMode is BALEIA_DATA_POLICIES as the API reports it: off, opa or
+// external.
+func dataPolicyMode(s DataPolicySettings) DataPolicyGovernanceMode {
+	switch {
+	case s.External:
+		return DataPolicyGovernanceModeExternal
+	case s.Enabled:
+		return DataPolicyGovernanceModeOPA
+	default:
+		return DataPolicyGovernanceModeOff
+	}
 }
 
 // catalogAccessResponse maps the catalog check to its response, or reports
