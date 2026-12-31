@@ -3595,6 +3595,8 @@
 	"governance_rollback_review_title": "O que o rollback muda",
 	"governance_could_not_load_revision": "Não foi possível carregar a revisão",
 	"governance_publish_review_title": "O que esta publicação muda",
+	"governance_shared_warehouse": "Os catálogos {catalog} e {other} estão no mesmo warehouse. No Trino, {other} lê os mesmos dados sem as políticas de {catalog}.",
+	"governance_shared_warehouse_settle": "Para resolver, remova um dos dois catálogos. Se o catálogo removido tiver políticas publicadas, publique antes a remoção delas.",
 	"governance_revision_view_button": "Ver",
 	"governance_changes_added_one": "{count} adicionada",
 	"governance_changes_added_other": "{count} adicionadas",

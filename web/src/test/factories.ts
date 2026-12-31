@@ -911,6 +911,7 @@ export function makeDataPolicyChanges(
 					}
 				]
 			: [],
+		shared_warehouses: [],
 		...overrides
 	};
 }

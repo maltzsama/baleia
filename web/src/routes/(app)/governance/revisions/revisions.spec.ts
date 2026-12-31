@@ -270,6 +270,23 @@ describe('governance revisions', () => {
 		expect(await drawer.findByText(/Row filter eu-only on sales\.customers/)).toBeTruthy();
 	});
 
+	it('warns in the rollback review about a catalog that shares a warehouse', async () => {
+		mock();
+		server.use(
+			http.get('/data-policies/revisions/{id}/rollback-preview', ({ response }) =>
+				response(200).json(
+					makeDataPolicyChanges([], {
+						shared_warehouses: [{ catalog: 'governed', other: 'copy' }]
+					})
+				)
+			)
+		);
+		renderPage(RevisionsPage, { me: admin() });
+		await fireEvent.click(await screen.findByRole('button', { name: 'Roll back to revision #1' }));
+		const dialog = within(await screen.findByRole('dialog', { name: 'Roll back to revision #1' }));
+		expect(await dialog.findByText(/copy reads the same data without the policies/)).toBeTruthy();
+	});
+
 	it('names the previewed changes in the rollback, and reads them again when they changed', async () => {
 		mock();
 		const rolled = vi.fn();
@@ -300,6 +317,7 @@ describe('governance revisions', () => {
 		await fireEvent.click(await screen.findByRole('button', { name: 'Roll back to revision #1' }));
 		const dialog = within(await screen.findByRole('dialog', { name: 'Roll back to revision #1' }));
 		await dialog.findByText(/gone-by-rollback/);
+		expect(dialog.queryByText(/on the same warehouse/)).toBeNull();
 		const button = dialog.getByRole('button', { name: 'Roll back' }) as HTMLButtonElement;
 		await waitFor(() => expect(button.disabled).toBe(false));
 		await fireEvent.click(button);

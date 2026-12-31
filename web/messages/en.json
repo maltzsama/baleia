@@ -3595,6 +3595,8 @@
 	"governance_rollback_review_title": "What the rollback changes",
 	"governance_could_not_load_revision": "Could not load the revision",
 	"governance_publish_review_title": "What this publish changes",
+	"governance_shared_warehouse": "Catalogs {catalog} and {other} are on the same warehouse. On Trino, {other} reads the same data without the policies of {catalog}.",
+	"governance_shared_warehouse_settle": "To settle it, remove one of the two catalogs. If the one you remove has published policies, publish their removal first.",
 	"governance_revision_view_button": "View",
 	"governance_changes_added_one": "{count} added",
 	"governance_changes_added_other": "{count} added",

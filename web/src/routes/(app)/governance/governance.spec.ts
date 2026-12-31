@@ -148,6 +148,7 @@ function mockCatalog(
 		draft?: boolean;
 		enabled?: boolean;
 		changes?: ReturnType<typeof makeDataPolicyChanges>;
+		shared?: { catalog: string; other: string }[];
 	} = {}
 ) {
 	server.use(
@@ -158,6 +159,7 @@ function mockCatalog(
 				enabled: options.enabled ?? true,
 				names: ['governed'],
 				draft: options.draft ?? true,
+				shared_warehouses: options.shared ?? [],
 				policies: options.enabled === false ? [] : [filter, mask]
 			})
 		),
@@ -278,6 +280,7 @@ describe('governance by object', () => {
 					enabled: true,
 					names: [],
 					draft: false,
+					shared_warehouses: [],
 					policies: [
 						params.id === catalogId
 							? filter
@@ -312,6 +315,7 @@ describe('governance by object', () => {
 					enabled: true,
 					names: [],
 					draft: params.id === catalogId,
+					shared_warehouses: [],
 					policies: [filter]
 				});
 			})
@@ -336,6 +340,7 @@ describe('governance by object', () => {
 					enabled: true,
 					names: [],
 					draft: false,
+					shared_warehouses: [],
 					policies: [{ ...filter, allowed_actions: [] }]
 				})
 			),
@@ -650,6 +655,28 @@ describe('governance by object', () => {
 			const dialog = await openPublish();
 			expect(await dialog.findByText(/Now applies to: User Alex Twin \(000000b2\)/)).toBeTruthy();
 			expect(dialog.getByText(/No longer applies to: User Alex Twin \(000000a1\)/)).toBeTruthy();
+		});
+
+		// #1563: a warning on the policy screen and in the review; it blocks nothing.
+		it('warns about a catalog that shares the warehouse', async () => {
+			const shared = [{ catalog: 'governed', other: 'copy' }];
+			mockCatalog({ shared, changes: makeDataPolicyChanges([], { shared_warehouses: shared }) });
+			const dialog = await openPublish();
+			const warning =
+				'Catalogs governed and copy are on the same warehouse. On Trino, copy reads the same data without the policies of governed.';
+			expect(await dialog.findByText(warning)).toBeTruthy();
+			expect(dialog.getByText(/To settle it, remove one of the two catalogs/)).toBeTruthy();
+			expect(screen.getAllByText(warning)).toHaveLength(2);
+			const publish = dialog.getByRole('button', { name: 'Publish' }) as HTMLButtonElement;
+			await waitFor(() => expect(publish.disabled).toBe(false));
+		});
+
+		it('warns about nothing when no warehouse is shared', async () => {
+			mockCatalog();
+			const dialog = await openPublish();
+			await dialog.findByRole('button', { name: 'Publish' });
+			expect(await dialog.findByText(/1 added|eu-only/)).toBeTruthy();
+			expect(screen.queryByText(/on the same warehouse/)).toBeNull();
 		});
 
 		it('says so when nothing changes', async () => {

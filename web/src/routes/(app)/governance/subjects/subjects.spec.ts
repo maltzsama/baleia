@@ -80,6 +80,7 @@ function mock(answer: (body: PreviewBody) => ReturnType<typeof makeDataPolicyPre
 				enabled: true,
 				names: ['governed'],
 				draft: false,
+				shared_warehouses: [],
 				policies: [makeDataPolicy({ id: 'f1', name: 'team-eu' })]
 			})
 		),

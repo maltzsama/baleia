@@ -14,6 +14,7 @@
 	import GuaranteeNotice from '#lib/governance/GuaranteeNotice.svelte';
 	import ChangesReview from '#lib/governance/ChangesReview.svelte';
 	import PolicyEditor from '#lib/governance/PolicyEditor.svelte';
+	import SharedWarehouseNotice from '#lib/governance/SharedWarehouseNotice.svelte';
 	import WritesSummary from '#lib/governance/WritesSummary.svelte';
 	import {
 		DataPolicyError,
@@ -348,6 +349,10 @@
 					{/each}
 				</ul>
 			</section>
+		{/if}
+
+		{#if data && data.shared_warehouses.length > 0}
+			<div class="mb-4"><SharedWarehouseNotice pairs={data.shared_warehouses} /></div>
 		{/if}
 
 		{#if loading}
