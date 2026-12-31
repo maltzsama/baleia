@@ -20,6 +20,19 @@ Baleia's own schema is defined by GORM models and evolved by versioned Go migrat
 
 The migration numbers in the upgrade notes below (`00060`, `00062`–`00077`, …) are historical: they describe the goose schema at those releases. Upgrades from a goose-managed version run through the baseline adoption above; no manual SQL step is needed.
 
+## Upgrading to 0.14.0
+
+| Change | Effect | Action |
+|---|---|---|
+| A catalog on the same warehouse as one with published [data policies](data-policies.md) is left out of [SQE](sqe.md) (#1563) | SQE refuses statements on it. On Trino it still reads the data without those policies | Settle the pair: see below |
+| Pairs of this kind are shown | The data policy screen, the publish and the rollback name both catalogs. None of them is refused | None |
+
+**To settle a pair**, remove one of the two catalogs. A removed catalog with
+published policies still holds its warehouse, so to remove that one, delete its
+policies and publish first. Once the removal of all the policies of a catalog
+is published, rolling back to them is refused as a first publish until the pair
+is settled.
+
 ## Upgrading to 0.13.1
 
 Two store migrations run (37 and 38). The first adds two columns to

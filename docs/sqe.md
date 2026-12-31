@@ -263,8 +263,8 @@ The **Catalogs** tab of the engine lists every catalog of the connection:
   token, so sign in through the OIDC provider first.
 - **SQE has no catalog with this name**: add a `[catalogs.<name>]` section with
   exactly that name, restart SQE and press **Check**.
-- **Unavailable: the catalog has data policies that this engine does not
-  apply**: it can still be used on Trino.
+- **Unavailable: this catalog, or one on the same warehouse, has data policies
+  that this engine does not apply**: it can still be used on Trino.
 
 **Take off** removes a catalog from this engine from the next statement. Nothing
 is deleted, other engines keep it, and it stays off until you press **Put back**.
@@ -292,13 +292,15 @@ Keep **TLS** on. Every statement carries the user's access token.
 - Polaris decides what each user reads and writes. Being in the workspace grants
   nothing in Polaris.
 - A catalog with published [data policies](data-policies.md) is not available on
-  SQE, and the editor says so. It stays available on Trino.
+  SQE, nor is a catalog on the same warehouse, and the editor says so. Both stay
+  available on Trino.
 
 ## Limitations
 
 - **Sign-in:** only OIDC users. No local or LDAP accounts.
 - **Catalogs:** Iceberg in Polaris only.
-- **Data policies:** none. A catalog with a published policy is left off SQE.
+- **Data policies:** none. A catalog with a published policy is left off SQE,
+  and so is a catalog on its warehouse.
 - **No transactions.** Every statement commits on its own. `BEGIN`,
   `START TRANSACTION`, `COMMIT`, `ROLLBACK`, `END`, `ABORT`, `SAVEPOINT` and
   `RELEASE` are refused, and so are `SET` and `RESET` of `WRITE_BRANCH` and
