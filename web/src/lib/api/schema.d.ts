@@ -7317,6 +7317,15 @@ export interface components {
             /** @description The catalog's policies differ from the published revision */
             draft: boolean;
             policies: components["schemas"]["DataPolicy"][];
+            /** @description Warehouses this catalog shares, on either side, under the published policies */
+            shared_warehouses: components["schemas"]["DataPolicySharedWarehouse"][];
+        };
+        /** @description Two catalogs on one warehouse, one of them with data policies */
+        DataPolicySharedWarehouse: {
+            /** @description The catalog with data policies */
+            catalog: string;
+            /** @description The catalog that reads the same data without them */
+            other: string;
         };
         /** @enum {string} */
         DataPolicyRevisionReason: "publish" | "reissue" | "rollback" | "subjects";
@@ -7395,6 +7404,8 @@ export interface components {
             review: string;
             /** @description Only the catalogs that change */
             catalogs: components["schemas"]["DataPolicyCatalogChanges"][];
+            /** @description A warning, not part of the review: the warehouses shared once the change is in force. A publish preview lists those of its catalog, a rollback preview all of them, a comparison of revisions none */
+            shared_warehouses: components["schemas"]["DataPolicySharedWarehouse"][];
         };
         DataPolicyPreviewRequest: {
             subject: components["schemas"]["DataPolicySubject"];

@@ -199,6 +199,13 @@ func (h *DataPolicyHandlers) ListCatalogDataPolicies(ctx context.Context, reques
 	for _, p := range policies {
 		out.Policies = append(out.Policies, dataPolicyToPublic(p))
 	}
+	_, published, err := h.publishedContent(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if out.SharedWarehouses, err = h.sharedWarehouses(ctx, published.Catalogs, uuid.UUID(cat.ID.Bytes)); err != nil {
+		return nil, err
+	}
 	// A catalog that cannot carry policies has no names and no draft; a
 	// failed lookup is an error, never a known draft state.
 	names, _, err := h.catalogNames(ctx, cat, conn)

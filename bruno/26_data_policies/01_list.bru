@@ -17,6 +17,7 @@ auth:bearer {
 assert {
   res.status: eq 200
   res.body.policies: isArray
+  res.body.shared_warehouses: isArray
 }
 
 docs {

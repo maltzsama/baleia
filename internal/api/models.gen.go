@@ -2519,6 +2519,9 @@ type CatalogDataPolicies struct {
 	// Names The catalog's names on the engines that enforce data policies
 	Names    []string     `json:"names"`
 	Policies []DataPolicy `json:"policies"`
+
+	// SharedWarehouses Warehouses this catalog shares, on either side, under the published policies
+	SharedWarehouses []DataPolicySharedWarehouse `json:"shared_warehouses"`
 }
 
 // CatalogEngineRef defines model for CatalogEngineRef.
@@ -3320,6 +3323,9 @@ type DataPolicyChanges struct {
 
 	// Review Names this change; send it back to publish or roll back exactly it
 	Review string `json:"review"`
+
+	// SharedWarehouses A warning, not part of the review: the warehouses shared once the change is in force. A publish preview lists those of its catalog, a rollback preview all of them, a comparison of revisions none
+	SharedWarehouses []DataPolicySharedWarehouse `json:"shared_warehouses"`
 }
 
 // DataPolicyDefinerView defines model for DataPolicyDefinerView.
@@ -3521,6 +3527,15 @@ type DataPolicyRevisionDetail struct {
 
 // DataPolicyRevisionReason defines model for DataPolicyRevisionReason.
 type DataPolicyRevisionReason string
+
+// DataPolicySharedWarehouse Two catalogs on one warehouse, one of them with data policies
+type DataPolicySharedWarehouse struct {
+	// Catalog The catalog with data policies
+	Catalog string `json:"catalog"`
+
+	// Other The catalog that reads the same data without them
+	Other string `json:"other"`
+}
 
 // DataPolicyState defines model for DataPolicyState.
 type DataPolicyState string
