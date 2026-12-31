@@ -1,6 +1,6 @@
 # 0034. Custom Rego for data policies
 
-- Status: Accepted, amended by the spike in #1573 (results under "Spike results").
+- Status: Superseded by [0039](0039-customer-rego-uses-the-engines-contract.md)
 - Date: 2026-12-30; amended 2026-12-31
 - Issues: #1561
 - Extends: [0028](0028-data-policies-opa-trino.md), [0031](0031-data-policy-preview.md),

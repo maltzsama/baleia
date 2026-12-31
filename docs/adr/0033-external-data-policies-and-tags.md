@@ -31,8 +31,8 @@ Facts the design must respect:
   set and remove, and every column has an id that a rename does not change. The metadata sync already
   receives both from the catalog.
 
-Rego written by users inside Baleia is a separate decision,
-[0034](0034-custom-rego-data-policies.md). Nothing here depends on it.
+The customer's Rego follows the contract of the engine that asks
+([0039](0039-customer-rego-uses-the-engines-contract.md)). Baleia takes no Rego from users.
 
 ## Decision
 
@@ -310,8 +310,7 @@ Only the rule in "Two catalogs on one warehouse" is implemented. Today:
 - **Applying a catalog's policies to every catalog on its warehouse.** Rejected: the policies, the type checks
   and the publish belong to one catalog, and the second would need all of them again.
 - **Tags in the bundle, matched in Rego.** Rejected here: it changes a public contract for what an
-  expansion at publish already gives. [0034](0034-custom-rego-data-policies.md) needs it and pays for
-  it.
+  expansion at publish already gives.
 - **OPA Control Plane as Baleia's distributor.** Not now: its documentation describes no bundle signing,
   which 0028 requires, nor an equivalent of the lease. It fits an external OPA, where the customer
   runs it.

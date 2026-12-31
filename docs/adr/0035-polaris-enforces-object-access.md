@@ -58,8 +58,6 @@ are Baleia's own policy, read from it; for an external OPA see below.
 - **Policies are matched by warehouse.** Polaris knows its own catalog name, which is the warehouse, not the
   name of the catalog in Trino. A warehouse has one set of policies ([0033](0033-external-data-policies-and-tags.md),
   #1562). In a pair that existed before that rule, the policies cover the warehouse on Polaris.
-- **In a catalog with custom Rego** ([0034](0034-custom-rego-data-policies.md)) every table counts as
-  policied, one the bundle does not know included.
 
 ### The connection declares its authorizer
 
