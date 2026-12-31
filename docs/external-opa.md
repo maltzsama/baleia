@@ -142,6 +142,18 @@ connectors, which sends SQL to the database as it is, and
 OPA protects only what goes through Trino. Close the
 [other paths to the data](data-policies.md#deployment-requirements) too.
 
+### Views of a trusted identity
+
+Trino runs a `SECURITY DEFINER` view as its owner and does not tell OPA who is
+reading it. A `DEFINER` view owned by a trusted identity therefore returns the
+table's rows unfiltered and unmasked to whoever may read the view, and no Rego can
+detect it. With `BALEIA_DATA_POLICIES=off`, Baleia does not look for these views
+either: its publish-time check belongs to policies written in Baleia.
+
+No trusted identity may own a `SECURITY DEFINER` view over a table that your policy
+filters or masks. Create such views as `SECURITY INVOKER`, which applies each
+reader's filters and masks ([ADR 0028](adr/0028-data-policies-opa-trino.md#views)).
+
 ## What it does to writes
 
 Trino 484 refuses every write to a table when a mask applies to the user, and
