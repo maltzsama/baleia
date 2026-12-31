@@ -12441,7 +12441,7 @@ paths:
       tags: [DataPolicies]
       operationId: deleteDataPolicy
       summary: "Remove a data policy; it stays in force until the catalog is published"
-      description: "409 data_policies_disabled while BALEIA_DATA_POLICIES is off, data_policies_external while an external OPA governs (the policies are read-only)."
+      description: "409 data_policies_external while an external OPA governs (the policies are read-only). Deleting stays allowed while BALEIA_DATA_POLICIES is off."
       responses:
         "204": { $ref: "#/components/responses/NoContent" }
         "401": { $ref: "#/components/responses/Unauthorized" }

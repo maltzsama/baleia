@@ -4594,7 +4594,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a data policy; it stays in force until the catalog is published
-         * @description 409 data_policies_disabled while BALEIA_DATA_POLICIES is off, data_policies_external while an external OPA governs (the policies are read-only).
+         * @description 409 data_policies_external while an external OPA governs (the policies are read-only). Deleting stays allowed while BALEIA_DATA_POLICIES is off.
          */
         delete: operations["deleteDataPolicy"];
         options?: never;
