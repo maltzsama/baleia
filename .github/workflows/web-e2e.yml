@@ -42,8 +42,8 @@ jobs:
 
       - uses: ./.github/actions/setup-minikube
 
-      # The cluster starts while the next steps install tools and build the
-      # image. nohup and the redirect detach it from this step; the status file
+      # The cluster starts, and pulls the images of the dependency stack, while
+      # the next steps install tools and build the image. nohup and the redirect detach it from this step; the status file
       # carries its exit code to the step that waits for it.
       - name: Start minikube in the background
         run: |
@@ -95,6 +95,9 @@ jobs:
       # that ci.yml's Image job saves. Restore only: push runs of that job own it.
       # The key, path and cache mount must stay the same as there.
       - uses: docker/setup-buildx-action@v4
+        with:
+          # The runner is thrown away: removing the builder only takes time.
+          cleanup: false
       - name: Restore the Go compiler cache
         uses: actions/cache/restore@v6
         with:
@@ -134,7 +137,7 @@ jobs:
           make e2e
         env:
           E2E_PASSWORD: e2e-password
-          K8S_IMAGE_PREBUILT: "1"
+          K8S_PREPARED: "1"
 
       - name: Upload the Playwright report
         if: failure()

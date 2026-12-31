@@ -305,17 +305,20 @@ k8s-data-policy-key:
 	@test -s $(K8S_DATA_POLICY_KEY) || openssl genrsa -out $(K8S_DATA_POLICY_KEY) 2048
 	@openssl rsa -in $(K8S_DATA_POLICY_KEY) -pubout -out $(K8S_DATA_POLICY_KEY).pub 2>/dev/null
 
-# Set to any value to make k8s-up load the baleia:dev that already exists on the
-# host Docker instead of building it on the node (CI builds it with a warm cache).
-K8S_IMAGE_PREBUILT ?=
+# Set to any value when k8s-start already ran and baleia:dev already exists on the
+# host Docker: k8s-up then neither starts the cluster again (45 s) nor builds the
+# image on the node, and loads that one. CI does both at the same time.
+K8S_PREPARED ?=
 
 K8S_BUILD_IMAGE = eval "$$(minikube -p $(K8S_PROFILE) docker-env --shell bash)" && docker build --network=host -t baleia:dev .
 # `minikube image load` can exit 0 for an image it does not find, hence the inspect.
 K8S_LOAD_IMAGE = docker image inspect --format '{{.Id}}' baleia:dev && minikube -p $(K8S_PROFILE) image load baleia:dev
 
-# Its own target so CI can start the cluster while it builds the image.
+# Its own target so CI can start the cluster while it builds the image. The
+# dependency stack comes with it, so its images are pulled during that build.
 k8s-start:
 	minikube start -p $(K8S_PROFILE) $(K8S_DRIVER_FLAG) --container-runtime=docker --cpus=$(K8S_CPUS) --memory=$(K8S_MEMORY)
+	kubectl apply -k deploy/dev
 
 # Start minikube, deploy the dependency stack, build baleia:dev into the node,
 # then install the chart. The build runs on the node's Docker daemon with the
@@ -324,9 +327,8 @@ k8s-start:
 # `minikube image build --build-opt=network=host`, which minikube 1.39 passes
 # on as a flag its builder rejects. docker-env needs the Docker runtime, which
 # minikube start asks for explicitly.
-k8s-up: k8s-start
-	kubectl apply -k deploy/dev
-	$(if $(K8S_IMAGE_PREBUILT),$(K8S_LOAD_IMAGE),$(K8S_BUILD_IMAGE))
+k8s-up: $(if $(K8S_PREPARED),,k8s-start)
+	$(if $(K8S_PREPARED),$(K8S_LOAD_IMAGE),$(K8S_BUILD_IMAGE))
 	$(MAKE) k8s-plugin-bundle
 	$(MAKE) k8s-data-policy-key
 	helm upgrade --install baleia deploy/helm/baleia -n $(K8S_NS) \
