@@ -476,7 +476,9 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: false
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # Pull requests only read the layer cache: what they write crowds the
+          # repository's 10 GB cache limit.
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max' || '' }}
 
   web:
     name: Web
