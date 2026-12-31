@@ -237,8 +237,8 @@ func (r *DataPolicies) PublishRevision(ctx context.Context, rev datapolicy.Revis
 		if policied, err = policiedCatalogs(rev.Content); err != nil {
 			return out, err
 		}
-		// Read outside the transaction, whose MySQL snapshot must not start
-		// before its locks; a catalog never changes connection.
+		// Read before the transaction, which locks these connections before
+		// the catalogs; a catalog never changes connection.
 		if err := r.db.WithContext(ctx).Model(&model.Catalog{}).Where("id IN ?", policied).
 			Distinct().Order("connection_id").Pluck("connection_id", &connections).Error; err != nil {
 			return out, err
