@@ -49,6 +49,10 @@ const (
 	// ProblemRegoInvalid refuses publishing a catalog whose hosted Rego is not
 	// valid (ADR 0034): the checks did not pass, so it cannot be published.
 	ProblemRegoInvalid = "rego_invalid"
+	// ProblemRegoEngineOlder refuses publishing hosted Rego while an enforcing
+	// engine cannot read a format_version 2 bundle (ADR 0034): it would deny
+	// every user on every catalog.
+	ProblemRegoEngineOlder = "rego_engine_older"
 )
 
 const (
@@ -83,7 +87,11 @@ type Publisher struct {
 	IdentityMode string
 	// Trusted are the trusted Trino identities (admin and service users).
 	Trusted map[string]bool
-	Now     func() time.Time
+	// EngineRefusal, when set, refuses a publish that would carry hosted Rego
+	// to an enforcing engine that cannot read it (ADR 0034). It judges the
+	// content the publish commits, so it runs on every retry and on rollbacks.
+	EngineRefusal func(ctx context.Context, content Content) ([]Problem, error)
+	Now           func() time.Time
 }
 
 func (p *Publisher) now() time.Time {
@@ -360,7 +368,15 @@ func (p *Publisher) publish(ctx context.Context, reason RevisionReason, source, 
 		if content.Subjects, err = p.subjects(ctx); err != nil {
 			return Revision{}, err
 		}
-		if problems := p.contentProblems(content, views); len(problems) > 0 {
+		problems := p.contentProblems(content, views)
+		if p.EngineRefusal != nil {
+			engineProblems, err := p.EngineRefusal(ctx, content)
+			if err != nil {
+				return Revision{}, err
+			}
+			problems = append(problems, engineProblems...)
+		}
+		if len(problems) > 0 {
 			return Revision{}, &RefusedError{Problems: problems}
 		}
 		rev, err := p.store(ctx, reason, source, by, content, base)

@@ -65,6 +65,7 @@ func newDataPolicyHandlers(c *core, key *rsa.PrivateKey) *DataPolicyHandlers {
 		h.publisher = &datapolicy.Publisher{
 			Store: h.policies, Objects: objects, Key: key, Lease: c.settings.DataPolicy.Lease,
 			IdentityMode: c.settings.DataPolicy.IdentityMode, Trusted: trusted,
+			EngineRefusal: h.regoEngineProblems,
 		}
 	}
 	return h
@@ -543,7 +544,7 @@ func (h *DataPolicyHandlers) PublishCatalogDataPolicies(ctx context.Context, req
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
 		return PublishCatalogDataPolicies409JSONResponse{ConflictJSONResponse: dataPoliciesDisabled()}, nil
 	}
-	names, bindings, err := h.catalogNames(ctx, cat, conn)
+	names, _, err := h.catalogNames(ctx, cat, conn)
 	if resp, ok := catalogTargetRefusal(err); ok {
 		h.audited(ctx, ev.Failed(audit.ReasonValidation))
 		return PublishCatalogDataPolicies422JSONResponse{DataPolicyRefusedJSONResponse: DataPolicyRefusedJSONResponse{
@@ -553,10 +554,6 @@ func (h *DataPolicyHandlers) PublishCatalogDataPolicies(ctx context.Context, req
 	if err != nil {
 		h.audited(ctx, ev.Failed(audit.ReasonInternal))
 		return nil, err
-	}
-	if refusal, refused := h.regoEngineRefusal(ctx, cat.ID, bindings); refused {
-		h.audited(ctx, ev.Failed(audit.ReasonValidation))
-		return PublishCatalogDataPolicies422JSONResponse{DataPolicyRefusedJSONResponse: refusal}, nil
 	}
 	views, err := h.views(ctx)
 	if err != nil {
@@ -590,10 +587,20 @@ func (h *DataPolicyHandlers) PublishCatalogDataPolicies(ctx context.Context, req
 		h.audited(ctx, ev.Failed(audit.ReasonInternal))
 		return nil, err
 	}
-	// Publishing the catalog's Rego replaces its form policies (ADR 0034).
-	if rego, err := h.policies.GetRego(ctx, uuid.UUID(cat.ID.Bytes)); err == nil && rego.Validation == datapolicy.ValidationValid {
+	// Publishing the catalog's Rego replaces its form policies (ADR 0034). The
+	// cleanup keys on what the revision committed, not on the current draft: a
+	// draft saved meanwhile must not delete the form policies a form publish
+	// just committed. A failed removal must not report success, or a later
+	// pending draft would publish the replaced form policies again.
+	committed, err := revisionContent(rev)
+	if err != nil {
+		h.audited(ctx, ev.Failed(audit.ReasonInternal))
+		return nil, err
+	}
+	if committed.Catalogs[uuid.UUID(cat.ID.Bytes).String()].Rego != nil {
 		if err := h.policies.DeleteByCatalog(ctx, uuid.UUID(cat.ID.Bytes)); err != nil {
-			h.logger.WarnContext(ctx, "remove the replaced form policies", "catalog_id", cat.ID, "err", err)
+			h.audited(ctx, ev.Failed(audit.ReasonInternal))
+			return nil, fmt.Errorf("remove the replaced form policies: %w", err)
 		}
 	}
 	ev.Changes = map[string]audit.Change{"revision": {To: rev.ID.String()}}
@@ -896,41 +903,49 @@ func (h *DataPolicyHandlers) revisionLease(ctx context.Context, leases map[strin
 	return &rev.NotAfter, nil
 }
 
-// regoEngineRefusal refuses publishing hosted Rego while a bound enforcing
-// engine cannot read a format_version 2 bundle: it has not reported the Rego
-// digest this release expects (ADR 0034). Publishing it would deny every user
-// on every catalog.
-func (h *DataPolicyHandlers) regoEngineRefusal(ctx context.Context, catalogID db.UUID, bindings []db.CatalogBinding) (DataPolicyRefusedJSONResponse, bool) {
-	rego, err := h.policies.GetRego(ctx, uuid.UUID(catalogID.Bytes))
-	if err != nil || rego.Validation != datapolicy.ValidationValid {
-		return DataPolicyRefusedJSONResponse{}, false
+// regoEngineProblems refuses a publish whose content carries hosted Rego while
+// any enforcing engine cannot read a format_version 2 bundle (ADR 0034): it has
+// not reported the Rego digest this release expects, and publishing would deny
+// every user on every catalog. Every enforcing engine receives the shared
+// bundle, so all of them are judged, not only the published catalog's bindings.
+// A status lookup that fails is an error, so publication cannot proceed without
+// the check.
+func (h *DataPolicyHandlers) regoEngineProblems(ctx context.Context, content datapolicy.Content) ([]datapolicy.Problem, error) {
+	hasRego := false
+	for _, catalog := range content.Catalogs {
+		if catalog.Rego != nil {
+			hasRego = true
+			break
+		}
+	}
+	if !hasRego {
+		return nil, nil
+	}
+	engines, err := h.queries.ListEngines(ctx)
+	if err != nil {
+		return nil, err
 	}
 	statuses, err := h.policies.ListEngineStatuses(ctx)
 	if err != nil {
-		return DataPolicyRefusedJSONResponse{}, false
+		return nil, err
 	}
 	byEngine := map[uuid.UUID]datapolicy.EngineStatus{}
 	for _, s := range statuses {
 		byEngine[s.EngineID] = s
 	}
 	want := h.settings.DataPolicy.ExpectedDigest
-	problems := []DataPolicyProblem{}
-	for _, b := range bindings {
-		engID := uuid.UUID(b.EngineID.Bytes)
-		status, ok := byEngine[engID]
-		if ok && status.PolicyDigest == want && want != "" {
+	problems := []datapolicy.Problem{}
+	for _, eng := range engines {
+		if !enforcesDataPolicies(eng) {
 			continue
 		}
-		problems = append(problems, DataPolicyProblem{Code: DataPolicyProblemRegoEngineOlder, Detail: ptr(string(b.EngineCatalogName))})
+		id := uuid.UUID(eng.ID.Bytes)
+		if status, ok := byEngine[id]; ok && status.PolicyDigest == want && want != "" {
+			continue
+		}
+		problems = append(problems, datapolicy.Problem{Code: datapolicy.ProblemRegoEngineOlder, Detail: eng.Name})
 	}
-	if len(problems) == 0 {
-		return DataPolicyRefusedJSONResponse{}, false
-	}
-	return DataPolicyRefusedJSONResponse{
-		Code:     ErrorCodeDataPolicyInvalid,
-		Message:  "the hosted Rego needs an engine with a plugin release that reads format_version 2",
-		Problems: problems,
-	}, true
+	return problems, nil
 }
 
 // ── conversions and responses ────────────────────────────────────────────────
