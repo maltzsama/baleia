@@ -196,10 +196,23 @@ func forbiddenRefs(m *ast.Module, own string) []Error {
 		}
 	}
 	ast.WalkRefs(m, func(ref ast.Ref) bool {
-		name := ref.String()
-		if name == "data" || !strings.HasPrefix(name, "data.") {
+		if len(ref) == 0 {
 			return false
 		}
+		if v, ok := ref[0].Value.(ast.Var); !ok || string(v) != "data" {
+			return false
+		}
+		if len(ref) == 1 {
+			return false // the bare data document is not a reference to read
+		}
+		// A reference whose first key under data is not a string literal is a
+		// dynamic read (data[root].…): it can reach any document, so it is
+		// refused outright rather than matched against the allowlist.
+		if _, ok := ref[1].Value.(ast.String); !ok {
+			errs = append(errs, Error{File: "policy.rego", Message: "the policy may not index data with a variable"})
+			return false
+		}
+		name := ref.String()
 		if !allowed(name) {
 			errs = append(errs, Error{File: "policy.rego", Message: fmt.Sprintf("the policy may only read %s, data.tags and the bundle subjects, not %s", ownPrefix, name)})
 		}

@@ -76,6 +76,26 @@ batch contains i if some i, _ in input.action.filterResources
 	if err != nil || len(syntax.Errors) == 0 || syntax.Errors[0].Line == 0 {
 		t.Fatalf("syntax = %+v, %v; want a positioned error", syntax, err)
 	}
+
+	// A reference that indexes data with a variable can read any document, so
+	// it is refused even though the rendered text does not start with "data.".
+	dynamic, err := Check(ctx, CheckRequest{Package: "catalogs.lake", Policy: `package catalogs.lake
+
+import rego.v1
+
+root := "baleia"
+allow if data[root].bundle.format_version == 2
+`}, time.Second)
+	if err != nil || len(dynamic.Errors) == 0 {
+		t.Fatalf("dynamic data reference = %+v, %v; want it refused", dynamic, err)
+	}
+
+	// A catalog named my-lake declares catalogs["my-lake"], which the check
+	// accepts as the package the caller named.
+	bracket, err := Check(ctx, CheckRequest{Package: `catalogs["my-lake"]`, Policy: "package catalogs[\"my-lake\"]\n\nimport rego.v1\n"}, time.Second)
+	if err != nil || len(bracket.Errors) != 0 {
+		t.Fatalf("bracket package = %+v, %v; want it accepted", bracket, err)
+	}
 }
 
 func TestTest(t *testing.T) {
