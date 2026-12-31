@@ -485,7 +485,9 @@ func (p *Publisher) CatalogChanged(ctx context.Context, catalogID uuid.UUID, nam
 		}
 		return !slices.Equal(normalNames(names), normalNames(published.Names)), nil
 	}
-	if !errors.Is(regoErr, ErrNotFound) {
+	// A pending or invalid draft does not hide a change to the form policies or
+	// to the published Rego: the comparison continues below.
+	if regoErr != nil && !errors.Is(regoErr, ErrNotFound) {
 		return false, regoErr
 	}
 	if ok && published.Rego != nil {
