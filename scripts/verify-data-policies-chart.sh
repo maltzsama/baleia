@@ -130,4 +130,29 @@ fi
 # With existingSecret the keys live there.
 external --set existingSecret=x >/dev/null || fail "an external OPA with existingSecret is refused"
 
+# The customer's own OPA (BALEIA_DATA_POLICIES=external, ADR 0033): Baleia runs
+# no sidecar, needs no signing key or OPA token, and only passes the mode on.
+customerOPA() {
+  helm template baleia "$chart" \
+    --set secrets.create=true \
+    --set secrets.values.JWT_SECRET=abcdef0123456789abcdef \
+    --set secrets.values.BALEIA_ENCRYPTION_KEY=fedcba9876543210fedcba9876543210 \
+    --set secrets.values.DATABASE_URL=postgresql://b \
+    --set config.TRINO_URL=http://trino.example.com:8080 \
+    --set config.BALEIA_DATA_POLICIES=external \
+    "$@"
+}
+manifest="$(customerOPA)" || fail "external mode renders without the bundle keys"
+has 'BALEIA_DATA_POLICIES: "external"' "the API and worker do not get BALEIA_DATA_POLICIES=external"
+if printf '%s\n' "$manifest" | grep -E 'opa-access-control|name: opa$|BALEIA_OPA_TOKEN:|BALEIA_DATA_POLICY_SIGNING_KEY:' >/dev/null; then
+  fail "external mode still renders a sidecar or requires bundle keys"
+fi
+if render \
+  --set trino.dataPolicies.enabled=true \
+  --set-file trino.dataPolicies.publicKey="$work/key.pub" \
+  --set-file secrets.values.BALEIA_DATA_POLICY_SIGNING_KEY="$work/key.pem" \
+  --set config.BALEIA_DATA_POLICIES=external >/dev/null 2>&1; then
+  fail "trino.dataPolicies.enabled accepts an external OPA"
+fi
+
 echo "ok: data policies render OPA as a gated, loopback-only sidecar of the coordinator"

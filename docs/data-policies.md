@@ -14,7 +14,8 @@ Baleia does not install, what the deployment must guarantee, and the
     BI gateway;
   - any other client that reaches the coordinator with a user identity.
 - [SQE](sqe.md) (experimental) does not apply them. Baleia leaves a catalog with
-  a published policy off SQE; it stays available on Trino.
+  a published policy off SQE; it stays available on Trino. With an external OPA
+  it leaves every catalog off SQE.
 - They do **not** apply to a path that skips Trino. Examples: Spark or
   PyIceberg reading the catalog manager directly, or a client reading the
   table files in object storage. Closing those paths is a deployment
@@ -290,6 +291,25 @@ Baleia does not report the engine as unhealthy (`data_policy_digest_mismatch`).
 
 If your organization already runs OPA with its own policies and data, start from
 [Your own OPA](external-opa.md) instead.
+
+## The customer's own OPA
+
+A deployment can let the customer's own OPA govern instead of Baleia's
+([ADR 0033](adr/0033-external-data-policies-and-tags.md)). Set
+`BALEIA_DATA_POLICIES=external`; the Helm chart passes it through, runs no OPA
+sidecar, and needs no signing key or OPA token:
+
+- Baleia's own policy screens are **read-only**: policies already written are
+  kept, but creating, editing, deleting, publishing and rolling back them is
+  refused with `409 data_policies_external`. The preview stays available, and
+  the mode is reported as `mode: external` on the data policy status and list.
+- **Every catalog is withheld** from engines that do not ask the OPA: SQE, and
+  Trino engines whose `data_policies` flag is off. Their bindings stay, and a
+  query on a withheld catalog fails with `data_policies_unenforced`.
+- A Trino engine asks the external OPA when its `data_policies` flag is on; how
+  the customer organizes and distributes their Rego is theirs to decide.
+- The checks on a running external OPA and the release of a catalog for engines
+  that do not ask it are recorded in ADR 0033 and tracked as separate issues.
 
 ## Stored results
 
