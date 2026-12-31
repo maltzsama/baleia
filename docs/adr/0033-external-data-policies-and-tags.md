@@ -31,8 +31,8 @@ Facts the design must respect:
   set and remove, and every column has an id that a rename does not change. The metadata sync already
   receives both from the catalog.
 
-The customer's Rego follows the contract of the engine that asks
-([0034](0034-custom-rego-data-policies.md)). Baleia takes no Rego from users.
+Rego follows the contract of the engine that asks, in the customer's OPA and in Baleia's
+([0034](0034-custom-rego-data-policies.md)).
 
 ## Decision
 
@@ -225,7 +225,7 @@ right to change a table's properties is the control, and the policy screen and t
 - **The form gains masks by tag:** "columns tagged `pii`", and "columns with no tags" for a catalog that
   wants new columns hidden until somebody looks at them.
 - **Baleia expands them when it builds the revision**, into the `column_masks` of each matching
-  column. The bundle and the Rego of 0028 do not change.
+  column. A catalog that uses Rego reads the tags themselves (0034).
 - **A mask on the column itself wins over a mask by tag.** Masks by tag have a priority that is unique
   in the catalog, which decides between two tags on one column.
 - **Masks by tag use the templates only** (null, constant, partial, `sha256`). Where a template does not
@@ -294,8 +294,8 @@ Only the rule in "Two catalogs on one warehouse" is implemented. Today:
   something the catalog already controls, and it needs a copy of the tags in Baleia.
 - **Applying a catalog's policies to every catalog on its warehouse.** Rejected: the policies, the type checks
   and the publish belong to one catalog, and the second would need all of them again.
-- **Tags in the bundle, matched in Rego.** Rejected here: it changes a public contract for what an
-  expansion at publish already gives.
+- **Tags in the bundle for the form's masks.** Rejected: the expansion at publish already gives the same. The
+  bundle carries them for the catalogs that use Rego (0034).
 - **OPA Control Plane as Baleia's distributor.** Not now: its documentation describes no bundle signing,
   which 0028 requires, nor an equivalent of the lease. It fits an external OPA, where the customer
   runs it.
