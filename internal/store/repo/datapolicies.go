@@ -196,6 +196,18 @@ func (r *DataPolicies) publishedCatalogs(ctx context.Context) (map[uuid.UUID]boo
 	return out, nil
 }
 
+// PoliciedWithheld reports the catalogs the published revision holds policies
+// for, and every catalog when it cannot be read. Unlike PolicyWithheld it does
+// not include catalogs that share a warehouse with a policied one.
+func (r *DataPolicies) PoliciedWithheld(ctx context.Context) func(uuid.UUID) bool {
+	published, err := r.publishedCatalogs(ctx)
+	if err != nil {
+		r.db.Logger.Warn(ctx, "the published data policies cannot be read; catalogs are withheld from engines that do not apply them: %v", err)
+		return func(uuid.UUID) bool { return true }
+	}
+	return func(id uuid.UUID) bool { return published[id] }
+}
+
 // PolicyWithheld reports which catalogs must be kept out of the scope of an
 // engine that applies no data policy (ADR 0032, ADR 0033). With an external OPA
 // every catalog is withheld: the customer's OPA governs them all. Otherwise it

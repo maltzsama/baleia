@@ -17,6 +17,7 @@ type dataPolicyGuard interface {
 	CatalogHasPolicies(ctx context.Context, catalogID uuid.UUID) (bool, error)
 	EngineServesPoliciedCatalogs(ctx context.Context, engineID uuid.UUID) (bool, error)
 	PolicyWithheld(ctx context.Context) func(catalogID uuid.UUID) bool
+	PoliciedWithheld(ctx context.Context) func(catalogID uuid.UUID) bool
 }
 
 // enforcesDataPolicies reports whether an engine applies data policies.
@@ -41,6 +42,10 @@ func (noDataPolicies) EngineServesPoliciedCatalogs(context.Context, uuid.UUID) (
 }
 
 func (noDataPolicies) PolicyWithheld(context.Context) func(uuid.UUID) bool {
+	return func(uuid.UUID) bool { return false }
+}
+
+func (noDataPolicies) PoliciedWithheld(context.Context) func(uuid.UUID) bool {
 	return func(uuid.UUID) bool { return false }
 }
 

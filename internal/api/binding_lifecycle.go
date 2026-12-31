@@ -175,10 +175,16 @@ func (h *CatalogHandlers) withheldFrom(ctx context.Context, b db.CatalogBinding,
 	if h.settings.DataPolicy.External {
 		return datapolicy.WithheldFromForeignOPA(engine.Class, datapolicy.Enforced(engine))
 	}
-	if !engine.CatalogConnectionID.Valid {
+	if engine.Class == "direct" {
 		return false
 	}
-	return read(ctx)(uuid.UUID(b.CatalogID.Bytes))
+	if engine.CatalogConnectionID.Valid {
+		return read(ctx)(uuid.UUID(b.CatalogID.Bytes))
+	}
+	if !engine.DataPolicies {
+		return h.dataPolicies.PoliciedWithheld(ctx)(uuid.UUID(b.CatalogID.Bytes))
+	}
+	return false
 }
 
 func (h *CatalogHandlers) bindingResponseWith(ctx context.Context, b db.CatalogBinding, version string, read func(context.Context) func(uuid.UUID) bool) CatalogBinding {

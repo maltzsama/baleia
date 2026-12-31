@@ -102,10 +102,5 @@ func (r *Repo) dataPoliciesStore() *DataPolicies {
 // policiedWithheld reports the catalogs the published revision holds policies
 // for, and every catalog when it cannot be read.
 func (r *Repo) policiedWithheld(ctx context.Context) func(uuid.UUID) bool {
-	published, err := r.dataPoliciesStore().publishedCatalogs(ctx)
-	if err != nil {
-		r.Users.db.Logger.Warn(ctx, "the published data policies cannot be read; catalogs are withheld from engines that do not apply them: %v", err)
-		return func(uuid.UUID) bool { return true }
-	}
-	return func(id uuid.UUID) bool { return published[id] }
+	return r.dataPoliciesStore().PoliciedWithheld(ctx)
 }

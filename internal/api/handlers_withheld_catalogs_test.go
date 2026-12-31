@@ -405,6 +405,41 @@ func TestExternalDataPolicies_WithholdsEveryCatalog(t *testing.T) {
 	}
 }
 
+// TestWithheldCatalog_PoliciedCatalogOnNonEnforcingFederatedEngine: in opa
+// mode, a catalog with published policies bound to a federated engine that
+// does not enforce them (a state an external mode allowed) is withheld from
+// the targets and reports withheld_reason on its binding.
+func TestWithheldCatalog_PoliciedCatalogOnNonEnforcingFederatedEngine(t *testing.T) {
+	t.Parallel()
+	f := newWithheldFixture(t)
+	f.publish(t, f.sales)
+	if err := f.gdb.Model(&model.Engine{}).Where("id = ?", idString(f.trino)).
+		Update("data_policies", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := f.targets(t); slices.Contains(got, "sales_trino") {
+		t.Fatalf("targets = %v, want sales_trino withheld", got)
+	}
+	resp, err := f.h.ListCatalogBindings(f.admin, ListCatalogBindingsRequestObject{Id: f.sales})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trino := openapi_types.UUID(f.trino.Bytes)
+	var found bool
+	for _, b := range resp.(ListCatalogBindings200JSONResponse) {
+		if b.EngineId != trino {
+			continue
+		}
+		found = true
+		if b.WithheldReason == nil || *b.WithheldReason != CatalogBindingWithheldReasonDataPolicies {
+			t.Errorf("trino binding = %s, want withheld_reason data_policies", render(t, b))
+		}
+	}
+	if !found {
+		t.Fatal("trino binding missing")
+	}
+}
+
 // policyLater withholds every catalog from the second question on.
 type policyLater struct {
 	fakePolicyGuard
