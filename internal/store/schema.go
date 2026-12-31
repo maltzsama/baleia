@@ -415,6 +415,21 @@ func AllMigrations() (*Registry, error) {
 				return AutoMigrate(db, &model.DataPolicyRego{})
 			},
 		},
+		Migration{
+			// A per-draft generation so a validation result in flight cannot
+			// attach to a replacement draft that reuses the version after a
+			// delete (ADR 0034). No draft exists yet; existing rows keep "".
+			Version: 41,
+			Name:    "add data policy rego generation",
+			Up: func(db *gorm.DB) error {
+				if !db.Migrator().HasColumn(&model.DataPolicyRego{}, "Generation") {
+					if err := db.Migrator().AddColumn(&model.DataPolicyRego{}, "Generation"); err != nil {
+						return fmt.Errorf("add data_policy_regos.generation: %w", err)
+					}
+				}
+				return nil
+			},
+		},
 	)
 }
 

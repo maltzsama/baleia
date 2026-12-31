@@ -30,7 +30,7 @@ func TestDataPolicies_RegoDraft(t *testing.T) {
 		t.Fatalf("stale save = %v, want ErrVersionConflict", err)
 	}
 	if err := r.RecordRegoValidation(ctx, catalogID, 1, datapolicy.ValidationInvalid,
-		[]datapolicy.RegoError{{File: "policy.rego", Line: 2, Message: "bad"}}, true); err != nil {
+		[]datapolicy.RegoError{{File: "policy.rego", Line: 2, Message: "bad"}}, true, saved.Generation); err != nil {
 		t.Fatal(err)
 	}
 	got, err := r.GetRego(ctx, catalogID)
@@ -44,12 +44,31 @@ func TestDataPolicies_RegoDraft(t *testing.T) {
 		t.Fatalf("second save = %+v, %v", next, err)
 	}
 	// A late result for version 1 must not overwrite version 2.
-	if err := r.RecordRegoValidation(ctx, catalogID, 1, datapolicy.ValidationValid, nil, false); err != nil {
+	if err := r.RecordRegoValidation(ctx, catalogID, 1, datapolicy.ValidationValid, nil, false, saved.Generation); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = r.GetRego(ctx, catalogID)
 	if got.Validation != datapolicy.ValidationPending {
 		t.Fatalf("validation after a stale result = %q, want pending", got.Validation)
+	}
+
+	// A result for a draft that was deleted and re-saved at the same version
+	// must not attach to the replacement draft.
+	if err := r.DeleteRego(ctx, catalogID); err != nil {
+		t.Fatal(err)
+	}
+	replacement, err := r.SaveRego(ctx, datapolicy.RegoDraft{
+		CatalogID: catalogID, Package: "catalogs.lake", Policy: "package catalogs.lake\n", Tests: "package catalogs.lake\n",
+		TestUser: "u_test", ProtectedSchema: "sales", ProtectedTable: "orders", UpdatedBy: author,
+	})
+	if err != nil || replacement.Version != 1 || replacement.Generation == saved.Generation {
+		t.Fatalf("replacement save = %+v, %v; want a new generation", replacement, err)
+	}
+	if err := r.RecordRegoValidation(ctx, catalogID, 1, datapolicy.ValidationValid, nil, true, saved.Generation); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = r.GetRego(ctx, catalogID); got.Validation != datapolicy.ValidationPending {
+		t.Fatalf("validation after a deleted draft's result = %q, want pending", got.Validation)
 	}
 
 	if _, err := r.Create(ctx, rowFilter(catalogID, author, "eu")); err != nil {

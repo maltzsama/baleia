@@ -48,6 +48,7 @@ func (r *DataPolicies) SaveRego(ctx context.Context, d datapolicy.RegoDraft) (da
 				return datapolicy.ErrVersionConflict
 			}
 			d.Version = 1
+			d.Generation = uuid.NewString()
 			row, err := toRegoRow(d)
 			if err != nil {
 				return err
@@ -67,6 +68,7 @@ func (r *DataPolicies) SaveRego(ctx context.Context, d datapolicy.RegoDraft) (da
 				return datapolicy.ErrVersionConflict
 			}
 			d.Version = existing.Version + 1
+			d.Generation = existing.Generation
 			row, err := toRegoRow(d)
 			if err != nil {
 				return err
@@ -101,9 +103,10 @@ func (r *DataPolicies) DeleteRego(ctx context.Context, catalogID uuid.UUID) erro
 	return r.db.WithContext(ctx).Where("catalog_id = ?", catalogID.String()).Delete(&model.DataPolicyRego{}).Error
 }
 
-// RecordRegoValidation stores the worker's outcome for a draft version. A save
-// that landed meanwhile makes it a no-op: the newer text is checked on its own.
-func (r *DataPolicies) RecordRegoValidation(ctx context.Context, catalogID uuid.UUID, version int64, validation datapolicy.Validation, errs []datapolicy.RegoError, allow bool) error {
+// RecordRegoValidation stores the worker's outcome for a draft generation and
+// version. A save that landed meanwhile, or a delete followed by a re-save,
+// makes it a no-op: the newer text is checked on its own.
+func (r *DataPolicies) RecordRegoValidation(ctx context.Context, catalogID uuid.UUID, version int64, validation datapolicy.Validation, errs []datapolicy.RegoError, allow bool, generation string) error {
 	if errs == nil {
 		errs = []datapolicy.RegoError{}
 	}
@@ -112,7 +115,7 @@ func (r *DataPolicies) RecordRegoValidation(ctx context.Context, catalogID uuid.
 		return fmt.Errorf("encode rego errors: %w", err)
 	}
 	return r.db.WithContext(ctx).Model(&model.DataPolicyRego{}).
-		Where("catalog_id = ? AND version = ?", catalogID.String(), version).
+		Where("catalog_id = ? AND version = ? AND generation = ?", catalogID.String(), version, generation).
 		Updates(map[string]any{"validation": string(validation), "errors": model.JSON(raw), "rego_allow": allow}).Error
 }
 
@@ -146,6 +149,7 @@ func toRegoRow(d datapolicy.RegoDraft) (model.DataPolicyRego, error) {
 		Validation:      model.Text(validation),
 		RegoAllow:       d.RegoAllow,
 		Errors:          model.JSON(raw),
+		Generation:      d.Generation,
 		Version:         d.Version,
 		UpdatedBy:       model.UUID(d.UpdatedBy.String()),
 		UpdatedAt:       d.UpdatedAt,
@@ -171,6 +175,6 @@ func fromRegoRow(row model.DataPolicyRego) (datapolicy.RegoDraft, error) {
 		CatalogID: catalogID, Package: string(row.Package), Policy: row.Policy, Tests: row.Tests,
 		TestUser: string(row.TestUser), ProtectedSchema: string(row.ProtectedSchema), ProtectedTable: string(row.ProtectedTable),
 		Validation: datapolicy.Validation(row.Validation), Errors: errs, RegoAllow: row.RegoAllow, Version: row.Version,
-		UpdatedBy: updatedBy, UpdatedAt: row.UpdatedAt.UTC(),
+		Generation: row.Generation, UpdatedBy: updatedBy, UpdatedAt: row.UpdatedAt.UTC(),
 	}, nil
 }

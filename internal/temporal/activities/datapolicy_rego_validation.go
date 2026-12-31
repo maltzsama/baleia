@@ -16,7 +16,7 @@ import (
 // reads and writes; *repo.DataPolicies implements it.
 type dataPolicyRegoStore interface {
 	GetRego(ctx context.Context, catalogID uuid.UUID) (datapolicy.RegoDraft, error)
-	RecordRegoValidation(ctx context.Context, catalogID uuid.UUID, version int64, validation datapolicy.Validation, errs []datapolicy.RegoError, allow bool) error
+	RecordRegoValidation(ctx context.Context, catalogID uuid.UUID, version int64, validation datapolicy.Validation, errs []datapolicy.RegoError, allow bool, generation string) error
 	ListSubjectSources(ctx context.Context) ([]datapolicy.SubjectSource, error)
 }
 
@@ -114,7 +114,7 @@ func ValidateDataPolicyRego(ctx context.Context, p ValidateDataPolicyRegoParams)
 	if len(errs) > 0 {
 		validation = datapolicy.ValidationInvalid
 	}
-	return a.regoStore.RecordRegoValidation(ctx, catalogID, draft.Version, validation, errs, check.HasAllow)
+	return a.regoStore.RecordRegoValidation(ctx, catalogID, draft.Version, validation, errs, check.HasAllow, draft.Generation)
 }
 
 func regoErrors(in []opaclient.Error) []datapolicy.RegoError {

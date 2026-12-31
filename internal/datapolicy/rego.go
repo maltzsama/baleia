@@ -39,8 +39,11 @@ type RegoDraft struct {
 	Errors          []RegoError
 	RegoAllow       bool
 	Version         int64
-	UpdatedBy       uuid.UUID
-	UpdatedAt       time.Time
+	// Generation is a per-draft identity that a delete and re-save never reuse,
+	// so a validation result in flight cannot attach to a replacement draft.
+	Generation string
+	UpdatedBy  uuid.UUID
+	UpdatedAt  time.Time
 }
 
 // CatalogRego is a catalog's Rego as published in a revision: the file and
