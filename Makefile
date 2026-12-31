@@ -330,8 +330,11 @@ k8s-up:
 	# The image tag is mutable ("dev") and the chart has no checksum
 	# annotation, so the upgrade leaves the pod spec unchanged and the API
 	# and the worker keep running the previous image. Restart them so a
-	# rebuilt image is actually deployed.
-	kubectl -n $(K8S_NS) rollout restart deploy/baleia-api deploy/baleia-worker
+	# rebuilt image is actually deployed. A first install (revision 1) has
+	# just created the pods from it.
+	if ! helm status baleia -n $(K8S_NS) | grep -qx 'REVISION: 1'; then \
+		kubectl -n $(K8S_NS) rollout restart deploy/baleia-api deploy/baleia-worker; \
+	fi
 	kubectl -n $(K8S_NS) rollout status deploy/baleia-api --timeout=5m
 	kubectl -n $(K8S_NS) rollout status deploy/baleia-worker --timeout=5m
 	@echo ">>> api:   kubectl -n $(K8S_NS) port-forward svc/baleia-api 8080:8080"
