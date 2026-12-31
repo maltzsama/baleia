@@ -47,6 +47,9 @@ type effectCatalog struct {
 	ID     string        `json:"id"`
 	Names  []string      `json:"names"`
 	Tables []effectTable `json:"tables"`
+	// Rego is the catalog's hosted Rego (ADR 0034): a Rego catalog has no
+	// tables, so it is named here so a Rego change changes the effect.
+	Rego *CatalogRego `json:"rego,omitempty"`
 }
 
 // Effect is a digest of what a revision's content does to the rows one Trino
@@ -71,8 +74,12 @@ func Effect(c Content, identity string, catalogs []string) (string, error) {
 			}
 			tables = append(tables, t)
 		}
-		if len(tables) > 0 {
-			out = append(out, effectCatalog{ID: catalogID, Names: slices.Sorted(slices.Values(catalog.Names)), Tables: tables})
+		if len(tables) > 0 || catalog.Rego != nil {
+			ec := effectCatalog{ID: catalogID, Names: slices.Sorted(slices.Values(catalog.Names)), Tables: tables}
+			if catalog.Rego != nil {
+				ec.Rego = catalog.Rego
+			}
+			out = append(out, ec)
 		}
 	}
 	if len(out) == 0 {
