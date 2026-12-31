@@ -200,6 +200,24 @@ func TestRetrieverRefresh_WithheldDestinationFails(t *testing.T) {
 	}
 }
 
+// TestCheckRetrieverWithheld_MatchesEngineCatalogName: a name-only retriever
+// matches the engine catalog name of its SQL, not another catalog's name that
+// happens to equal it.
+func TestCheckRetrieverWithheld_MatchesEngineCatalogName(t *testing.T) {
+	r := fakeRetriever()
+	r.WorkspaceID = db.UUID{Bytes: [16]byte{0x77}, Valid: true}
+	engineID := db.UUID{Bytes: [16]byte{0xE1}, Valid: true}
+	a := &Activities{store: &retrieverFakeQuerier{targets: []db.ListWorkspaceTargetsRow{
+		{EngineID: engineID, EngineCatalogName: "lake_alias", CatalogName: "lake",
+			BindingEnabled: true, EngineEnabled: true, CatalogEnabled: true, PolicyWithheld: true},
+		{EngineID: engineID, EngineCatalogName: "lake", CatalogName: "zeta",
+			BindingEnabled: true, EngineEnabled: true, CatalogEnabled: true},
+	}}}
+	if err := a.checkRetrieverWithheld(context.Background(), r, engineID, "lake"); err != nil {
+		t.Fatalf("usable binding refused: %v", err)
+	}
+}
+
 // runRetrieverRefresh executes the registered activity so activity.GetLogger /
 // GetInfo have a real activity context.
 func runRetrieverRefresh(queries *retrieverFakeQuerier, eng *fakeEngine) error {

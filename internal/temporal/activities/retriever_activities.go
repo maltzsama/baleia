@@ -295,7 +295,7 @@ func (a *Activities) checkRetrieverWithheld(ctx context.Context, retriever db.Re
 			if row.BindingID.Bytes != retriever.DestBindingID.Bytes {
 				continue
 			}
-		} else if row.EngineCatalogName != catalog && row.CatalogName != catalog {
+		} else if row.EngineCatalogName != catalog {
 			continue
 		}
 		if row.PolicyWithheld {
