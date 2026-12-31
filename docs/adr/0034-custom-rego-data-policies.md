@@ -339,8 +339,8 @@ compile on every engine with `data_policies: true`, since they all fetch the sam
 Three limits together, because the spike showed that the timeout alone does not protect the other catalogs:
 
 - **At upload, a time limit for each decision**, well below Trino's timeout.
-- **The chart sets `opa.http-client.request-timeout` to 2 s.** The statement then fails, and OPA stops
-  evaluating.
+- **The chart sets `opa.http-client.request-timeout` to 2 s**, for each request to OPA. When one takes
+  longer, the statement fails and OPA stops evaluating.
 - **The chart raises `opa.http-client.max-connections-per-server`** above its default of 20, so that slow
   decisions do not hold every connection to OPA.
 
@@ -495,8 +495,9 @@ timeout set. p50 of a statement on the fast catalog, in ms, by concurrent statem
   not retry, and OPA stopped evaluating ("context canceled", no CPU used afterwards). With 24 such statements
   in a loop, the fast catalog still took 2.3 s at p50 (p95 4 s, 78 ms alone) and none of its statements failed.
 - **Suggested value: 2 s.** It is more than 100 times the p99 of a decision (4 ms, 14 ms at 100 columns).
-  It bounds one statement, not the queue for a connection: keeping other catalogs unaffected also takes a
-  time limit at upload well below it and a higher `max-connections-per-server`.
+  It bounds each request to OPA, not the whole statement, which makes several, nor the queue for a
+  connection. Keeping other catalogs unaffected also takes a time limit at upload well below it and a higher
+  `max-connections-per-server`.
 
 **Cost of the checks**, OPA's Go library 1.22.4, one `PrepareForEval` and one evaluation of the policy per
 subject and table:
