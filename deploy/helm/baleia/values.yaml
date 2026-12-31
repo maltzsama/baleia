@@ -266,8 +266,8 @@ trino:
   # For the customer's own OPA (ADR 0033), leave this off and set
   # config.BALEIA_DATA_POLICIES=external: Baleia's policy screens are read-only,
   # and every catalog is withheld from engines that do not ask it (SQE, Trino
-  # engines with data_policies off) until a global admin releases it. No
-  # signing key or OPA token is needed and no sidecar is rendered.
+  # engines with data_policies off). No signing key or OPA token is needed and
+  # no sidecar is rendered.
   dataPolicies:
     enabled: false
     # PEM public key of BALEIA_DATA_POLICY_SIGNING_KEY. OPA refuses a bundle

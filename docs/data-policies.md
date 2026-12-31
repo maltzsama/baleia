@@ -345,6 +345,9 @@ the same to that person:
   for results stored before this was recorded. Those results are refused to
   anyone a policy applies to on any catalog (their own catalog alone, on a
   direct engine). Running the query again helps once the cause is gone.
+- With `BALEIA_DATA_POLICIES=external` the comparison is off: Baleia does not
+  know the external OPA's rules, so it neither records a digest nor refuses a
+  stored result.
 
 What this does **not** detect, so a stored result can outlive it:
 
