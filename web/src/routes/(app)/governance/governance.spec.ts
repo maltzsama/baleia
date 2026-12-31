@@ -331,6 +331,31 @@ describe('governance by object', () => {
 		expect(await screen.findByText('Published')).toBeTruthy();
 	});
 
+	it('hides editing controls when an external OPA governs', async () => {
+		server.use(
+			...directory(),
+			catalogsAnswer([summary(['view', 'manage_data_policies'])]),
+			http.get('/catalogs/{id}/data-policies', ({ response }) =>
+				response(200).json({
+					enabled: true,
+					mode: 'external',
+					names: [],
+					draft: false,
+					shared_warehouses: [],
+					policies: [{ ...filter, allowed_actions: [] }]
+				})
+			),
+			http.get('/catalogs/{id}/data-policies/definer-views', ({ response }) =>
+				response(200).json([])
+			)
+		);
+		renderPage(GovernancePage, { me: admin() });
+		expect(await screen.findByText('eu-only')).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Add policy' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Edit eu-only' })).toBeNull();
+	});
+
 	it('hides edit and delete without the policy allowed actions', async () => {
 		server.use(
 			...directory(),

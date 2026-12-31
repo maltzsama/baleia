@@ -442,6 +442,9 @@ func TestDataPolicies_ExternalIsReadOnly(t *testing.T) {
 	if !ok || !list.Enabled || list.Mode == nil || *list.Mode != DataPolicyGovernanceModeExternal {
 		t.Errorf("list = %+v, want enabled and mode external", listResp)
 	}
+	if len(list.Policies) != 1 || list.Policies[0].AllowedActions == nil || len(*list.Policies[0].AllowedActions) != 0 {
+		t.Errorf("policies in external mode advertise actions: %+v", list.Policies)
+	}
 
 	statusResp, err := f.h.GetDataPolicyStatus(ctx, GetDataPolicyStatusRequestObject{})
 	if err != nil {

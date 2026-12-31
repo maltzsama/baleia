@@ -94,7 +94,8 @@
 
 	const isAdmin = $derived(canGlobal(authStore.user, 'manage_data_policies'));
 	const catalog = $derived(catalogs.find((c) => c.id === catalogId) ?? null);
-	const canManage = $derived(can(catalog, 'manage_data_policies'));
+	// In external mode Baleia's own policies are read-only.
+	const canManage = $derived(can(catalog, 'manage_data_policies') && data?.mode !== 'external');
 	const tables = $derived(groupByTable(data?.policies ?? []));
 	const policyNames = $derived(new Map((data?.policies ?? []).map((p) => [p.id, p.name])));
 

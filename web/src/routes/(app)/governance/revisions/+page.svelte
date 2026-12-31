@@ -229,7 +229,7 @@
 											<EyeIcon class="h-3.5 w-3.5" aria-hidden="true" />
 											{m.governance_revision_view_button()}
 										</Button>
-										{#if !revision.published}
+										{#if !revision.published && status?.mode !== 'external'}
 											<Button
 												size="sm"
 												ariaLabel={m.governance_rollback_to({ number: String(revision.number) })}

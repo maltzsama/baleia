@@ -198,7 +198,7 @@ func (h *DataPolicyHandlers) ListCatalogDataPolicies(ctx context.Context, reques
 	mode := dataPolicyMode(h.settings.DataPolicy)
 	out := CatalogDataPolicies{Enabled: h.settings.DataPolicy.Enabled, Mode: &mode, Names: []string{}, Policies: make([]DataPolicy, 0, len(policies))}
 	for _, p := range policies {
-		out.Policies = append(out.Policies, dataPolicyToPublic(p))
+		out.Policies = append(out.Policies, h.dataPolicyToPublic(p))
 	}
 	_, published, err := h.publishedContent(ctx)
 	if err != nil {
@@ -271,7 +271,7 @@ func (h *DataPolicyHandlers) CreateDataPolicy(ctx context.Context, request Creat
 		return nil, err
 	}
 	h.audited(ctx, withID(ev, db.UUID{Bytes: created.ID, Valid: true}).Allowed())
-	return CreateDataPolicy201JSONResponse(dataPolicyToPublic(created)), nil
+	return CreateDataPolicy201JSONResponse(h.dataPolicyToPublic(created)), nil
 }
 
 // policyAccess loads a policy and checks the caller on its catalog.
@@ -297,7 +297,7 @@ func (h *DataPolicyHandlers) GetDataPolicy(ctx context.Context, request GetDataP
 	case err != nil:
 		return nil, err
 	}
-	return GetDataPolicy200JSONResponse(dataPolicyToPublic(p)), nil
+	return GetDataPolicy200JSONResponse(h.dataPolicyToPublic(p)), nil
 }
 
 func (h *DataPolicyHandlers) UpdateDataPolicy(ctx context.Context, request UpdateDataPolicyRequestObject) (UpdateDataPolicyResponseObject, error) {
@@ -357,7 +357,7 @@ func (h *DataPolicyHandlers) UpdateDataPolicy(ctx context.Context, request Updat
 		return nil, err
 	}
 	h.audited(ctx, ev.Allowed())
-	return UpdateDataPolicy200JSONResponse(dataPolicyToPublic(updated)), nil
+	return UpdateDataPolicy200JSONResponse(h.dataPolicyToPublic(updated)), nil
 }
 
 func (h *DataPolicyHandlers) DeleteDataPolicy(ctx context.Context, request DeleteDataPolicyRequestObject) (DeleteDataPolicyResponseObject, error) {
@@ -1106,8 +1106,13 @@ func subjectsToPublic(in []datapolicy.Subject) []DataPolicySubject {
 	return out
 }
 
-func dataPolicyToPublic(p datapolicy.Policy) DataPolicy {
-	actions := []DataPolicyAllowedAction{DataPolicyAllowedActionUpdate, DataPolicyAllowedActionDelete}
+func (h *DataPolicyHandlers) dataPolicyToPublic(p datapolicy.Policy) DataPolicy {
+	// In external mode Baleia's own policies are read-only: do not advertise
+	// the edits the handlers refuse.
+	actions := []DataPolicyAllowedAction{}
+	if !h.settings.DataPolicy.External {
+		actions = append(actions, DataPolicyAllowedActionUpdate, DataPolicyAllowedActionDelete)
+	}
 	out := DataPolicy{
 		AllowedActions: &actions,
 		Id:             openapi_types.UUID(p.ID), CatalogId: openapi_types.UUID(p.Target.CatalogID),
