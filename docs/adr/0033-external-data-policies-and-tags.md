@@ -214,20 +214,11 @@ It reads them with the metadata sync, and what its screens write goes to the sam
 - **The known tags are those found on tables.** The form suggests them, and warns about a policy for a tag
   that no table has, which is usually a typo.
 
-### A tag can hide at once, but shows only after approval
+### The catalog decides who may tag
 
-Whoever may change a table may change its tags. Without a second step, removing `pii` would show the data.
-
-- **Baleia keeps the tags last approved for each table** with the published policies. This is a record of a
-  decision, not a second source: the table still says what its tags are.
-- **Until a change is approved, a reader gets the stricter result of the two sets of tags.** A column masked
-  by only one stays masked, and one with two different masks is `NULL`. A change that
-  only hides more therefore works from the next sync, and one that would show more waits.
-- **Who approves:** whoever manages the catalog's policies. A change they make in Baleia is approved with it.
-- **A new table starts with no approved tags.**
-- **A table that is replaced or dropped and created again under the same name** keeps the approved tags of
-  the columns whose names it still has, until the change is approved. A pipeline that rebuilds its tables
-  writes the tags again, and nothing waits.
+A tag is part of the table, so whoever may change the table's properties in the catalog may change its tags.
+Removing `pii` shows the column to its readers after the next sync. Baleia adds no approval of its own: the
+right to change a table's properties is the control, and the policy screen and the guide say so.
 
 ### Masks by tag in the form
 
@@ -250,7 +241,7 @@ it yet. The policy screen says so.
 1. One warehouse, one set of policies. It matters today, without the rest.
 2. The `external` value, the withheld catalogs and their release.
 3. The tested starting point in Rego, and the checks on a running OPA.
-4. Tags in the metadata, their approval, and masks by tag.
+4. Tags in the metadata, and masks by tag.
 
 ## Consequences
 
@@ -261,7 +252,8 @@ it yet. The policy screen says so.
 - Tags travel with the table and are visible to every tool that reads its metadata.
 - Every tag change is a commit on the table, and Baleia, which only reads tables through the catalog today,
   learns to write one.
-- Somebody has to approve tag changes that show more data.
+- Whoever may change a table's properties can unmask a column that only a tag protects. A mask on the column
+  itself does not depend on tags.
 - One rule covers every column of a kind, and new ones after the next sync.
 - More columns get masks, and Trino refuses every write to a table with a mask (0028). The form warns
   when a mask by tag reaches a table that had none.
@@ -298,10 +290,8 @@ Only the rule in "Two catalogs on one warehouse" is implemented. Today:
   Rejected: they would stay behind when the table moves to another catalog.
 - **A command of Baleia's to check the customer's Rego files.** Rejected: OPA already has one.
 - **Tags keyed by column name.** Rejected: a rename would drop them.
-- **Every tag change takes effect at once.** Rejected: permission to change a table would become permission to
-  unmask it.
-- **Every tag change waits for approval.** Rejected: a column just tagged `pii` would stay readable until
-  somebody looks.
+- **Approving tag changes in Baleia** before they show more data. Rejected: it is a second permission over
+  something the catalog already controls, and it needs a copy of the tags in Baleia.
 - **Applying a catalog's policies to every catalog on its warehouse.** Rejected: the policies, the type checks
   and the publish belong to one catalog, and the second would need all of them again.
 - **Tags in the bundle, matched in Rego.** Rejected here: it changes a public contract for what an
