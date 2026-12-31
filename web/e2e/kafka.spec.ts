@@ -17,16 +17,8 @@ test('@issue-1064 a Kafka topic is registered and read from the workbench', asyn
 	const catalog = `e2e_kafka_${suffix}`;
 
 	// The catalog is shared with a workspace of its own, so no other spec's
-	// workspace gains a catalog. The token is read from the page's own login
-	// response: a second login counts against the 10/min limit (#391).
-	let token = '';
-	await page.route('**/api/v1/auth/login', async (route) => {
-		const response = await route.fetch();
-		if (response.ok()) token = (await response.json()).token;
-		await route.fulfill({ response });
-	});
-	await loginAs('admin');
-	await page.unroute('**/api/v1/auth/login');
+	// workspace gains a catalog.
+	const token = await loginAs('admin');
 	const workspaceName = `Kafka e2e ${suffix}`;
 	const created = await page.request.post('/api/v1/workspaces', {
 		headers: { Authorization: `Bearer ${token}` },

@@ -5,7 +5,7 @@ test('@harness login — a member signs in and lands on the workbench', async ({
 	loginAs,
 	expectNoA11yViolations
 }) => {
-	await loginAs('member');
+	await loginAs('member', { fresh: true });
 	await expect(page).toHaveURL(/\/sql/);
 	await expectNoA11yViolations(page);
 });

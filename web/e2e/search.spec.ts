@@ -24,16 +24,9 @@ async function syncTpchMetadata(page: Page, token: string) {
 
 async function signInAndSync(
 	page: Page,
-	loginAs: (role: 'admin' | 'member' | 'viewer') => Promise<void>
+	loginAs: (role: 'admin' | 'member' | 'viewer') => Promise<string>
 ) {
-	let token = '';
-	await page.route('**/api/v1/auth/login', async (route) => {
-		const response = await route.fetch();
-		if (response.ok()) token = (await response.json()).token;
-		await route.fulfill({ response });
-	});
-	await loginAs('admin');
-	await page.unroute('**/api/v1/auth/login');
+	const token = await loginAs('admin');
 	await syncTpchMetadata(page, token);
 	return token;
 }

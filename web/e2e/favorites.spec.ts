@@ -26,18 +26,10 @@ async function seedQuery(
 
 async function signIn(
 	page: Page,
-	loginAs: (role: 'admin' | 'member' | 'viewer') => Promise<void>,
+	loginAs: (role: 'admin' | 'member' | 'viewer') => Promise<string>,
 	role: 'admin' | 'member' | 'viewer' = 'member'
 ): Promise<Headers> {
-	let token = '';
-	await page.route('**/api/v1/auth/login', async (route) => {
-		const response = await route.fetch();
-		if (response.ok()) token = (await response.json()).token;
-		await route.fulfill({ response });
-	});
-	await loginAs(role);
-	await page.unroute('**/api/v1/auth/login');
-	return { Authorization: `Bearer ${token}` };
+	return { Authorization: `Bearer ${await loginAs(role)}` };
 }
 
 // #1344: a starred saved query is pinned in the editor sidebar's Starred

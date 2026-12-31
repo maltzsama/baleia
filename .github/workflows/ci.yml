@@ -127,6 +127,7 @@ jobs:
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     # DB-backed tests (internal/testdb) fail instead of skipping when CI=true.
+    # The databases are thrown away with the job, so they live in memory.
     services:
       redis:
         image: redis:7-alpine
@@ -139,6 +140,7 @@ jobs:
           POSTGRES_PASSWORD: baleia_dev
         ports: ["5432:5432"]
         options: >-
+          --tmpfs /var/lib/postgresql
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
       mysql:
         image: mysql:8.4
@@ -147,6 +149,7 @@ jobs:
           MYSQL_ROOT_HOST: "%"
         ports: ["3306:3306"]
         options: >-
+          --tmpfs /var/lib/mysql
           --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pbaleia_dev" --health-interval 5s --health-timeout 5s --health-retries 20
       mariadb:
         image: mariadb:11.8
@@ -155,13 +158,31 @@ jobs:
           MARIADB_ROOT_HOST: "%"
         ports: ["3307:3306"]
         options: >-
+          --tmpfs /var/lib/mysql
           --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
+        id: go
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+      - id: day
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      # The shared setup-go cache is saved by whichever job ends first and only
+      # when go.sum changes, so it lacks most of what -race compiles here. This
+      # one is the job's own, renewed daily on main. A restored build cache
+      # cannot replay test results: -shuffle=on results are never cached.
+      - uses: actions/cache/restore@v6
+        id: go-cache
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-go-test-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ steps.day.outputs.day }}
+          restore-keys: |
+            ${{ runner.os }}-go-test-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            ${{ runner.os }}-go-test-${{ steps.go.outputs.go-version }}-
       - name: Test
         env:
           BALEIA_TEST_DATABASE_URL: postgres://postgres:baleia_dev@127.0.0.1:5432/postgres?sslmode=disable
@@ -178,6 +199,14 @@ jobs:
         run: |
           go test -race -shuffle=on -timeout 30m \
             $(go list ./... | grep -vE '/internal/store(/|$)|/internal/persistence/partitioning$')
+      # A pull request saves it only when there is none at all to start from.
+      - uses: actions/cache/save@v6
+        if: steps.go-cache.outputs.cache-matched-key == '' || (github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true')
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
 
   authorization:
     name: Authorization regression
@@ -220,18 +249,21 @@ jobs:
           - db: postgres
             image: postgres:18
             port: 5432
+            data: /var/lib/postgresql
             health: pg_isready -U postgres
             command: postgres -c max_connections=300
             url: postgres://postgres:baleia_dev@127.0.0.1:5432/postgres?sslmode=disable
           - db: mysql
             image: mysql:8.4
             port: 3306
+            data: /var/lib/mysql
             health: mysqladmin ping -h 127.0.0.1 -uroot -pbaleia_dev
             command: mysqld --max-connections=300
             url: root:baleia_dev@tcp(127.0.0.1:3306)/
           - db: mariadb
             image: mariadb:11.8
             port: 3306
+            data: /var/lib/mysql
             health: healthcheck.sh --connect --innodb_initialized
             command: mariadbd --max-connections=300
             url: root:baleia_dev@tcp(127.0.0.1:3306)/
@@ -249,18 +281,41 @@ jobs:
           MARIADB_ROOT_HOST: "%"
         ports: ["${{ matrix.port }}:${{ matrix.port }}"]
         options: >-
+          --tmpfs ${{ matrix.data }}
           --health-cmd "${{ matrix.health }}" --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
+        id: go
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+      - id: day
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      # As in Test: a cache of its own (-count=1 never replays test results).
+      - uses: actions/cache/restore@v6
+        id: go-cache
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-go-store-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ steps.day.outputs.day }}
+          restore-keys: |
+            ${{ runner.os }}-go-store-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            ${{ runner.os }}-go-store-${{ steps.go.outputs.go-version }}-
       - name: Store suite
         env:
           BALEIA_TEST_DATABASE_URL: ${{ matrix.url }}
           BALEIA_TESTDB_MAX_TESTS: "8"
         run: go test -race -shuffle=on -parallel 8 -count=1 -timeout 60m ./internal/store/... ./internal/persistence/partitioning ./internal/testdb
+      # The three databases compile the same thing: one saves, all restore.
+      - uses: actions/cache/save@v6
+        if: matrix.db == 'postgres' && (steps.go-cache.outputs.cache-matched-key == '' || (github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'))
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
 
   # One job for the static checks that share a checkout and a Go build cache,
   # instead of four that each recompile the module and hold a runner slot.
@@ -418,7 +473,9 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: false
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # Pull requests only read the layer cache: what they write crowds the
+          # repository's 10 GB cache limit.
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max' || '' }}
 
   web:
     name: Web

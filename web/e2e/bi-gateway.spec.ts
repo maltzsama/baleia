@@ -11,22 +11,8 @@ test.use({ trace: 'off', screenshot: 'off' });
 // one-time secret, the guided connection download and revocation. The Trino
 // protocol itself (Basic auth, follows, cancel, scope and read-only) is driven
 // by the JDBC e2e (make e2e-bi).
-async function loginToken(page: Page, loginAs: (role: 'admin') => Promise<void>) {
-	let token = '';
-	await page.route('**/api/v1/auth/login', async (route) => {
-		const response = await route.fetch();
-		if (response.ok()) token = (await response.json()).token;
-		await route.fulfill({ response });
-	});
-	await loginAs('admin');
-	await page.unroute('**/api/v1/auth/login');
-	expect(token, 'login token').toBeTruthy();
-	return token;
-}
-
 // A fresh cluster only has the e2e_tpch metadata after the first scheduled
-// pass; the table detail needs it. The token comes from the page's login,
-// which avoids a second login against the 10/min limit (#391).
+// pass; the table detail needs it.
 async function syncTpchMetadata(page: Page, token: string) {
 	const headers = { Authorization: `Bearer ${token}` };
 	const catalogs: { id: string; name: string }[] = await (
@@ -60,7 +46,7 @@ test('@issue-1103 BI gateway onboarding, one-time key and connection download', 
 	loginAs
 }) => {
 	test.setTimeout(180_000);
-	const token = await loginToken(page, loginAs);
+	const token = await loginAs('admin');
 	const headers = { Authorization: `Bearer ${token}` };
 
 	const me = await (await page.request.get('/api/v1/auth/me', { headers })).json();
