@@ -12,6 +12,10 @@ import (
 // the file is Trino's contract.
 const RegoPackagePrefix = "catalogs."
 
+// RegoPackageRoot is the fixed first segment of a hosted Rego package, used
+// when the catalog name needs bracket notation (catalogs["my-lake"]).
+const RegoPackageRoot = "catalogs"
+
 // RegoError is one error of a catalog's Rego, at its line when OPA reported
 // one.
 type RegoError struct {
@@ -64,21 +68,26 @@ func regoIdentifier(s string) bool {
 }
 
 // RegoPackage returns the package a catalog's Rego must declare for a catalog
-// name: catalogs.<name>, quoting name when it is not a Rego identifier.
+// name: catalogs.<name>, or catalogs["name"] when name is not a Rego
+// identifier. Quotes and backslashes in the bracket form are escaped, so the
+// declared package round-trips to the name.
 func RegoPackage(catalogName string) string {
 	if regoIdentifier(catalogName) {
 		return RegoPackagePrefix + catalogName
 	}
-	return RegoPackagePrefix + `["` + strings.ReplaceAll(catalogName, `"`, `\"`) + `"]`
+	return RegoPackageRoot + `["` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(catalogName) + `"]`
 }
 
 // RegoPackageSuffix is the catalog name part of a package built by RegoPackage.
 func RegoPackageSuffix(pkg string) string {
 	if rest, ok := strings.CutPrefix(pkg, RegoPackagePrefix); ok {
 		if name, ok := strings.CutPrefix(rest, `["`); ok {
-			return strings.ReplaceAll(strings.TrimSuffix(name, `"]`), `\"`, `"`)
+			return strings.NewReplacer(`\\`, `\`, `\"`, `"`).Replace(strings.TrimSuffix(name, `"]`))
 		}
 		return rest
+	}
+	if rest, ok := strings.CutPrefix(pkg, RegoPackageRoot+`["`); ok {
+		return strings.NewReplacer(`\\`, `\`, `\"`, `"`).Replace(strings.TrimSuffix(rest, `"]`))
 	}
 	return ""
 }
