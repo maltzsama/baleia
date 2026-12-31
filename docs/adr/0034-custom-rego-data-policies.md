@@ -1,7 +1,7 @@
 # 0034. Custom Rego for data policies
 
-- Status: Proposed. Not to be accepted before the spike under "Order of work".
-- Date: 2026-12-30
+- Status: Accepted, amended by the spike in #1573 (results under "Spike results").
+- Date: 2026-12-30; amended 2026-12-31
 - Issues: #1561
 - Extends: [0028](0028-data-policies-opa-trino.md), [0031](0031-data-policy-preview.md),
   [0033](0033-external-data-policies-and-tags.md)
@@ -210,7 +210,11 @@ And whatever the policy says:
 - **Different masks from the form and the policy** on one column make it `NULL`.
 - **A table the bundle does not know gets the filter `false`**, and the policy is not asked. A new table
   is empty to users until the metadata sync brings it.
-- **A column the bundle does not know is `NULL`.**
+- **The catalog's own metadata is not a table of the policy.** `information_schema`, and the metadata tables
+  0028 leaves readable (`$history`, `$refs`, `$snapshots`, `$properties`, `$metadata_log_entries`), get no
+  filter and no mask, so users can browse the catalog.
+- **A column the bundle does not know is `NULL`.** It counts as a mask, so Trino refuses `INSERT`, `UPDATE`,
+  `DELETE` and `MERGE` on that table until the next metadata sync, even for a reader who sees it whole.
 - **Hidden columns** (`$partition`, `$path`, `$file_modified_time` and the like) are `NULL` when the table
   has a filter or another mask for that reader, because partition values and paths carry data. On a table
   the reader sees whole they are left alone, so that writes keep working.
@@ -241,7 +245,10 @@ So a policy can only narrow what users see. It can still be valid and wrong:
 A policy does not write SQL text. The core writes it, and puts a value that comes from a token in it only as a
 quoted literal, so the value can never act as SQL.
 
-- **Rows** are conditions on the table's columns, combined with `all` and `any`.
+- **Rows** are a list of conditions on the table's columns, all required. An item of the list may be one
+  `any` group of conditions. They nest no deeper, because Rego has no recursion.
+- **The core casts each value to the column's type**, with `TRY_CAST`. A value that does not fit matches no
+  row, instead of failing the statement.
 - **Masks** are `none`, or a template the form already has: `null`, `constant`, `partial`, `sha256`. A
   template that does not fit the column's type gives `NULL`.
 - **Anything else is a named expression.** It is saved in Baleia, checked by the restricted language and
@@ -327,11 +334,21 @@ compile on every engine with `data_policies: true`, since they all fetch the sam
 - **Going back to a plugin release that reads only version 1** needs every catalog's Rego turned off first. Baleia
   cannot stop an operator from doing it; the engine then shows as unhealthy, and the upgrade guide says so.
 
+### A slow policy
+
+Three limits together, because the spike showed that the timeout alone does not protect the other catalogs:
+
+- **At upload, a time limit for each decision**, well below Trino's timeout.
+- **The chart sets `opa.http-client.request-timeout` to 2 s.** The statement then fails, and OPA stops
+  evaluating.
+- **The chart raises `opa.http-client.max-connections-per-server`** above its default of 20, so that slow
+  decisions do not hold every connection to OPA.
+
 ## Order of work
 
-1. **Spike** on a real Trino (#1573), with the results under "Spike results". They accept, change or reject
-   this record.
-2. The core that reads both formats, in a plugin release, and the library, in Baleia.
+1. **Spike** on a real Trino (#1573). Done, see "Spike results".
+2. The core that reads both formats, in a plugin release, and the library, in Baleia (#1574, #1575). #1574
+   also tests what the spike did not: the cast of values, and the slow policy with the three limits in place.
 3. Attributes, upload, checks and publish.
 4. The preview on OPA's engine.
 
@@ -378,20 +395,19 @@ not kept. The policy measured is the example above.
 | 4 | A slow policy | Up to 4 concurrent slow statements cost the other catalog little. With 24, its statements waited up to 93 s, and 2.3 s with a 2 s timeout. | A timeout is not enough. |
 | 5 | Cost of the checks | 10,000 tables x 20 subjects: 58 s on one core, 11 s on 16; under 220 MiB. | Feasible in the worker. |
 
-**Where the design does not work as written.** Each needs a decision before this record is accepted.
+**Where the design did not work as first written.** The decision above has the changes.
 
 - **The catalog's own metadata disappears.** `information_schema` and tables such as `t$history` are tables
   the bundle does not know, so they get the filter `false`: `SHOW SCHEMAS`, `SHOW TABLES` and `DESCRIBE`
-  returned nothing to users, and `$history`, `$snapshots` and `$refs` were empty. Smallest change: the policy
-  does not apply to `information_schema` or to `$history`, `$refs`, `$snapshots`, `$properties` and
-  `$metadata_log_entries`, as in 0028. With it, `DESCRIBE`, `information_schema.columns`, `$history` and
+  returned nothing to users, and `$history`, `$snapshots` and `$refs` were empty. With those left
+  out of the policy, `DESCRIBE`, `information_schema.columns`, `$history` and
   `$snapshots` answered again, and `$files` stayed denied.
 - **Conditions cannot be nested freely.** Rego has no recursion: a translation of nested `all` and `any` does
-  not compile (`rego_recursion_error`). Smallest change: fix the depth. The prototype took a list of
-  conditions, all required, where an item may be one `any` group.
+  not compile (`rego_recursion_error`). The prototype took a list of conditions, all
+  required, where an item may be one `any` group.
 - **A string value on a column of another type fails the statement.** `"values": ["BR"]` on a `bigint` column
-  gave `TYPE_MISMATCH`. Attributes come from token claims. Smallest change: the core casts each value to the
-  column's type, or the upload refuses the condition. Neither was tried.
+  gave `TYPE_MISMATCH`. Attributes come from token claims, so the upload cannot find it. The cast was not
+  tried.
 - **Slow decisions block the other catalogs** beyond Trino's connections to OPA, see "A slow policy".
 
 **Writes.** A normal user, one fresh table per cell:
@@ -409,7 +425,7 @@ not kept. The policy measured is the example above.
   filters") and "ALTER TABLE EXECUTE is not supported for table with column masks" (or "row filter"). A row
   that does not match the filter is `PERMISSION_DENIED`, "Cannot insert row that does not match a row filter".
 - `CREATE TABLE AS` to a new table copied only what the reader saw. `CREATE OR REPLACE` with other data was
-  accepted in every row of the table. This is Trino's doing, so form policies (0028) have it too.
+  accepted in every row of the table. This is Trino's doing, so form policies (0028) have it too: #1614.
 - A filtered reader gets `NULL` in `$partition`, `$path` and `$file_modified_time`; the same mask works for
   the `varchar` and the `timestamp` types.
 - A column the bundle does not know is a mask, so a table seen whole refuses `INSERT`, `UPDATE` and `DELETE`
