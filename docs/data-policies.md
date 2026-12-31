@@ -288,6 +288,9 @@ An operator may also run their own Rego that reads the same bundle. In that
 case, set `BALEIA_DATA_POLICY_REGO_DIGEST` to its manifest revision, so that
 Baleia does not report the engine as unhealthy (`data_policy_digest_mismatch`).
 
+If your organization already runs OPA with its own policies and data, start from
+[Your own OPA](external-opa.md) instead.
+
 ## Stored results
 
 A query's rows are stored as the engine returned them, so they carry the filters

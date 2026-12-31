@@ -50,7 +50,8 @@ case for every new endpoint. CI (`.github/workflows/ci.yml`) runs the same:
 Postgres, MySQL, MariaDB), a `Checks` job (golangci-lint with `.golangci.yml`
 on new issues only, govulncheck, deadcode and the binary build) and `OPA`
 (`opa check`, `opa fmt` and `opa test` over the data policy Rego in
-`deploy/opa/baleia`). On a pull request the `Changes` job
+`deploy/opa/baleia` and the starting point for an external OPA in
+`deploy/opa/external`). On a pull request the `Changes` job
 skips the jobs its paths cannot affect; pushes run everything. The release
 workflow starts only after CI succeeds on `main`, and a failed nightly
 (`web-e2e`, `k8s-smoke`, `sources`, `openmetadata-e2e`, `sqe-e2e`) opens a `Nightly failure` issue.

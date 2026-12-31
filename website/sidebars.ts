@@ -32,7 +32,7 @@ const sidebars: SidebarsConfig = {
     {
       type: 'category',
       label: 'Running Baleia',
-      items: ['configuration', 'operations', 'secrets', 'data-policies', 'observability', 'ldap', 'sqe']
+      items: ['configuration', 'operations', 'secrets', 'data-policies', 'external-opa', 'observability', 'ldap', 'sqe']
     },
     {
       type: 'category',

@@ -387,6 +387,8 @@ jobs:
   # The data policy Rego (ADR 0028): strict check, formatting and the tests
   # that replay the recorded Trino OPA inputs, with the OPA release the chart
   # pins. The Contract job checks that the plugin release ships the same Rego.
+  # The starting point for an organization's own OPA (ADR 0033) replays the
+  # same inputs.
   opa:
     name: OPA
     needs: changes
@@ -409,6 +411,11 @@ jobs:
           opa check --strict deploy/opa/baleia
           opa fmt --list --fail deploy/opa/baleia
           opa test -v deploy/opa/baleia
+      - name: Check, format and test the starting point for an external OPA
+        run: |
+          opa check --strict deploy/opa/external
+          opa fmt --list --fail deploy/opa/external
+          opa test -v deploy/opa/external testdata:deploy/opa/baleia/testdata
 
   docs:
     name: Docs links
