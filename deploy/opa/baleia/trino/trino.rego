@@ -93,7 +93,6 @@ rego_resource_denies(resource) if {
 	value != true
 }
 
-
 rego_resource_denies(resource) if {
 	not core.trusted(identity)
 	catalog := resource.catalog.name

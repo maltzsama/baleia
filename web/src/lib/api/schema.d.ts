@@ -7559,7 +7559,7 @@ export interface components {
         };
         DataPolicyProblem: {
             /** @enum {string} */
-            code: "invalid" | "not_checked" | "duplicate_priority" | "catalog_name_conflict" | "trusted_definer_view" | "views_not_inspectable" | "warehouse_shared";
+            code: "invalid" | "not_checked" | "duplicate_priority" | "catalog_name_conflict" | "trusted_definer_view" | "views_not_inspectable" | "warehouse_shared" | "rego_engine_older";
             /** Format: uuid */
             policy_id?: string | null;
             /** @description The reason code, catalog name or view the problem is about */
