@@ -3,3 +3,4 @@
 # in, because go build stamps vcs.revision for the baleia_build_info commit label.
 tmp/
 web/node_modules/
+web/.paraglide-test/

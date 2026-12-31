@@ -27,7 +27,8 @@ export default defineConfig({
 			outdir: './src/lib/paraglide',
 			strategy: ['globalVariable', 'localStorage', 'preferredLanguage', 'baseLocale'],
 			emitTsDeclarations: true,
-			// Match CLI generation so tests can consume the same physical message files.
+			// One module per message is what tree-shakes. Tests compile their own
+			// copy, with fewer files (vitest.config.ts).
 			outputStructure: 'message-modules'
 		}),
 		sveltekit({

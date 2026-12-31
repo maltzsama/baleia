@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { svelteTesting } from '@testing-library/svelte/vite';
 import { defineConfig } from 'vitest/config';
@@ -5,6 +6,17 @@ import { releaseVersion } from './release-version';
 
 export default defineConfig({
 	plugins: [sveltekit(), svelteTesting()],
+	// Every spec file reloads the messages, so `pretest` compiles one module per
+	// locale instead of one per message. It has its own directory so that running
+	// tests leaves the output of `vite dev` and the build alone.
+	resolve: {
+		alias: [
+			{
+				find: /^#lib\/paraglide\//,
+				replacement: fileURLToPath(new URL('./.paraglide-test/', import.meta.url))
+			}
+		]
+	},
 	// openapi-fetch builds absolute URLs; jsdom has no base URL to resolve a
 	// relative `/api/v1` against.
 	define: {
