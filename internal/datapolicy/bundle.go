@@ -80,7 +80,14 @@ type CatalogContent struct {
 	Names  []string                             `json:"names"`
 	Tables map[string]map[string]*TablePolicies `json:"tables,omitempty"`
 	Rego   *CatalogRego                         `json:"rego,omitempty"`
+	// RegoAllow reports whether the hosted Rego defines an allow rule; when it
+	// does, an answer other than true denies (ADR 0034).
+	RegoAllow bool `json:"rego_allow,omitempty"`
 }
+
+// HasPolicies reports whether the catalog carries policies: form tables or a
+// hosted Rego (ADR 0034). A Rego catalog has no Tables and is still policied.
+func (c CatalogContent) HasPolicies() bool { return len(c.Tables) > 0 || c.Rego != nil }
 
 // Content is what a revision publishes: every catalog's policies, keyed by
 // the catalog's id, the subject map and the column tags. A revision stores it
@@ -92,6 +99,12 @@ type Content struct {
 	Tags map[string]map[string]map[string]map[string][]string `json:"tags,omitempty"`
 }
 
+// regoEntry is one hosted Rego catalog in the bundle's data.
+type regoEntry struct {
+	Suffix string `json:"suffix"`
+	Allow  bool   `json:"allow,omitempty"`
+}
+
 // bundleData is the bundle's data.json: format_version 1, or 2 when the
 // revision carries hosted Rego (ADR 0034).
 type bundleData struct {
@@ -101,8 +114,9 @@ type bundleData struct {
 	Subjects      map[string]SubjectEntry                         `json:"subjects"`
 	Tables        map[string]map[string]map[string]*TablePolicies `json:"tables"`
 	// Rego maps each engine catalog name that a catalog's hosted Rego answers
-	// for to its package suffix (catalogs.<suffix>). Omitted in version 1.
-	Rego map[string]string `json:"rego,omitempty"`
+	// for to its package suffix (catalogs.<suffix>) and whether it defines an
+	// allow rule (an undefined allow then denies). Omitted in version 1.
+	Rego map[string]regoEntry `json:"rego,omitempty"`
 }
 
 // CatalogContentOf turns a catalog's enabled, valid policies into its
@@ -175,14 +189,14 @@ func Bundle(rev Revision, content Content, key *rsa.PrivateKey) ([]byte, error) 
 	}
 	formatVersion := FormatVersion
 	regoFiles := map[string][]byte{}
-	regoNames := map[string]string{}
+	regoNames := map[string]regoEntry{}
 	for _, catalog := range content.Catalogs {
 		if catalog.Rego == nil {
 			continue
 		}
 		formatVersion = FormatVersionRego
-		suffix := strings.TrimPrefix(catalog.Rego.Package, RegoPackagePrefix)
-		if suffix == "" || suffix == catalog.Rego.Package || strings.ContainsAny(suffix, "/.") {
+		suffix := RegoPackageSuffix(catalog.Rego.Package)
+		if suffix == "" || strings.ContainsAny(suffix, "/\x00") {
 			return nil, fmt.Errorf("datapolicy bundle: invalid Rego package %q", catalog.Rego.Package)
 		}
 		file := RegoRoot + "/" + suffix + ".rego"
@@ -191,7 +205,7 @@ func Bundle(rev Revision, content Content, key *rsa.PrivateKey) ([]byte, error) 
 		}
 		regoFiles[file] = []byte(catalog.Rego.Policy)
 		for _, name := range catalog.Names {
-			regoNames[name] = suffix
+			regoNames[name] = regoEntry{Suffix: suffix, Allow: catalog.Rego.Allow}
 		}
 	}
 	data := bundleData{

@@ -57,6 +57,13 @@ func (c Content) PoliciedTables() map[TableName]bool {
 				}
 			}
 		}
+		// A Rego catalog has no tables in the content: every table it serves is
+		// taken as protected (a view check cannot know which ones it filters).
+		if catalog.Rego != nil {
+			for _, name := range catalog.Names {
+				out[TableName{Catalog: strings.ToLower(name)}] = true
+			}
+		}
 	}
 	return out
 }
@@ -99,7 +106,7 @@ func DefinerReach(views []CatalogView, policied map[TableName]bool) []ViewReach 
 			visited[n] = true
 			unreadable = unreadable || n.unreadable
 			for _, t := range n.reads {
-				if policied[t] {
+				if policied[t] || policied[TableName{Catalog: t.Catalog}] {
 					tables[t] = true
 				}
 				if inner, ok := nodes[t]; ok {

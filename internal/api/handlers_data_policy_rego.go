@@ -154,3 +154,30 @@ func (h *DataPolicyHandlers) validateRego(ctx context.Context, catalogID uuid.UU
 		h.logger.WarnContext(ctx, "the Rego validation did not finish", "catalog_id", catalogID, "err", err)
 	}
 }
+
+// DeleteCatalogDataPolicyRego discards a catalog's hosted Rego draft, so the
+// catalog returns to the form.
+func (h *DataPolicyHandlers) DeleteCatalogDataPolicyRego(ctx context.Context, request DeleteCatalogDataPolicyRegoRequestObject) (DeleteCatalogDataPolicyRegoResponseObject, error) {
+	ev := audit.Event{Action: audit.DataPolicyDelete, ResourceType: "catalog", ResourceID: request.Id.String()}
+	ctx = audit.WithAction(ctx, ev.Action)
+	cat, _, _, err := h.dataPolicyCatalog(ctx, request.Id)
+	if resp, done := catalogAccessResponse[DeleteCatalogDataPolicyRegoResponseObject](err,
+		DeleteCatalogDataPolicyRego401JSONResponse{UnauthorizedJSONResponse: dataPolicyUnauthorized()},
+		DeleteCatalogDataPolicyRego403JSONResponse{ForbiddenJSONResponse: forbiddenDataPolicies()},
+		DeleteCatalogDataPolicyRego404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "catalog not found"}},
+	); done {
+		return resp, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if refusal, refused := h.dataPoliciesRefusal(); refused {
+		h.audited(ctx, ev.Failed(audit.ReasonConflict))
+		return DeleteCatalogDataPolicyRego409JSONResponse{ConflictJSONResponse: refusal}, nil
+	}
+	if err := h.policies.DeleteRego(ctx, uuid.UUID(cat.ID.Bytes)); err != nil {
+		return nil, err
+	}
+	h.audited(ctx, ev.Allowed())
+	return DeleteCatalogDataPolicyRego204Response{}, nil
+}

@@ -98,12 +98,13 @@ type DataPolicyRego struct {
 	CatalogID       UUID      `gorm:"column:catalog_id;primaryKey;not null"`
 	Package         Text      `gorm:"column:package;not null;size:128"`
 	Policy          string    `gorm:"column:policy;not null"`
-	Tests           string    `gorm:"column:tests;not null;default:''"`
+	Tests           string    `gorm:"column:tests;not null"`
 	TestUser        Text      `gorm:"column:test_user;not null;size:255;default:''"`
 	ProtectedSchema Text      `gorm:"column:protected_schema;not null;size:255;default:''"`
 	ProtectedTable  Text      `gorm:"column:protected_table;not null;size:255;default:''"`
 	Validation      Text      `gorm:"column:validation;not null;size:16;default:'pending'"`
-	Errors          JSON      `gorm:"column:errors;not null;default:'[]'"`
+	RegoAllow       bool      `gorm:"column:rego_allow;not null;default:false"`
+	Errors          JSON      `gorm:"column:errors;not null"`
 	Version         int64     `gorm:"column:version;not null;default:1"`
 	UpdatedBy       UUID      `gorm:"column:updated_by;not null"`
 	UpdatedAt       time.Time `gorm:"column:updated_at;not null;default:CURRENT_TIMESTAMP(3)"`

@@ -12,6 +12,7 @@ import (
 	"github.com/maltzsama/baleia/internal/datapolicy"
 	"github.com/maltzsama/baleia/internal/store/model"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // GetRego returns a catalog's hosted Rego draft, or datapolicy.ErrNotFound.
@@ -35,13 +36,30 @@ func (r *DataPolicies) SaveRego(ctx context.Context, d datapolicy.RegoDraft) (da
 	var out datapolicy.RegoDraft
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var existing model.DataPolicyRego
-		err := tx.Where("catalog_id = ?", d.CatalogID.String()).First(&existing).Error
+		err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).
+			Where("catalog_id = ?", d.CatalogID.String()).First(&existing).Error
+		d.Validation, d.Errors = datapolicy.ValidationPending, []datapolicy.RegoError{}
+		if d.UpdatedAt.IsZero() {
+			d.UpdatedAt = time.Now().UTC()
+		}
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			if d.Version != 0 {
 				return datapolicy.ErrVersionConflict
 			}
 			d.Version = 1
+			row, err := toRegoRow(d)
+			if err != nil {
+				return err
+			}
+			if err := tx.Create(&row).Error; err != nil {
+				if errors.Is(err, gorm.ErrDuplicatedKey) {
+					return datapolicy.ErrVersionConflict
+				}
+				return err
+			}
+			out, err = fromRegoRow(row)
+			return err
 		case err != nil:
 			return err
 		default:
@@ -49,20 +67,27 @@ func (r *DataPolicies) SaveRego(ctx context.Context, d datapolicy.RegoDraft) (da
 				return datapolicy.ErrVersionConflict
 			}
 			d.Version = existing.Version + 1
-		}
-		d.Validation, d.Errors = datapolicy.ValidationPending, []datapolicy.RegoError{}
-		if d.UpdatedAt.IsZero() {
-			d.UpdatedAt = time.Now().UTC()
-		}
-		row, err := toRegoRow(d)
-		if err != nil {
+			row, err := toRegoRow(d)
+			if err != nil {
+				return err
+			}
+			res := tx.Model(&model.DataPolicyRego{}).
+				Where("catalog_id = ? AND version = ?", d.CatalogID.String(), existing.Version).
+				Updates(map[string]any{
+					"package": row.Package, "policy": row.Policy, "tests": row.Tests,
+					"test_user": row.TestUser, "protected_schema": row.ProtectedSchema, "protected_table": row.ProtectedTable,
+					"validation": row.Validation, "rego_allow": row.RegoAllow, "errors": row.Errors,
+					"version": row.Version, "updated_by": row.UpdatedBy, "updated_at": row.UpdatedAt,
+				})
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 {
+				return datapolicy.ErrVersionConflict
+			}
+			out, err = fromRegoRow(row)
 			return err
 		}
-		if err := tx.Save(&row).Error; err != nil {
-			return err
-		}
-		out, err = fromRegoRow(row)
-		return err
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return datapolicy.RegoDraft{}, err
@@ -70,9 +95,15 @@ func (r *DataPolicies) SaveRego(ctx context.Context, d datapolicy.RegoDraft) (da
 	return out, nil
 }
 
+// DeleteRego discards a catalog's Rego draft, so the catalog returns to the
+// form.
+func (r *DataPolicies) DeleteRego(ctx context.Context, catalogID uuid.UUID) error {
+	return r.db.WithContext(ctx).Where("catalog_id = ?", catalogID.String()).Delete(&model.DataPolicyRego{}).Error
+}
+
 // RecordRegoValidation stores the worker's outcome for a draft version. A save
 // that landed meanwhile makes it a no-op: the newer text is checked on its own.
-func (r *DataPolicies) RecordRegoValidation(ctx context.Context, catalogID uuid.UUID, version int64, validation datapolicy.Validation, errs []datapolicy.RegoError) error {
+func (r *DataPolicies) RecordRegoValidation(ctx context.Context, catalogID uuid.UUID, version int64, validation datapolicy.Validation, errs []datapolicy.RegoError, allow bool) error {
 	if errs == nil {
 		errs = []datapolicy.RegoError{}
 	}
@@ -82,7 +113,7 @@ func (r *DataPolicies) RecordRegoValidation(ctx context.Context, catalogID uuid.
 	}
 	return r.db.WithContext(ctx).Model(&model.DataPolicyRego{}).
 		Where("catalog_id = ? AND version = ?", catalogID.String(), version).
-		Updates(map[string]any{"validation": string(validation), "errors": model.JSON(raw)}).Error
+		Updates(map[string]any{"validation": string(validation), "errors": model.JSON(raw), "rego_allow": allow}).Error
 }
 
 // DeleteByCatalog removes every form policy of a catalog: publishing its Rego
@@ -113,6 +144,7 @@ func toRegoRow(d datapolicy.RegoDraft) (model.DataPolicyRego, error) {
 		ProtectedSchema: model.Text(d.ProtectedSchema),
 		ProtectedTable:  model.Text(d.ProtectedTable),
 		Validation:      model.Text(validation),
+		RegoAllow:       d.RegoAllow,
 		Errors:          model.JSON(raw),
 		Version:         d.Version,
 		UpdatedBy:       model.UUID(d.UpdatedBy.String()),
@@ -138,7 +170,7 @@ func fromRegoRow(row model.DataPolicyRego) (datapolicy.RegoDraft, error) {
 	return datapolicy.RegoDraft{
 		CatalogID: catalogID, Package: string(row.Package), Policy: row.Policy, Tests: row.Tests,
 		TestUser: string(row.TestUser), ProtectedSchema: string(row.ProtectedSchema), ProtectedTable: string(row.ProtectedTable),
-		Validation: datapolicy.Validation(row.Validation), Errors: errs, Version: row.Version,
+		Validation: datapolicy.Validation(row.Validation), Errors: errs, RegoAllow: row.RegoAllow, Version: row.Version,
 		UpdatedBy: updatedBy, UpdatedAt: row.UpdatedAt.UTC(),
 	}, nil
 }

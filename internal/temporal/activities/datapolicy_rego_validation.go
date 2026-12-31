@@ -9,14 +9,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/datapolicy"
 	"github.com/maltzsama/baleia/internal/db"
-	"github.com/maltzsama/baleia/internal/opavalidator"
+	"github.com/maltzsama/baleia/internal/opaclient"
 )
 
 // dataPolicyRegoStore is the part of the data policy store Rego validation
 // reads and writes; *repo.DataPolicies implements it.
 type dataPolicyRegoStore interface {
 	GetRego(ctx context.Context, catalogID uuid.UUID) (datapolicy.RegoDraft, error)
-	RecordRegoValidation(ctx context.Context, catalogID uuid.UUID, version int64, validation datapolicy.Validation, errs []datapolicy.RegoError) error
+	RecordRegoValidation(ctx context.Context, catalogID uuid.UUID, version int64, validation datapolicy.Validation, errs []datapolicy.RegoError, allow bool) error
 	ListSubjectSources(ctx context.Context) ([]datapolicy.SubjectSource, error)
 }
 
@@ -24,7 +24,7 @@ type dataPolicyRegoStore interface {
 func (a *Activities) SetDataPolicyRegoStore(s dataPolicyRegoStore) { a.regoStore = s }
 
 // SetOPAValidator wires the OPA validator service client (ADR 0034).
-func (a *Activities) SetOPAValidator(c *opavalidator.Client) { a.opaValidator = c }
+func (a *Activities) SetOPAValidator(c *opaclient.Client) { a.opaValidator = c }
 
 // ValidateDataPolicyRegoParams names the draft version the API saved.
 type ValidateDataPolicyRegoParams struct {
@@ -61,7 +61,7 @@ func ValidateDataPolicyRego(ctx context.Context, p ValidateDataPolicyRegoParams)
 		return false, nil
 	}
 
-	check, err := a.opaValidator.Check(ctx, opavalidator.CheckRequest{
+	check, err := a.opaValidator.Check(ctx, opaclient.CheckRequest{
 		Package: draft.Package, Policy: draft.Policy, Tests: draft.Tests,
 	})
 	if err != nil {
@@ -75,7 +75,7 @@ func ValidateDataPolicyRego(ctx context.Context, p ValidateDataPolicyRegoParams)
 	}
 
 	if len(errs) == 0 {
-		tests, err := a.opaValidator.Test(ctx, opavalidator.TestRequest{Policy: draft.Policy, Tests: draft.Tests})
+		tests, err := a.opaValidator.Test(ctx, opaclient.TestRequest{Policy: draft.Policy, Tests: draft.Tests})
 		if err != nil {
 			ok, timedOut := handle(err)
 			if !ok {
@@ -114,10 +114,10 @@ func ValidateDataPolicyRego(ctx context.Context, p ValidateDataPolicyRegoParams)
 	if len(errs) > 0 {
 		validation = datapolicy.ValidationInvalid
 	}
-	return a.regoStore.RecordRegoValidation(ctx, catalogID, draft.Version, validation, errs)
+	return a.regoStore.RecordRegoValidation(ctx, catalogID, draft.Version, validation, errs, check.HasAllow)
 }
 
-func regoErrors(in []opavalidator.Error) []datapolicy.RegoError {
+func regoErrors(in []opaclient.Error) []datapolicy.RegoError {
 	out := make([]datapolicy.RegoError, 0, len(in))
 	for _, e := range in {
 		out = append(out, datapolicy.RegoError{File: e.File, Line: e.Line, Column: e.Column, Message: e.Message})
@@ -125,9 +125,10 @@ func regoErrors(in []opavalidator.Error) []datapolicy.RegoError {
 	return out
 }
 
-// checkRegoAccess runs Baleia's ADR 0033 check on the catalog's Rego: the test
-// user on the protected table gets a row filter or a column mask, and an
-// answer of the wrong shape closes.
+// checkRegoAccess runs Baleia's ADR 0033 check on the catalog's Rego the way
+// Trino asks it: one GetRowFilters request and one GetColumnMask per column of
+// the protected table, with the test user in the subject map. A wrong-shape
+// answer closes.
 func (a *Activities) checkRegoAccess(ctx context.Context, draft datapolicy.RegoDraft) ([]datapolicy.RegoError, error) {
 	if draft.TestUser == "" || draft.ProtectedSchema == "" || draft.ProtectedTable == "" {
 		return []datapolicy.RegoError{{Message: "test_user, protected_schema and protected_table are required to check the Rego"}}, nil
@@ -137,26 +138,39 @@ func (a *Activities) checkRegoAccess(ctx context.Context, draft datapolicy.RegoD
 		return nil, fmt.Errorf("read the catalog: %w", err)
 	}
 	catalogName := string(cat.Name)
-	column := ""
-	if tableID, err := a.store.GetMetadataTableByName(ctx, db.GetMetadataTableByNameParams{
-		CatalogID: cat.ID, Namespace: []string{draft.ProtectedSchema}, Name: draft.ProtectedTable,
-	}); err == nil {
-		if cols, err := a.store.ListMetadataColumns(ctx, tableID); err == nil && len(cols) > 0 {
-			column = cols[0].Name
+	if bindings, err := a.store.ListBindingsByCatalog(ctx, cat.ID); err == nil {
+		for _, b := range bindings {
+			eng, err := a.store.GetEngineByID(ctx, b.EngineID)
+			if err != nil || !datapolicy.Enforced(eng) {
+				continue
+			}
+			catalogName = b.EngineCatalogName
+			break
 		}
 	}
+	tableID, err := a.store.GetMetadataTableByName(ctx, db.GetMetadataTableByNameParams{
+		CatalogID: cat.ID, Namespace: []string{draft.ProtectedSchema}, Name: draft.ProtectedTable,
+	})
+	if err != nil {
+		return []datapolicy.RegoError{{Message: fmt.Sprintf("the protected table %s.%s has no metadata: run a metadata sync", draft.ProtectedSchema, draft.ProtectedTable)}}, nil
+	}
+	cols, err := a.store.ListMetadataColumns(ctx, tableID)
+	if err != nil || len(cols) == 0 {
+		return []datapolicy.RegoError{{Message: fmt.Sprintf("the protected table %s.%s has no columns in its metadata", draft.ProtectedSchema, draft.ProtectedTable)}}, nil
+	}
 	var sources []datapolicy.SubjectSource
-	if a.regoStore != nil {
-		sources, err = a.regoStore.ListSubjectSources(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("build the subject map: %w", err)
-		}
+	sources, err = a.regoStore.ListSubjectSources(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("build the subject map: %w", err)
 	}
 	mode := "uuid"
 	if a.cfg != nil && a.cfg.TrinoUserIdentity != "" {
 		mode = a.cfg.TrinoUserIdentity
 	}
 	subjects := datapolicy.Subjects(mode, sources)
+	if _, ok := subjects[draft.TestUser]; !ok {
+		return []datapolicy.RegoError{{Message: fmt.Sprintf("the test user %s is not in the subject map", draft.TestUser)}}, nil
+	}
 	data, err := json.Marshal(map[string]any{
 		"tags": map[string]any{},
 		"baleia": map[string]any{"bundle": map[string]any{
@@ -167,35 +181,45 @@ func (a *Activities) checkRegoAccess(ctx context.Context, draft datapolicy.RegoD
 	if err != nil {
 		return nil, err
 	}
-	resource := map[string]any{
-		"table": map[string]any{"catalogName": catalogName, "schemaName": draft.ProtectedSchema, "tableName": draft.ProtectedTable},
-	}
-	if column != "" {
-		resource["column"] = map[string]any{
-			"catalogName": catalogName, "schemaName": draft.ProtectedSchema, "tableName": draft.ProtectedTable, "columnName": column,
+	table := map[string]any{"catalogName": catalogName, "schemaName": draft.ProtectedSchema, "tableName": draft.ProtectedTable}
+	eval := func(operation string, resource map[string]any) (opaclient.EvalResponse, error) {
+		input, err := json.Marshal(map[string]any{
+			"context": map[string]any{"identity": map[string]any{"user": draft.TestUser}},
+			"action":  map[string]any{"operation": operation, "resource": resource},
+		})
+		if err != nil {
+			return opaclient.EvalResponse{}, err
 		}
-	}
-	input, err := json.Marshal(map[string]any{
-		"context": map[string]any{"identity": map[string]any{"user": draft.TestUser}},
-		"action":  map[string]any{"operation": "SelectFromColumns", "resource": resource},
-	})
-	if err != nil {
-		return nil, err
-	}
-	eval, err := a.opaValidator.Eval(ctx, opavalidator.EvalRequest{
-		Package: draft.Package, Policy: draft.Policy, Data: data, Input: input,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("eval: %w", err)
-	}
-	out := regoErrors(eval.Errors)
-	if len(out) > 0 {
-		return out, nil
-	}
-	if len(eval.RowFilters) == 0 && eval.ColumnMask == nil {
-		out = append(out, datapolicy.RegoError{
-			Message: fmt.Sprintf("the test user %s gets no row filter or column mask on %s.%s", draft.TestUser, draft.ProtectedSchema, draft.ProtectedTable),
+		return a.opaValidator.Eval(ctx, opaclient.EvalRequest{
+			Package: draft.Package, Policy: draft.Policy, Data: data, Input: input,
 		})
 	}
-	return out, nil
+	filters, err := eval("GetRowFilters", map[string]any{"table": table})
+	if err != nil {
+		return nil, fmt.Errorf("eval row filters: %w", err)
+	}
+	if out := regoErrors(filters.Errors); len(out) > 0 {
+		return out, nil
+	}
+	if len(filters.RowFilters) > 0 {
+		return nil, nil
+	}
+	for _, col := range cols {
+		column := map[string]any{
+			"catalogName": catalogName, "schemaName": draft.ProtectedSchema, "tableName": draft.ProtectedTable, "columnName": col.Name,
+		}
+		mask, err := eval("GetColumnMask", map[string]any{"column": column})
+		if err != nil {
+			return nil, fmt.Errorf("eval column mask: %w", err)
+		}
+		if out := regoErrors(mask.Errors); len(out) > 0 {
+			return out, nil
+		}
+		if mask.ColumnMask != nil {
+			return nil, nil
+		}
+	}
+	return []datapolicy.RegoError{{
+		Message: fmt.Sprintf("the test user %s gets no row filter or column mask on %s.%s (tags are not available yet)", draft.TestUser, draft.ProtectedSchema, draft.ProtectedTable),
+	}}, nil
 }

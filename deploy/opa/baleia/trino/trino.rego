@@ -22,7 +22,11 @@ identity := input.context.identity.user
 # catalogs.<suffix>; rego_package is undefined for a catalog that uses the
 # form, which keeps using baleia.core.
 rego_package(catalog) := suffix if {
-	suffix := core.bundle.rego[catalog]
+	suffix := core.bundle.rego[catalog].suffix
+}
+
+rego_has_allow(catalog) if {
+	core.bundle.rego[catalog].allow == true
 }
 
 # request_catalogs is every catalog a request names: its resource, or the
@@ -32,14 +36,19 @@ request_catalogs contains name if {
 }
 
 request_catalogs contains name if {
-	some field in ["table", "column", "function", "view"]
+	some field in ["table", "column", "schema", "function", "view"]
 	name := input.action.resource[field].catalogName
 }
 
 request_catalogs contains name if {
 	some resource in input.action.filterResources
-	some field in ["table", "column", "function", "view"]
+	some field in ["table", "column", "schema", "function", "view"]
 	name := resource[field].catalogName
+}
+
+request_catalogs contains name if {
+	some resource in input.action.filterResources
+	name := resource.catalog.name
 }
 
 # rego_denies: a catalog's Rego allow is optional and can only deny. Trusted
@@ -47,6 +56,15 @@ request_catalogs contains name if {
 rego_denies if {
 	not core.trusted(identity)
 	some catalog in request_catalogs
+	rego_has_allow(catalog)
+	suffix := rego_package(catalog)
+	not data.catalogs[suffix].allow
+}
+
+rego_denies if {
+	not core.trusted(identity)
+	some catalog in request_catalogs
+	rego_has_allow(catalog)
 	suffix := rego_package(catalog)
 	value := data.catalogs[suffix].allow
 	value != true
@@ -56,8 +74,39 @@ rego_denies if {
 # catalog's allow is asked with the resource as the action's resource.
 rego_resource_denies(resource) if {
 	not core.trusted(identity)
-	some field in ["table", "column", "function", "view"]
+	some field in ["table", "column", "schema", "function", "view"]
 	catalog := resource[field].catalogName
+	rego_has_allow(catalog)
+	suffix := rego_package(catalog)
+	with_resource := object.union(input, {"action": object.union(input.action, {"resource": resource})})
+	not data.catalogs[suffix].allow with input as with_resource
+}
+
+rego_resource_denies(resource) if {
+	not core.trusted(identity)
+	some field in ["table", "column", "schema", "function", "view"]
+	catalog := resource[field].catalogName
+	rego_has_allow(catalog)
+	suffix := rego_package(catalog)
+	with_resource := object.union(input, {"action": object.union(input.action, {"resource": resource})})
+	value := data.catalogs[suffix].allow with input as with_resource
+	value != true
+}
+
+
+rego_resource_denies(resource) if {
+	not core.trusted(identity)
+	catalog := resource.catalog.name
+	rego_has_allow(catalog)
+	suffix := rego_package(catalog)
+	with_resource := object.union(input, {"action": object.union(input.action, {"resource": resource})})
+	not data.catalogs[suffix].allow with input as with_resource
+}
+
+rego_resource_denies(resource) if {
+	not core.trusted(identity)
+	catalog := resource.catalog.name
+	rego_has_allow(catalog)
 	suffix := rego_package(catalog)
 	with_resource := object.union(input, {"action": object.union(input.action, {"resource": resource})})
 	value := data.catalogs[suffix].allow with input as with_resource
@@ -195,7 +244,8 @@ batch_column_masks contains {"index": index, "viewExpression": {"expression": ra
 	not core.trusted(identity)
 	some index, resource in input.action.filterResources
 	suffix := rego_package(resource.column.catalogName)
-	raw := data.catalogs[suffix].columnMask
+	with_resource := object.union(input, {"action": object.union(input.action, {"resource": resource})})
+	raw := data.catalogs[suffix].columnMask with input as with_resource
 	valid_column_mask(raw)
 }
 
@@ -203,6 +253,7 @@ batch_column_masks contains {"index": index, "viewExpression": {"expression": "N
 	not core.trusted(identity)
 	some index, resource in input.action.filterResources
 	suffix := rego_package(resource.column.catalogName)
-	raw := data.catalogs[suffix].columnMask
+	with_resource := object.union(input, {"action": object.union(input.action, {"resource": resource})})
+	raw := data.catalogs[suffix].columnMask with input as with_resource
 	not valid_column_mask(raw)
 }

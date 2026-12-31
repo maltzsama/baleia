@@ -12,7 +12,7 @@ hosted_bundle := {
 	"not_after": "2200-01-01T00:00:00Z",
 	"subjects": {"u_ana": {"user": "u_ana", "teams": [], "groups": []}},
 	"tables": {},
-	"rego": {"lake": "lake", "other": "other"},
+	"rego": {"lake": {"suffix": "lake", "allow": true}, "other": {"suffix": "other"}, "iceberg": {"suffix": "iceberg", "allow": true}},
 }
 
 hosted_catalogs := {
@@ -80,7 +80,7 @@ test_hosted_rego_allow_can_only_deny if {
 		with data.baleia.bundle as hosted_bundle
 		with data.baleia_deployment as deployment
 		with data.catalogs as deny
-	allowed := {"lake": {"rowFilters": {{"expression": "region = 'BR'"}}}}
+	allowed := {"lake": {"allow": true, "rowFilters": {{"expression": "region = 'BR'"}}}}
 	trino.allow with input as hosted_table_input("lake", "orders")
 		with data.baleia.bundle as hosted_bundle
 		with data.baleia_deployment as deployment
@@ -93,4 +93,24 @@ test_trusted_identity_never_reaches_hosted_rego if {
 		with data.baleia.bundle as hosted_bundle
 		with data.baleia_deployment as deployment
 		with data.catalogs as hosted_catalogs
+}
+
+test_hosted_rego_undefined_allow_denies if {
+	blocked := {"context": {"identity": {"user": "blocked"}}, "action": {"resource": {"table": {"catalogName": "iceberg", "schemaName": "sales", "tableName": "orders"}}}}
+	not trino.allow with input as blocked
+		with data.baleia.bundle as hosted_bundle
+		with data.baleia_deployment as deployment
+		with data.catalogs as hosted_catalogs
+}
+
+test_hosted_rego_batch_mask_gets_the_column_resource if {
+	batch := {
+		"context": {"identity": {"user": "u_ana"}},
+		"action": {"operation": "GetColumnMask", "filterResources": [{"column": {
+			"catalogName": "iceberg", "schemaName": "sales", "tableName": "orders", "columnName": "email",
+		}}]},
+	}
+	trino.batch_column_masks == {{"index": 0, "viewExpression": {"expression": "NULL"}}} with input as batch
+		with data.baleia.bundle as hosted_bundle
+		with data.baleia_deployment as deployment
 }

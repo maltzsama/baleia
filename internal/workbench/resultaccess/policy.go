@@ -223,7 +223,7 @@ func (p Policies) policiedCatalogs(ctx context.Context) (map[string]bool, error)
 	}
 	out := make(map[string]bool, len(content.Catalogs))
 	for id, catalog := range content.Catalogs {
-		out[id] = len(catalog.Tables) > 0
+		out[id] = catalog.HasPolicies()
 	}
 	return out, nil
 }

@@ -19,7 +19,7 @@ import (
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/metadata"
 	"github.com/maltzsama/baleia/internal/obs"
-	"github.com/maltzsama/baleia/internal/opavalidator"
+	"github.com/maltzsama/baleia/internal/opaclient"
 	"github.com/maltzsama/baleia/internal/resultstore"
 	"github.com/maltzsama/baleia/internal/store/repo"
 	"github.com/maltzsama/baleia/internal/temporal/activities"
@@ -80,7 +80,7 @@ func wireActivities(core *app.Core, cfg *config.Config, logger *slog.Logger, len
 		act.SetDataPolicyRegoStore(repo.NewDataPolicies(core.Store))
 	}
 	if cfg.OPAValidatorURL != "" {
-		act.SetOPAValidator(opavalidator.NewClient(cfg.OPAValidatorURL))
+		act.SetOPAValidator(opaclient.NewClient(cfg.OPAValidatorURL))
 	}
 	r := core.StoreRepo
 	act.SetMetadataSyncer(metadata.NewSyncer(r, func(ctx context.Context, runID db.UUID, fn func(metadata.Store) error) error {

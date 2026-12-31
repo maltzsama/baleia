@@ -25,7 +25,7 @@ import (
 	identityldap "github.com/maltzsama/baleia/internal/identity/ldap"
 	"github.com/maltzsama/baleia/internal/metrics"
 	"github.com/maltzsama/baleia/internal/monitoring/events"
-	"github.com/maltzsama/baleia/internal/opavalidator"
+	"github.com/maltzsama/baleia/internal/opaclient"
 	"github.com/maltzsama/baleia/internal/policy"
 	"github.com/maltzsama/baleia/internal/queryengine"
 	"github.com/maltzsama/baleia/internal/webhooks"
@@ -114,7 +114,7 @@ type Activities struct {
 	regoStore dataPolicyRegoStore
 	// opaValidator calls the OPA validator service (ADR 0034); nil when its
 	// address is not configured.
-	opaValidator *opavalidator.Client
+	opaValidator *opaclient.Client
 	// directoryDialer reaches LDAP servers; nil refuses every directory dial.
 	directoryDialer identityldap.Dialer
 }

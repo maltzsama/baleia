@@ -1,7 +1,9 @@
 package opavalidator
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"time"
@@ -14,6 +16,14 @@ const maxRequestBytes = 2 << 20
 // Handler serves POST /check, POST /test and POST /eval. It is an internal
 // service: no authentication, and its Deployment keeps it out of the network
 // egress path.
+func writeError(w http.ResponseWriter, err error) {
+	if errors.Is(err, context.DeadlineExceeded) {
+		http.Error(w, err.Error(), http.StatusGatewayTimeout)
+		return
+	}
+	http.Error(w, err.Error(), http.StatusInternalServerError)
+}
+
 func Handler(timeout time.Duration) http.Handler {
 	if timeout <= 0 {
 		timeout = DefaultTimeout
@@ -50,7 +60,7 @@ func Handler(timeout time.Duration) http.Handler {
 		}
 		resp, err := Check(r.Context(), req, timeout)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusGatewayTimeout)
+			writeError(w, err)
 			return
 		}
 		write(w, resp)
@@ -62,7 +72,7 @@ func Handler(timeout time.Duration) http.Handler {
 		}
 		resp, err := Test(r.Context(), req, timeout)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusGatewayTimeout)
+			writeError(w, err)
 			return
 		}
 		write(w, resp)
@@ -74,7 +84,7 @@ func Handler(timeout time.Duration) http.Handler {
 		}
 		resp, err := Eval(r.Context(), req, timeout)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusGatewayTimeout)
+			writeError(w, err)
 			return
 		}
 		write(w, resp)

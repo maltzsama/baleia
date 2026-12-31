@@ -531,7 +531,7 @@ func TestPublisher_PublishRego(t *testing.T) {
 	store.policies[sales] = publishedPolicies(sales)
 	store.regos[sales] = RegoDraft{
 		CatalogID: sales, Package: "catalogs.lake", Policy: "package catalogs.lake\n", Tests: "package catalogs.lake\n",
-		Validation: ValidationValid,
+		Validation: ValidationValid, RegoAllow: true,
 	}
 	rev, err := p.PublishCatalog(ctx, sales, []string{"lake"}, ViewInspection{}, uuid.New())
 	if err != nil {
@@ -550,12 +550,13 @@ func TestPublisher_PublishRego(t *testing.T) {
 	if err := json.Unmarshal(files[DataRoot+"/data.json"], &data); err != nil {
 		t.Fatal(err)
 	}
-	if data.FormatVersion != FormatVersionRego || data.Rego["lake"] != "lake" {
+	if data.FormatVersion != FormatVersionRego || data.Rego["lake"].Suffix != "lake" || !data.Rego["lake"].Allow {
 		t.Fatalf("bundle data = %+v, want format 2 and the Rego catalog", data)
 	}
 
 	store.regos[sales] = RegoDraft{CatalogID: sales, Package: "catalogs.lake", Policy: "package catalogs.lake\n", Validation: ValidationInvalid,
 		Errors: []RegoError{{Line: 1, Message: "syntax error"}}}
+	store.policies[sales] = nil // no form policies to fall back to
 	_, err = p.PublishCatalog(ctx, sales, []string{"lake"}, ViewInspection{}, uuid.New())
 	var refused *RefusedError
 	if !errors.As(err, &refused) || len(refused.Problems) != 1 || refused.Problems[0].Code != ProblemRegoInvalid {

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/maltzsama/baleia/internal/opaclient"
 	"github.com/open-policy-agent/opa/v1/ast"
 	"github.com/open-policy-agent/opa/v1/rego"
 	"github.com/open-policy-agent/opa/v1/storage/inmem"
@@ -23,82 +24,20 @@ import (
 // enforces it per request.
 const DefaultTimeout = 10 * time.Second
 
-// Error is one Rego parse, compile or shape error, with its position when OPA
-// reported one.
-type Error struct {
-	File    string `json:"file,omitempty"`
-	Line    int    `json:"line,omitempty"`
-	Column  int    `json:"column,omitempty"`
-	Code    string `json:"code,omitempty"`
-	Message string `json:"message"`
-}
-
-// CheckRequest is a catalog's Rego and its tests, with the package the policy
-// must declare.
-type CheckRequest struct {
-	Package string `json:"package"`
-	Policy  string `json:"policy"`
-	Tests   string `json:"tests,omitempty"`
-}
-
-// CheckResponse is the result of the strict check; Errors is empty when ok.
-type CheckResponse struct {
-	Package string  `json:"package"`
-	Errors  []Error `json:"errors"`
-}
-
-// TestRequest is the policy and test files whose tests are run.
-type TestRequest struct {
-	Policy string `json:"policy"`
-	Tests  string `json:"tests"`
-}
-
-// TestResult is one OPA test case.
-type TestResult struct {
-	Package string `json:"package,omitempty"`
-	Name    string `json:"name"`
-	Pass    bool   `json:"pass"`
-	File    string `json:"file,omitempty"`
-	Line    int    `json:"line,omitempty"`
-	Column  int    `json:"column,omitempty"`
-	Error   string `json:"error,omitempty"`
-	Skipped bool   `json:"skipped,omitempty"`
-}
-
-// TestResponse is every test result; Errors holds compile errors before any
-// test could run.
-type TestResponse struct {
-	Results []TestResult `json:"results"`
-	Errors  []Error      `json:"errors"`
-}
-
-// EvalRequest evaluates a catalog's Rego for one Trino input with the data it
-// can read: tags and the bundle's subjects.
-type EvalRequest struct {
-	Package string          `json:"package"`
-	Policy  string          `json:"policy"`
-	Data    json.RawMessage `json:"data,omitempty"`
-	Input   json.RawMessage `json:"input,omitempty"`
-}
-
-// RowFilter is one Trino rowFilters entry.
-type RowFilter struct {
-	Expression string `json:"expression"`
-}
-
-// ColumnMask is the Trino columnMask answer.
-type ColumnMask struct {
-	Expression string `json:"expression"`
-}
-
-// EvalResponse is what the catalog's Rego answers for the input. Allow is nil
-// when the policy does not define it (Baleia's own allow still applies).
-type EvalResponse struct {
-	Allow      *bool       `json:"allow,omitempty"`
-	RowFilters []RowFilter `json:"rowFilters"`
-	ColumnMask *ColumnMask `json:"columnMask,omitempty"`
-	Errors     []Error     `json:"errors"`
-}
+// The service speaks the client's types; this package is the only one that
+// links OPA.
+type (
+	Error         = opaclient.Error
+	CheckRequest  = opaclient.CheckRequest
+	CheckResponse = opaclient.CheckResponse
+	TestRequest   = opaclient.TestRequest
+	TestResult    = opaclient.TestResult
+	TestResponse  = opaclient.TestResponse
+	EvalRequest   = opaclient.EvalRequest
+	RowFilter     = opaclient.RowFilter
+	ColumnMask    = opaclient.ColumnMask
+	EvalResponse  = opaclient.EvalResponse
+)
 
 // Capabilities is OPA's own capabilities minus the network and environment
 // functions: validation must not reach the network or the server's
@@ -198,14 +137,82 @@ func packagePath(m *ast.Module) string {
 	return strings.TrimPrefix(m.Package.Path.String(), "data.")
 }
 
+// packageIdentity canonically names a package path, quoting segments that need
+// it, so "catalogs.my-lake" and `catalogs["my-lake"]` compare by their parts.
+func packageIdentity(m *ast.Module, caps *ast.Capabilities) string {
+	return m.Package.Path.String()
+}
+
+// expectedPackage is the canonical package path of a declared package string.
+func expectedPackage(expected string, caps *ast.Capabilities) (string, bool) {
+	if expected == "" {
+		return "", true
+	}
+	m, err := ast.ParseModuleWithOpts("expected.rego", "package "+expected+"\n", parserOptions(caps))
+	if err != nil {
+		return "", false
+	}
+	return packageIdentity(m, caps), true
+}
+
 // forbiddenRules lists the rules a catalog's Rego may not define (ADR 0034):
 // Trino's batch endpoints are answered by Baleia from columnMask, so a rule
 // named batch or batchColumnMasks would never be read.
 var forbiddenRules = []string{"batch", "batchColumnMasks"}
 
-func packageErrors(expected, pkg string, m *ast.Module) []Error {
+// hasAllowRule reports whether the policy defines an allow rule: an undefined
+// allow then denies (ADR 0034 allows it to only deny).
+func hasAllowRule(m *ast.Module) bool {
+	if m == nil {
+		return false
+	}
+	for _, rule := range m.Rules {
+		if rule.Head != nil && string(rule.Head.Name) == "allow" {
+			return true
+		}
+	}
+	return false
+}
+
+// forbiddenRefs refuses references to data outside the file's own package,
+// data.tags and the bundle's subjects: a policy cannot reach Baleia's adapter
+// (a recursion stops the whole bundle) or another catalog's Rego.
+func forbiddenRefs(m *ast.Module, own string) []Error {
+	if m == nil {
+		return nil
+	}
+	ownPrefix := "data." + own
+	allowed := func(ref string) bool {
+		return ref == ownPrefix || strings.HasPrefix(ref, ownPrefix+".") || strings.HasPrefix(ref, ownPrefix+"[") ||
+			ref == "data.tags" || strings.HasPrefix(ref, "data.tags.") || strings.HasPrefix(ref, "data.tags[") ||
+			ref == "data.baleia.bundle.subjects" || strings.HasPrefix(ref, "data.baleia.bundle.subjects.") ||
+			strings.HasPrefix(ref, "data.baleia.bundle.subjects[")
+	}
 	var errs []Error
-	if expected != "" && pkg != expected {
+	for _, imp := range m.Imports {
+		path := strings.Trim(imp.Path.String(), `"`)
+		if strings.HasPrefix(path, "data.") && !allowed(path) {
+			errs = append(errs, Error{File: "policy.rego", Message: fmt.Sprintf("the policy may only read %s, data.tags and the bundle subjects, not %s", ownPrefix, path)})
+		}
+	}
+	ast.WalkRefs(m, func(ref ast.Ref) bool {
+		name := ref.String()
+		if name == "data" || !strings.HasPrefix(name, "data.") {
+			return false
+		}
+		if !allowed(name) {
+			errs = append(errs, Error{File: "policy.rego", Message: fmt.Sprintf("the policy may only read %s, data.tags and the bundle subjects, not %s", ownPrefix, name)})
+		}
+		return false
+	})
+	slices.SortFunc(errs, compareError)
+	return slices.CompactFunc(errs, func(a, b Error) bool { return a.Message == b.Message })
+}
+
+func packageErrors(expected, pkg string, m *ast.Module, caps *ast.Capabilities) []Error {
+	var errs []Error
+	wantPath, ok := expectedPackage(expected, caps)
+	if expected != "" && (!ok || m == nil || packageIdentity(m, caps) != wantPath) {
 		errs = append(errs, Error{
 			File:    "policy.rego",
 			Message: fmt.Sprintf("the policy must be in package %s, not %s", expected, pkg),
@@ -214,7 +221,7 @@ func packageErrors(expected, pkg string, m *ast.Module) []Error {
 	for _, name := range forbiddenRules {
 		if m != nil && m.Rules != nil {
 			for _, rule := range m.Rules {
-				if string(rule.Head.Name) == name {
+				if rule.Head != nil && string(rule.Head.Name) == name {
 					errs = append(errs, Error{
 						File:    "policy.rego",
 						Line:    rule.Location.Row,
@@ -224,6 +231,9 @@ func packageErrors(expected, pkg string, m *ast.Module) []Error {
 				}
 			}
 		}
+	}
+	if m != nil {
+		errs = append(errs, forbiddenRefs(m, pkg)...)
 	}
 	return errs
 }
@@ -238,7 +248,8 @@ func Check(ctx context.Context, req CheckRequest, timeout time.Duration) (CheckR
 	parsed, errs := modules(req.Policy, req.Tests, caps)
 	if m := parsed["policy.rego"]; m != nil {
 		resp.Package = packagePath(m)
-		errs = append(errs, packageErrors(req.Package, packagePath(m), m)...)
+		errs = append(errs, packageErrors(req.Package, packagePath(m), m, caps)...)
+		resp.HasAllow = hasAllowRule(m)
 	}
 	if len(errs) > 0 {
 		slices.SortFunc(errs, compareError)
@@ -326,11 +337,11 @@ func Eval(ctx context.Context, req EvalRequest, timeout time.Duration) (EvalResp
 		return resp, nil
 	}
 	pkg := packagePath(m)
-	if req.Package != "" && pkg != req.Package {
-		resp.Errors = []Error{{File: "policy.rego", Message: fmt.Sprintf("the policy must be in package %s, not %s", req.Package, pkg)}}
+	if errs := packageErrors(req.Package, pkg, m, caps); len(errs) > 0 {
+		resp.Errors = errs
 		return resp, nil
 	}
-	if errs := packageErrors("", pkg, m); len(errs) > 0 {
+	if errs := packageErrors("", pkg, m, caps); len(errs) > 0 {
 		resp.Errors = errs
 		return resp, nil
 	}
@@ -350,9 +361,10 @@ func Eval(ctx context.Context, req EvalRequest, timeout time.Duration) (EvalResp
 			return EvalResponse{}, fmt.Errorf("decode input: %w", err)
 		}
 	}
-	query := func(rule string) (any, bool, error) {
+	dataRef := strings.TrimPrefix(m.Package.Path.String(), "data.")
+	query := func(expr string) (value any, defined bool, err error) {
 		rs, err := rego.New(
-			rego.Query("data."+pkg+"."+rule),
+			rego.Query(expr),
 			rego.Module("policy.rego", req.Policy),
 			rego.Store(inmem.NewFromObject(data)),
 			rego.Input(input),
@@ -367,7 +379,7 @@ func Eval(ctx context.Context, req EvalRequest, timeout time.Duration) (EvalResp
 		}
 		return rs[0].Expressions[0].Value, true, nil
 	}
-	if value, defined, err := query("allow"); err != nil {
+	if value, defined, err := query("data." + dataRef + ".allow"); err != nil {
 		resp.Errors = []Error{{Message: err.Error()}}
 		return resp, nil
 	} else if defined {
@@ -378,18 +390,23 @@ func Eval(ctx context.Context, req EvalRequest, timeout time.Duration) (EvalResp
 		}
 		resp.Allow = &allow
 	}
-	if value, defined, err := query("rowFilters"); err != nil {
+	if value, defined, err := query("[data." + dataRef + ".rowFilters, type_name(data." + dataRef + ".rowFilters)]"); err != nil {
 		resp.Errors = []Error{{Message: err.Error()}}
 		return resp, nil
 	} else if defined {
-		filters, err := parseRowFilters(value)
+		pair, ok := value.([]any)
+		if !ok || len(pair) != 2 || pair[1] != "set" {
+			resp.Errors = []Error{{Message: "rowFilters must be a set of objects with an expression string"}}
+			return resp, nil
+		}
+		filters, err := parseRowFilters(pair[0])
 		if err != nil {
 			resp.Errors = []Error{{Message: err.Error()}}
 			return resp, nil
 		}
 		resp.RowFilters = filters
 	}
-	if value, defined, err := query("columnMask"); err != nil {
+	if value, defined, err := query("data." + dataRef + ".columnMask"); err != nil {
 		resp.Errors = []Error{{Message: err.Error()}}
 		return resp, nil
 	} else if defined {
@@ -414,6 +431,9 @@ func parseRowFilters(value any) ([]RowFilter, error) {
 		if !ok {
 			return nil, errors.New("rowFilters must be a set of objects with an expression string")
 		}
+		if _, hasIdentity := obj["identity"]; hasIdentity {
+			return nil, errors.New("rowFilters identity is not supported; write the rule for the caller's identity")
+		}
 		expr, ok := obj["expression"].(string)
 		if !ok {
 			return nil, errors.New("each rowFilters entry must have an expression string")
@@ -428,6 +448,9 @@ func parseColumnMask(value any) (*ColumnMask, error) {
 	obj, ok := value.(map[string]any)
 	if !ok {
 		return nil, errors.New("columnMask must be an object with an expression string")
+	}
+	if _, hasIdentity := obj["identity"]; hasIdentity {
+		return nil, errors.New("columnMask identity is not supported; write the rule for the caller's identity")
 	}
 	expr, ok := obj["expression"].(string)
 	if !ok {

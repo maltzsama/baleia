@@ -4595,7 +4595,11 @@ export interface paths {
          */
         put: operations["putCatalogDataPolicyRego"];
         post?: never;
-        delete?: never;
+        /**
+         * Discard a catalog's hosted Rego draft
+         * @description Removes the draft so the catalog uses the form again. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off, data_policies_external while an external OPA governs.
+         */
+        delete: operations["deleteCatalogDataPolicyRego"];
         options?: never;
         head?: never;
         patch?: never;
@@ -17291,6 +17295,24 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    deleteCatalogDataPolicyRego: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: components["responses"]["NoContent"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     getDataPolicy: {

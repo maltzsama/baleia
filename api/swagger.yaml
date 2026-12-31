@@ -3919,8 +3919,8 @@ components:
       properties:
         code:
           type: string
-          x-enum-varnames: [DataPolicyProblemInvalid, DataPolicyProblemNotChecked, DataPolicyProblemDuplicatePriority, DataPolicyProblemCatalogNameConflict, DataPolicyProblemTrustedDefinerView, DataPolicyProblemViewsNotInspectable, DataPolicyProblemWarehouseShared]
-          enum: [invalid, not_checked, duplicate_priority, catalog_name_conflict, trusted_definer_view, views_not_inspectable, warehouse_shared]
+          x-enum-varnames: [DataPolicyProblemInvalid, DataPolicyProblemNotChecked, DataPolicyProblemDuplicatePriority, DataPolicyProblemCatalogNameConflict, DataPolicyProblemTrustedDefinerView, DataPolicyProblemViewsNotInspectable, DataPolicyProblemWarehouseShared, DataPolicyProblemRegoEngineOlder]
+          enum: [invalid, not_checked, duplicate_priority, catalog_name_conflict, trusted_definer_view, views_not_inspectable, warehouse_shared, rego_engine_older]
         policy_id: { type: string, format: uuid, nullable: true }
         detail: { type: string, nullable: true, description: "The reason code, catalog name or view the problem is about" }
 
@@ -12493,6 +12493,17 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/UnprocessableEntity" }
 
+    delete:
+      tags: [DataPolicies]
+      operationId: deleteCatalogDataPolicyRego
+      summary: "Discard a catalog's hosted Rego draft"
+      description: "Removes the draft so the catalog uses the form again. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off, data_policies_external while an external OPA governs."
+      responses:
+        "204": { $ref: "#/components/responses/NoContent" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /data-policies/{id}:
     parameters:
       - $ref: "#/components/parameters/PathId"

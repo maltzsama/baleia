@@ -62,6 +62,7 @@ type CatalogChange struct {
 	NamesTo    []string
 	Policies   []PolicyChange
 	namesMoved bool
+	regoMoved  bool
 }
 
 // PoliciesOf lists a catalog's policies in a fixed order: by schema, table and
@@ -160,14 +161,22 @@ func DiffCatalog(from, to CatalogContent) CatalogChange {
 			out.Policies = append(out.Policies, PolicyChange{Change: ChangeRemoved, Before: &gone})
 		}
 	}
-	if len(from.Tables) > 0 && len(to.Tables) > 0 && !slices.Equal(normalNames(from.Names), normalNames(to.Names)) {
+	if from.HasPolicies() && to.HasPolicies() && !slices.Equal(normalNames(from.Names), normalNames(to.Names)) {
 		out.NamesFrom, out.NamesTo, out.namesMoved = normalNames(from.Names), normalNames(to.Names), true
+	}
+	a, _ := json.Marshal(from.Rego)
+	b, _ := json.Marshal(to.Rego)
+	if a != nil && b != nil && string(a) != string(b) {
+		out.regoMoved = true
+	}
+	if from.RegoAllow != to.RegoAllow {
+		out.regoMoved = true
 	}
 	return out
 }
 
 // Empty reports whether the catalog did not change.
-func (c CatalogChange) Empty() bool { return len(c.Policies) == 0 && !c.namesMoved }
+func (c CatalogChange) Empty() bool { return len(c.Policies) == 0 && !c.namesMoved && !c.regoMoved }
 
 // DiffContent lists every catalog that differs between two states, by
 // catalog id.
@@ -205,7 +214,7 @@ func ReviewToken(from, to map[string]CatalogContent) string {
 		var buf bytes.Buffer
 		for _, key := range slices.Sorted(maps.Keys(side)) {
 			c := side[key]
-			if len(c.Tables) == 0 {
+			if !c.HasPolicies() {
 				continue
 			}
 			raw, _ := json.Marshal(c)

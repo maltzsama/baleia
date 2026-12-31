@@ -405,6 +405,16 @@ func AllMigrations() (*Registry, error) {
 				return createForeignKeys(db, added)
 			},
 		},
+		Migration{
+			// Whether a catalog's hosted Rego defines an allow rule (an
+			// undefined allow then denies, ADR 0034). Existing drafts keep
+			// false until their next check.
+			Version: 40,
+			Name:    "add data policy rego allow flag",
+			Up: func(db *gorm.DB) error {
+				return AutoMigrate(db, &model.DataPolicyRego{})
+			},
+		},
 	)
 }
 

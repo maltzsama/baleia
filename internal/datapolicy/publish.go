@@ -116,7 +116,7 @@ var ErrReviewStale = errors.New("datapolicy: the changes are not the ones that w
 // of it: its enabled, valid policies, or no content when it has none.
 func CatalogAfter(names []string, policies []Policy) (CatalogContent, bool) {
 	catalog := CatalogContentOf(names, policies)
-	return catalog, len(catalog.Tables) > 0
+	return catalog, catalog.HasPolicies()
 }
 
 // CatalogReview names the change of publishing a catalog from what the
@@ -154,23 +154,20 @@ func (p *Publisher) PublishCatalogReviewed(ctx context.Context, catalogID uuid.U
 // Rego when it has a valid draft (ADR 0034; the form is replaced), else its
 // enabled form policies. A catalog uses one or the other, never both.
 func (p *Publisher) catalogAfter(ctx context.Context, catalogID uuid.UUID, names []string) (CatalogContent, bool, error) {
-	draft, err := p.Store.GetRego(ctx, catalogID)
+	draft, regoErr := p.Store.GetRego(ctx, catalogID)
 	switch {
-	case err == nil:
-		if draft.Validation != ValidationValid {
-			detail := "the Rego is not valid"
-			if len(draft.Errors) > 0 {
-				detail = draft.Errors[0].Message
-			}
-			return CatalogContent{}, false, &RefusedError{Problems: []Problem{{Code: ProblemRegoInvalid, Detail: detail}}}
+	case regoErr == nil:
+		if draft.Validation == ValidationValid {
+			return CatalogContent{
+				Names: normalNames(names),
+				Rego:  &CatalogRego{Package: draft.Package, Policy: draft.Policy, Tests: draft.Tests, Allow: draft.RegoAllow},
+			}, true, nil
 		}
-		return CatalogContent{
-			Names: normalNames(names),
-			Rego:  &CatalogRego{Package: draft.Package, Policy: draft.Policy, Tests: draft.Tests},
-		}, true, nil
-	case !errors.Is(err, ErrNotFound):
-		return CatalogContent{}, false, fmt.Errorf("read the catalog's Rego: %w", err)
+	case !errors.Is(regoErr, ErrNotFound):
+		return CatalogContent{}, false, fmt.Errorf("read the catalog's Rego: %w", regoErr)
 	}
+	// A draft that is not valid does not replace form policies: it is ignored
+	// while the catalog still has form policies, and refused when it has none.
 	policies, err := p.Store.ListByCatalog(ctx, catalogID)
 	if err != nil {
 		return CatalogContent{}, false, fmt.Errorf("list the catalog's policies: %w", err)
@@ -179,7 +176,20 @@ func (p *Publisher) catalogAfter(ctx context.Context, catalogID uuid.UUID, names
 		return CatalogContent{}, false, &RefusedError{Problems: problems}
 	}
 	catalog, has := CatalogAfter(names, policies)
+	if !has && regoErr == nil {
+		detail := "the Rego is not valid"
+		if len(draft.Errors) > 0 {
+			detail = draft.Errors[0].Message
+		}
+		return CatalogContent{}, false, &RefusedError{Problems: []Problem{{Code: ProblemRegoInvalid, Detail: detail}}}
+	}
 	return catalog, has, nil
+}
+
+// CatalogAfter is what publishing the catalog now would make of it, for the
+// changes and review the publish asks a person to confirm.
+func (p *Publisher) CatalogAfter(ctx context.Context, catalogID uuid.UUID, names []string) (CatalogContent, bool, error) {
+	return p.catalogAfter(ctx, catalogID, names)
 }
 
 // CatalogNames returns a catalog's names on the engines that serve it now,
@@ -441,11 +451,11 @@ func (p *Publisher) CatalogChanged(ctx context.Context, catalogID uuid.UUID, nam
 	}
 	published, ok := content.Catalogs[catalogID.String()]
 	draft, regoErr := p.Store.GetRego(ctx, catalogID)
-	if regoErr == nil {
+	if regoErr == nil && draft.Validation == ValidationValid {
 		if !ok || published.Rego == nil {
 			return true, nil
 		}
-		current := &CatalogRego{Package: draft.Package, Policy: draft.Policy, Tests: draft.Tests}
+		current := &CatalogRego{Package: draft.Package, Policy: draft.Policy, Tests: draft.Tests, Allow: draft.RegoAllow}
 		a, err := json.Marshal(current)
 		if err != nil {
 			return false, err

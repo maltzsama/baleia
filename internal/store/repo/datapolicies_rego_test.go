@@ -30,7 +30,7 @@ func TestDataPolicies_RegoDraft(t *testing.T) {
 		t.Fatalf("stale save = %v, want ErrVersionConflict", err)
 	}
 	if err := r.RecordRegoValidation(ctx, catalogID, 1, datapolicy.ValidationInvalid,
-		[]datapolicy.RegoError{{File: "policy.rego", Line: 2, Message: "bad"}}); err != nil {
+		[]datapolicy.RegoError{{File: "policy.rego", Line: 2, Message: "bad"}}, true); err != nil {
 		t.Fatal(err)
 	}
 	got, err := r.GetRego(ctx, catalogID)
@@ -44,7 +44,7 @@ func TestDataPolicies_RegoDraft(t *testing.T) {
 		t.Fatalf("second save = %+v, %v", next, err)
 	}
 	// A late result for version 1 must not overwrite version 2.
-	if err := r.RecordRegoValidation(ctx, catalogID, 1, datapolicy.ValidationValid, nil); err != nil {
+	if err := r.RecordRegoValidation(ctx, catalogID, 1, datapolicy.ValidationValid, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = r.GetRego(ctx, catalogID)

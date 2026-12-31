@@ -543,7 +543,7 @@ func (h *DataPolicyHandlers) PublishCatalogDataPolicies(ctx context.Context, req
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
 		return PublishCatalogDataPolicies409JSONResponse{ConflictJSONResponse: dataPoliciesDisabled()}, nil
 	}
-	names, _, err := h.catalogNames(ctx, cat, conn)
+	names, bindings, err := h.catalogNames(ctx, cat, conn)
 	if resp, ok := catalogTargetRefusal(err); ok {
 		h.audited(ctx, ev.Failed(audit.ReasonValidation))
 		return PublishCatalogDataPolicies422JSONResponse{DataPolicyRefusedJSONResponse: DataPolicyRefusedJSONResponse{
@@ -553,6 +553,10 @@ func (h *DataPolicyHandlers) PublishCatalogDataPolicies(ctx context.Context, req
 	if err != nil {
 		h.audited(ctx, ev.Failed(audit.ReasonInternal))
 		return nil, err
+	}
+	if refusal, refused := h.regoEngineRefusal(ctx, cat.ID, bindings); refused {
+		h.audited(ctx, ev.Failed(audit.ReasonValidation))
+		return PublishCatalogDataPolicies422JSONResponse{DataPolicyRefusedJSONResponse: refusal}, nil
 	}
 	views, err := h.views(ctx)
 	if err != nil {
@@ -890,6 +894,43 @@ func (h *DataPolicyHandlers) revisionLease(ctx context.Context, leases map[strin
 	}
 	leases[active] = &rev.NotAfter
 	return &rev.NotAfter, nil
+}
+
+// regoEngineRefusal refuses publishing hosted Rego while a bound enforcing
+// engine cannot read a format_version 2 bundle: it has not reported the Rego
+// digest this release expects (ADR 0034). Publishing it would deny every user
+// on every catalog.
+func (h *DataPolicyHandlers) regoEngineRefusal(ctx context.Context, catalogID db.UUID, bindings []db.CatalogBinding) (DataPolicyRefusedJSONResponse, bool) {
+	rego, err := h.policies.GetRego(ctx, uuid.UUID(catalogID.Bytes))
+	if err != nil || rego.Validation != datapolicy.ValidationValid {
+		return DataPolicyRefusedJSONResponse{}, false
+	}
+	statuses, err := h.policies.ListEngineStatuses(ctx)
+	if err != nil {
+		return DataPolicyRefusedJSONResponse{}, false
+	}
+	byEngine := map[uuid.UUID]datapolicy.EngineStatus{}
+	for _, s := range statuses {
+		byEngine[s.EngineID] = s
+	}
+	want := h.settings.DataPolicy.ExpectedDigest
+	problems := []DataPolicyProblem{}
+	for _, b := range bindings {
+		engID := uuid.UUID(b.EngineID.Bytes)
+		status, ok := byEngine[engID]
+		if ok && status.PolicyDigest == want && want != "" {
+			continue
+		}
+		problems = append(problems, DataPolicyProblem{Code: DataPolicyProblemRegoEngineOlder, Detail: ptr(string(b.EngineCatalogName))})
+	}
+	if len(problems) == 0 {
+		return DataPolicyRefusedJSONResponse{}, false
+	}
+	return DataPolicyRefusedJSONResponse{
+		Code:     ErrorCodeDataPolicyInvalid,
+		Message:  "the hosted Rego needs an engine with a plugin release that reads format_version 2",
+		Problems: problems,
+	}, true
 }
 
 // ── conversions and responses ────────────────────────────────────────────────

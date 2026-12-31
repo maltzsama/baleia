@@ -547,6 +547,7 @@ const (
 	DataPolicyProblemDuplicatePriority   DataPolicyProblemCode = "duplicate_priority"
 	DataPolicyProblemInvalid             DataPolicyProblemCode = "invalid"
 	DataPolicyProblemNotChecked          DataPolicyProblemCode = "not_checked"
+	DataPolicyProblemRegoEngineOlder     DataPolicyProblemCode = "rego_engine_older"
 	DataPolicyProblemTrustedDefinerView  DataPolicyProblemCode = "trusted_definer_view"
 	DataPolicyProblemViewsNotInspectable DataPolicyProblemCode = "views_not_inspectable"
 	DataPolicyProblemWarehouseShared     DataPolicyProblemCode = "warehouse_shared"
