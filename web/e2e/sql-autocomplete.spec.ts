@@ -3,10 +3,10 @@ import { expect, test, type Page } from './fixtures';
 // #383: the workbench autocomplete follows the statement context and the tab's
 // catalog. Completions read the stored metadata, which a fresh cluster only
 // has after the first scheduled pass, so the spec runs one pass of the seeded
-// e2e_tpch catalog (cmd/e2e-seed) as the signed-in admin first. The token is
-// read from the page's own login response: a second login counts against the
-// 10/min limit (#391), and a second refresh races the page's and revokes the
-// session as token reuse.
+// e2e_tpch catalog (cmd/e2e-seed) as the signed-in admin first, with the token
+// loginAs returns: a second login counts against the 10/min limit (#391), and
+// a refresh of its own would race the page's and revoke the session as token
+// reuse.
 async function syncTpchMetadata(page: Page, token: string) {
 	const headers = { Authorization: `Bearer ${token}` };
 	const catalogs: { id: string; name: string }[] = await (
@@ -42,14 +42,7 @@ test('@issue-383 autocomplete follows the statement context', async ({
 	expectNoA11yViolations
 }) => {
 	// The admin's workspace is granted e2e_tpch too (cmd/e2e-seed).
-	let token = '';
-	await page.route('**/api/v1/auth/login', async (route) => {
-		const response = await route.fetch();
-		if (response.ok()) token = (await response.json()).token;
-		await route.fulfill({ response });
-	});
-	await loginAs('admin');
-	await page.unroute('**/api/v1/auth/login');
+	const token = await loginAs('admin');
 	await syncTpchMetadata(page, token);
 
 	// The tab's catalog drives the completions; e2e_governed (data policies)
