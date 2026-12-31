@@ -74,9 +74,12 @@ columnMask := {"expression": "NULL"} if {
 
 - **OPA's own tools check it:** `opa check --strict` and `opa test` with the tests written next to the policy. They
   run in the worker, never in the API process, with limits on time and memory.
+- **Baleia's checks of 0033 run against it too**, with a test user and a protected table: the test user gets a
+  filter or a mask, and an answer of the wrong shape closes.
 - **It cannot reach the network or the server's environment.** Functions such as `http.send` and `opa.runtime` are
   left out with OPA's capabilities file.
-- **The preview** shows the filters and masks a chosen user gets on a table.
+- **The preview** asks the real OPA with Baleia's data (the subject map and the tags) for the filters and masks a
+  chosen user gets on a table; it is not a copy of the rules in Go.
 
 ### Distributed as the policies are today
 

@@ -50,8 +50,8 @@ Nothing here is implemented.
   policies outside a Baleia session, recognized by the session role: the same user with another client's token
   gets nothing.
 - **The example reads the tables with policies from Baleia's signed bundle**, a public contract already
-  (0028), when the policies are Baleia's. The bundle does not change. When they are the customer's, they
-  already know which tables those are.
+  (0028), when the policies are Baleia's. The bundle gains no grants: 0034 already adds the Rego and its
+  `format_version` 2. When they are the customer's, they already know which tables those are.
 - **The connection declares its authorizer**, with the `authorizer` setting of
   [0027](0027-catalog-manager-rbac-administration.md):
   - `internal`, the default: Polaris's RBAC decides, 0027 and #993 apply, and the closed-network requirement

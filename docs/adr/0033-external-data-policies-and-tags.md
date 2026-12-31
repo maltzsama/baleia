@@ -1,6 +1,6 @@
 # 0033. An external OPA in place of Baleia's, and column tags for data policies
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-30
 - Issues: #1561
 - Extends: [0028](0028-data-policies-opa-trino.md), [0032](0032-sqe-experimental-engine.md)
