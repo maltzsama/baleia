@@ -42,6 +42,8 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -ldflags "-X github.com/maltzsama/baleia/internal/version.Version=${VERSION} -X github.com/maltzsama/baleia/internal/version.Commit=${COMMIT}" -o /worker ./cmd/worker
 RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -o /migrate ./cmd/migrate
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -o /opa-validator ./cmd/opa-validator
 
 FROM alpine:3.20
 RUN apk --no-cache add ca-certificates && adduser -D -u 10001 baleia
@@ -49,6 +51,7 @@ WORKDIR /
 COPY --from=go /api /api
 COPY --from=go /worker /worker
 COPY --from=go /migrate /migrate
+COPY --from=go /opa-validator /opa-validator
 COPY --from=web /web/build /web/build
 COPY api/ /api-spec/
 # Apache 2.0, section 4(a): recipients of the image get a copy of the license.

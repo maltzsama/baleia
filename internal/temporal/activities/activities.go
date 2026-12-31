@@ -25,6 +25,7 @@ import (
 	identityldap "github.com/maltzsama/baleia/internal/identity/ldap"
 	"github.com/maltzsama/baleia/internal/metrics"
 	"github.com/maltzsama/baleia/internal/monitoring/events"
+	"github.com/maltzsama/baleia/internal/opavalidator"
 	"github.com/maltzsama/baleia/internal/policy"
 	"github.com/maltzsama/baleia/internal/queryengine"
 	"github.com/maltzsama/baleia/internal/webhooks"
@@ -108,6 +109,12 @@ type Activities struct {
 	// dataPolicies re-issues the published data policy revision (ADR 0028);
 	// nil while data policies are off.
 	dataPolicies *datapolicy.Publisher
+	// regoStore holds each catalog's hosted Rego draft (ADR 0034); nil when
+	// data policies are off.
+	regoStore dataPolicyRegoStore
+	// opaValidator calls the OPA validator service (ADR 0034); nil when its
+	// address is not configured.
+	opaValidator *opavalidator.Client
 	// directoryDialer reaches LDAP servers; nil refuses every directory dial.
 	directoryDialer identityldap.Dialer
 }
@@ -199,6 +206,7 @@ func Register(w worker.Worker, a *Activities) {
 	w.RegisterActivity(CleanupExpiredTokens)
 	w.RegisterActivity(PurgeResults)
 	w.RegisterActivity(ReissueDataPolicies)
+	w.RegisterActivity(ValidateDataPolicyRego)
 	w.RegisterActivity(RefreshTablePopularity)
 	w.RegisterActivity(RecordQueueState)
 	w.RegisterActivity(RecordQueueAdmission)

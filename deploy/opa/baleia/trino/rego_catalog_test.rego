@@ -1,0 +1,96 @@
+package baleia.trino_test
+
+import rego.v1
+
+import data.baleia.trino
+
+# A format_version 2 bundle with two catalogs that have hosted Rego (ADR 0034)
+# and the same table name in each.
+hosted_bundle := {
+	"format_version": 2,
+	"revision": "r1",
+	"not_after": "2200-01-01T00:00:00Z",
+	"subjects": {"u_ana": {"user": "u_ana", "teams": [], "groups": []}},
+	"tables": {},
+	"rego": {"lake": "lake", "other": "other"},
+}
+
+hosted_catalogs := {
+	"lake": {
+		"rowFilters": {{"expression": "region = 'BR'"}},
+		"columnMask": {"expression": "NULL"},
+		"allow": true,
+	},
+	"other": {
+		"rowFilters": {{"expression": "region = 'EU'"}},
+	},
+}
+
+hosted_table_input(catalog, table) := {
+	"context": {"identity": {"user": "u_ana"}},
+	"action": {"resource": {"table": {"catalogName": catalog, "schemaName": "sales", "tableName": table}}},
+}
+
+hosted_column_input(catalog, table, column) := {
+	"context": {"identity": {"user": "u_ana"}},
+	"action": {"resource": {"column": {
+		"catalogName": catalog,
+		"schemaName": "sales",
+		"tableName": table,
+		"columnName": column,
+	}}},
+}
+
+test_hosted_rego_answers_its_own_catalog if {
+	trino.row_filters == {{"expression": "region = 'BR'"}} with input as hosted_table_input("lake", "orders")
+		with data.baleia.bundle as hosted_bundle
+		with data.baleia_deployment as deployment
+		with data.catalogs as hosted_catalogs
+}
+
+test_hosted_rego_is_per_catalog_for_a_same_named_table if {
+	trino.row_filters == {{"expression": "region = 'EU'"}} with input as hosted_table_input("other", "orders")
+		with data.baleia.bundle as hosted_bundle
+		with data.baleia_deployment as deployment
+		with data.catalogs as hosted_catalogs
+}
+
+test_hosted_rego_column_mask if {
+	trino.column_mask == {"expression": "NULL"} with input as hosted_column_input("lake", "orders", "email")
+		with data.baleia.bundle as hosted_bundle
+		with data.baleia_deployment as deployment
+		with data.catalogs as hosted_catalogs
+}
+
+test_hosted_rego_wrong_shape_hides_rows_and_columns if {
+	broken := {"lake": {"rowFilters": "oops", "columnMask": "oops"}}
+	trino.row_filters == {{"expression": "false"}} with input as hosted_table_input("lake", "orders")
+		with data.baleia.bundle as hosted_bundle
+		with data.baleia_deployment as deployment
+		with data.catalogs as broken
+	trino.column_mask == {"expression": "NULL"} with input as hosted_column_input("lake", "orders", "email")
+		with data.baleia.bundle as hosted_bundle
+		with data.baleia_deployment as deployment
+		with data.catalogs as broken
+}
+
+test_hosted_rego_allow_can_only_deny if {
+	deny := {"lake": {"allow": false}}
+	not trino.allow with input as hosted_table_input("lake", "orders")
+		with data.baleia.bundle as hosted_bundle
+		with data.baleia_deployment as deployment
+		with data.catalogs as deny
+	allowed := {"lake": {"rowFilters": {{"expression": "region = 'BR'"}}}}
+	trino.allow with input as hosted_table_input("lake", "orders")
+		with data.baleia.bundle as hosted_bundle
+		with data.baleia_deployment as deployment
+		with data.catalogs as allowed
+}
+
+test_trusted_identity_never_reaches_hosted_rego if {
+	trusted := {"context": {"identity": {"user": "baleia"}}, "action": {"resource": {"table": {"catalogName": "lake", "schemaName": "sales", "tableName": "orders"}}}}
+	trino.row_filters == set() with input as trusted
+		with data.baleia.bundle as hosted_bundle
+		with data.baleia_deployment as deployment
+		with data.catalogs as hosted_catalogs
+}

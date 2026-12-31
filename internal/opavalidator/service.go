@@ -278,7 +278,7 @@ func Test(ctx context.Context, req TestRequest, timeout time.Duration) (TestResp
 		SetCompiler(compiler).
 		SetStore(inmem.New()).
 		SetTimeout(timeout)
-	ch, err := runner.Run(ctx, parsed)
+	ch, err := runner.SetModules(parsed).RunTests(ctx, nil)
 	if err != nil {
 		resp.Errors = []Error{{Message: err.Error()}}
 		return resp, nil

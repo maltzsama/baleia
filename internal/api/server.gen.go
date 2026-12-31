@@ -333,6 +333,12 @@ type ServerInterface interface {
 	// Publish the catalog's current policies in a new signed revision
 	// (POST /catalogs/{id}/data-policies/publish)
 	PublishCatalogDataPolicies(w http.ResponseWriter, r *http.Request, id PathId)
+	// A catalog's hosted Rego draft and its validation (owner of its connection or an admin)
+	// (GET /catalogs/{id}/data-policies/rego)
+	GetCatalogDataPolicyRego(w http.ResponseWriter, r *http.Request, id PathId)
+	// Save a catalog's hosted Rego draft and check it in the worker
+	// (PUT /catalogs/{id}/data-policies/rego)
+	PutCatalogDataPolicyRego(w http.ResponseWriter, r *http.Request, id PathId)
 	// Connection categories in presentation order (ADR 0021 D.10)
 	// (GET /connection-categories)
 	ListConnectionCategories(w http.ResponseWriter, r *http.Request)
@@ -1575,6 +1581,18 @@ func (_ Unimplemented) PreviewCatalogDataPolicies(w http.ResponseWriter, r *http
 // Publish the catalog's current policies in a new signed revision
 // (POST /catalogs/{id}/data-policies/publish)
 func (_ Unimplemented) PublishCatalogDataPolicies(w http.ResponseWriter, r *http.Request, id PathId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// A catalog's hosted Rego draft and its validation (owner of its connection or an admin)
+// (GET /catalogs/{id}/data-policies/rego)
+func (_ Unimplemented) GetCatalogDataPolicyRego(w http.ResponseWriter, r *http.Request, id PathId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Save a catalog's hosted Rego draft and check it in the worker
+// (PUT /catalogs/{id}/data-policies/rego)
+func (_ Unimplemented) PutCatalogDataPolicyRego(w http.ResponseWriter, r *http.Request, id PathId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -6433,6 +6451,72 @@ func (siw *ServerInterfaceWrapper) PublishCatalogDataPolicies(w http.ResponseWri
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PublishCatalogDataPolicies(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCatalogDataPolicyRego operation middleware
+func (siw *ServerInterfaceWrapper) GetCatalogDataPolicyRego(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCatalogDataPolicyRego(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutCatalogDataPolicyRego operation middleware
+func (siw *ServerInterfaceWrapper) PutCatalogDataPolicyRego(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutCatalogDataPolicyRego(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -15322,6 +15406,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/catalogs/{id}/data-policies/publish", wrapper.PublishCatalogDataPolicies)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/catalogs/{id}/data-policies/rego", wrapper.GetCatalogDataPolicyRego)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/catalogs/{id}/data-policies/rego", wrapper.PutCatalogDataPolicyRego)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/connection-categories", wrapper.ListConnectionCategories)
 	})
 	r.Group(func(r chi.Router) {
@@ -20582,6 +20672,115 @@ type PublishCatalogDataPolicies503JSONResponse struct{ ServiceUnavailableJSONRes
 func (response PublishCatalogDataPolicies503JSONResponse) VisitPublishCatalogDataPoliciesResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(503)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetCatalogDataPolicyRegoRequestObject struct {
+	Id PathId `json:"id"`
+}
+
+type GetCatalogDataPolicyRegoResponseObject interface {
+	VisitGetCatalogDataPolicyRegoResponse(w http.ResponseWriter) error
+}
+
+type GetCatalogDataPolicyRego200JSONResponse CatalogDataPolicyRego
+
+func (response GetCatalogDataPolicyRego200JSONResponse) VisitGetCatalogDataPolicyRegoResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetCatalogDataPolicyRego401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetCatalogDataPolicyRego401JSONResponse) VisitGetCatalogDataPolicyRegoResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetCatalogDataPolicyRego403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetCatalogDataPolicyRego403JSONResponse) VisitGetCatalogDataPolicyRegoResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetCatalogDataPolicyRego404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetCatalogDataPolicyRego404JSONResponse) VisitGetCatalogDataPolicyRegoResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PutCatalogDataPolicyRegoRequestObject struct {
+	Id   PathId `json:"id"`
+	Body *PutCatalogDataPolicyRegoJSONRequestBody
+}
+
+type PutCatalogDataPolicyRegoResponseObject interface {
+	VisitPutCatalogDataPolicyRegoResponse(w http.ResponseWriter) error
+}
+
+type PutCatalogDataPolicyRego200JSONResponse CatalogDataPolicyRego
+
+func (response PutCatalogDataPolicyRego200JSONResponse) VisitPutCatalogDataPolicyRegoResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PutCatalogDataPolicyRego401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response PutCatalogDataPolicyRego401JSONResponse) VisitPutCatalogDataPolicyRegoResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PutCatalogDataPolicyRego403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response PutCatalogDataPolicyRego403JSONResponse) VisitPutCatalogDataPolicyRegoResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PutCatalogDataPolicyRego404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response PutCatalogDataPolicyRego404JSONResponse) VisitPutCatalogDataPolicyRegoResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PutCatalogDataPolicyRego409JSONResponse struct{ ConflictJSONResponse }
+
+func (response PutCatalogDataPolicyRego409JSONResponse) VisitPutCatalogDataPolicyRegoResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PutCatalogDataPolicyRego422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response PutCatalogDataPolicyRego422JSONResponse) VisitPutCatalogDataPolicyRegoResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -30090,6 +30289,12 @@ type StrictServerInterface interface {
 	// Publish the catalog's current policies in a new signed revision
 	// (POST /catalogs/{id}/data-policies/publish)
 	PublishCatalogDataPolicies(ctx context.Context, request PublishCatalogDataPoliciesRequestObject) (PublishCatalogDataPoliciesResponseObject, error)
+	// A catalog's hosted Rego draft and its validation (owner of its connection or an admin)
+	// (GET /catalogs/{id}/data-policies/rego)
+	GetCatalogDataPolicyRego(ctx context.Context, request GetCatalogDataPolicyRegoRequestObject) (GetCatalogDataPolicyRegoResponseObject, error)
+	// Save a catalog's hosted Rego draft and check it in the worker
+	// (PUT /catalogs/{id}/data-policies/rego)
+	PutCatalogDataPolicyRego(ctx context.Context, request PutCatalogDataPolicyRegoRequestObject) (PutCatalogDataPolicyRegoResponseObject, error)
 	// Connection categories in presentation order (ADR 0021 D.10)
 	// (GET /connection-categories)
 	ListConnectionCategories(ctx context.Context, request ListConnectionCategoriesRequestObject) (ListConnectionCategoriesResponseObject, error)
@@ -33668,6 +33873,65 @@ func (sh *strictHandler) PublishCatalogDataPolicies(w http.ResponseWriter, r *ht
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PublishCatalogDataPoliciesResponseObject); ok {
 		if err := validResponse.VisitPublishCatalogDataPoliciesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCatalogDataPolicyRego operation middleware
+func (sh *strictHandler) GetCatalogDataPolicyRego(w http.ResponseWriter, r *http.Request, id PathId) {
+	var request GetCatalogDataPolicyRegoRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetCatalogDataPolicyRego(ctx, request.(GetCatalogDataPolicyRegoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCatalogDataPolicyRego")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCatalogDataPolicyRegoResponseObject); ok {
+		if err := validResponse.VisitGetCatalogDataPolicyRegoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutCatalogDataPolicyRego operation middleware
+func (sh *strictHandler) PutCatalogDataPolicyRego(w http.ResponseWriter, r *http.Request, id PathId) {
+	var request PutCatalogDataPolicyRegoRequestObject
+
+	request.Id = id
+
+	var body PutCatalogDataPolicyRegoJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PutCatalogDataPolicyRego(ctx, request.(PutCatalogDataPolicyRegoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutCatalogDataPolicyRego")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutCatalogDataPolicyRegoResponseObject); ok {
+		if err := validResponse.VisitPutCatalogDataPolicyRegoResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

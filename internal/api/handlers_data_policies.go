@@ -586,6 +586,12 @@ func (h *DataPolicyHandlers) PublishCatalogDataPolicies(ctx context.Context, req
 		h.audited(ctx, ev.Failed(audit.ReasonInternal))
 		return nil, err
 	}
+	// Publishing the catalog's Rego replaces its form policies (ADR 0034).
+	if rego, err := h.policies.GetRego(ctx, uuid.UUID(cat.ID.Bytes)); err == nil && rego.Validation == datapolicy.ValidationValid {
+		if err := h.policies.DeleteByCatalog(ctx, uuid.UUID(cat.ID.Bytes)); err != nil {
+			h.logger.WarnContext(ctx, "remove the replaced form policies", "catalog_id", cat.ID, "err", err)
+		}
+	}
 	ev.Changes = map[string]audit.Change{"revision": {To: rev.ID.String()}}
 	h.audited(ctx, ev.Allowed())
 	return PublishCatalogDataPolicies201JSONResponse(revisionToPublic(rev, true)), nil

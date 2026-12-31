@@ -392,6 +392,19 @@ func AllMigrations() (*Registry, error) {
 				return AutoMigrate(db, &model.QueryResultKey{})
 			},
 		},
+		Migration{
+			// Each catalog's hosted Rego draft and its tests (ADR 0034). No
+			// catalog has one yet.
+			Version: 39,
+			Name:    "add data policy rego",
+			Up: func(db *gorm.DB) error {
+				added := []any{&model.DataPolicyRego{}}
+				if err := AutoMigrate(db, added...); err != nil {
+					return err
+				}
+				return createForeignKeys(db, added)
+			},
+		},
 	)
 }
 

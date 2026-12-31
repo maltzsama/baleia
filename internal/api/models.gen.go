@@ -552,6 +552,13 @@ const (
 	DataPolicyProblemWarehouseShared     DataPolicyProblemCode = "warehouse_shared"
 )
 
+// Defines values for DataPolicyRegoValidation.
+const (
+	DataPolicyRegoValidationInvalid DataPolicyRegoValidation = "invalid"
+	DataPolicyRegoValidationPending DataPolicyRegoValidation = "pending"
+	DataPolicyRegoValidationValid   DataPolicyRegoValidation = "valid"
+)
+
 // Defines values for DataPolicyRevisionReason.
 const (
 	DataPolicyRevisionReasonPublish  DataPolicyRevisionReason = "publish"
@@ -2535,6 +2542,27 @@ type CatalogDataPolicies struct {
 	SharedWarehouses []DataPolicySharedWarehouse `json:"shared_warehouses"`
 }
 
+// CatalogDataPolicyRego defines model for CatalogDataPolicyRego.
+type CatalogDataPolicyRego struct {
+	Errors []DataPolicyRegoError `json:"errors"`
+
+	// Package The Rego package, catalogs.<catalog>
+	Package         string `json:"package"`
+	Policy          string `json:"policy"`
+	ProtectedSchema string `json:"protected_schema"`
+	ProtectedTable  string `json:"protected_table"`
+
+	// TestUser The Trino identity Baleia checks the Rego with on the protected table
+	TestUser  string              `json:"test_user"`
+	Tests     string              `json:"tests"`
+	UpdatedAt time.Time           `json:"updated_at"`
+	UpdatedBy *openapi_types.UUID `json:"updated_by"`
+
+	// Validation Outcome of the worker's check of the Rego draft
+	Validation DataPolicyRegoValidation `json:"validation"`
+	Version    int64                    `json:"version"`
+}
+
 // CatalogEngineRef defines model for CatalogEngineRef.
 type CatalogEngineRef struct {
 	Class string             `json:"class"`
@@ -3501,6 +3529,17 @@ type DataPolicyRefusal struct {
 	// Problems Every reason the publish is refused; filled only for data_policy_invalid, empty for data_policies_unenforced and data_policies_unsupported
 	Problems []DataPolicyProblem `json:"problems"`
 }
+
+// DataPolicyRegoError defines model for DataPolicyRegoError.
+type DataPolicyRegoError struct {
+	Column  *int    `json:"column,omitempty"`
+	File    *string `json:"file,omitempty"`
+	Line    *int    `json:"line,omitempty"`
+	Message string  `json:"message"`
+}
+
+// DataPolicyRegoValidation Outcome of the worker's check of the Rego draft
+type DataPolicyRegoValidation string
 
 // DataPolicyRevision defines model for DataPolicyRevision.
 type DataPolicyRevision struct {
@@ -5271,6 +5310,18 @@ type PopularTable struct {
 type PreviewAssistantContextRequest struct {
 	Items       []AssistantContextRef `json:"items"`
 	WorkspaceId openapi_types.UUID    `json:"workspace_id"`
+}
+
+// PutCatalogDataPolicyRegoRequest defines model for PutCatalogDataPolicyRegoRequest.
+type PutCatalogDataPolicyRegoRequest struct {
+	Policy          string  `json:"policy"`
+	ProtectedSchema string  `json:"protected_schema"`
+	ProtectedTable  string  `json:"protected_table"`
+	TestUser        string  `json:"test_user"`
+	Tests           *string `json:"tests,omitempty"`
+
+	// Version The draft version read; 0 for a first save
+	Version *int64 `json:"version,omitempty"`
 }
 
 // QueryFolder defines model for QueryFolder.
@@ -7765,6 +7816,9 @@ type PreviewCatalogDataPoliciesJSONRequestBody = DataPolicyPreviewRequest
 
 // PublishCatalogDataPoliciesJSONRequestBody defines body for PublishCatalogDataPolicies for application/json ContentType.
 type PublishCatalogDataPoliciesJSONRequestBody = ReviewedDataPolicyChanges
+
+// PutCatalogDataPolicyRegoJSONRequestBody defines body for PutCatalogDataPolicyRego for application/json ContentType.
+type PutCatalogDataPolicyRegoJSONRequestBody = PutCatalogDataPolicyRegoRequest
 
 // CreateCatalogJSONRequestBody defines body for CreateCatalog for application/json ContentType.
 type CreateCatalogJSONRequestBody = CreateCatalogRequest

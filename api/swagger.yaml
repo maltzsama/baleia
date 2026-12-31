@@ -3665,6 +3665,50 @@ components:
         trusted: { type: boolean, description: "Owned by a trusted identity: it reads unfiltered and blocks publishing" }
         unreadable: { type: boolean, description: "Its SQL could not be parsed, so it is taken to read every policied table" }
 
+    DataPolicyRegoError:
+      type: object
+      required: [message]
+      properties:
+        file: { type: string }
+        line: { type: integer }
+        column: { type: integer }
+        message: { type: string }
+
+    DataPolicyRegoValidation:
+      type: string
+      description: "Outcome of the worker's check of the Rego draft"
+      x-enum-varnames: [DataPolicyRegoValidationPending, DataPolicyRegoValidationValid, DataPolicyRegoValidationInvalid]
+      enum: [pending, valid, invalid]
+
+    CatalogDataPolicyRego:
+      type: object
+      required: [package, policy, tests, test_user, protected_schema, protected_table, validation, errors, version, updated_at]
+      properties:
+        package: { type: string, description: "The Rego package, catalogs.<catalog>" }
+        policy: { type: string }
+        tests: { type: string }
+        test_user: { type: string, description: "The Trino identity Baleia checks the Rego with on the protected table" }
+        protected_schema: { type: string }
+        protected_table: { type: string }
+        validation: { $ref: "#/components/schemas/DataPolicyRegoValidation" }
+        errors:
+          type: array
+          items: { $ref: "#/components/schemas/DataPolicyRegoError" }
+        version: { type: integer, format: int64 }
+        updated_at: { type: string, format: date-time }
+        updated_by: { type: string, format: uuid, nullable: true }
+
+    PutCatalogDataPolicyRegoRequest:
+      type: object
+      required: [policy, test_user, protected_schema, protected_table]
+      properties:
+        policy: { type: string }
+        tests: { type: string }
+        test_user: { type: string }
+        protected_schema: { type: string }
+        protected_table: { type: string }
+        version: { type: integer, format: int64, description: "The draft version read; 0 for a first save" }
+
     DataPolicyGovernanceMode:
       type: string
       description: "BALEIA_DATA_POLICIES: off, opa (Baleia runs OPA) or external (the customer's own OPA governs)"
@@ -12397,6 +12441,57 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /catalogs/{id}/data-policies/rego:
+    parameters:
+      - $ref: "#/components/parameters/PathId"
+    get:
+      tags: [DataPolicies]
+      operationId: getCatalogDataPolicyRego
+      summary: "A catalog's hosted Rego draft and its validation (owner of its connection or an admin)"
+      description: >
+        The catalog's Rego and its tests as last saved, with the outcome of the
+        worker's check: the strict compile, the tests next to the policy, and
+        Baleia's check that the test user gets a row filter or a column mask on
+        the protected table (ADR 0034). 404 while the catalog has no Rego.
+      responses:
+        "200":
+          description: "The Rego draft"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CatalogDataPolicyRego" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [DataPolicies]
+      operationId: putCatalogDataPolicyRego
+      summary: "Save a catalog's hosted Rego draft and check it in the worker"
+      description: >
+        Saves the Rego and its tests, which must be in package catalogs.<catalog>
+        (another package is refused), then runs the worker's check against the OPA
+        validator service and returns the draft with its validation state and
+        errors. A catalog uses the form or Rego, not both: publishing the Rego
+        replaces the catalog's form policies. 409 data_policies_disabled while
+        BALEIA_DATA_POLICIES is off, data_policies_external while an external OPA
+        governs (the policies are read-only), version_conflict when another save
+        landed first. 422 validation_error for a missing field.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PutCatalogDataPolicyRegoRequest" }
+      responses:
+        "200":
+          description: "Saved and checked"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CatalogDataPolicyRego" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
 
   /data-policies/{id}:
     parameters:

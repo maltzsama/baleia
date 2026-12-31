@@ -1,0 +1,35 @@
+meta {
+  name: Data Policies - Rego draft while off
+  type: http
+  seq: 17
+}
+
+put {
+  url: {{base_url}}/catalogs/{{explorer_catalog_id}}/data-policies/rego
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "policy": "package catalogs.lake\n\nimport rego.v1\n",
+    "tests": "",
+    "test_user": "u_test",
+    "protected_schema": "sales",
+    "protected_table": "orders"
+  }
+}
+
+assert {
+  res.status: eq 409
+  res.body.code: eq data_policies_disabled
+}
+
+docs {
+  PUT /catalogs/{id}/data-policies/rego is refused while BALEIA_DATA_POLICIES is
+  off, the default of the dev stack.
+}

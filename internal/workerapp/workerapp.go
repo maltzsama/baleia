@@ -19,6 +19,7 @@ import (
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/metadata"
 	"github.com/maltzsama/baleia/internal/obs"
+	"github.com/maltzsama/baleia/internal/opavalidator"
 	"github.com/maltzsama/baleia/internal/resultstore"
 	"github.com/maltzsama/baleia/internal/store/repo"
 	"github.com/maltzsama/baleia/internal/temporal/activities"
@@ -72,6 +73,14 @@ func wireActivities(core *app.Core, cfg *config.Config, logger *slog.Logger, len
 			Store: repo.NewDataPolicies(core.Store), Objects: core.Bundles, Key: core.DataPolicySigningKey,
 			Lease: cfg.DataPolicyLease, IdentityMode: cfg.TrinoUserIdentity,
 		})
+	}
+	// Hosted Rego (ADR 0034): the OPA validator is its own service, called
+	// from the worker; the worker never runs OPA itself.
+	if cfg.DataPoliciesEnabled() {
+		act.SetDataPolicyRegoStore(repo.NewDataPolicies(core.Store))
+	}
+	if cfg.OPAValidatorURL != "" {
+		act.SetOPAValidator(opavalidator.NewClient(cfg.OPAValidatorURL))
 	}
 	r := core.StoreRepo
 	act.SetMetadataSyncer(metadata.NewSyncer(r, func(ctx context.Context, runID db.UUID, fn func(metadata.Store) error) error {
@@ -180,4 +189,5 @@ func registerWorkflows(w worker.Worker) {
 	w.RegisterWorkflow(workflows.ResultRetentionWorkflow)
 	w.RegisterWorkflow(workflows.RefreshTablePopularityWorkflow)
 	w.RegisterWorkflow(workflows.DataPolicyReissueWorkflow)
+	w.RegisterWorkflow(workflows.DataPolicyRegoWorkflow)
 }

@@ -138,6 +138,10 @@ type Config struct {
 	// (BALEIA_DATA_POLICY_REGO_DIGEST), for an operator's own Rego; empty
 	// expects the release package.
 	DataPolicyRegoDigest string
+	// OPAValidatorURL is the internal address of the OPA validator service
+	// (BALEIA_OPA_VALIDATOR_URL), which the worker calls to check a catalog's
+	// hosted Rego (ADR 0034). Empty leaves hosted Rego validation unavailable.
+	OPAValidatorURL string
 	// RequireCatalogScope fails user queries when the pinned plugin does not
 	// enforce the baleia.catalogs workspace scope (ADR 0018 §5). Off by
 	// default, the API/worker only log a startup error in that case.
@@ -438,6 +442,7 @@ func Load() *Config {
 		DataPolicySigningKey:              getEnv("BALEIA_DATA_POLICY_SIGNING_KEY", ""),
 		OPAToken:                          getEnv("BALEIA_OPA_TOKEN", ""),
 		DataPolicyRegoDigest:              getEnv("BALEIA_DATA_POLICY_REGO_DIGEST", ""),
+		OPAValidatorURL:                   getEnv("BALEIA_OPA_VALIDATOR_URL", ""),
 		PluginVersion:                     getEnv("BALEIA_PLUGIN_VERSION", MinScopePluginVersion),
 		RequireCatalogScope:               getEnv("BALEIA_REQUIRE_CATALOG_SCOPE", "false") == "true",
 		JWTSecret:                         getEnv("JWT_SECRET", DefaultJWTSecret),

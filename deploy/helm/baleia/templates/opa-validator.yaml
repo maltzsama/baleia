@@ -1,0 +1,66 @@
+{{- if include "baleia.opaValidator" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "baleia.fullname" . }}-opa-validator
+  labels:
+    {{- include "baleia.labels" . | nindent 4 }}
+    app.kubernetes.io/component: opa-validator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "baleia.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: opa-validator
+  template:
+    metadata:
+      labels:
+        {{- include "baleia.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: opa-validator
+    spec:
+      {{- include "baleia.podSecurityContext" . | nindent 6 }}
+      containers:
+        - name: opa-validator
+          image: {{ include "baleia.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/opa-validator"]
+          {{- include "baleia.containerSecurityContext" . | nindent 10 }}
+          env:
+            - name: BALEIA_OPA_VALIDATOR_ADDR
+              value: ":8080"
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.opaValidator.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "baleia.fullname" . }}-opa-validator
+  labels:
+    {{- include "baleia.labels" . | nindent 4 }}
+    app.kubernetes.io/component: opa-validator
+spec:
+  selector:
+    {{- include "baleia.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: opa-validator
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+{{- end }}

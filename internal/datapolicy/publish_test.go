@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"slices"
 	"sync"
 	"testing"
@@ -20,6 +21,7 @@ import (
 type memStore struct {
 	mu        sync.Mutex
 	policies  map[uuid.UUID][]Policy
+	regos     map[uuid.UUID]RegoDraft
 	revisions map[uuid.UUID]Revision
 	pointer   uuid.UUID
 	subjects  []SubjectSource
@@ -28,7 +30,17 @@ type memStore struct {
 }
 
 func newMemStore() *memStore {
-	return &memStore{policies: map[uuid.UUID][]Policy{}, revisions: map[uuid.UUID]Revision{}}
+	return &memStore{policies: map[uuid.UUID][]Policy{}, regos: map[uuid.UUID]RegoDraft{}, revisions: map[uuid.UUID]Revision{}}
+}
+
+func (m *memStore) GetRego(_ context.Context, id uuid.UUID) (RegoDraft, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	draft, ok := m.regos[id]
+	if !ok {
+		return RegoDraft{}, ErrNotFound
+	}
+	return draft, nil
 }
 
 func (m *memStore) ListByCatalog(_ context.Context, id uuid.UUID) ([]Policy, error) {
@@ -503,5 +515,50 @@ func TestPublisher_CatalogChanged(t *testing.T) {
 	store.policies[sales][0].Compiled = "region = 'US'"
 	if changed, err := p.CatalogChanged(ctx, sales, []string{"lake"}); err != nil || !changed {
 		t.Fatalf("after an edit = %v, %v", changed, err)
+	}
+}
+
+// TestPublisher_PublishRego: a catalog with a valid hosted Rego publishes it
+// in a format_version 2 bundle, replaces its form policies, and an invalid Rego
+// cannot be published (ADR 0034).
+func TestPublisher_PublishRego(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, objects := newMemStore(), &memObjects{}
+	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	p := newPublisher(t, store, objects, &now)
+	sales := uuid.New()
+	store.policies[sales] = publishedPolicies(sales)
+	store.regos[sales] = RegoDraft{
+		CatalogID: sales, Package: "catalogs.lake", Policy: "package catalogs.lake\n", Tests: "package catalogs.lake\n",
+		Validation: ValidationValid,
+	}
+	rev, err := p.PublishCatalog(ctx, sales, []string{"lake"}, ViewInspection{}, uuid.New())
+	if err != nil {
+		t.Fatalf("publish Rego: %v", err)
+	}
+	content := contentOf(t, rev)
+	catalog := content.Catalogs[sales.String()]
+	if catalog.Rego == nil || catalog.Rego.Package != "catalogs.lake" || len(catalog.Tables) != 0 || len(catalog.Names) != 1 {
+		t.Fatalf("catalog content = %+v, want only the Rego", catalog)
+	}
+	files := untar(t, objects.objects[BundleKey(rev.ID)])
+	if _, ok := files["catalogs/lake.rego"]; !ok {
+		t.Fatalf("bundle files = %v, want catalogs/lake.rego", slices.Sorted(maps.Keys(files)))
+	}
+	var data bundleData
+	if err := json.Unmarshal(files[DataRoot+"/data.json"], &data); err != nil {
+		t.Fatal(err)
+	}
+	if data.FormatVersion != FormatVersionRego || data.Rego["lake"] != "lake" {
+		t.Fatalf("bundle data = %+v, want format 2 and the Rego catalog", data)
+	}
+
+	store.regos[sales] = RegoDraft{CatalogID: sales, Package: "catalogs.lake", Policy: "package catalogs.lake\n", Validation: ValidationInvalid,
+		Errors: []RegoError{{Line: 1, Message: "syntax error"}}}
+	_, err = p.PublishCatalog(ctx, sales, []string{"lake"}, ViewInspection{}, uuid.New())
+	var refused *RefusedError
+	if !errors.As(err, &refused) || len(refused.Problems) != 1 || refused.Problems[0].Code != ProblemRegoInvalid {
+		t.Fatalf("invalid Rego publish = %v, want ProblemRegoInvalid", err)
 	}
 }

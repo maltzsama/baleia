@@ -34,7 +34,10 @@ trusted(identity) if identity in data.baleia_deployment.trusted_identities
 # reach Baleia, and the lease bounds how long a revoked policy can outlive its
 # revocation. Baleia re-issues a revision before the lease ends.
 active if {
-	bundle.format_version == format_version
+	# Format 1 is the form policies; format 2 adds the catalogs' hosted Rego
+	# (ADR 0034). An unknown format is not active, so user identities are
+	# denied: an engine with an older release never ignores the Rego.
+	bundle.format_version in {1, 2}
 	is_string(bundle.revision)
 	bundle.revision != ""
 	time.now_ns() < time.parse_rfc3339_ns(bundle.not_after)

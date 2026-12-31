@@ -4575,6 +4575,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalogs/{id}/data-policies/rego": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A catalog's hosted Rego draft and its validation (owner of its connection or an admin)
+         * @description The catalog's Rego and its tests as last saved, with the outcome of the worker's check: the strict compile, the tests next to the policy, and Baleia's check that the test user gets a row filter or a column mask on the protected table (ADR 0034). 404 while the catalog has no Rego.
+         */
+        get: operations["getCatalogDataPolicyRego"];
+        /**
+         * Save a catalog's hosted Rego draft and check it in the worker
+         * @description Saves the Rego and its tests, which must be in package catalogs.<catalog> (another package is refused), then runs the worker's check against the OPA validator service and returns the draft with its validation state and errors. A catalog uses the form or Rego, not both: publishing the Rego replaces the catalog's form policies. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off, data_policies_external while an external OPA governs (the policies are read-only), version_conflict when another save landed first. 422 validation_error for a missing field.
+         */
+        put: operations["putCatalogDataPolicyRego"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/data-policies/{id}": {
         parameters: {
             query?: never;
@@ -7311,6 +7337,47 @@ export interface components {
             trusted: boolean;
             /** @description Its SQL could not be parsed, so it is taken to read every policied table */
             unreadable: boolean;
+        };
+        DataPolicyRegoError: {
+            file?: string;
+            line?: number;
+            column?: number;
+            message: string;
+        };
+        /**
+         * @description Outcome of the worker's check of the Rego draft
+         * @enum {string}
+         */
+        DataPolicyRegoValidation: "pending" | "valid" | "invalid";
+        CatalogDataPolicyRego: {
+            /** @description The Rego package, catalogs.<catalog> */
+            package: string;
+            policy: string;
+            tests: string;
+            /** @description The Trino identity Baleia checks the Rego with on the protected table */
+            test_user: string;
+            protected_schema: string;
+            protected_table: string;
+            validation: components["schemas"]["DataPolicyRegoValidation"];
+            errors: components["schemas"]["DataPolicyRegoError"][];
+            /** Format: int64 */
+            version: number;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: uuid */
+            updated_by?: string | null;
+        };
+        PutCatalogDataPolicyRegoRequest: {
+            policy: string;
+            tests?: string;
+            test_user: string;
+            protected_schema: string;
+            protected_table: string;
+            /**
+             * Format: int64
+             * @description The draft version read; 0 for a first save
+             */
+            version?: number;
         };
         /**
          * @description BALEIA_DATA_POLICIES: off, opa (Baleia runs OPA) or external (the customer's own OPA governs)
@@ -17168,6 +17235,62 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getCatalogDataPolicyRego: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Rego draft */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogDataPolicyRego"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    putCatalogDataPolicyRego: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutCatalogDataPolicyRegoRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved and checked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogDataPolicyRego"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
         };
     };
     getDataPolicy: {

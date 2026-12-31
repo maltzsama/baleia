@@ -76,6 +76,9 @@ is never rendered: it would override the in-chart one. */}}
 {{- $keys = append $keys $key -}}
 {{- end -}}
 {{- end -}}
+{{- if include "baleia.opaValidator" . -}}
+{{- $keys = append $keys "BALEIA_OPA_VALIDATOR_URL" -}}
+{{- end -}}
 {{- $keys | sortAlpha | toJson -}}
 {{- end }}
 
@@ -218,6 +221,16 @@ run (ADR 0028). Without a Trino, baleia.validateTrino refuses the render. */}}
 
 {{/* BALEIA_DATA_POLICIES for the API and worker, when the chart renders it and
 config does not list it (the deployments already reference every config key). */}}
+{{/* Non-empty when hosted Rego validation is on (BALEIA_DATA_POLICIES=opa):
+the OPA validator service runs, and the worker gets its address (ADR 0034). */}}
+{{- define "baleia.opaValidator" -}}
+{{- if or (include "baleia.dataPolicies" .) (eq (toString .Values.config.BALEIA_DATA_POLICIES) "opa") }}true{{ end }}
+{{- end }}
+
+{{- define "baleia.opaValidatorURL" -}}
+http://{{ include "baleia.fullname" . }}-opa-validator.{{ .Release.Namespace }}.svc.cluster.local:8080
+{{- end }}
+
 {{- define "baleia.dataPoliciesEnv" -}}
 {{- if and (include "baleia.dataPolicies" .) (not (hasKey .Values.config "BALEIA_DATA_POLICIES")) }}
 - name: BALEIA_DATA_POLICIES
