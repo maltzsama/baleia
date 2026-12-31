@@ -104,6 +104,40 @@ func TestEffect(t *testing.T) {
 	}
 }
 
+// regoEffectContent is one catalog governed by hosted Rego, with two subjects.
+func regoEffectContent() datapolicy.Content {
+	return datapolicy.Content{
+		Catalogs: map[string]datapolicy.CatalogContent{effectCatalogID: {
+			Names: []string{"lake"},
+			Rego:  &datapolicy.CatalogRego{Package: "catalogs.lake", Policy: "package catalogs.lake\n", Allow: true},
+		}},
+		Subjects: map[string]datapolicy.SubjectEntry{
+			"ana": {User: "u1", Teams: []string{"t1"}, Groups: []string{}},
+			"bob": {User: "u2", Teams: []string{}, Groups: []string{}},
+		},
+	}
+}
+
+func TestEffectRego(t *testing.T) {
+	t.Parallel()
+	base := effectOf(t, regoEffectContent(), "ana", nil)
+	if base == "" {
+		t.Fatalf("a hosted Rego catalog has no effect")
+	}
+	// The runner's own teams and groups are part of the effect: leaving a team
+	// changes it, while an unrelated user's change does not.
+	anaChanged := regoEffectContent()
+	anaChanged.Subjects["ana"] = datapolicy.SubjectEntry{User: "u1", Teams: []string{}, Groups: []string{}}
+	if got := effectOf(t, anaChanged, "ana", nil); got == base {
+		t.Errorf("the runner's team change kept the effect")
+	}
+	bobChanged := regoEffectContent()
+	bobChanged.Subjects["bob"] = datapolicy.SubjectEntry{User: "u2", Teams: []string{"t9"}, Groups: []string{}}
+	if got := effectOf(t, bobChanged, "ana", nil); got != base {
+		t.Errorf("an unrelated user's change altered the effect")
+	}
+}
+
 func TestEffectScope(t *testing.T) {
 	t.Parallel()
 	c := effectContent()

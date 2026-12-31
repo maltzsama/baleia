@@ -50,6 +50,11 @@ type effectCatalog struct {
 	// Rego is the catalog's hosted Rego (ADR 0034): a Rego catalog has no
 	// tables, so it is named here so a Rego change changes the effect.
 	Rego *CatalogRego `json:"rego,omitempty"`
+	// Subject is the runner's identity, part of the effect only for a Rego
+	// catalog, whose policy reads the bundle's subjects. A change to the
+	// runner's teams or groups then changes the effect and invalidates its
+	// stored rows, without hashing the whole subject map.
+	Subject *Identity `json:"subject,omitempty"`
 }
 
 // Effect is a digest of what a revision's content does to the rows one Trino
@@ -78,6 +83,8 @@ func Effect(c Content, identity string, catalogs []string) (string, error) {
 			ec := effectCatalog{ID: catalogID, Names: slices.Sorted(slices.Values(catalog.Names)), Tables: tables}
 			if catalog.Rego != nil {
 				ec.Rego = catalog.Rego
+				subject := id
+				ec.Subject = &subject
 			}
 			out = append(out, ec)
 		}
