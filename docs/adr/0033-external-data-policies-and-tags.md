@@ -71,8 +71,9 @@ SQE never asks OPA, and a Trino engine may have `data_policies: false`. In `exte
 
 ### Baleia checks the external OPA
 
-The customer's Rego carries the whole guarantee, so Baleia looks for the mistakes it knows. An admin sets its address and, if it needs one, a token, plus a test user and a table
-the policy protects. Baleia sends the questions Trino would send and reads the answers. It reads no data:
+The customer's Rego carries the whole guarantee, so Baleia looks for the mistakes it knows. An admin sets
+its address and, if it needs one, a token, plus a test user and a table the policy protects. Baleia sends
+the questions Trino would send and reads the answers. It reads no data:
 
 | Check | Expected |
 |---|---|
