@@ -126,8 +126,12 @@ jobs:
           cat "$RUNNER_TEMP/minikube.log"
           [ "$(cat "$RUNNER_TEMP/minikube.status")" = 0 ]
 
+      # The seed compiles while the chart installs, so that `go run` in
+      # e2e-seed only links it. A failure here shows up again there.
       - name: Deploy, seed and run Playwright
-        run: make e2e
+        run: |
+          go build -tags e2e -o /dev/null ./cmd/e2e-seed &
+          make e2e
         env:
           E2E_PASSWORD: e2e-password
           K8S_IMAGE_PREBUILT: "1"
