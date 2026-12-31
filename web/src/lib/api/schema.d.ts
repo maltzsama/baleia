@@ -2422,7 +2422,7 @@ export interface paths {
         };
         /**
          * Catalogs an engine leaves out because of data policies — workspace members
-         * @description Enabled bindings that GET /workspaces/{id}/targets omits because the catalog has data policies the engine does not apply, or they could not be read. None of them can run a query.
+         * @description Enabled bindings that GET /workspaces/{id}/targets omits because the catalog, or one on the same warehouse, has data policies the engine does not apply, or they could not be read. None of them can run a query.
          */
         get: operations["listWorkspaceWithheldCatalogs"];
         put?: never;
@@ -7150,7 +7150,7 @@ export interface components {
             /** @description Version of the projection applied (write responses, when synced) */
             version?: string | null;
             /**
-             * @description Why the catalog is left out of what this engine can reach. data_policies: it has data policies that the engine does not apply, or they could not be read.
+             * @description Why the catalog is left out of what this engine can reach. data_policies: it, or a catalog on the same warehouse, has data policies that the engine does not apply, or they could not be read.
              * @enum {string|null}
              */
             readonly withheld_reason?: "data_policies" | null;

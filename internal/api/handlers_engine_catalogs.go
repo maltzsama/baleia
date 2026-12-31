@@ -72,7 +72,7 @@ func (h *CatalogHandlers) engineHasCatalog(ctx context.Context, b db.CatalogBind
 // engine's own message can name other catalogs, so only Baleia's are shown.
 func unknownAnswer(err error) (code, message string) {
 	if errors.Is(err, execscope.ErrWithheld) {
-		return string(ErrorCodeDataPoliciesUnenforced), "the catalog has data policies this engine does not apply, so it is not asked about it"
+		return string(ErrorCodeDataPoliciesUnenforced), "the catalog, or one on the same warehouse, has data policies this engine does not apply, so it is not asked about it"
 	}
 	message = "the engine could not say whether it has the catalog"
 	var e *queryengine.Error

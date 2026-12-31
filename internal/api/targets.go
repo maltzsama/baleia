@@ -37,7 +37,7 @@ var errTargetNotFound = &targetError{notFound: true, code: ErrorCodeNotFound, me
 
 var errTargetWithheld = &targetError{
 	code:    ErrorCodeDataPoliciesUnenforced,
-	message: "the catalog has data policies this engine does not apply; use an engine that applies them",
+	message: "the catalog, or one on the same warehouse, has data policies this engine does not apply; use an engine that applies them",
 }
 
 func usable(r db.ListWorkspaceTargetsRow) bool {

@@ -2396,7 +2396,7 @@ type CatalogBinding struct {
 	// Version Version of the projection applied (write responses, when synced)
 	Version *string `json:"version"`
 
-	// WithheldReason Why the catalog is left out of what this engine can reach. data_policies: it has data policies that the engine does not apply, or they could not be read.
+	// WithheldReason Why the catalog is left out of what this engine can reach. data_policies: it, or a catalog on the same warehouse, has data policies that the engine does not apply, or they could not be read.
 	WithheldReason *CatalogBindingWithheldReason `json:"withheld_reason"`
 }
 
@@ -2409,7 +2409,7 @@ type CatalogBindingMode string
 // CatalogBindingSyncStatus Derived: synced when the binding is active, the engine confirmed the desired version (Trino: the plugin rewrote the registry row) and the engine does not report it missing; pending while provisioning or updating or not yet confirmed; error (also when the engine could not load the active binding's catalog at boot, last_error_code engine_load_failed); disabled while deprovisioning or disabled. For a binding of an engine that follows a connection, it is what the last sync found: pending when never checked under this name, synced when the engine has the catalog, error (catalog_not_on_engine) when it does not. It does not change what a query may reach.
 type CatalogBindingSyncStatus string
 
-// CatalogBindingWithheldReason Why the catalog is left out of what this engine can reach. data_policies: it has data policies that the engine does not apply, or they could not be read.
+// CatalogBindingWithheldReason Why the catalog is left out of what this engine can reach. data_policies: it, or a catalog on the same warehouse, has data policies that the engine does not apply, or they could not be read.
 type CatalogBindingWithheldReason string
 
 // CatalogBindingAllowedAction defines model for CatalogBindingAllowedAction.

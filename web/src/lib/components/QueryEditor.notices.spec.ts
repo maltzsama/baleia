@@ -198,7 +198,7 @@ describe('QueryEditor notices', () => {
 		});
 		await open();
 		const why =
-			'Catalog sales is not on engine lake: it has data policies that the engine does not apply, or they could not be read. Use it on warehouse.';
+			'Catalog sales is not on engine lake: it, or a catalog on the same warehouse, has data policies that the engine does not apply, or they could not be read. Use it on warehouse.';
 
 		editor.addTab({
 			savedId: 'q1',
@@ -231,7 +231,7 @@ describe('QueryEditor notices', () => {
 		expect(screen.getAllByRole('listitem')).toHaveLength(2);
 		await waitFor(() =>
 			expect(shown()).toBe(
-				'Catalog sales is not on engine lake: it has data policies that the engine does not apply, or they could not be read.'
+				'Catalog sales is not on engine lake: it, or a catalog on the same warehouse, has data policies that the engine does not apply, or they could not be read.'
 			)
 		);
 	});
