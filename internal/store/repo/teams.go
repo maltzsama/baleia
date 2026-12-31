@@ -2,12 +2,14 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/store/model"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Teams persists teams and their members.
@@ -148,19 +150,18 @@ func (s *Teams) AddTeamMember(ctx context.Context, arg db.AddTeamMemberParams) (
 func (s *Teams) UpdateTeamMemberRole(ctx context.Context, arg db.UpdateTeamMemberRoleParams) (db.TeamMember, error) {
 	var row model.TeamMember
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.WithContext(ctx).Model(&model.TeamMember{}).
+		// Locked so a concurrent insert cannot turn a missed update into success.
+		err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).
 			Where("team_id = ? AND user_id = ?", UUIDString(arg.TeamID), UUIDString(arg.UserID)).
-			Update("role", arg.Role).Error; err != nil {
-			return err
-		}
-		res := tx.WithContext(ctx).
-			Where("team_id = ? AND user_id = ?", UUIDString(arg.TeamID), UUIDString(arg.UserID)).
-			First(&row)
-		if errors.Is(res.Error, gorm.ErrRecordNotFound) {
+			First(&row).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return db.ErrNoRows
 		}
-		return res.Error
-	})
+		if err != nil {
+			return err
+		}
+		return tx.Model(&row).Update("role", arg.Role).Error
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return db.TeamMember{}, err
 	}

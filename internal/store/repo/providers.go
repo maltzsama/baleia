@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -22,7 +23,7 @@ func NewProviders(db *gorm.DB) *Providers { return &Providers{db: db} }
 func (s *Providers) Tx(ctx context.Context, fn func(providers.TxStore) error) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return fn(&Providers{db: tx})
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 // GetAuthProviderByID returns one provider or db.ErrNoRows.
@@ -134,7 +135,7 @@ func (s *Providers) RevokeRefreshTokensByAuthProvider(ctx context.Context, authP
 		return tx.Model(&model.RefreshToken{}).
 			Where("revoked = ? AND user_id IN ?", false, ids).
 			Update("revoked", true).Error
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 // DeleteAPIKeysByAuthProvider deletes the API keys of every linked account.

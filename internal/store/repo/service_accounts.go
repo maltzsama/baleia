@@ -33,7 +33,7 @@ func NewServiceAccounts(db *gorm.DB) *ServiceAccounts { return &ServiceAccounts{
 func (s *ServiceAccounts) Tx(ctx context.Context, fn func(ServiceAccountWrites) error) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return fn(&ServiceAccounts{db: tx})
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 // GetUserByID returns one account or db.ErrNoRows.
@@ -210,7 +210,7 @@ func (s *ServiceAccounts) UpdateServiceAccount(ctx context.Context, arg db.Updat
 		}
 		out = toDBUser(row)
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return db.User{}, err
 	}
@@ -258,7 +258,7 @@ func (s *ServiceAccounts) UpsertWorkspaceMember(ctx context.Context, arg db.Upse
 		}).Create(&row)
 		rows = res.RowsAffected
 		return res.Error
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return rows, err
 }
 

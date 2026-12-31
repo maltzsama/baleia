@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -73,5 +74,5 @@ func (r *Repo) LockMonitoringSetting(ctx context.Context, fn func(ctx context.Co
 			row.ClusterPollSeconds, row.QueryPollSeconds, row.UpdatedBy, row.UpdatedAt = clusterSeconds, querySeconds, by, &now
 			return row, nil
 		})
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }

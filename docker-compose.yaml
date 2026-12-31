@@ -587,7 +587,7 @@ services:
       - app_net
 
   mariadb:
-    image: mariadb:11.4
+    image: mariadb:11.8
     container_name: baleia_src_mariadb
     profiles: ["sources"]
     environment:

@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"time"
@@ -115,7 +116,7 @@ func (r *Repo) UpdateQueryExecution(ctx context.Context, arg db.UpdateQueryExecu
 			).Marshal())
 		}
 		return err
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return out, err
 }
 
@@ -148,7 +149,7 @@ func (r *Repo) CancelQueryExecution(ctx context.Context, arg db.CancelQueryExecu
 			).Marshal())
 		}
 		return err
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return out, err
 }
 
@@ -189,7 +190,7 @@ func (r *Repo) FailQueryExecution(ctx context.Context, arg db.FailQueryExecution
 			).Marshal())
 		}
 		return err
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return out, err
 }
 
@@ -215,7 +216,7 @@ func (r *Repo) QueueQueryExecution(ctx context.Context, id db.UUID) (db.QueryExe
 			err = r.enqueueTx(tx, "execution", UUIDString(id))
 		}
 		return err
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return out, err
 }
 
@@ -259,7 +260,7 @@ func (r *Repo) AdmitQueryExecution(ctx context.Context, id db.UUID) (db.QueryExe
 		row.QueueWaitMs = &wait
 		out = toDBQueryExecution(row)
 		return r.enqueueTx(tx, "execution", UUIDString(id))
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return out, err
 }
 
@@ -486,7 +487,7 @@ func (r *Repo) UpdateQueryStatement(ctx context.Context, arg db.UpdateQueryState
 		}
 		out = toDBQueryStatement(row)
 		return r.enqueueTx(tx, "execution", string(row.ExecutionID))
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return out, err
 }
 
@@ -509,7 +510,7 @@ func (r *Repo) StartQueryStatement(ctx context.Context, arg db.StartQueryStateme
 			return r.enqueueTx(tx, "execution", UUIDString(arg.ExecutionID))
 		}
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return affected, err
 }
 
@@ -526,7 +527,7 @@ func (r *Repo) SkipPendingStatements(ctx context.Context, executionID db.UUID) e
 			return r.enqueueTx(tx, "execution", UUIDString(executionID))
 		}
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 // AbandonRunningStatements ends the statements still running and returns
@@ -561,7 +562,7 @@ func (r *Repo) AbandonRunningStatements(ctx context.Context, arg db.AbandonRunni
 			return err
 		}
 		return r.enqueueTx(tx, "execution", UUIDString(arg.ExecutionID))
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return out, err
 }
 

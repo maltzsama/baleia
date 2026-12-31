@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"time"
 
@@ -133,7 +134,7 @@ func (r *Webhooks) ClaimDueDeliveries(ctx context.Context, limit int, lease time
 		}
 		return tx.Model(&model.WebhookDelivery{}).Where("id IN ?", ids).
 			Update("next_attempt_at", now.Add(lease)).Error
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return rows, err
 }
 

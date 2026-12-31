@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"sort"
 	"time"
@@ -20,7 +21,7 @@ var _ content.Store = (*Repo)(nil)
 func (r *Repo) TxContent(ctx context.Context, fn func(content.Store) error) error {
 	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return fn(New(tx))
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 // ── saved queries and folders ──────────────────────────────────────────────────
@@ -135,7 +136,7 @@ func (r *Repo) UpdateQueryFolder(ctx context.Context, arg db.UpdateQueryFolderPa
 		}
 		out = toDBQueryFolder(stored)
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return out, err
 }
 

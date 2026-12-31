@@ -618,7 +618,7 @@ func (r *Repo) BeginMetadataSyncRun(ctx context.Context, catalogID db.UUID, sour
 		out = db.StartMetadataSyncRunRow{ID: PGUUID(string(row.ID)), StartedAt: PGTime(row.StartedAt)}
 		started = true
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return out, started, err
 }
 
@@ -660,7 +660,7 @@ func (r *Repo) TxMetadata(ctx context.Context, runID db.UUID, fn func(*Repo) err
 			return ErrMetadataSyncTakenOver
 		}
 		return fn(New(tx))
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 // StartMetadataSyncRun opens a running pass.
@@ -825,7 +825,7 @@ func (r *Repo) UpsertMetadataTable(ctx context.Context, arg db.UpsertMetadataTab
 		}
 		out = db.UpsertMetadataTableRow{ID: PGUUID(string(current.ID)), Changed: changed}
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return out, err
 }
 

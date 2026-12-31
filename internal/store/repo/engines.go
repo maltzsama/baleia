@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -42,7 +43,7 @@ func (r *Repo) CreateEngine(ctx context.Context, arg db.CreateEngineParams) (db.
 			return err
 		}
 		return bindConnectionCatalogs(tx, source)
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return db.Engine{}, err
 	}

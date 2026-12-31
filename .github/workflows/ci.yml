@@ -149,7 +149,7 @@ jobs:
         options: >-
           --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pbaleia_dev" --health-interval 5s --health-timeout 5s --health-retries 20
       mariadb:
-        image: mariadb:11.4
+        image: mariadb:11.8
         env:
           MARIADB_ROOT_PASSWORD: baleia_dev
           MARIADB_ROOT_HOST: "%"
@@ -232,7 +232,7 @@ jobs:
             command: mysqld --max-connections=300
             url: root:baleia_dev@tcp(127.0.0.1:3306)/
           - db: mariadb
-            image: mariadb:11.4
+            image: mariadb:11.8
             port: 3306
             health: healthcheck.sh --connect --innodb_initialized
             command: mariadbd --max-connections=300

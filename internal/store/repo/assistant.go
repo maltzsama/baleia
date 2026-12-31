@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -64,7 +65,7 @@ func (r *Repo) UpdateAssistantSettings(ctx context.Context, arg adb.UpdateAssist
 		}
 		out = toAssistantSetting(row)
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return adb.AssistantSetting{}, err
 	}
@@ -119,7 +120,7 @@ func (r *Repo) EnsureAssistantAgent(ctx context.Context, ownerID, workspaceID db
 		}
 		out = agent
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return adb.Agent{}, err
 	}
@@ -287,7 +288,7 @@ func (r *Repo) ClaimConversation(ctx context.Context, arg adb.ClaimConversationP
 		row.UpdatedAt = now
 		out = toAssistantConversation(row)
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return adb.AssistantConversation{}, err
 	}
@@ -427,7 +428,7 @@ func (r *Repo) InterruptStaleConversations(ctx context.Context) ([]db.UUID, erro
 			}
 		}
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return nil, err
 	}
@@ -504,7 +505,7 @@ func (r *Repo) AppendMessage(ctx context.Context, arg adb.AppendMessageParams) (
 		}
 		out = toAssistantMessage(msg)
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return adb.AssistantMessage{}, err
 	}

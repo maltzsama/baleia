@@ -155,7 +155,7 @@ func (r *Repo) UpsertSemanticDoc(ctx context.Context, arg db.UpsertSemanticDocPa
 		}
 		out = toDBSemanticDoc(row)
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return out, err
 }
 

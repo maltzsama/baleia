@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -145,7 +146,7 @@ func reconcileDirectConnection(
 			CreatedBy: createdBy, Natives: natives,
 		})
 		return err
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 func bootstrapDBUUID(id model.UUID) (db.UUID, error) {

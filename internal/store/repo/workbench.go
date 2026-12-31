@@ -19,7 +19,7 @@ import (
 func (r *Repo) TxFolders(ctx context.Context, fn func(folders.Mover) error) error {
 	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return fn(New(tx))
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 // TxWorkbench runs fn in one transaction over a Repo bound to it, for the
@@ -27,7 +27,7 @@ func (r *Repo) TxFolders(ctx context.Context, fn func(folders.Mover) error) erro
 func (r *Repo) TxWorkbench(ctx context.Context, fn func(*Repo) error) error {
 	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return fn(New(tx))
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 // ── folders ───────────────────────────────────────────────────────────────────
@@ -165,7 +165,7 @@ func (r *Repo) MoveQueryFolderSubtree(ctx context.Context, arg db.MoveQueryFolde
 			}
 		}
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 // MoveSavedQueriesInFolderSubtree moves the saved queries in a folder subtree

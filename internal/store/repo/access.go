@@ -225,7 +225,7 @@ func (r *Repo) CreateWorkspace(ctx context.Context, arg db.CreateWorkspaceParams
 		}
 		out = toDBWorkspace(row)
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return db.Workspace{}, err
 	}

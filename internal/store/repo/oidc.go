@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -16,7 +17,7 @@ import (
 func (r *Repo) TxIDPToken(ctx context.Context, fn func(idptoken.Store) error) error {
 	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return fn(New(tx))
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
 // CreateOIDCLoginAttempt stores the short-lived state of an OIDC login.
@@ -48,7 +49,7 @@ func (r *Repo) ConsumeOIDCLoginAttempt(ctx context.Context, state string) (db.Oi
 			return res.Error
 		}
 		return tx.Where("state = ?", state).Delete(&model.OIDCLoginAttempt{}).Error
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return db.OidcLoginAttempt{}, err
 	}
@@ -93,7 +94,7 @@ func (r *Repo) SaveUserIDPTokenOnSignIn(ctx context.Context, arg db.SaveUserIDPT
 		}).Create(&row)
 		affected = res.RowsAffected
 		return res.Error
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return affected, err
 }
 

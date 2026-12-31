@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -130,7 +131,7 @@ func splitDualPathConnection(ctx context.Context, store *gorm.DB, kr *crypto.Key
 			return fmt.Errorf("set original access mode: %w", err)
 		}
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if txErr != nil {
 		return "", txErr
 	}

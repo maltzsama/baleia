@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -207,7 +208,7 @@ func (r *DataPolicies) CreateRevision(ctx context.Context, rev datapolicy.Revisi
 		created, err := createRevision(tx, rev)
 		out = created
 		return err
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return out, err
 }
 
@@ -262,7 +263,7 @@ func (r *DataPolicies) PublishRevision(ctx context.Context, rev datapolicy.Revis
 			out, err = publishOver(tx, rev, base, connections, policied)
 		}
 		return err
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if errors.Is(err, gorm.ErrDuplicatedKey) {
 		return datapolicy.Revision{}, datapolicy.ErrVersionConflict
 	}
@@ -273,9 +274,8 @@ func (r *DataPolicies) PublishRevision(ctx context.Context, rev datapolicy.Revis
 }
 
 // publishFirst inserts the revision and the pointer before any lock or check.
-// There is no pointer to lock yet, and on MySQL and MariaDB the catalog writes
-// that looked for one hold its gap: inserting it later, under the locks of the
-// catalogs, would deadlock with them. A refusal rolls both back.
+// There is no pointer to lock yet: inserting it takes its lock, which comes
+// before every other, as in a catalog write. A refusal rolls both back.
 func publishFirst(tx *gorm.DB, rev datapolicy.Revision, number int64, connections, policied []string) (datapolicy.Revision, error) {
 	created, err := insertRevision(tx, rev, number)
 	if err != nil {
@@ -350,10 +350,9 @@ func policiedCatalogs(raw []byte) ([]string, error) {
 // revision, so a binding and the publish of its catalog's policies cannot
 // interleave (ADR 0028). The connections come first because every catalog
 // write takes them first, and one on a followed connection goes on to lock all
-// its catalogs. It runs before any plain read of the transaction, so on MySQL
-// and MariaDB the snapshot the later reads use already holds every binding
-// that committed first. A re-issue skips it: it never adds a policy, and
-// refusing it would let the lease lapse for every user.
+// its catalogs. It runs before the checks, so they read every binding that
+// committed first. A re-issue skips it: it never adds a policy, and refusing
+// it would let the lease lapse for every user.
 func lockPoliciedCatalogs(tx *gorm.DB, connections, catalogs []string) error {
 	if len(catalogs) == 0 {
 		return nil

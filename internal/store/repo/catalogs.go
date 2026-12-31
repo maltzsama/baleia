@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
@@ -52,7 +53,7 @@ func (r *Repo) CreateCatalog(ctx context.Context, arg db.CreateCatalogParams) (d
 			return err
 		}
 		return bindConnectionCatalogs(tx, string(row.ConnectionID))
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return db.Catalog{}, err
 	}
@@ -135,7 +136,7 @@ func (r *Repo) UpdateCatalog(ctx context.Context, arg db.UpdateCatalogParams) (d
 			}
 			return tx.Model(&model.Catalog{}).Where("id = ?", UUIDString(arg.ID)).Updates(changes).Error
 		})
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return db.Catalog{}, err
 	}
@@ -183,12 +184,11 @@ func (r *Repo) SetCatalogEnabled(ctx context.Context, arg db.SetCatalogEnabledPa
 			}
 			return write(tx)
 		})
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
-// lockCatalogRow reads a catalog under its row lock, which also on MySQL and
-// MariaDB returns what has committed, not the transaction's snapshot. The
-// connection's lock comes first.
+// lockCatalogRow reads a catalog under its row lock, so it does not change
+// before the transaction ends. The connection's lock comes first.
 func lockCatalogRow(tx *gorm.DB, id string) (model.Catalog, error) {
 	var row model.Catalog
 	err := tx.Clauses(forUpdate).Where("id = ?", id).First(&row).Error

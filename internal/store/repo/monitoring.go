@@ -157,7 +157,7 @@ func (r *Repo) UpsertTrinoQuerySnapshot(ctx context.Context, arg db.UpsertTrinoQ
 		}
 		out = toDBTrinoQuerySnapshot(merged)
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return out, err
 }
 
@@ -454,7 +454,7 @@ func (r *Repo) UpsertTableHealthSnapshot(ctx context.Context, arg db.UpsertTable
 		}
 		out = toDBTableHealthSnapshot(current)
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	return out, err
 }
 
