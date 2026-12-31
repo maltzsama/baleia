@@ -28,7 +28,7 @@ upgrade may keep settings of the failed one: run `make e2e-sqe-down` first.
 
 The suite (`tests/sqe`, build tag `sqee2e`) uses only Baleia's HTTP and
 WebSocket API, except for SQE's own metrics. Users sign in through Keycloak
-with the authorization code flow. The same database goes through five setups,
+with the authorization code flow. The same database goes through six setups,
 one `helm upgrade` each (`SQE_E2E_SETUPS` picks some):
 
 | Setup | Checks |
@@ -38,6 +38,7 @@ one `helm upgrade` each (`SQE_E2E_SETUPS` picks some):
 | `workers` | One coordinator and two workers, with Trino beside them: everything `sqe` and `both` check, and a worker lost in the middle of a query. |
 | `union` | SQE runs with `[session.catalog_scope] mode = "union"`: Baleia reports it `blocked` and refuses every run. `run.sh` puts `binding` back. |
 | `trino` | SQE is off: it is not offered and cannot be registered; Trino reads the rows. |
+| `external` | `BALEIA_DATA_POLICIES=external`: every catalog is withheld from SQE and from the Trino engine while its `data_policies` flag is off, so a query on the catalog fails with `data_policies_unenforced` on both; a Trino engine that states it asks the OPA is not withheld. |
 
 `trino` reads the table that an earlier setup wrote, so run it after one.
 

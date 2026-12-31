@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Runs the SQE e2e suite (tests/sqe) on minikube, in the baleia-sqe-e2e
 # namespace only, once for each setup: SQE alone, Trino and SQE on one Polaris
-# catalog, the same with two SQE workers, SQE with a scope it does not apply, and
-# Trino alone. See README.md.
+# catalog, the same with two SQE workers, SQE with a scope it does not apply,
+# Trino alone, and the customer's own OPA (external). See README.md.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 profile="${K8S_PROFILE:-baleia}"
 ns=baleia-sqe-e2e
-setups="${SQE_E2E_SETUPS:-sqe both workers union trino}"
+setups="${SQE_E2E_SETUPS:-sqe both workers union trino external}"
 kubectl=(kubectl --context "$profile" -n "$ns")
 
 for command in curl docker go helm kubectl minikube npx openssl; do
@@ -98,7 +98,7 @@ for setup in $setups; do
     args+=(--set-string config.BALEIA_SQE_ENABLED=true
       --set-file "secrets.values.BALEIA_SQE_SCOPE_KEY=$workdir/scope.pem")
   fi
-  if [[ "$setup" == both || "$setup" == workers || "$setup" == trino ]]; then
+  if [[ "$setup" == both || "$setup" == workers || "$setup" == trino || "$setup" == external ]]; then
     args+=(--set trino.enabled=true
       --set "trino.plugin.version=$plugin_version"
       --set "trino.plugin.image=baleia-plugins:$plugin_version"
@@ -112,6 +112,11 @@ for setup in $setups; do
     args+=(--set-string config.BALEIA_DATA_POLICIES=opa
       --set-string secrets.values.BALEIA_OPA_TOKEN=sqe-e2e-opa-token-not-for-production
       --set-file "secrets.values.BALEIA_DATA_POLICY_SIGNING_KEY=$workdir/policy.pem")
+  fi
+  if [[ "$setup" == external ]]; then
+    # The customer's own OPA governs: Baleia's policies are read-only and every
+    # catalog is withheld from engines that do not ask it (ADR 0033).
+    args+=(--set-string config.BALEIA_DATA_POLICIES=external)
   fi
   "${kubectl[@]}" scale deployment/sqe --replicas="$sqe_replicas"
   # A worker secret is what makes the coordinator take workers.
