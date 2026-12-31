@@ -142,6 +142,9 @@ func (c *Client) post(ctx context.Context, path string, in, out any) error {
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if resp.StatusCode == http.StatusGatewayTimeout {
+			return fmt.Errorf("the OPA validator service timed out: %s: %w", strings.TrimSpace(string(msg)), context.DeadlineExceeded)
+		}
 		return fmt.Errorf("the OPA validator service answered HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
@@ -153,17 +156,20 @@ func (c *Client) post(ctx context.Context, path string, in, out any) error {
 // Check runs the strict check over the policy and its tests.
 func (c *Client) Check(ctx context.Context, req CheckRequest) (CheckResponse, error) {
 	var out CheckResponse
-	return out, c.post(ctx, "/check", req, &out)
+	err := c.post(ctx, "/check", req, &out)
+	return out, err
 }
 
 // Test runs the tests written next to the policy.
 func (c *Client) Test(ctx context.Context, req TestRequest) (TestResponse, error) {
 	var out TestResponse
-	return out, c.post(ctx, "/test", req, &out)
+	err := c.post(ctx, "/test", req, &out)
+	return out, err
 }
 
 // Eval evaluates the policy for one input with the data it can read.
 func (c *Client) Eval(ctx context.Context, req EvalRequest) (EvalResponse, error) {
 	var out EvalResponse
-	return out, c.post(ctx, "/eval", req, &out)
+	err := c.post(ctx, "/eval", req, &out)
+	return out, err
 }
