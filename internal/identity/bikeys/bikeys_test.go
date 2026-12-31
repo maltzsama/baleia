@@ -202,6 +202,12 @@ func TestCreateRequiresMembershipAndTarget(t *testing.T) {
 	if _, _, err := New(st).Create(ctx, createParams()); !errors.Is(err, ErrTargetUnavailable) {
 		t.Fatalf("non-trino target = %v, want ErrTargetUnavailable", err)
 	}
+
+	st = newFakeStore()
+	st.targets[0].PolicyWithheld = true
+	if _, _, err := New(st).Create(ctx, createParams()); !errors.Is(err, ErrTargetWithheld) {
+		t.Fatalf("withheld target = %v, want ErrTargetWithheld", err)
+	}
 }
 
 func TestCreateRejectsBadInput(t *testing.T) {

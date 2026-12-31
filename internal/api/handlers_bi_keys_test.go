@@ -181,6 +181,79 @@ func TestBIKeys(t *testing.T) {
 	}
 }
 
+// TestBIKeyRefusesWithheldEngine: a key is refused at creation for an engine
+// whose catalogs are all withheld from it for data policies (ADR 0033).
+func TestBIKeyRefusesWithheldEngine(t *testing.T) {
+	t.Parallel()
+	pool := testdb.New(t)
+	ctx := context.Background()
+	q := repo.New(pool, repo.WithDataPoliciesExternal(func() bool { return true }))
+	h := testAPI(handlerFields{
+		queries: q, store: pool, tx: storeTx{db: pool},
+		settings:     Settings{DataPolicy: DataPolicySettings{Enabled: true, External: true}},
+		catalogCache: NewTTLStore[[]workspaceCatalogEntry](time.Minute),
+	})
+	pw := "x"
+	owner, err := q.CreateUser(ctx, db.CreateUserParams{Name: "owner", Email: "bi-withheld@t", PasswordHash: &pw, Role: "member", AuthProvider: "local"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, err := q.CreateWorkspace(ctx, db.CreateWorkspaceParams{Name: "BI", Type: "personal", PolarisCatalogName: "ws_bi_withheld", OwnerUserID: owner.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	engConn := model.CatalogConnection{
+		ID: model.UUID(repo.NewUUID()), Name: model.Text("bi-withheld-eng-" + repo.NewUUID()[:8]), Type: "trino",
+		URL: "http://trino.test", CreatedAt: now, UpdatedAt: now,
+	}
+	if err := pool.Create(&engConn).Error; err != nil {
+		t.Fatal(err)
+	}
+	catConn := model.CatalogConnection{
+		ID: model.UUID(repo.NewUUID()), Name: model.Text("bi-withheld-cat-" + repo.NewUUID()[:8]), Type: "polaris",
+		URL: "http://polaris.test", CreatedAt: now, UpdatedAt: now,
+	}
+	if err := pool.Create(&catConn).Error; err != nil {
+		t.Fatal(err)
+	}
+	engine := model.Engine{
+		ID: model.UUID(repo.NewUUID()), Name: model.Text("trino-" + repo.NewUUID()[:8]), Kind: "trino", Class: "federated",
+		ConnectionID: engConn.ID, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := pool.Create(&engine).Error; err != nil {
+		t.Fatal(err)
+	}
+	catalog := model.Catalog{
+		ID: model.UUID(repo.NewUUID()), ConnectionID: catConn.ID, Name: model.Text("lake_" + repo.NewUUID()[:8]),
+		Origin: "native", CreatedAt: now, UpdatedAt: now,
+	}
+	if err := pool.Create(&catalog).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.Create(&model.CatalogBinding{
+		ID: model.UUID(repo.NewUUID()), CatalogID: catalog.ID, EngineID: engine.ID,
+		EngineCatalogName: "lake", Mode: "managed", Enabled: true, LifecycleState: "active", CreatedAt: now, UpdatedAt: now,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.Create(&model.WorkspaceCatalogGrant{
+		WorkspaceID: model.UUID(repo.UUIDString(ws.ID)), CatalogID: catalog.ID,
+		GrantedBy: model.UUID(repo.UUIDString(owner.ID)), GrantedAt: now,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	body := &CreateBiKeyJSONRequestBody{Name: "withheld", EngineId: openapi_types.UUID(repo.PGUUID(string(engine.ID)).Bytes)}
+	resp, err := h.CreateBiKey(ctxAs(idString(owner.ID), owner.Role), CreateBiKeyRequestObject{Id: PathId(ws.ID.Bytes), Body: body})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := resp.(CreateBiKey422JSONResponse)
+	if !ok || got.Code != ErrorCodeDataPoliciesUnenforced {
+		t.Fatalf("withheld target = %#v, want 422 data_policies_unenforced", resp)
+	}
+}
+
 // TestBIKeyRequiresTrinoTarget: a key cannot be issued for a non-Trino engine
 // or an engine with no binding in the workspace scope (#708).
 func TestBIKeyRequiresTrinoTarget(t *testing.T) {
