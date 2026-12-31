@@ -159,6 +159,29 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
+        id: go
+        with:
+          go-version-file: go.mod
+          cache: false
+      - id: day
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      # The shared setup-go cache is saved by whichever job ends first and only
+      # when go.sum changes, so it lacks most of what -race compiles here. This
+      # one is the job's own, renewed daily from main. A restored build cache
+      # cannot replay test results: -shuffle=on results are never cached.
+      - uses: actions/cache/restore@v6
+        id: go-cache
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-go-test-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ steps.day.outputs.day }}
+          restore-keys: |
+            ${{ runner.os }}-go-test-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            ${{ runner.os }}-go-test-${{ steps.go.outputs.go-version }}-
+      # Until a push to main has saved that one, the cache the other jobs share.
+      - uses: actions/setup-go@v7
+        if: github.event_name == 'pull_request' && steps.go-cache.outputs.cache-matched-key == ''
         with:
           go-version-file: go.mod
           cache: true
@@ -178,6 +201,13 @@ jobs:
         run: |
           go test -race -shuffle=on -timeout 30m \
             $(go list ./... | grep -vE '/internal/store(/|$)|/internal/persistence/partitioning$')
+      - uses: actions/cache/save@v6
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
 
   authorization:
     name: Authorization regression
@@ -253,6 +283,26 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
+        id: go
+        with:
+          go-version-file: go.mod
+          cache: false
+      - id: day
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      # As in Test: a cache of its own (-count=1 never replays test results).
+      - uses: actions/cache/restore@v6
+        id: go-cache
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-go-store-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ steps.day.outputs.day }}
+          restore-keys: |
+            ${{ runner.os }}-go-store-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            ${{ runner.os }}-go-store-${{ steps.go.outputs.go-version }}-
+      # Until a push to main has saved that one, the cache the other jobs share.
+      - uses: actions/setup-go@v7
+        if: github.event_name == 'pull_request' && steps.go-cache.outputs.cache-matched-key == ''
         with:
           go-version-file: go.mod
           cache: true
@@ -261,6 +311,14 @@ jobs:
           BALEIA_TEST_DATABASE_URL: ${{ matrix.url }}
           BALEIA_TESTDB_MAX_TESTS: "8"
         run: go test -race -shuffle=on -parallel 8 -count=1 -timeout 60m ./internal/store/... ./internal/persistence/partitioning ./internal/testdb
+      # The three databases compile the same thing: one saves, all restore.
+      - uses: actions/cache/save@v6
+        if: matrix.db == 'postgres' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
 
   # One job for the static checks that share a checkout and a Go build cache,
   # instead of four that each recompile the module and hold a runner slot.
