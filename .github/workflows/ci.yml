@@ -183,12 +183,6 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-go-test-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
             ${{ runner.os }}-go-test-${{ steps.go.outputs.go-version }}-
-      # Until there is one, the cache the other jobs share.
-      - uses: actions/setup-go@v7
-        if: github.event_name == 'pull_request' && steps.go-cache.outputs.cache-matched-key == ''
-        with:
-          go-version-file: go.mod
-          cache: true
       - name: Test
         env:
           BALEIA_TEST_DATABASE_URL: postgres://postgres:baleia_dev@127.0.0.1:5432/postgres?sslmode=disable
@@ -309,12 +303,6 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-go-store-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
             ${{ runner.os }}-go-store-${{ steps.go.outputs.go-version }}-
-      # Until there is one, the cache the other jobs share.
-      - uses: actions/setup-go@v7
-        if: github.event_name == 'pull_request' && steps.go-cache.outputs.cache-matched-key == ''
-        with:
-          go-version-file: go.mod
-          cache: true
       - name: Store suite
         env:
           BALEIA_TEST_DATABASE_URL: ${{ matrix.url }}
