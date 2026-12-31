@@ -311,8 +311,12 @@ k8s-data-policy-key:
 K8S_PREPARED ?=
 
 K8S_BUILD_IMAGE = eval "$$(minikube -p $(K8S_PROFILE) docker-env --shell bash)" && docker build --network=host -t baleia:dev .
-# `minikube image load` can exit 0 for an image it does not find, hence the inspect.
-K8S_LOAD_IMAGE = docker image inspect --format '{{.Id}}' baleia:dev && minikube -p $(K8S_PROFILE) image load baleia:dev
+# `minikube image load` can exit 0 without loading anything. The node's old image
+# goes first, so the last inspect passes only on the one just loaded.
+K8S_LOAD_IMAGE = docker image inspect --format '{{.Id}}' baleia:dev && \
+	minikube -p $(K8S_PROFILE) ssh "docker image rm -f baleia:dev" && \
+	minikube -p $(K8S_PROFILE) image load baleia:dev && \
+	minikube -p $(K8S_PROFILE) ssh "docker image inspect --format '{{.Id}}' baleia:dev"
 
 # Its own target so CI can start the cluster while it builds the image. The
 # dependency stack comes with it, so its images are pulled during that build.
