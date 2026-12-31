@@ -17,6 +17,12 @@ on:
     - cron: "0 3 * * *"
   workflow_dispatch:
 
+# A new push to a pull request supersedes the run in flight. Nightly and manual
+# runs get a group each, so none of them is cancelled.
+concurrency:
+  group: web-e2e-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Jobs that need more than reading the repository declare it themselves.
 permissions:
   contents: read
