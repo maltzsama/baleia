@@ -371,8 +371,10 @@ Data policies hold only if the deployment closes the paths around Trino:
     the removal of its policies is published.
   - Catalogs that already shared a warehouse, with policies on one of them,
     keep working, and their policies can still be published and rolled back.
-    The catalog without policies still reads the data unfiltered:
-    remove one of the two.
+    The policy screen, the publish and the rollback warn about the pair.
+    SQE leaves out the catalog without policies; on Trino it still reads the
+    data unfiltered. To settle the pair, remove one of the two catalogs. If the
+    one you remove has published policies, publish their removal first.
   - Baleia compares addresses, not servers. One server reached under two
     addresses, such as two host names, counts as two warehouses, so give each
     server one address.

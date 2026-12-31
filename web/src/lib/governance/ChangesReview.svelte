@@ -10,6 +10,7 @@
 	import Skeleton from '#lib/ui/Skeleton.svelte';
 	import { DataPolicyError, type DataPolicyChanges } from './api';
 	import PolicyChanges from './PolicyChanges.svelte';
+	import SharedWarehouseNotice from './SharedWarehouseNotice.svelte';
 	import type { Directory } from './directory';
 
 	let {
@@ -76,6 +77,7 @@
 	{:else if error}
 		<ErrorState title={m.governance_changes_failed()} message={error} onretry={() => void run()} />
 	{:else if changes}
+		<SharedWarehouseNotice pairs={changes.shared_warehouses} />
 		<PolicyChanges {changes} {directory} {dialect} />
 	{/if}
 </div>

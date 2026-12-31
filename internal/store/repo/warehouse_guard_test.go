@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -322,6 +323,129 @@ func TestWarehouseGuard_NoPolicies(t *testing.T) {
 	f.allowed("disable", f.setEnabled(b, false))
 	f.allowed("enable", f.setEnabled(b, true))
 	f.allowed("readdress", f.readdress(f.source, "http://other.test"))
+}
+
+// wantWithheld asserts which of the catalogs a following engine must not reach.
+func (f *warehouseFixture) wantWithheld(step string, want []db.Catalog, catalogs ...db.Catalog) {
+	f.t.Helper()
+	withheld := NewDataPolicies(f.gdb).PolicyWithheld(context.Background())
+	for _, c := range catalogs {
+		expected := slices.ContainsFunc(want, func(w db.Catalog) bool { return w.ID == c.ID })
+		if got := withheld(uuid.UUID(c.ID.Bytes)); got != expected {
+			f.t.Errorf("%s: %s withheld = %v, want %v", step, c.Name, got, expected)
+		}
+	}
+}
+
+// wantShared asserts the pairs there are when the catalogs of policied are the
+// ones with data policies, each written "catalog<other".
+func (f *warehouseFixture) wantShared(step string, policied []db.Catalog, want ...string) {
+	f.t.Helper()
+	set := map[uuid.UUID]bool{}
+	for _, c := range policied {
+		set[uuid.UUID(c.ID.Bytes)] = true
+	}
+	shared, err := NewDataPolicies(f.gdb).SharedWarehouses(context.Background(), set)
+	if err != nil {
+		f.t.Fatalf("%s: %v", step, err)
+	}
+	var got []string
+	for _, s := range shared {
+		got = append(got, s.Catalog+"<"+s.Other)
+	}
+	if !slices.Equal(got, want) {
+		f.t.Errorf("%s: shared warehouses = %v, want %v", step, got, want)
+	}
+}
+
+// TestWarehouseGuard_SharedPair: in a pair from before the guard, the catalog
+// without policies is withheld too, and the policied one can still be
+// tightened and rolled back.
+func TestWarehouseGuard_SharedPair(t *testing.T) {
+	t.Parallel()
+	f := newPolicyFixture(t)
+	policied := f.catalog(f.source, "policied", "wh")
+	unrelated := f.catalog(f.source, "unrelated", "wh2")
+	f.mustPublish(policied)
+	f.wantWithheld("alone", []db.Catalog{policied}, policied, unrelated)
+
+	other := f.duplicate(f.source, "other", "WH")
+	off := f.duplicate(f.source, "off", "wh")
+	f.enable(off, false)
+	all := []db.Catalog{policied, other, off, unrelated}
+	f.wantWithheld("pair", []db.Catalog{policied, other}, all...)
+	f.wantShared("pair", []db.Catalog{policied}, "policied<other")
+
+	f.allowed("tighten", f.publish(datapolicy.ReasonPublish, policied))
+	f.allowed("roll back", f.publish(datapolicy.ReasonRollback, policied))
+
+	f.enable(policied, false)
+	f.wantWithheld("removed policied catalog", []db.Catalog{policied, other}, all...)
+	f.enable(other, false)
+	f.wantWithheld("settled", []db.Catalog{policied}, all...)
+	f.wantShared("settled", []db.Catalog{policied})
+	f.allowed("enable alone", f.setEnabled(policied, true))
+
+	// Back into a pair, then unpublish.
+	if err := f.gdb.Table("catalogs").Where("id = ?", UUIDString(other.ID)).Update("enabled", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	f.wantWithheld("pair again", []db.Catalog{policied, other}, all...)
+	f.mustPublish()
+	f.wantWithheld("unpublished", nil, all...)
+	// The policies would now be the first ones of a catalog in a pair.
+	var refused *datapolicy.RefusedError
+	if err := f.publish(datapolicy.ReasonRollback, policied); !errors.As(err, &refused) {
+		t.Errorf("roll back to removed policies = %v, want a refusal", err)
+	}
+}
+
+// TestWarehouseGuard_BothPolicied: a pair of two catalogs with policies is one
+// each way, and it takes no other catalog to make either one withheld.
+func TestWarehouseGuard_BothPolicied(t *testing.T) {
+	t.Parallel()
+	f := newPolicyFixture(t)
+	b := f.catalog(f.source, "b", "wh")
+	a := f.catalog(f.source, "a", "wh2")
+	f.mustPublish(a, b)
+	if err := f.gdb.Table("catalogs").Where("id = ?", UUIDString(a.ID)).Update("warehouse", "wh").Error; err != nil {
+		t.Fatal(err)
+	}
+	f.wantShared("both published", []db.Catalog{a, b}, "a<b", "b<a")
+	f.wantWithheld("both published", []db.Catalog{a, b}, a, b)
+	f.wantShared("one removed from the publish", []db.Catalog{b}, "b<a")
+	f.wantShared("none", nil)
+}
+
+// TestWarehouseGuard_WithheldReads: catalogs and connections are read only when
+// some catalog has published policies, and every catalog is withheld when they
+// cannot be.
+func TestWarehouseGuard_WithheldReads(t *testing.T) {
+	t.Parallel()
+	f := newPolicyFixture(t)
+	policied := f.catalog(f.source, "policied", "wh")
+	f.mustPublish()
+	var read atomic.Int32
+	if err := f.gdb.Callback().Query().Before("gorm:query").Register("count_reads", func(tx *gorm.DB) {
+		if tx.Statement.Table == "catalogs" || tx.Statement.Table == "catalog_connections" {
+			read.Add(1)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.wantWithheld("nothing published", nil, policied)
+	if n := read.Load(); n != 0 {
+		t.Errorf("nothing published: %d reads of catalogs and connections", n)
+	}
+
+	f.mustPublish(policied)
+	if err := f.gdb.Table("catalog_connections").Where("id = ?", UUIDString(f.source)).
+		Update("config", "[]").Error; err != nil {
+		t.Fatal(err)
+	}
+	if !NewDataPolicies(f.gdb).PolicyWithheld(context.Background())(uuid.New()) {
+		t.Error("unreadable catalogs withhold every catalog")
+	}
 }
 
 // TestWarehouseGuard_Race: of a catalog's first publish and the registration

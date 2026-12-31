@@ -13,6 +13,7 @@ export type DataPolicyTemplate = components['schemas']['DataPolicyTemplate'];
 export type DataPolicyWrites = components['schemas']['DataPolicyWrites'];
 export type DataPolicyWriteEffect = components['schemas']['DataPolicyWriteEffect'];
 export type CatalogDataPolicies = components['schemas']['CatalogDataPolicies'];
+export type DataPolicySharedWarehouse = components['schemas']['DataPolicySharedWarehouse'];
 export type CreateDataPolicyRequest = components['schemas']['CreateDataPolicyRequest'];
 export type DataPolicyDefinerView = components['schemas']['DataPolicyDefinerView'];
 export type DataPolicyRevision = components['schemas']['DataPolicyRevision'];

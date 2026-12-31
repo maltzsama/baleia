@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -29,9 +30,9 @@ import (
 //
 // Every write that could break one locks the registration of catalogs and then
 // the published pointer, before any other lock or read of its transaction. A
-// publish over a revision does too. One of two that overlap therefore sees what
-// the other committed, also on MySQL and MariaDB, whose snapshot starts at the
-// first plain read.
+// publish over a revision does too. These transactions read committed data, so
+// of two that overlap, the one that waits for those locks sees what the other
+// committed in every read it makes after them.
 //
 // Nothing is published while data policies are off, and then there is no
 // pointer to lock: the registration lock is what orders two catalog writes.
@@ -231,6 +232,47 @@ func (s warehouseState) pairs() (map[catalogPair]bool, error) {
 	return out, nil
 }
 
+// SharedWarehouse is a catalog with data policies and another one on its
+// warehouse, which reads the same data without them.
+type SharedWarehouse struct {
+	CatalogID, OtherID uuid.UUID
+	Catalog, Other     string
+}
+
+// SharedWarehouses returns the catalogs that share a warehouse when those of
+// policied are the ones with data policies, by the name of the policied catalog
+// and then by the other's. It reads nothing when none has them.
+func (r *DataPolicies) SharedWarehouses(ctx context.Context, policied map[uuid.UUID]bool) ([]SharedWarehouse, error) {
+	if !slices.Contains(slices.Collect(maps.Values(policied)), true) {
+		return nil, nil
+	}
+	state, err := readWarehouseState(r.db.WithContext(ctx), policied)
+	if err != nil {
+		return nil, err
+	}
+	pairs, err := state.pairs()
+	if err != nil {
+		return nil, err
+	}
+	var out []SharedWarehouse
+	for p := range pairs {
+		if p.rule != policiedAlone {
+			continue
+		}
+		// pairs has parsed both ids.
+		out = append(out, SharedWarehouse{
+			CatalogID: uuid.MustParse(string(p.catalog)), OtherID: uuid.MustParse(string(p.other)),
+			Catalog: string(state.catalogs[p.catalog].Name), Other: string(state.catalogs[p.other].Name),
+		})
+	}
+	// A name is unique only in its connection.
+	slices.SortFunc(out, func(a, b SharedWarehouse) int {
+		return cmp.Or(cmp.Compare(a.Catalog, b.Catalog), cmp.Compare(a.Other, b.Other),
+			bytes.Compare(a.CatalogID[:], b.CatalogID[:]), bytes.Compare(a.OtherID[:], b.OtherID[:]))
+	})
+	return out, nil
+}
+
 // newPairs returns the pairs of after that before does not have, by name. One
 // that was there already must not stop an edit that leaves it as it is.
 func newPairs(before, after warehouseState) ([]catalogPair, error) {
@@ -256,9 +298,9 @@ func newPairs(before, after warehouseState) ([]catalogPair, error) {
 // with a datapolicy.SharedWarehouseError for a second catalog on the warehouse
 // of one with published policies. written tells the catalogs it writes, so that
 // the error names the other one. stored, if any, is the written catalog's row
-// read under its lock: a disable takes no registration or pointer lock, so the
-// MySQL and MariaDB snapshot may still show one that committed as enabled, and
-// its pair as an old one. The transaction holds the locks of
+// read under its lock, which is the state this write starts from: a disable
+// takes no registration or pointer lock, so only the locks of the connection
+// and the catalog order it with this write. The transaction holds the locks of
 // lockPublishedPolicies.
 func requireOwnWarehouse(tx *gorm.DB, stored *model.Catalog, written func(model.Catalog) bool, change func(warehouseState) warehouseState) error {
 	policied, err := NewDataPolicies(tx).publishedCatalogs(tx.Statement.Context)

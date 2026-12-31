@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/google/uuid"
@@ -63,7 +64,10 @@ func orEmpty(in []string) []string {
 }
 
 func (h *DataPolicyHandlers) changesToPublic(ctx context.Context, changes []datapolicy.CatalogChange, review string) (DataPolicyChanges, error) {
-	out := DataPolicyChanges{Review: review, Catalogs: make([]DataPolicyCatalogChanges, 0, len(changes))}
+	out := DataPolicyChanges{
+		Review: review, Catalogs: make([]DataPolicyCatalogChanges, 0, len(changes)),
+		SharedWarehouses: []DataPolicySharedWarehouse{},
+	}
 	for _, c := range changes {
 		name, err := h.catalogNameOf(ctx, c.CatalogID)
 		if err != nil {
@@ -121,10 +125,11 @@ func (h *DataPolicyHandlers) GetCatalogDataPolicyChanges(ctx context.Context, re
 	if err != nil {
 		return nil, err
 	}
-	from, _, err := h.publishedCatalog(ctx, id)
+	_, published, err := h.publishedContent(ctx)
 	if err != nil {
 		return nil, err
 	}
+	from := published.Catalogs[id.String()]
 	to, _ := datapolicy.CatalogAfter(names, policies)
 	change := datapolicy.DiffCatalog(from, to)
 	change.CatalogID = id
@@ -136,7 +141,40 @@ func (h *DataPolicyHandlers) GetCatalogDataPolicyChanges(ctx context.Context, re
 	if err != nil {
 		return nil, err
 	}
+	after := maps.Clone(published.Catalogs)
+	if after == nil {
+		after = map[string]datapolicy.CatalogContent{}
+	}
+	after[id.String()] = to
+	if out.SharedWarehouses, err = h.sharedWarehouses(ctx, after, id); err != nil {
+		return nil, err
+	}
 	return GetCatalogDataPolicyChanges200JSONResponse(out), nil
+}
+
+// sharedWarehouses are the catalogs that share a warehouse when those content
+// holds policies for are the ones with data policies: the pairs catalog is in,
+// or every pair for uuid.Nil.
+func (h *DataPolicyHandlers) sharedWarehouses(ctx context.Context, content map[string]datapolicy.CatalogContent, catalog uuid.UUID) ([]DataPolicySharedWarehouse, error) {
+	policied := make(map[uuid.UUID]bool, len(content))
+	for key, c := range content {
+		id, err := uuid.Parse(key)
+		if err != nil {
+			return nil, fmt.Errorf("catalog %q: %w", key, err)
+		}
+		policied[id] = len(c.Tables) > 0
+	}
+	shared, err := h.policies.SharedWarehouses(ctx, policied)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]DataPolicySharedWarehouse, 0, len(shared))
+	for _, s := range shared {
+		if catalog == uuid.Nil || s.CatalogID == catalog || s.OtherID == catalog {
+			out = append(out, DataPolicySharedWarehouse{Catalog: s.Catalog, Other: s.Other})
+		}
+	}
+	return out, nil
 }
 
 // revisionContent reads a revision's content.
@@ -267,6 +305,9 @@ func (h *DataPolicyHandlers) PreviewDataPolicyRollback(ctx context.Context, requ
 	}
 	out, err := h.changesToPublic(ctx, datapolicy.DiffContent(from, to), review)
 	if err != nil {
+		return nil, err
+	}
+	if out.SharedWarehouses, err = h.sharedWarehouses(ctx, to, uuid.Nil); err != nil {
 		return nil, err
 	}
 	return PreviewDataPolicyRollback200JSONResponse(out), nil

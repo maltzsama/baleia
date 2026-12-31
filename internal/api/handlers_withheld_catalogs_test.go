@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -421,5 +423,189 @@ func TestWithheldCatalog_ImportKeepsTheTarget(t *testing.T) {
 		if err != nil || got.ID != created.ID || got.Sql != sql || got.TargetBindingID != target.BindingID || got.TargetSchema == nil || *got.TargetSchema != schema {
 			t.Errorf("engine %q: %+v, %v", engine, got, err)
 		}
+	}
+}
+
+// authorsPolicies turns data policies on, so the fixture's admin can publish
+// and roll them back.
+func (f *withheldFixture) authorsPolicies(t *testing.T) {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := f.h.DataPolicyHandlers
+	h.settings.DataPolicy.Enabled = true
+	h.publisher = &datapolicy.Publisher{
+		Store: h.policies, Objects: &bundleObjects{}, Key: key, Lease: time.Hour, IdentityMode: "uuid",
+	}
+	h.views = func(context.Context) (datapolicy.ViewInspection, error) { return datapolicy.ViewInspection{}, nil }
+}
+
+// filterRows drafts a row filter on a catalog, already validated.
+func (f *withheldFixture) filterRows(t *testing.T, catalog openapi_types.UUID, name string) datapolicy.Policy {
+	t.Helper()
+	p, err := repo.NewDataPolicies(f.gdb).Create(context.Background(), datapolicy.Policy{
+		Name: name, Kind: datapolicy.KindRowFilter, Mode: datapolicy.ModePermissive,
+		Target:     datapolicy.Target{CatalogID: catalog, Schema: "s", Table: "t"},
+		Subjects:   []datapolicy.Subject{{Team: uuid.NewString()}},
+		Expression: "region = 'EU'", Compiled: "region = 'EU'",
+		State: datapolicy.StateEnabled, Validation: datapolicy.ValidationValid, CreatedBy: uuid.UUID(f.owner.Bytes),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// TestSharedWarehouse_Warned: the policy screen and the reviews name a pair from
+// before the guard, publishing and rolling back go on, and SQE refuses the
+// catalog without policies while Trino still serves it, whatever serves it.
+func TestSharedWarehouse_Warned(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name       string
+		sqe, trino bool
+	}{
+		{name: "no engine"},
+		{name: "trino", trino: true},
+		{name: "sqe", sqe: true},
+		{name: "trino and sqe", sqe: true, trino: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newWithheldFixture(t)
+			f.authorsPolicies(t)
+			ops := model.UUID(f.ops.String())
+			if !tt.sqe {
+				if err := f.gdb.Where("catalog_id = ?", ops).Delete(&model.CatalogBinding{}).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.trino {
+				now := time.Now().UTC()
+				f.create(t, &model.CatalogBinding{
+					ID: model.UUID(uuid.NewString()), CatalogID: ops, EngineID: model.UUID(idString(f.trino)),
+					EngineCatalogName: "ops_trino", Mode: "adopted", Enabled: true, LifecycleState: "active",
+					CreatedAt: now, UpdatedAt: now, StateChangedAt: now,
+				})
+			}
+			publish := func() openapi_types.UUID {
+				t.Helper()
+				resp, err := f.h.PublishCatalogDataPolicies(f.admin, PublishCatalogDataPoliciesRequestObject{Id: f.sales})
+				got, ok := resp.(PublishCatalogDataPolicies201JSONResponse)
+				if err != nil || !ok {
+					t.Fatalf("publish = %#v, %v", resp, err)
+				}
+				return got.Id
+			}
+			shared := func(step string, got []DataPolicySharedWarehouse, want ...DataPolicySharedWarehouse) {
+				t.Helper()
+				if got == nil || !slices.Equal(got, want) {
+					t.Errorf("%s: shared_warehouses = %#v, want %v", step, got, want)
+				}
+			}
+			listed := func(catalog openapi_types.UUID) []DataPolicySharedWarehouse {
+				t.Helper()
+				resp, err := f.h.ListCatalogDataPolicies(f.admin, ListCatalogDataPoliciesRequestObject{Id: catalog})
+				got, ok := resp.(ListCatalogDataPolicies200JSONResponse)
+				if err != nil || !ok {
+					t.Fatalf("policies = %#v, %v", resp, err)
+				}
+				return got.SharedWarehouses
+			}
+			toPublish := func() []DataPolicySharedWarehouse {
+				t.Helper()
+				resp, err := f.h.GetCatalogDataPolicyChanges(f.admin, GetCatalogDataPolicyChangesRequestObject{Id: f.sales})
+				got, ok := resp.(GetCatalogDataPolicyChanges200JSONResponse)
+				if err != nil || !ok {
+					t.Fatalf("changes = %#v, %v", resp, err)
+				}
+				return got.SharedWarehouses
+			}
+			toRollBack := func(revision openapi_types.UUID) []DataPolicySharedWarehouse {
+				t.Helper()
+				resp, err := f.h.PreviewDataPolicyRollback(f.admin, PreviewDataPolicyRollbackRequestObject{Id: revision})
+				got, ok := resp.(PreviewDataPolicyRollback200JSONResponse)
+				if err != nil || !ok {
+					t.Fatalf("rollback preview = %#v, %v", resp, err)
+				}
+				return got.SharedWarehouses
+			}
+			// enforced asserts the only expression published for the policied catalog.
+			enforced := func(step, want string) {
+				t.Helper()
+				_, content, err := f.h.publishedContent(f.admin)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := datapolicy.PoliciesOf(content.Catalogs[f.sales.String()])
+				if len(got) != 1 || got[0].Expression != want {
+					t.Errorf("%s: published policies = %+v, want %q", step, got, want)
+				}
+			}
+
+			empty := publish()
+			eu := f.filterRows(t, f.sales, "eu")
+			first := publish()
+			shared("alone", listed(f.sales))
+			// As a release without the registration guard left it.
+			if err := f.gdb.Model(&model.Catalog{}).Where("id = ?", ops).Update("warehouse", "wh_sales").Error; err != nil {
+				t.Fatal(err)
+			}
+
+			pair := DataPolicySharedWarehouse{Catalog: "sales", Other: "ops"}
+			shared("policied catalog", listed(f.sales), pair)
+			shared("other catalog", listed(f.ops), pair)
+			const tighter = "region = 'EU' AND amount < 100"
+			eu.Expression, eu.Compiled = tighter, tighter
+			if _, err := repo.NewDataPolicies(f.gdb).Update(context.Background(), eu, eu.Version); err != nil {
+				t.Fatal(err)
+			}
+			shared("publish preview", toPublish(), pair)
+			publish()
+			enforced("tightened", tighter)
+			shared("rollback preview", toRollBack(first), pair)
+			shared("rollback preview to no policies", toRollBack(empty))
+			compared, err := f.h.CompareDataPolicyRevisions(f.admin, CompareDataPolicyRevisionsRequestObject{Id: first})
+			if got, ok := compared.(CompareDataPolicyRevisions200JSONResponse); err != nil || !ok {
+				t.Fatalf("compare = %#v, %v", compared, err)
+			} else {
+				shared("comparison", got.SharedWarehouses)
+			}
+			rolled, err := f.h.RollbackDataPolicyRevision(f.admin, RollbackDataPolicyRevisionRequestObject{Id: first})
+			if _, ok := rolled.(RollbackDataPolicyRevision201JSONResponse); err != nil || !ok {
+				t.Fatalf("rollback = %#v, %v", rolled, err)
+			}
+			enforced("rolled back", "region = 'EU'")
+
+			if tt.sqe {
+				resp, err := f.h.RunQuery(f.admin, RunQueryRequestObject{Id: openapi_types.UUID(f.workspace.Bytes), Body: &RunQueryJSONRequestBody{
+					Sql: "SELECT 1", Target: &TargetRequest{CatalogId: &f.ops, EngineId: &f.engine},
+				}})
+				if got, ok := resp.(RunQuery422JSONResponse); err != nil || !ok || got.Code != ErrorCodeDataPoliciesUnenforced {
+					t.Errorf("statement on sqe = %#v, %v", resp, err)
+				}
+			}
+			if tt.trino {
+				ws, err := f.q.GetWorkspaceByID(context.Background(), f.workspace)
+				if err != nil {
+					t.Fatal(err)
+				}
+				engine := openapi_types.UUID(f.trino.Bytes)
+				target, err := f.h.QueryHandlers.ResolveTarget(f.admin, ws, &TargetRequest{CatalogId: &f.ops, EngineId: &engine})
+				if err != nil || target.EngineCatalog != "ops_trino" {
+					t.Errorf("target on trino = %+v, %v", target, err)
+				}
+			}
+
+			// Publishing the removal of the policies ends the pair.
+			if _, err := repo.NewDataPolicies(f.gdb).Delete(context.Background(), eu.ID); err != nil {
+				t.Fatal(err)
+			}
+			shared("preview of the removal", toPublish())
+			publish()
+			shared("removed", listed(f.ops))
+		})
 	}
 }
