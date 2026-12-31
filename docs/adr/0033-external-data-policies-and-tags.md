@@ -32,7 +32,7 @@ Facts the design must respect:
   receives both from the catalog.
 
 The customer's Rego follows the contract of the engine that asks
-([0039](0039-customer-rego-uses-the-engines-contract.md)). Baleia takes no Rego from users.
+([0034](0034-custom-rego-data-policies.md)). Baleia takes no Rego from users.
 
 ## Decision
 

@@ -43,12 +43,11 @@ Format: [MADR](https://adr.github.io/madr/), one decision per file, numbered in 
 | [0031](0031-data-policy-preview.md) | Data policy preview | Accepted; builds on 0028 |
 | [0032](0032-sqe-experimental-engine.md) | SQE as an experimental federated engine | Accepted; builds on 0002, 0006, 0015, 0018 and 0028 |
 | [0033](0033-external-data-policies-and-tags.md) | An external OPA in place of Baleia's, and column tags for data policies | Proposed; extends 0028 and 0032 |
-| [0034](0034-custom-rego-data-policies.md) | Custom Rego for data policies | Superseded by 0039 |
+| [0034](0034-custom-rego-data-policies.md) | The customer's Rego uses the contract of the engine that asks | Accepted; extends 0033 |
 | [0035](0035-polaris-enforces-object-access.md) | Polaris enforces object access through OPA, Trino enforces rows and columns | Proposed, pending a spike; would supersede parts of 0028, adjusts 0027, extends 0033 |
 | [0036](0036-encrypted-query-results.md) | Encrypted query results | Accepted; builds on 0024 |
 | [0037](0037-monthly-partitions-for-old-history.md) | Monthly partitions for old history where every partition is locked | Accepted; amends 0026 |
 | [0038](0038-test-database-schema-cloning.md) | Test databases clone the migrated schema | Accepted; amends 0020 |
-| [0039](0039-customer-rego-uses-the-engines-contract.md) | The customer's Rego uses the contract of the engine that asks | Accepted; supersedes 0034, extends 0033 |
 
 ## Owner decisions
 
