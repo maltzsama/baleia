@@ -108,6 +108,19 @@ allow if time.now_ns() < 9999999999999999999
 	if err != nil || len(nondet.Errors) == 0 {
 		t.Fatalf("time.now_ns = %+v, %v; want it refused", nondet, err)
 	}
+
+	// An aliased import of the whole data document reads every document, so it
+	// is refused like any other out-of-allowlist data reference.
+	alias, err := Check(ctx, CheckRequest{Package: "catalogs.lake", Policy: `package catalogs.lake
+
+import rego.v1
+import data as root
+
+allow if root.baleia.bundle.format_version == 2
+`}, time.Second)
+	if err != nil || len(alias.Errors) == 0 {
+		t.Fatalf("data alias import = %+v, %v; want it refused", alias, err)
+	}
 }
 
 func TestTest(t *testing.T) {

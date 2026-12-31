@@ -193,7 +193,9 @@ func forbiddenRefs(m *ast.Module, own string) []Error {
 	var errs []Error
 	for _, imp := range m.Imports {
 		path := strings.Trim(imp.Path.String(), `"`)
-		if strings.HasPrefix(path, "data.") && !allowed(path) {
+		// The bare data document aliased (import data as root) reads every
+		// document, so it is refused exactly like an out-of-allowlist path.
+		if (path == "data" || strings.HasPrefix(path, "data.")) && !allowed(path) {
 			errs = append(errs, Error{File: "policy.rego", Message: fmt.Sprintf("the policy may only read %s, data.tags and the bundle subjects, not %s", ownPrefix, path)})
 		}
 	}
