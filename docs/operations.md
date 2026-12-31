@@ -38,7 +38,7 @@ Two store migrations run (37 and 38). The first adds two columns to
 | The results credential lists and deletes under `query-results/` | Without `s3:ListBucket` and `s3:DeleteObject` the daily pass fails | Grant them ([Storage credentials](#storage-credentials)) |
 | Stored query results are [encrypted](secrets.md#query-results-at-rest) | New results are written as `.arrow.enc`; older ones are read as they are until retention deletes them. A result that is no longer kept answers `404 results_expired` | Roll out the API before the worker: an API of the previous version cannot read an encrypted result |
 | A catalog on the same warehouse as one with published [data policies](data-policies.md) is left out of [SQE](sqe.md) (#1563) | SQE refuses statements on it. On Trino it still reads the data without those policies | Settle the pair: see below |
-| Pairs of this kind are shown | The data policy screen, the publish and the rollback name both catalogs. None of them is refused | None |
+| Pairs of this kind are shown | The data policy screen, the publish and the rollback name both catalogs. The warning itself refuses nothing; a first publish into a pair is still refused, as is the rollback described below | None |
 
 Upgrade the API and the worker together: a worker of the previous version
 records nothing, so its results are refused to anyone a policy applies to.
