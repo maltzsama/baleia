@@ -121,7 +121,7 @@ func (r *Repo) UpdateCatalog(ctx context.Context, arg db.UpdateCatalogParams) (d
 		if err := lockPublishedPolicies(tx); err != nil {
 			return err
 		}
-		return New(tx).writeCatalog(ctx, UUIDString(arg.ID), func(tx *gorm.DB) error {
+		return r.tx(tx).writeCatalog(ctx, UUIDString(arg.ID), func(tx *gorm.DB) error {
 			current, err := lockCatalogRow(tx, UUIDString(arg.ID))
 			if err != nil {
 				return err
@@ -170,7 +170,7 @@ func (r *Repo) SetCatalogEnabled(ctx context.Context, arg db.SetCatalogEnabledPa
 		if err := lockPublishedPolicies(tx); err != nil {
 			return err
 		}
-		return New(tx).writeCatalog(ctx, UUIDString(arg.ID), func(tx *gorm.DB) error {
+		return r.tx(tx).writeCatalog(ctx, UUIDString(arg.ID), func(tx *gorm.DB) error {
 			current, err := lockCatalogRow(tx, UUIDString(arg.ID))
 			if err != nil {
 				return err

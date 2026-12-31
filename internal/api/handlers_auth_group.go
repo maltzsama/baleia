@@ -74,7 +74,7 @@ func newAuthHandlers(c *core) *AuthHandlers {
 		sessions: newSessions(c),
 	}
 	if c.store != nil {
-		r := repo.New(c.store)
+		r := c.repo(c.store)
 		a.setup = setup.New(r, r.TxSetup, c.settings.Auth.PasswordCost)
 	} else {
 		a.setup = setup.New(c.queries, func(ctx context.Context, fn func(setup.Store) error) error {
@@ -106,7 +106,7 @@ func newAuthHandlers(c *core) *AuthHandlers {
 	a.oidc = c.oidcLogin
 	if a.oidc == nil {
 		if c.store != nil {
-			r := repo.New(c.store)
+			r := c.repo(c.store)
 			a.oidc = oidclogin.New(r, r, c.keyring, oidclogin.DiscoverIssuer(oidcHTTPClient(c.dialer)), oidclogin.Config{
 				PublicURL: c.settings.Mail.PublicURL,
 				CacheTTL:  time.Hour,
@@ -213,7 +213,7 @@ func ldapDialer(d *connections.Dialer) identityldap.Dialer {
 func newLogins(c *core, directory login.Directory) *login.Service {
 	var store login.Store = c.queries
 	if c.store != nil {
-		store = repo.New(c.store)
+		store = c.repo(c.store)
 	}
 	return login.New(c.logger, store, directory, c.keyring, c.settings.Auth.PasswordCost)
 }

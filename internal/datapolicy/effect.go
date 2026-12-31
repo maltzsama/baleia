@@ -19,6 +19,14 @@ func Enforced(e db.Engine) bool {
 	return e.DataPolicies && !e.CatalogConnectionID.Valid
 }
 
+// WithheldFromForeignOPA reports whether an engine must have every catalog
+// withheld while an external OPA governs (ADR 0033): a federated engine that
+// does not ask an OPA. A direct engine's own database never went through OPA,
+// so it is not withheld.
+func WithheldFromForeignOPA(engineClass string, enforced bool) bool {
+	return engineClass != "direct" && !enforced
+}
+
 // effectTable is what changes the rows of one table: no policy names, which
 // change nothing an identity sees.
 type effectTable struct {

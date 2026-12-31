@@ -17,11 +17,14 @@ type txRunner interface {
 }
 
 // storeTx runs fn in a GORM transaction over the store (ADR 0020).
-type storeTx struct{ db *gorm.DB }
+type storeTx struct {
+	db       *gorm.DB
+	external func() bool
+}
 
 func (t storeTx) InTx(ctx context.Context, fn func(q db.Querier) error) error {
 	return t.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return fn(repo.New(tx))
+		return fn(repo.New(tx, repo.WithDataPoliciesExternal(t.external)))
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 

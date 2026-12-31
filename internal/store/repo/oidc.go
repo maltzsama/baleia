@@ -16,7 +16,7 @@ import (
 // TxIDPToken runs fn in one transaction over the identity-provider token store.
 func (r *Repo) TxIDPToken(ctx context.Context, fn func(idptoken.Store) error) error {
 	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return fn(New(tx))
+		return fn(r.tx(tx))
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 

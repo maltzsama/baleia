@@ -46,7 +46,7 @@ type registrationStore interface {
 // configured and on the pool otherwise.
 func (h *core) inRegistrationTx(ctx context.Context, fn func(registrationStore) error) error {
 	if h.store != nil {
-		return repo.New(h.store).TxCatalogWrite(ctx, func(r *repo.Repo) error { return fn(r) })
+		return h.repo(h.store).TxCatalogWrite(ctx, func(r *repo.Repo) error { return fn(r) })
 	}
 	return h.inTx(ctx, func(q db.Querier) error { return fn(q) })
 }

@@ -17,7 +17,7 @@ import (
 // space with its first manager.
 func (r *Repo) TxSpaces(ctx context.Context, fn func(spaces.TxStore) error) error {
 	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return fn(New(tx))
+		return fn(r.tx(tx))
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 

@@ -188,7 +188,7 @@ func (r *Repo) InsertTablePopularity(ctx context.Context) error {
 // either the previous snapshot or the new one, never an empty table.
 func (r *Repo) RefreshTablePopularity(ctx context.Context) error {
 	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		store := New(tx)
+		store := r.tx(tx)
 		if err := store.DeleteTablePopularity(ctx); err != nil {
 			return err
 		}

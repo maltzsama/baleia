@@ -8,7 +8,6 @@ import (
 	"github.com/maltzsama/baleia/internal/dialect"
 	"github.com/maltzsama/baleia/internal/resultview"
 	"github.com/maltzsama/baleia/internal/retrievers"
-	"github.com/maltzsama/baleia/internal/store/repo"
 	"github.com/maltzsama/baleia/internal/workbench/executions"
 	"github.com/maltzsama/baleia/internal/workbench/folders"
 	"github.com/maltzsama/baleia/internal/workbench/savedqueries"
@@ -62,7 +61,7 @@ func newQueryHandlers(c *core, tickets *wsticket.Store) *QueryHandlers {
 		folderTx       folders.Tx
 	)
 	if c.store != nil {
-		r := repo.New(c.store)
+		r := c.repo(c.store)
 		folderStore, savedStore, executionStore, retrieverStore = r, r, r, r
 		folderTx = r.TxFolders
 	} else {
@@ -72,7 +71,7 @@ func newQueryHandlers(c *core, tickets *wsticket.Store) *QueryHandlers {
 	}
 	var favorites favoriteStore = noFavorites{}
 	if c.store != nil {
-		favorites = repo.New(c.store)
+		favorites = c.repo(c.store)
 	}
 	f := folders.New(folderStore, folderTx)
 	return &QueryHandlers{

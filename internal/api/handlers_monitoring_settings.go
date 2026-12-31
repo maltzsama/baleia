@@ -43,7 +43,7 @@ func (h *core) monitoringSettings() monitoringSettingsStore {
 		return s
 	}
 	if h.store != nil {
-		return repo.New(h.store)
+		return h.repo(h.store)
 	}
 	return nil
 }

@@ -108,7 +108,7 @@ func (h *core) biKeyService() *bikeys.Service {
 		return h.biKeys
 	}
 	if h.store != nil {
-		h.biKeys = bikeys.New(repo.New(h.store))
+		h.biKeys = bikeys.New(h.repo(h.store))
 	}
 	return h.biKeys
 }
@@ -123,7 +123,7 @@ func (h *core) contentService() *content.Service {
 		return h.content
 	}
 	if h.store != nil {
-		r := repo.New(h.store)
+		r := h.repo(h.store)
 		return content.New(r, r.TxContent)
 	}
 	tx := func(ctx context.Context, fn func(content.Store) error) error {
@@ -283,7 +283,6 @@ func NewAPI(d Deps) (*API, error) {
 		bundles:        d.Bundles,
 		queries:        d.Data.Queries,
 		store:          d.Data.Store,
-		tx:             storeTx{db: d.Data.Store},
 		settings:       d.Settings,
 		keyring:        d.Keyring,
 		temporalClient: d.Temporal,
@@ -299,6 +298,7 @@ func NewAPI(d Deps) (*API, error) {
 		idpTokens:      d.Identity.IDPTokens,
 		monitoringHub:  d.Monitoring,
 	}
+	c.tx = storeTx{db: d.Data.Store, external: func() bool { return c.settings.DataPolicy.External }}
 	if d.Data.Store != nil {
 		c.webhooks = repo.NewWebhooks(d.Data.Store)
 	}
@@ -307,8 +307,7 @@ func NewAPI(d Deps) (*API, error) {
 	}
 	// Every service persists through the GORM store (ADR 0020); the
 	// sqlc-shaped interface is only the narrow surface they consume.
-	storeRepo := repo.New(c.store)
-	storeRepo.SetDataPoliciesExternal(func() bool { return c.settings.DataPolicy.External })
+	storeRepo := c.repo(c.store)
 	c.queries = storeRepo
 	c.biKeys = bikeys.New(storeRepo)
 	c.content = content.New(storeRepo, storeRepo.TxContent)

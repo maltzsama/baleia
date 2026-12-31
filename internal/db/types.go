@@ -1966,6 +1966,7 @@ type ListWorkspaceTargetsRow struct {
 	EngineID          UUID   `json:"engine_id"`
 	EngineName        string `json:"engine_name"`
 	EngineKind        string `json:"engine_kind"`
+	EngineClass       string `json:"engine_class"`
 	EngineEnabled     bool   `json:"engine_enabled"`
 	CatalogID         UUID   `json:"catalog_id"`
 	CatalogName       string `json:"catalog_name"`

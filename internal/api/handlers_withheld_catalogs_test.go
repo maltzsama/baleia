@@ -357,7 +357,7 @@ func TestExternalDataPolicies_WithholdsEveryCatalog(t *testing.T) {
 	f := newWithheldFixture(t)
 	f.h.settings.DataPolicy.Enabled = true
 	f.h.settings.DataPolicy.External = true
-	f.q.SetDataPoliciesExternal(func() bool { return true })
+	f.q = repo.New(f.gdb, repo.WithDataPoliciesExternal(func() bool { return true }))
 	ctx := context.Background()
 
 	if got := f.targets(t); !slices.Equal(got, []string{"sales_trino"}) {

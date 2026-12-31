@@ -27,7 +27,6 @@ import (
 	"github.com/maltzsama/baleia/internal/queryengine"
 	"github.com/maltzsama/baleia/internal/resultview"
 	"github.com/maltzsama/baleia/internal/storage"
-	"github.com/maltzsama/baleia/internal/store/repo"
 	"github.com/maltzsama/baleia/internal/workbench/executions"
 	"github.com/maltzsama/baleia/internal/workbench/folders"
 	"github.com/maltzsama/baleia/internal/workbench/resultaccess"
@@ -847,7 +846,7 @@ func (h *core) canReadResults(ctx context.Context, exec db.QueryExecution) bool 
 func (h *core) resultPolicies() resultaccess.Policies {
 	p := resultaccess.Policies{Enabled: h.settings.DataPolicy.Enabled && !h.settings.DataPolicy.External, Engines: h.queries}
 	if h.store != nil {
-		p.Revisions = repo.NewDataPolicies(h.store)
+		p.Revisions = h.dataPoliciesStore()
 	}
 	return p
 }

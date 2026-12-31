@@ -198,8 +198,9 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *Core, err er
 		return nil, fmt.Errorf("store pool: %w", err)
 	}
 	c.Metrics.WatchDBPool(sqlDB.Stats)
-	c.StoreRepo = repo.New(c.Store)
-	c.StoreRepo.SetDataPoliciesExternal(func() bool { return c.Config.DataPolicies == config.DataPoliciesExternal })
+	c.StoreRepo = repo.New(c.Store, repo.WithDataPoliciesExternal(func() bool {
+		return c.Config.DataPolicies == config.DataPoliciesExternal
+	}))
 	c.Queries = c.StoreRepo
 	c.Outbox = events.NewOutbox(c.Store)
 

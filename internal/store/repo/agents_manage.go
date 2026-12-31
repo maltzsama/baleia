@@ -16,7 +16,7 @@ import (
 // TxAgents runs fn in one transaction over the agent store.
 func (r *Repo) TxAgents(ctx context.Context, fn func(manage.TxStore) error) error {
 	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return fn(New(tx))
+		return fn(r.tx(tx))
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 

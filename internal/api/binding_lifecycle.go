@@ -173,7 +173,7 @@ func (h *CatalogHandlers) withheldFrom(ctx context.Context, b db.CatalogBinding,
 		return read(ctx)(uuid.UUID(b.CatalogID.Bytes))
 	}
 	if h.settings.DataPolicy.External {
-		return !datapolicy.Enforced(engine)
+		return datapolicy.WithheldFromForeignOPA(engine.Class, datapolicy.Enforced(engine))
 	}
 	if !engine.CatalogConnectionID.Valid {
 		return false

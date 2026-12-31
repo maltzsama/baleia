@@ -18,7 +18,7 @@ import (
 // and its subtree move together (ADR 0020).
 func (r *Repo) TxFolders(ctx context.Context, fn func(folders.Mover) error) error {
 	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return fn(New(tx))
+		return fn(r.tx(tx))
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 
@@ -26,7 +26,7 @@ func (r *Repo) TxFolders(ctx context.Context, fn func(folders.Mover) error) erro
 // workbench writes that must be atomic (statement references and joins).
 func (r *Repo) TxWorkbench(ctx context.Context, fn func(*Repo) error) error {
 	return r.Users.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return fn(New(tx))
+		return fn(r.tx(tx))
 	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 }
 

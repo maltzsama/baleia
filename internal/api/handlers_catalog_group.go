@@ -13,7 +13,6 @@ import (
 	"github.com/maltzsama/baleia/internal/engines/manage"
 	"github.com/maltzsama/baleia/internal/queryengine"
 	"github.com/maltzsama/baleia/internal/sqescope"
-	"github.com/maltzsama/baleia/internal/store/repo"
 )
 
 // CatalogHandlers serves connections, catalogs, engines, bindings and their metadata (#365).
@@ -90,12 +89,10 @@ func newCatalogHandlers(c *core, binder *bindtrino.Binder) *CatalogHandlers {
 		policies     dataPolicyGuard    = noDataPolicies{}
 	)
 	if c.store != nil {
-		r := repo.New(c.store)
+		r := c.repo(c.store)
 		connStore, engineStore, catalogStore = r, r, r
 		lineageStore, popularStore = r, r
-		dp := repo.NewDataPolicies(c.store)
-		dp.SetDataPoliciesExternal(func() bool { return c.settings.DataPolicy.External })
-		policies = dp
+		policies = c.dataPoliciesStore()
 		engineTx = func(ctx context.Context, fn func(manage.TxStore) error) error {
 			return r.TxEngines(ctx, fn)
 		}
