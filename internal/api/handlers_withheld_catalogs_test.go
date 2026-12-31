@@ -532,6 +532,18 @@ func TestSharedWarehouse_Warned(t *testing.T) {
 				}
 				return got.SharedWarehouses
 			}
+			// enforced asserts the only expression published for the policied catalog.
+			enforced := func(step, want string) {
+				t.Helper()
+				_, content, err := f.h.publishedContent(f.admin)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := datapolicy.PoliciesOf(content.Catalogs[f.sales.String()])
+				if len(got) != 1 || got[0].Expression != want {
+					t.Errorf("%s: published policies = %+v, want %q", step, got, want)
+				}
+			}
 
 			empty := publish()
 			eu := f.filterRows(t, f.sales, "eu")
@@ -545,9 +557,14 @@ func TestSharedWarehouse_Warned(t *testing.T) {
 			pair := DataPolicySharedWarehouse{Catalog: "sales", Other: "ops"}
 			shared("policied catalog", listed(f.sales), pair)
 			shared("other catalog", listed(f.ops), pair)
-			tighter := f.filterRows(t, f.sales, "us")
+			const tighter = "region = 'EU' AND amount < 100"
+			eu.Expression, eu.Compiled = tighter, tighter
+			if _, err := repo.NewDataPolicies(f.gdb).Update(context.Background(), eu, eu.Version); err != nil {
+				t.Fatal(err)
+			}
 			shared("publish preview", toPublish(), pair)
 			publish()
+			enforced("tightened", tighter)
 			shared("rollback preview", toRollBack(first), pair)
 			shared("rollback preview to no policies", toRollBack(empty))
 			compared, err := f.h.CompareDataPolicyRevisions(f.admin, CompareDataPolicyRevisionsRequestObject{Id: first})
@@ -560,6 +577,7 @@ func TestSharedWarehouse_Warned(t *testing.T) {
 			if _, ok := rolled.(RollbackDataPolicyRevision201JSONResponse); err != nil || !ok {
 				t.Fatalf("rollback = %#v, %v", rolled, err)
 			}
+			enforced("rolled back", "region = 'EU'")
 
 			if tt.sqe {
 				resp, err := f.h.RunQuery(f.admin, RunQueryRequestObject{Id: openapi_types.UUID(f.workspace.Bytes), Body: &RunQueryJSONRequestBody{
@@ -582,10 +600,8 @@ func TestSharedWarehouse_Warned(t *testing.T) {
 			}
 
 			// Publishing the removal of the policies ends the pair.
-			for _, p := range []datapolicy.Policy{eu, tighter} {
-				if _, err := repo.NewDataPolicies(f.gdb).Delete(context.Background(), p.ID); err != nil {
-					t.Fatal(err)
-				}
+			if _, err := repo.NewDataPolicies(f.gdb).Delete(context.Background(), eu.ID); err != nil {
+				t.Fatal(err)
 			}
 			shared("preview of the removal", toPublish())
 			publish()
