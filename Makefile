@@ -15,7 +15,7 @@ JWT_SECRET ?= dev-secret-not-for-production
 # override rule: an exported or command-line value wins.
 BALEIA_ENCRYPTION_KEY ?= dev-encryption-key-not-for-production-0123
 
-.PHONY: dev worker migrate-credentials migrate-oidc-providers store-migrate store-migrate-down store-migrate-status generate lint lint-all vuln deadcode test-authz build build-web build-all seed-tpch contract-fetch up down down-v logs restart-trino k8s-up k8s-plugin-bundle k8s-data-policy-key k8s-reload k8s-forwardk8s-ldap-forward k8s-logs k8s-seed-tpch k8s-down k8s-source k8s-source-down e2e e2e-seed e2e-forward e2e-bi e2e-opa-down e2e-openmetadata e2e-sqe e2e-sqe-down e2e-down
+.PHONY: dev worker migrate-credentials migrate-oidc-providers store-migrate store-migrate-down store-migrate-status generate lint lint-all vuln deadcode test-authz build build-web build-all seed-tpch contract-fetch up down down-v logs restart-trino k8s-start k8s-up k8s-plugin-bundle k8s-data-policy-key k8s-reload k8s-forwardk8s-ldap-forward k8s-logs k8s-seed-tpch k8s-down k8s-source k8s-source-down e2e e2e-seed e2e-forward e2e-bi e2e-opa-down e2e-openmetadata e2e-sqe e2e-sqe-down e2e-down
 
 dev:
 	JWT_SECRET=$(JWT_SECRET) BALEIA_ENCRYPTION_KEY=$(BALEIA_ENCRYPTION_KEY) BALEIA_AGENTS_ENABLED=true SMTP_HOST=localhost SMTP_PORT=1025 SMTP_FROM=noreply@baleia.io PORT=9000 go run ./cmd/api
@@ -305,6 +305,18 @@ k8s-data-policy-key:
 	@test -s $(K8S_DATA_POLICY_KEY) || openssl genrsa -out $(K8S_DATA_POLICY_KEY) 2048
 	@openssl rsa -in $(K8S_DATA_POLICY_KEY) -pubout -out $(K8S_DATA_POLICY_KEY).pub 2>/dev/null
 
+# Set to any value to make k8s-up load the baleia:dev that already exists on the
+# host Docker instead of building it on the node (CI builds it with a warm cache).
+K8S_IMAGE_PREBUILT ?=
+
+K8S_BUILD_IMAGE = eval "$$(minikube -p $(K8S_PROFILE) docker-env --shell bash)" && docker build --network=host -t baleia:dev .
+# `minikube image load` can exit 0 for an image it does not find, hence the inspect.
+K8S_LOAD_IMAGE = docker image inspect --format '{{.Id}}' baleia:dev && minikube -p $(K8S_PROFILE) image load baleia:dev
+
+# Its own target so CI can start the cluster while it builds the image.
+k8s-start:
+	minikube start -p $(K8S_PROFILE) $(K8S_DRIVER_FLAG) --container-runtime=docker --cpus=$(K8S_CPUS) --memory=$(K8S_MEMORY)
+
 # Start minikube, deploy the dependency stack, build baleia:dev into the node,
 # then install the chart. The build runs on the node's Docker daemon with the
 # node's network: the node's Docker bridge has no IPv6, and apk hangs on the
@@ -312,10 +324,9 @@ k8s-data-policy-key:
 # `minikube image build --build-opt=network=host`, which minikube 1.39 passes
 # on as a flag its builder rejects. docker-env needs the Docker runtime, which
 # minikube start asks for explicitly.
-k8s-up:
-	minikube start -p $(K8S_PROFILE) $(K8S_DRIVER_FLAG) --container-runtime=docker --cpus=$(K8S_CPUS) --memory=$(K8S_MEMORY)
+k8s-up: k8s-start
 	kubectl apply -k deploy/dev
-	eval "$$(minikube -p $(K8S_PROFILE) docker-env --shell bash)" && docker build --network=host -t baleia:dev .
+	$(if $(K8S_IMAGE_PREBUILT),$(K8S_LOAD_IMAGE),$(K8S_BUILD_IMAGE))
 	$(MAKE) k8s-plugin-bundle
 	$(MAKE) k8s-data-policy-key
 	helm upgrade --install baleia deploy/helm/baleia -n $(K8S_NS) \
@@ -344,7 +355,7 @@ k8s-up:
 # backend edit loop. Run k8s-forward again afterwards, since a port-forward
 # ends with the pod it was attached to.
 k8s-reload:
-	eval "$$(minikube -p $(K8S_PROFILE) docker-env --shell bash)" && docker build --network=host -t baleia:dev .
+	$(K8S_BUILD_IMAGE)
 	kubectl -n $(K8S_NS) rollout restart deploy/baleia-api deploy/baleia-worker
 	kubectl -n $(K8S_NS) rollout status deploy/baleia-api --timeout=5m
 	kubectl -n $(K8S_NS) rollout status deploy/baleia-worker --timeout=5m
