@@ -71,10 +71,7 @@ SQE never asks OPA, and a Trino engine may have `data_policies: false`. In `exte
 
 ### Baleia checks the external OPA
 
-The customer's Rego carries the whole guarantee, so Baleia looks for the mistakes it knows. It does so in
-two places, with the same checks.
-
-**The running OPA.** An admin sets its address and, if it needs one, a token, plus a test user and a table
+The customer's Rego carries the whole guarantee, so Baleia looks for the mistakes it knows. An admin sets its address and, if it needs one, a token, plus a test user and a table
 the policy protects. Baleia sends the questions Trino would send and reads the answers. It reads no data:
 
 | Check | Expected |
@@ -92,13 +89,11 @@ the policy protects. Baleia sends the questions Trino would send and reads the a
   network failure between the two would stop every query.
 - **An OPA that Baleia cannot reach is shown as not verified**, never as healthy. This is the normal state
   of a sidecar that listens on the loopback address only. The setup can be saved like that, after a
-  confirmation, and the command below can ask the running OPA from inside its pod.
+  confirmation.
+- **The files are checked with OPA's own tools**, `opa check` and `opa test`, in the customer's CI. The
+  starting point below comes with tests.
 
-**The files, before they are deployed.** A command, `policy-check`, runs `opa check --strict` and the
-checks above on a folder of Rego and data, for the customer's CI. Given an address instead of a folder, it
-asks a running OPA. It needs no running Baleia.
-
-Both find known mistakes in security. Neither can say that a rule is the right one for the business.
+The checks find known mistakes in security. They cannot say that a rule is the right one for the business.
 
 ### What the external policy must do
 
@@ -200,14 +195,15 @@ applies to the other.
 
 ### Tags live in the table's metadata
 
-**The table's own properties are the only source of its tags.** Baleia has no list of tags of its own. It
-reads them with the metadata sync, and what its screens write goes to the same place.
+**The Iceberg table's own metadata is the only source of its tags.** Baleia has no list of tags of its own.
+It reads them with the metadata sync, and what its screens write goes to the same place.
 
-| Property | Value |
+| Table property | Value |
 |---|---|
-| `baleia.tags` | The table's tags: `regional,shared` |
-| `baleia.tags.column.<column id>` | A column's tags: `pii` |
+| `tag.column.<column id>` | The column's tags: `pii,contact` |
 
+- **The name has nothing of Baleia in it.** The tags belong to the table, and any OPA, engine or tool may use
+  them, with or without Baleia.
 - **Columns go by id**, so a rename keeps the tags. Only top-level columns of Iceberg tables have them.
 - **Any tool may write them**, through the catalog. Baleia writes them as the signed-in user, so the catalog
   manager decides whether that person may change the table. Where a connection has no per-user identity, it
@@ -219,13 +215,12 @@ reads them with the metadata sync, and what its screens write goes to the same p
 
 ### A tag can hide at once, but shows only after approval
 
-Whoever may change a table may change its tags. Without a second step, removing `pii`, or adding a tag that
-a rule treats as public, would show the data.
+Whoever may change a table may change its tags. Without a second step, removing `pii` would show the data.
 
 - **Baleia keeps the tags last approved for each table** with the published policies. This is a record of a
   decision, not a second source: the table still says what its tags are.
-- **Until a change is approved, a reader gets the stricter result of the two sets of tags.** Filters of both
-  apply. A column masked by only one stays masked, and one with two different masks is `NULL`. A change that
+- **Until a change is approved, a reader gets the stricter result of the two sets of tags.** A column masked
+  by only one stays masked, and one with two different masks is `NULL`. A change that
   only hides more therefore works from the next sync, and one that would show more waits.
 - **Who approves:** whoever manages the catalog's policies. A change they make in Baleia is approved with it.
 - **A new table starts with no approved tags.**
@@ -253,13 +248,8 @@ it yet. The policy screen says so.
 
 1. One warehouse, one set of policies. It matters today, without the rest.
 2. The `external` value, the withheld catalogs and their release.
-3. The tested starting point in Rego, the checks on a running OPA, and the command.
+3. The tested starting point in Rego, and the checks on a running OPA.
 4. Tags in the metadata, their approval, and masks by tag.
-
-## Open questions
-
-- **Polaris is designing tags of its own** ([apache/polaris#5366](https://github.com/apache/polaris/pull/5366)),
-  kept in the catalog and not in the table. If they ship, should Baleia read them as well, and which side wins?
 
 ## Consequences
 
@@ -270,8 +260,7 @@ it yet. The policy screen says so.
 - Tags travel with the table and are visible to every tool that reads its metadata.
 - Every tag change is a commit on the table, and Baleia, which only reads tables through the catalog today,
   learns to write one.
-- Somebody has to approve tag changes that show more data. A new table that a rule opens by tag stays hidden
-  until then.
+- Somebody has to approve tag changes that show more data.
 - One rule covers every column of a kind, and new ones after the next sync.
 - More columns get masks, and Trino refuses every write to a table with a mask (0028). The form warns
   when a mask by tag reaches a table that had none.
@@ -302,6 +291,11 @@ Only the rule in "Two catalogs on one warehouse" is implemented. Today:
   every query, though Trino still enforces the policies.
 - **Tags in Baleia's database.** Rejected: a second source for something that belongs to the table, invisible to
   other tools and lost when the table is registered elsewhere.
+- **Tag names with a prefix of Baleia's.** Rejected: the tags are the table's, and other tools would have to
+  know Baleia to use them.
+- **Tags in the catalog**, as Polaris is designing ([apache/polaris#5366](https://github.com/apache/polaris/pull/5366)).
+  Rejected: they would stay behind when the table moves to another catalog.
+- **A command of Baleia's to check the customer's Rego files.** Rejected: OPA already has one.
 - **Tags keyed by column name.** Rejected: a rename would drop them.
 - **Every tag change takes effect at once.** Rejected: permission to change a table would become permission to
   unmask it.

@@ -48,7 +48,7 @@ Baleia is a control plane ([0001](0001-control-plane-only.md)). A policy format 
 
 ## Current compliance
 
-The external OPA is not implemented yet: #1565 to #1568, #1583 and #1584.
+The external OPA is not implemented yet: #1565 to #1568, and #1583.
 
 ## Alternatives considered
 
