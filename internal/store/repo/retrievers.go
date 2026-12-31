@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/store/model"
 	"gorm.io/gorm"
@@ -136,20 +137,22 @@ func (r *Repo) ListRetrieverDestinations(ctx context.Context, workspaceID db.UUI
 			return err
 		}
 		var rows []struct {
-			BindingID         model.UUID
-			EngineCatalogName string
-			Connector         string
-			CatalogID         model.UUID
-			CatalogName       string
-			EngineID          model.UUID
-			EngineName        string
-			EngineKind        string
+			BindingID          model.UUID
+			EngineCatalogName  string
+			Connector          string
+			CatalogID          model.UUID
+			CatalogName        string
+			EngineID           model.UUID
+			EngineName         string
+			EngineKind         string
+			EngineDataPolicies bool
 		}
 		// An engine that follows a connection runs only with a user's token.
 		err = tx.Table("catalog_bindings AS b").
 			Select(`b.id AS binding_id, b.engine_catalog_name, COALESCE(b.connector, '') AS connector,
 				c.id AS catalog_id, c.name AS catalog_name,
-				e.id AS engine_id, e.name AS engine_name, e.kind AS engine_kind`).
+				e.id AS engine_id, e.name AS engine_name, e.kind AS engine_kind,
+				e.data_policies AS engine_data_policies`).
 			Joins("JOIN catalogs c ON c.id = b.catalog_id").
 			Joins("JOIN engines e ON e.id = b.engine_id").
 			Where("b.catalog_id IN ? AND b.connector = ? AND b.lifecycle_state = ? AND b.enabled AND e.enabled AND e.class = ? AND e.catalog_connection_id IS NULL",
@@ -159,9 +162,26 @@ func (r *Repo) ListRetrieverDestinations(ctx context.Context, workspaceID db.UUI
 		if err != nil {
 			return err
 		}
-		out = make([]db.ListRetrieverDestinationsRow, len(rows))
-		for i, row := range rows {
-			out[i] = db.ListRetrieverDestinationsRow{
+		// A withheld catalog is no destination: in external mode every catalog
+		// is withheld from an engine that does not ask the OPA, and in opa a
+		// catalog with published policies can be bound to one that does not
+		// enforce them (ADR 0033).
+		external := r.externalDataPoliciesOn()
+		var policied func(uuid.UUID) bool
+		out = make([]db.ListRetrieverDestinationsRow, 0, len(rows))
+		for _, row := range rows {
+			if !row.EngineDataPolicies {
+				if external {
+					continue
+				}
+				if policied == nil {
+					policied = r.tx(tx).policiedWithheld(ctx)
+				}
+				if policied(uuid.MustParse(string(row.CatalogID))) {
+					continue
+				}
+			}
+			out = append(out, db.ListRetrieverDestinationsRow{
 				BindingID:         PGUUID(string(row.BindingID)),
 				EngineCatalogName: row.EngineCatalogName,
 				Connector:         row.Connector,
@@ -170,7 +190,7 @@ func (r *Repo) ListRetrieverDestinations(ctx context.Context, workspaceID db.UUI
 				EngineID:          PGUUID(string(row.EngineID)),
 				EngineName:        row.EngineName,
 				EngineKind:        row.EngineKind,
-			}
+			})
 		}
 		return nil
 	})

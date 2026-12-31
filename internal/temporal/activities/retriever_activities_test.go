@@ -25,6 +25,8 @@ type retrieverFakeQuerier struct {
 	refreshType   string
 	rowsProcessed *int64
 	historyError  *string
+	historyCode   string
+	targets       []db.ListWorkspaceTargetsRow
 	ownerMissing  bool
 }
 
@@ -44,7 +46,7 @@ func (f *retrieverFakeQuerier) GetDefaultTrinoEngine(context.Context) (db.GetDef
 }
 
 func (f *retrieverFakeQuerier) ListWorkspaceTargets(context.Context, db.UUID) ([]db.ListWorkspaceTargetsRow, error) {
-	return nil, nil
+	return f.targets, nil
 }
 
 func (f *retrieverFakeQuerier) ListRetrieversDue(context.Context) ([]db.Retriever, error) {
@@ -75,6 +77,9 @@ func (f *retrieverFakeQuerier) UpdateRetrieverRefreshHistory(_ context.Context, 
 	f.historyStatus = arg.Status
 	f.rowsProcessed = arg.RowsProcessed
 	f.historyError = arg.ErrorMessage
+	if arg.ErrorCode != nil {
+		f.historyCode = *arg.ErrorCode
+	}
 	return nil
 }
 
@@ -163,6 +168,35 @@ func TestRetrieverRefresh_FailureTransitions(t *testing.T) {
 	}
 	if fakeQuery.afterStatus != "error" {
 		t.Fatalf("retriever status = %q, want error", fakeQuery.afterStatus)
+	}
+}
+
+// TestRetrieverRefresh_WithheldDestinationFails: a destination withheld from
+// its engine for data policies fails the refresh with data_policies_unenforced
+// before any session opens (ADR 0033).
+func TestRetrieverRefresh_WithheldDestinationFails(t *testing.T) {
+	r := fakeRetriever()
+	r.WorkspaceID = db.UUID{Bytes: [16]byte{0x77}, Valid: true}
+	engineID := db.UUID{Bytes: [16]byte{0xE1}, Valid: true} // GetDefaultTrinoEngine's engine
+	fakeQuery := &retrieverFakeQuerier{
+		retriever: r,
+		targets: []db.ListWorkspaceTargetsRow{{
+			EngineID: engineID, EngineCatalogName: "tpch", CatalogName: "tpch",
+			BindingEnabled: true, EngineEnabled: true, CatalogEnabled: true, PolicyWithheld: true,
+		}},
+	}
+	fakeTrino := &fakeEngine{Engine: testTrino, assignID: true}
+	if err := runRetrieverRefresh(fakeQuery, fakeTrino); err == nil {
+		t.Fatal("expected a refresh error for a withheld destination")
+	}
+	if fakeTrino.sessions != 0 {
+		t.Fatalf("opened %d sessions for a withheld destination", fakeTrino.sessions)
+	}
+	if fakeQuery.historyStatus != "failed" || fakeQuery.afterStatus != "error" {
+		t.Fatalf("history=%q retriever=%q, want failed/error", fakeQuery.historyStatus, fakeQuery.afterStatus)
+	}
+	if fakeQuery.historyCode != "data_policies_unenforced" {
+		t.Fatalf("history error code = %q, want data_policies_unenforced", fakeQuery.historyCode)
 	}
 }
 
