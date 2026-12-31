@@ -194,16 +194,16 @@ func (a *Activities) checkRegoAccess(ctx context.Context, draft datapolicy.RegoD
 			Package: draft.Package, Policy: draft.Policy, Data: data, Input: input,
 		})
 	}
+	// The row filter and every column's mask are all evaluated, so a wrong-shape
+	// answer on a later column still fails the draft even after an earlier
+	// column produced a valid mask.
 	filters, err := eval("GetRowFilters", map[string]any{"table": table})
 	if err != nil {
 		return nil, fmt.Errorf("eval row filters: %w", err)
 	}
-	if out := regoErrors(filters.Errors); len(out) > 0 {
-		return out, nil
-	}
-	if len(filters.RowFilters) > 0 {
-		return nil, nil
-	}
+	var errs []datapolicy.RegoError
+	errs = append(errs, regoErrors(filters.Errors)...)
+	restricted := len(filters.RowFilters) > 0
 	for _, col := range cols {
 		column := map[string]any{
 			"catalogName": catalogName, "schemaName": draft.ProtectedSchema, "tableName": draft.ProtectedTable, "columnName": col.Name,
@@ -212,12 +212,16 @@ func (a *Activities) checkRegoAccess(ctx context.Context, draft datapolicy.RegoD
 		if err != nil {
 			return nil, fmt.Errorf("eval column mask: %w", err)
 		}
-		if out := regoErrors(mask.Errors); len(out) > 0 {
-			return out, nil
-		}
+		errs = append(errs, regoErrors(mask.Errors)...)
 		if mask.ColumnMask != nil {
-			return nil, nil
+			restricted = true
 		}
+	}
+	if len(errs) > 0 {
+		return errs, nil
+	}
+	if restricted {
+		return nil, nil
 	}
 	return []datapolicy.RegoError{{
 		Message: fmt.Sprintf("the test user %s gets no row filter or column mask on %s.%s (tags are not available yet)", draft.TestUser, draft.ProtectedSchema, draft.ProtectedTable),
