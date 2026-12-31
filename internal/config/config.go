@@ -117,8 +117,9 @@ type Config struct {
 	// by the system status (#291).
 	PluginVersion string
 	// DataPolicies turns on row filters and column masks for the deployment
-	// (BALEIA_DATA_POLICIES, ADR 0028): DataPoliciesOff (the default) or
-	// DataPoliciesOPA. Empty means off. Each engine also states whether it
+	// (BALEIA_DATA_POLICIES, ADR 0028 and 0033): DataPoliciesOff (the default),
+	// DataPoliciesOPA (Baleia runs OPA) or DataPoliciesExternal (the customer's
+	// own OPA governs). Empty means off. Each engine also states whether it
 	// enforces them.
 	DataPolicies string
 	// DataPolicyLease is how long a published revision's bundle stays valid
@@ -614,8 +615,9 @@ func (c *Config) ValidateRegistryKey() error {
 
 // Values of BALEIA_DATA_POLICIES.
 const (
-	DataPoliciesOff = "off"
-	DataPoliciesOPA = "opa"
+	DataPoliciesOff      = "off"
+	DataPoliciesOPA      = "opa"
+	DataPoliciesExternal = "external"
 )
 
 // Data policy lease bounds: the default, and the shortest accepted, which
@@ -625,17 +627,25 @@ const (
 	MinDataPolicyLease     = 15 * time.Minute
 )
 
-// DataPoliciesEnabled reports BALEIA_DATA_POLICIES=opa.
+// DataPoliciesEnabled reports BALEIA_DATA_POLICIES=opa: Baleia's OPA
+// publishes and distributes the bundle. It is false in external mode, where the
+// customer's OPA governs and Baleia serves no bundle of its own.
 func (c *Config) DataPoliciesEnabled() bool { return c.DataPolicies == DataPoliciesOPA }
+
+// DataPoliciesOn reports whether data policies are on, governed by Baleia's OPA
+// (opa) or the customer's (external).
+func (c *Config) DataPoliciesOn() bool {
+	return c.DataPolicies == DataPoliciesOPA || c.DataPolicies == DataPoliciesExternal
+}
 
 // validateDataPolicies checks what data policies need once they are on.
 func (c *Config) validateDataPolicies() error {
 	switch c.DataPolicies {
-	case "", DataPoliciesOff:
+	case "", DataPoliciesOff, DataPoliciesExternal:
 		return nil
 	case DataPoliciesOPA:
 	default:
-		return fmt.Errorf("BALEIA_DATA_POLICIES must be %q or %q (got %q)", DataPoliciesOff, DataPoliciesOPA, c.DataPolicies)
+		return fmt.Errorf("BALEIA_DATA_POLICIES must be %q, %q or %q (got %q)", DataPoliciesOff, DataPoliciesOPA, DataPoliciesExternal, c.DataPolicies)
 	}
 	if len(c.OPAToken) < MinJWTSecretLen {
 		return fmt.Errorf("BALEIA_OPA_TOKEN must be set, at least %d characters, when BALEIA_DATA_POLICIES=opa", MinJWTSecretLen)
