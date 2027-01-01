@@ -210,6 +210,31 @@ to whoever can create connections:
 Each page also states the guarantee's scope, the side-door requirement, and
 when each subject attribute reaches the engines.
 
+## Column tags
+
+The tags of a table's columns live in the table's own metadata, not in Baleia:
+the Iceberg property `tag.column.<column id>` holds a column's tags as a
+comma-separated list of short lowercase names (`pii,contact`). The metadata
+sync reads them and the metadata view shows each column's tags; a value Baleia
+cannot read is shown as an error on the table and left out of the bundle.
+Columns are keyed by id, so a rename keeps their tags.
+
+- **Who may write them.** Whoever may change the table's properties in the
+  catalog may change its tags. Baleia writes them through the catalog's
+  Iceberg REST commit, as the connection's credential, and the API
+  (`PUT /catalogs/{id}/tables/{schema}/{table}/column-tags`) is open only to
+  whoever manages the catalog's policies. The write is a commit with
+  optimistic-concurrency requirements: it asserts the schema and snapshot it
+  read, so a concurrent change of the table is refused and re-applied over the
+  new state. The requirements cannot detect a concurrent edit to the *same*
+  tag property — the interval between reading the table and committing — so
+  whoever writes a column's tags last wins for that column. Removing `pii`
+  from a column shows it to its readers after the next sync; a mask on the
+  column itself does not depend on tags.
+- **In the bundle.** Each catalog's hosted Rego reads the tags as `data.tags`
+  ([ADR 0033](adr/0033-external-data-policies-and-tags.md)); a change of tags
+  builds a new revision with the `tags` reason.
+
 ## An external Trino
 
 For a Trino that Baleia does not install, the operator deploys OPA and the
