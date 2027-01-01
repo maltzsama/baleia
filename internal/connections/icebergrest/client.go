@@ -564,6 +564,7 @@ func columnsOf(schemas []schema, id int) ([]connections.Column, bool) {
 				Nullable:   !f.Required,
 				Comment:    f.Doc,
 				Position:   i + 1,
+				ID:         int64(f.ID),
 			})
 		}
 		return cols, true

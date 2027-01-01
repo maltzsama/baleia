@@ -54,6 +54,9 @@ type Column struct {
 	Nullable   bool
 	Comment    string
 	Position   int
+	// ID is the column's id in a table format that keys columns by id, so a
+	// rename keeps them; 0 when the source has none (Iceberg assigns it).
+	ID int64
 }
 
 // Snapshot is one Iceberg snapshot. Other formats have none.
