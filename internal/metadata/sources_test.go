@@ -381,3 +381,24 @@ func TestColumnsFingerprintIncludesForeignKeys(t *testing.T) {
 		t.Fatal("a foreign key must change the fingerprint")
 	}
 }
+
+// TestSnapshotOfKeepsColumnIDsAndTags: snapshotOf carries a column's id and the
+// table's tag.column.* properties, so a rename keeps tags (ADR 0033).
+func TestSnapshotOfKeepsColumnIDsAndTags(t *testing.T) {
+	t.Parallel()
+	m := connections.TableMeta{
+		Ref:             connections.TableRef{Namespace: []string{"sales"}, Name: "orders", Type: "TABLE"},
+		Columns:         []connections.Column{{Name: "email", NativeType: "string", Position: 1, ID: 7}},
+		TableProperties: map[string]string{"tag.column.7": "pii", "write.delete.mode": "merge-on-read"},
+	}
+	s := snapshotOf(m)
+	if len(s.Columns) != 1 || s.Columns[0].ID != 7 {
+		t.Fatalf("columns = %+v, want the id 7 kept", s.Columns)
+	}
+	if s.Properties["tag.column.7"] != "pii" {
+		t.Fatalf("properties = %+v, want tag.column.7 kept", s.Properties)
+	}
+	if _, ok := s.Properties["write.delete.mode"]; ok {
+		t.Fatalf("properties = %+v, want the table's other properties left out", s.Properties)
+	}
+}

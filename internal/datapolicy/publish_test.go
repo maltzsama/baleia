@@ -570,3 +570,64 @@ func TestPublisher_PublishRego(t *testing.T) {
 		t.Fatalf("invalid Rego publish = %v, want ProblemRegoInvalid", err)
 	}
 }
+
+// TestPublisher_PublishTags: a Rego catalog's publish carries the current
+// column tags in the revision content, keyed by the engine catalog name, and
+// the bundle's tags/data.json holds them (ADR 0033).
+func TestPublisher_PublishTags(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, objects := newMemStore(), &memObjects{}
+	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	p := newPublisher(t, store, objects, &now)
+	sales := uuid.New()
+	store.regos[sales] = RegoDraft{CatalogID: sales, Package: "catalogs.lake", Policy: "package catalogs.lake\n", Tests: "package catalogs.lake\n", Validation: ValidationValid, RegoAllow: true}
+	store.tags = map[string]map[string]map[string]map[string][]string{
+		sales.String(): {"sales": {"orders": {"email": {"pii"}}}},
+	}
+	rev, err := p.PublishCatalog(ctx, sales, []string{"lake"}, ViewInspection{}, uuid.New())
+	if err != nil {
+		t.Fatalf("publish Rego: %v", err)
+	}
+	content := contentOf(t, rev)
+	if tags := content.Tags["lake"]["sales"]["orders"]["email"]; !slices.Equal(tags, []string{"pii"}) {
+		t.Fatalf("content.Tags = %+v, want lake.sales.orders.email = [pii]", content.Tags)
+	}
+	files := untar(t, objects.objects[BundleKey(rev.ID)])
+	var tagsData map[string]any
+	if err := json.Unmarshal(files[TagsRoot+"/data.json"], &tagsData); err != nil {
+		t.Fatalf("tags/data.json: %v", err)
+	}
+	if _, ok := tagsData["lake"]; !ok {
+		t.Fatalf("tags/data.json = %v, want the lake catalog", tagsData)
+	}
+}
+
+// TestPublisher_ReissueOnTagChange: a change of the columns' tags re-issues the
+// published revision with the tags reason, even with most of the lease left.
+func TestPublisher_ReissueOnTagChange(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, objects := newMemStore(), &memObjects{}
+	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	p := newPublisher(t, store, objects, &now)
+	sales := uuid.New()
+	store.regos[sales] = RegoDraft{CatalogID: sales, Package: "catalogs.lake", Policy: "package catalogs.lake\n", Tests: "package catalogs.lake\n", Validation: ValidationValid, RegoAllow: true}
+	first, err := p.PublishCatalog(ctx, sales, []string{"lake"}, ViewInspection{}, uuid.New())
+	if err != nil {
+		t.Fatalf("publish Rego: %v", err)
+	}
+	if _, changed, err := p.Reissue(ctx); err != nil || changed {
+		t.Fatalf("Reissue with no change = %v, %v", changed, err)
+	}
+	store.tags = map[string]map[string]map[string]map[string][]string{
+		sales.String(): {"sales": {"orders": {"email": {"pii"}}}},
+	}
+	rev, changed, err := p.Reissue(ctx)
+	if err != nil || !changed || rev.Reason != ReasonTags || *rev.SourceID != first.ID {
+		t.Fatalf("Reissue after a tag change = %+v, %v, %v, want a new ReasonTags revision", rev, changed, err)
+	}
+	if tags := contentOf(t, rev).Tags["lake"]["sales"]["orders"]["email"]; !slices.Equal(tags, []string{"pii"}) {
+		t.Fatalf("reissued tags = %+v, want [pii]", tags)
+	}
+}

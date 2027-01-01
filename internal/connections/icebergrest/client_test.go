@@ -317,3 +317,30 @@ func TestLoadViewMeta_TokenFailure(t *testing.T) {
 		}
 	}
 }
+
+// TestColumnsOfKeepsIDsAndToTableMetaRequirements: columnsOf carries each
+// column's id, and toTableMeta carries the current schema and snapshot ids,
+// so a tag write can build its optimistic-concurrency requirements (ADR 0033).
+func TestColumnsOfKeepsIDsAndToTableMetaRequirements(t *testing.T) {
+	t.Parallel()
+	snapshot := int64(42)
+	cols, ok := columnsOf([]schema{{SchemaID: 3, Fields: []struct {
+		ID       int             `json:"id"`
+		Name     string          `json:"name"`
+		Type     json.RawMessage `json:"type"`
+		Required bool            `json:"required"`
+		Doc      string          `json:"doc"`
+	}{{ID: 7, Name: "email", Type: json.RawMessage(`"string"`), Required: true, Doc: "address"}}}}, 3)
+	if !ok || len(cols) != 1 || cols[0].ID != 7 {
+		t.Fatalf("columnsOf = %+v, want the id 7 kept", cols)
+	}
+	meta := toTableMeta(connections.TableRef{Name: "orders"}, "loc", tableMetadata{
+		CurrentSchemaID: 3, CurrentSnapshot: &snapshot, Properties: map[string]string{"tag.column.7": "pii"},
+	})
+	if meta.CurrentSchemaID != 3 || meta.CurrentSnapshotID == nil || *meta.CurrentSnapshotID != 42 {
+		t.Fatalf("requirements = %d, %v, want schema 3 and snapshot 42", meta.CurrentSchemaID, meta.CurrentSnapshotID)
+	}
+	if meta.TableProperties["tag.column.7"] != "pii" {
+		t.Fatalf("table properties = %v, want tag.column.7", meta.TableProperties)
+	}
+}
