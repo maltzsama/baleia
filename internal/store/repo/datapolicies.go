@@ -799,33 +799,55 @@ func (r *DataPolicies) TeamsOfUser(ctx context.Context, userID uuid.UUID) ([]str
 	return out, nil
 }
 
-// ListColumnTags returns every catalog's column tags, keyed by catalog id:
-// catalog → schema → table → column name → tags (ADR 0033). A tag value Baleia
-// cannot read is left out, so an unreadable value never reaches the bundle.
-// The tables and columns are read in one repeatable-read transaction, so a
-// concurrent metadata sync cannot mix two states. Two tables whose namespaces
-// collapse to one schema-and-table key keep both sets of tags.
-func (r *DataPolicies) ListColumnTags(ctx context.Context) (map[string]map[string]map[string]map[string][]string, error) {
+// ListColumnTags returns the column tags of the given catalogs, keyed by
+// catalog id: catalog → schema → table → column name → tags (ADR 0033). A tag
+// value Baleia cannot read is left out, so an unreadable value never reaches
+// the bundle. The tables and columns are read in one repeatable-read
+// transaction, so a concurrent metadata sync cannot mix two states. Only the
+// columns of tables whose properties carry a tag.column. key are loaded. Two
+// tables whose namespaces collapse to one schema-and-table key keep both sets
+// of tags.
+func (r *DataPolicies) ListColumnTags(ctx context.Context, catalogIDs []uuid.UUID) (map[string]map[string]map[string]map[string][]string, error) {
+	if len(catalogIDs) == 0 {
+		return map[string]map[string]map[string]map[string][]string{}, nil
+	}
 	out := map[string]map[string]map[string]map[string][]string{}
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var tables []model.MetadataTable
-		if err := tx.Where("removed_at IS NULL").Find(&tables).Error; err != nil {
+		if err := tx.Where("removed_at IS NULL AND catalog_id IN ?", catalogIDs).Find(&tables).Error; err != nil {
 			return fmt.Errorf("list metadata tables: %w", err)
 		}
-		var columns []model.MetadataColumn
-		if err := tx.Find(&columns).Error; err != nil {
-			return fmt.Errorf("list metadata columns: %w", err)
-		}
-		colsByTable := make(map[model.UUID][]model.MetadataColumn, len(tables))
-		for _, c := range columns {
-			colsByTable[c.TableID] = append(colsByTable[c.TableID], c)
-		}
+		tagged := make([]model.UUID, 0, len(tables))
+		propsByTable := make(map[model.UUID]map[string]string, len(tables))
 		for _, t := range tables {
 			var props map[string]string
 			if len(t.Properties) > 0 {
 				_ = json.Unmarshal(t.Properties, &props)
 			}
-			schema := strings.Join(t.Namespace, ".")
+			propsByTable[t.ID] = props
+			for k := range props {
+				if strings.HasPrefix(k, db.TablePropTagColumnPrefix) {
+					tagged = append(tagged, t.ID)
+					break
+				}
+			}
+		}
+		var columns []model.MetadataColumn
+		if len(tagged) > 0 {
+			if err := tx.Where("table_id IN ?", tagged).Find(&columns).Error; err != nil {
+				return fmt.Errorf("list metadata columns: %w", err)
+			}
+		}
+		colsByTable := make(map[model.UUID][]model.MetadataColumn, len(tagged))
+		for _, c := range columns {
+			colsByTable[c.TableID] = append(colsByTable[c.TableID], c)
+		}
+		for _, t := range tables {
+			props := propsByTable[t.ID]
+			// Trino resolves names in lowercase, so the data.tags keys are
+			// lowercase too, whatever case the catalog stored.
+			schema := strings.ToLower(strings.Join(t.Namespace, "."))
+			table := strings.ToLower(string(t.Name))
 			for _, c := range colsByTable[t.ID] {
 				if c.ColumnID == nil {
 					continue // a column without an id cannot carry tags
@@ -841,14 +863,15 @@ func (r *DataPolicies) ListColumnTags(ctx context.Context) (map[string]map[strin
 				if out[catalog][schema] == nil {
 					out[catalog][schema] = map[string]map[string][]string{}
 				}
-				if out[catalog][schema][string(t.Name)] == nil {
-					out[catalog][schema][string(t.Name)] = map[string][]string{}
+				if out[catalog][schema][table] == nil {
+					out[catalog][schema][table] = map[string][]string{}
 				}
-				merged, err := datapolicy.NormalizeTags(append(out[catalog][schema][string(t.Name)][string(c.Name)], tags...))
+				column := strings.ToLower(string(c.Name))
+				merged, err := datapolicy.NormalizeTags(append(out[catalog][schema][table][column], tags...))
 				if err != nil {
 					return fmt.Errorf("merge tags of %s.%s.%s: %w", schema, t.Name, c.Name, err)
 				}
-				out[catalog][schema][string(t.Name)][string(c.Name)] = merged
+				out[catalog][schema][table][column] = merged
 			}
 		}
 		return nil
@@ -883,7 +906,13 @@ func (r *DataPolicies) ColumnTagsForTable(ctx context.Context, tableID db.UUID) 
 		if err != nil || len(tags) == 0 {
 			continue
 		}
-		out[string(c.Name)] = tags
+		// Trino resolves names in lowercase, so the data.tags keys are too.
+		column := strings.ToLower(string(c.Name))
+		merged, err := datapolicy.NormalizeTags(append(out[column], tags...))
+		if err != nil {
+			return nil, fmt.Errorf("merge tags of %s: %w", column, err)
+		}
+		out[column] = merged
 	}
 	return out, nil
 }

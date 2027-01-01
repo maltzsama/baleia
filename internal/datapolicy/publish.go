@@ -24,10 +24,10 @@ type PublishStore interface {
 	PublishRevision(ctx context.Context, rev Revision, base uuid.UUID) (Revision, error)
 	GetRevision(ctx context.Context, id uuid.UUID) (Revision, error)
 	ListSubjectSources(ctx context.Context) ([]SubjectSource, error)
-	// ListColumnTags returns every catalog's column tags, keyed by catalog id:
-	// catalog → schema → table → column name → tags (ADR 0033). A tag value
-	// Baleia cannot read is left out.
-	ListColumnTags(ctx context.Context) (map[string]map[string]map[string]map[string][]string, error)
+	// ListColumnTags returns the column tags of the given catalogs, keyed by
+	// catalog id: catalog → schema → table → column name → tags (ADR 0033). A
+	// tag value Baleia cannot read is left out.
+	ListColumnTags(ctx context.Context, catalogIDs []uuid.UUID) (map[string]map[string]map[string]map[string][]string, error)
 }
 
 // ObjectStore keeps the signed bundles; *storage.S3Client implements it.
@@ -437,18 +437,22 @@ func (p *Publisher) subjects(ctx context.Context) (map[string]SubjectEntry, erro
 // that carry hosted Rego (ADR 0033): only their Rego reads data.tags, keyed by
 // the catalog's engine names. A revision without Rego carries no tags.
 func (p *Publisher) applyTags(ctx context.Context, content *Content) error {
-	hasRego := false
-	for _, catalog := range content.Catalogs {
-		if catalog.Rego != nil {
-			hasRego = true
-			break
+	var regoIDs []uuid.UUID
+	for catalogID, catalog := range content.Catalogs {
+		if catalog.Rego == nil {
+			continue
 		}
+		id, err := uuid.Parse(catalogID)
+		if err != nil {
+			return fmt.Errorf("read the column tags: catalog %q: %w", catalogID, err)
+		}
+		regoIDs = append(regoIDs, id)
 	}
-	if !hasRego {
+	if len(regoIDs) == 0 {
 		content.Tags = nil
 		return nil
 	}
-	tags, err := p.Store.ListColumnTags(ctx)
+	tags, err := p.Store.ListColumnTags(ctx, regoIDs)
 	if err != nil {
 		return fmt.Errorf("read the column tags: %w", err)
 	}

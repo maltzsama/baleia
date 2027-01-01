@@ -654,7 +654,7 @@ func TestListColumnTags(t *testing.T) {
 	ctx := context.Background()
 
 	row, err := f.r.UpsertMetadataTable(ctx, db.UpsertMetadataTableParams{
-		CatalogID: f.catalogPG(), Namespace: []string{"sales"}, Name: "orders", Kind: "table",
+		CatalogID: f.catalogPG(), Namespace: []string{"Sales"}, Name: "Orders", Kind: "table",
 		Fingerprint: "fp", Properties: []byte(`{"tag.column.1":"pii,contact","tag.column.2":"Bogus UPPER"}`),
 	})
 	if err != nil {
@@ -662,19 +662,19 @@ func TestListColumnTags(t *testing.T) {
 	}
 	ids := []int64{1, 2}
 	if err := f.r.InsertMetadataColumns(ctx, db.InsertMetadataColumnsParams{
-		TableID: row.ID, TypeSystem: "iceberg", Ordinals: []int32{1, 2}, Names: []string{"email", "name"},
+		TableID: row.ID, TypeSystem: "iceberg", Ordinals: []int32{1, 2}, Names: []string{"Email", "name"},
 		NativeTypes: []string{"string", "string"}, Nullables: []bool{true, true}, Comments: []string{"", ""}, IDs: ids,
 	}); err != nil {
 		t.Fatalf("InsertMetadataColumns: %v", err)
 	}
 
-	all, err := r.ListColumnTags(ctx)
+	all, err := r.ListColumnTags(ctx, []uuid.UUID{catalogID})
 	if err != nil {
 		t.Fatalf("ListColumnTags: %v", err)
 	}
 	tags := all[catalogID.String()]["sales"]["orders"]
 	if !slices.Equal(tags["email"], []string{"contact", "pii"}) {
-		t.Fatalf("email tags = %v, want [contact pii]", tags["email"])
+		t.Fatalf("email tags = %v, want [contact pii] under the lowercase key", tags["email"])
 	}
 	if _, ok := tags["name"]; ok {
 		t.Fatalf("name tags = %v, want the unreadable value left out", tags["name"])
@@ -685,6 +685,6 @@ func TestListColumnTags(t *testing.T) {
 		t.Fatalf("ColumnTagsForTable: %v", err)
 	}
 	if !slices.Equal(byName["email"], []string{"contact", "pii"}) {
-		t.Fatalf("ColumnTagsForTable = %v, want email tagged", byName)
+		t.Fatalf("ColumnTagsForTable = %v, want email tagged under the lowercase key", byName)
 	}
 }

@@ -91,7 +91,7 @@ func (m *memStore) ListSubjectSources(context.Context) ([]SubjectSource, error) 
 	return m.subjects, nil
 }
 
-func (m *memStore) ListColumnTags(context.Context) (map[string]map[string]map[string]map[string][]string, error) {
+func (m *memStore) ListColumnTags(_ context.Context, _ []uuid.UUID) (map[string]map[string]map[string]map[string][]string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.tags, nil
