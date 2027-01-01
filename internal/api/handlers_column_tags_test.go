@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -19,32 +20,23 @@ import (
 
 // catalogTableJSON is the Iceberg REST load-table answer for one column with an
 // id and no snapshot.
-func catalogTableJSON(snapshot int64, props map[string]string) map[string]any {
-	var snapshots []any
-	if snapshot >= 0 {
-		snapshots = append(snapshots, map[string]any{"snapshot-id": snapshot})
-	}
+func catalogTableJSON(schemaID int, props map[string]string) map[string]any {
 	return map[string]any{
 		"metadata-location": "s3://m/t/metadata.json",
 		"metadata": map[string]any{
-			"format-version":    2,
-			"table-uuid":        "a1b2c3d4-e5f6-0000-0000-000000000001",
-			"location":          "s3://m/t",
-			"current-schema-id": 0,
-			"current-snapshot-id": func() any {
-				if snapshot < 0 {
-					return nil
-				}
-				return snapshot
-			}(),
-			"properties": props,
+			"format-version":      2,
+			"table-uuid":          "a1b2c3d4-e5f6-0000-0000-000000000001",
+			"location":            "s3://m/t",
+			"current-schema-id":   schemaID,
+			"current-snapshot-id": nil,
+			"properties":          props,
 			"schemas": []map[string]any{{
-				"schema-id": 0,
+				"schema-id": schemaID,
 				"fields": []map[string]any{{
 					"id": 7, "name": "email", "type": "string", "required": false, "doc": "",
 				}},
 			}},
-			"snapshots": snapshots,
+			"snapshots": []any{},
 		},
 	}
 }
@@ -90,19 +82,27 @@ func writeTagHandler(t *testing.T, server *httptest.Server) (*API, *auditLog, op
 // attempt succeeds (ADR 0033's acceptance criterion).
 func TestUpdateTableColumnTags_RetriesConflict(t *testing.T) {
 	t.Parallel()
-	var commits atomic.Int32
+	var gets, commits atomic.Int32
+	var lastCommit []byte
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.URL.Path == "/v1/config":
 			_ = json.NewEncoder(w).Encode(map[string]any{})
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/namespaces/sales/tables/orders":
-			_ = json.NewEncoder(w).Encode(catalogTableJSON(-1, map[string]string{}))
+			// The schema id advances between the read and the re-read, as a
+			// concurrent commit would.
+			schemaID := 0
+			if gets.Add(1) > 1 {
+				schemaID = 1
+			}
+			_ = json.NewEncoder(w).Encode(catalogTableJSON(schemaID, map[string]string{}))
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/namespaces/sales/tables/orders":
 			if commits.Add(1) == 1 {
 				w.WriteHeader(http.StatusConflict)
 				return
 			}
+			lastCommit, _ = io.ReadAll(r.Body)
 			w.WriteHeader(http.StatusOK)
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -122,8 +122,18 @@ func TestUpdateTableColumnTags_RetriesConflict(t *testing.T) {
 	if _, ok := resp.(UpdateTableColumnTags200JSONResponse); !ok {
 		t.Fatalf("response = %T, want 200", resp)
 	}
-	if commits.Load() != 2 {
-		t.Fatalf("commits = %d, want 2 (one refused, one re-applied)", commits.Load())
+	if commits.Load() != 2 || gets.Load() != 2 {
+		t.Fatalf("commits = %d gets = %d, want 2 and 2 (one refused, one re-read and re-applied)", commits.Load(), gets.Load())
+	}
+	// The second commit uses the schema id of the re-read, not the stale one.
+	var body struct {
+		Requirements []map[string]any `json:"requirements"`
+	}
+	if err := json.Unmarshal(lastCommit, &body); err != nil {
+		t.Fatalf("decode last commit: %v\n%s", err, lastCommit)
+	}
+	if body.Requirements[0]["type"] != "assert-current-schema-id" || body.Requirements[0]["current-schema-id"] != float64(1) {
+		t.Fatalf("last commit requirements = %v, want current-schema-id 1 from the re-read", body.Requirements)
 	}
 }
 
@@ -140,7 +150,7 @@ func TestUpdateTableColumnTags_BasedOnConflict(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/namespaces/sales/tables/orders":
 			// The live table already has pii,restricted: the caller's baseline of
 			// [pii] is stale.
-			_ = json.NewEncoder(w).Encode(catalogTableJSON(-1, map[string]string{"tag.column.7": "pii,restricted"}))
+			_ = json.NewEncoder(w).Encode(catalogTableJSON(0, map[string]string{"tag.column.7": "pii,restricted"}))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
