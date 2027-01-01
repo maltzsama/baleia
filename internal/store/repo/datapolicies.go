@@ -191,7 +191,7 @@ func (r *DataPolicies) publishedCatalogs(ctx context.Context) (map[uuid.UUID]boo
 		if err != nil {
 			return nil, fmt.Errorf("read revision %s: catalog %q: %w", rev.ID, key, err)
 		}
-		out[id] = len(catalog.Tables) > 0
+		out[id] = catalog.HasPolicies()
 	}
 	return out, nil
 }
@@ -380,7 +380,7 @@ func policiedCatalogs(raw []byte) ([]string, error) {
 	}
 	catalogs := make([]string, 0, len(content.Catalogs))
 	for key, catalog := range content.Catalogs {
-		if len(catalog.Tables) > 0 {
+		if catalog.HasPolicies() {
 			catalogs = append(catalogs, key)
 		}
 	}

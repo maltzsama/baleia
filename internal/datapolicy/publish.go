@@ -19,6 +19,7 @@ import (
 // implements it.
 type PublishStore interface {
 	ListByCatalog(ctx context.Context, catalogID uuid.UUID) ([]Policy, error)
+	GetRego(ctx context.Context, catalogID uuid.UUID) (RegoDraft, error)
 	PublishedRevision(ctx context.Context) (Revision, error)
 	PublishRevision(ctx context.Context, rev Revision, base uuid.UUID) (Revision, error)
 	GetRevision(ctx context.Context, id uuid.UUID) (Revision, error)
@@ -45,6 +46,13 @@ const (
 	ProblemTrustedDefiner   = "trusted_definer_view"
 	ProblemViewsUninspected = "views_not_inspectable"
 	ProblemWarehouseShared  = "warehouse_shared"
+	// ProblemRegoInvalid refuses publishing a catalog whose hosted Rego is not
+	// valid (ADR 0034): the checks did not pass, so it cannot be published.
+	ProblemRegoInvalid = "rego_invalid"
+	// ProblemRegoEngineOlder refuses publishing hosted Rego while an enforcing
+	// engine cannot read a format_version 2 bundle (ADR 0034): it would deny
+	// every user on every catalog.
+	ProblemRegoEngineOlder = "rego_engine_older"
 )
 
 const (
@@ -79,7 +87,11 @@ type Publisher struct {
 	IdentityMode string
 	// Trusted are the trusted Trino identities (admin and service users).
 	Trusted map[string]bool
-	Now     func() time.Time
+	// EngineRefusal, when set, refuses a publish that would carry hosted Rego
+	// to an enforcing engine that cannot read it (ADR 0034). It judges the
+	// content the publish commits, so it runs on every retry and on rollbacks.
+	EngineRefusal func(ctx context.Context, content Content) ([]Problem, error)
+	Now           func() time.Time
 }
 
 func (p *Publisher) now() time.Time {
@@ -112,7 +124,7 @@ var ErrReviewStale = errors.New("datapolicy: the changes are not the ones that w
 // of it: its enabled, valid policies, or no content when it has none.
 func CatalogAfter(names []string, policies []Policy) (CatalogContent, bool) {
 	catalog := CatalogContentOf(names, policies)
-	return catalog, len(catalog.Tables) > 0
+	return catalog, catalog.HasPolicies()
 }
 
 // CatalogReview names the change of publishing a catalog from what the
@@ -128,14 +140,10 @@ func CatalogReview(catalogID uuid.UUID, from CatalogContent, to CatalogContent) 
 // publishes whatever is current.
 func (p *Publisher) PublishCatalogReviewed(ctx context.Context, catalogID uuid.UUID, names []string, views ViewInspection, by uuid.UUID, review string) (Revision, error) {
 	return p.publish(ctx, ReasonPublish, nil, &by, views, func(ctx context.Context, content *Content) error {
-		policies, err := p.Store.ListByCatalog(ctx, catalogID)
+		catalog, has, err := p.catalogAfter(ctx, catalogID, names)
 		if err != nil {
-			return fmt.Errorf("list the catalog's policies: %w", err)
+			return err
 		}
-		if problems := PublishProblems(policies); len(problems) > 0 {
-			return &RefusedError{Problems: problems}
-		}
-		catalog, has := CatalogAfter(names, policies)
 		// The review is judged against the published content this attempt
 		// starts from, so a retry after a concurrent publish checks it again.
 		if review != "" && review != CatalogReview(catalogID, content.Catalogs[catalogID.String()], catalog) {
@@ -148,6 +156,48 @@ func (p *Publisher) PublishCatalogReviewed(ctx context.Context, catalogID uuid.U
 		content.Catalogs[catalogID.String()] = catalog
 		return nil
 	})
+}
+
+// catalogAfter is what publishing a catalog now would make of it: its hosted
+// Rego when it has a valid draft (ADR 0034; the form is replaced), else its
+// enabled form policies. A catalog uses one or the other, never both.
+func (p *Publisher) catalogAfter(ctx context.Context, catalogID uuid.UUID, names []string) (CatalogContent, bool, error) {
+	draft, regoErr := p.Store.GetRego(ctx, catalogID)
+	switch {
+	case regoErr == nil:
+		if draft.Validation == ValidationValid {
+			return CatalogContent{
+				Names: normalNames(names),
+				Rego:  &CatalogRego{Package: draft.Package, Policy: draft.Policy, Tests: draft.Tests, Allow: draft.RegoAllow},
+			}, true, nil
+		}
+	case !errors.Is(regoErr, ErrNotFound):
+		return CatalogContent{}, false, fmt.Errorf("read the catalog's Rego: %w", regoErr)
+	}
+	// A draft that is not valid does not replace form policies: it is ignored
+	// while the catalog still has form policies, and refused when it has none.
+	policies, err := p.Store.ListByCatalog(ctx, catalogID)
+	if err != nil {
+		return CatalogContent{}, false, fmt.Errorf("list the catalog's policies: %w", err)
+	}
+	if problems := PublishProblems(policies); len(problems) > 0 {
+		return CatalogContent{}, false, &RefusedError{Problems: problems}
+	}
+	catalog, has := CatalogAfter(names, policies)
+	if !has && regoErr == nil {
+		detail := "the Rego is not valid"
+		if len(draft.Errors) > 0 {
+			detail = draft.Errors[0].Message
+		}
+		return CatalogContent{}, false, &RefusedError{Problems: []Problem{{Code: ProblemRegoInvalid, Detail: detail}}}
+	}
+	return catalog, has, nil
+}
+
+// CatalogAfter is what publishing the catalog now would make of it, for the
+// changes and review the publish asks a person to confirm.
+func (p *Publisher) CatalogAfter(ctx context.Context, catalogID uuid.UUID, names []string) (CatalogContent, bool, error) {
+	return p.catalogAfter(ctx, catalogID, names)
 }
 
 // CatalogNames returns a catalog's names on the engines that serve it now,
@@ -318,7 +368,15 @@ func (p *Publisher) publish(ctx context.Context, reason RevisionReason, source, 
 		if content.Subjects, err = p.subjects(ctx); err != nil {
 			return Revision{}, err
 		}
-		if problems := p.contentProblems(content, views); len(problems) > 0 {
+		problems := p.contentProblems(content, views)
+		if p.EngineRefusal != nil {
+			engineProblems, err := p.EngineRefusal(ctx, content)
+			if err != nil {
+				return Revision{}, err
+			}
+			problems = append(problems, engineProblems...)
+		}
+		if len(problems) > 0 {
 			return Revision{}, &RefusedError{Problems: problems}
 		}
 		rev, err := p.store(ctx, reason, source, by, content, base)
@@ -403,16 +461,43 @@ func (p *Publisher) store(ctx context.Context, reason RevisionReason, source, by
 // CatalogChanged reports whether a catalog's current policies differ from
 // what the published revision holds for it: the catalog has a draft.
 func (p *Publisher) CatalogChanged(ctx context.Context, catalogID uuid.UUID, names []string) (bool, error) {
-	policies, err := p.Store.ListByCatalog(ctx, catalogID)
-	if err != nil {
-		return false, err
-	}
 	content, _, err := p.published(ctx)
 	if err != nil {
 		return false, err
 	}
-	current := CatalogContentOf(names, policies)
 	published, ok := content.Catalogs[catalogID.String()]
+	draft, regoErr := p.Store.GetRego(ctx, catalogID)
+	if regoErr == nil && draft.Validation == ValidationValid {
+		if !ok || published.Rego == nil {
+			return true, nil
+		}
+		current := &CatalogRego{Package: draft.Package, Policy: draft.Policy, Tests: draft.Tests, Allow: draft.RegoAllow}
+		a, err := json.Marshal(current)
+		if err != nil {
+			return false, err
+		}
+		b, err := json.Marshal(published.Rego)
+		if err != nil {
+			return false, err
+		}
+		if !bytes.Equal(a, b) {
+			return true, nil
+		}
+		return !slices.Equal(normalNames(names), normalNames(published.Names)), nil
+	}
+	// A pending or invalid draft does not hide a change to the form policies or
+	// to the published Rego: the comparison continues below.
+	if regoErr != nil && !errors.Is(regoErr, ErrNotFound) {
+		return false, regoErr
+	}
+	if ok && published.Rego != nil {
+		return true, nil
+	}
+	policies, err := p.Store.ListByCatalog(ctx, catalogID)
+	if err != nil {
+		return false, err
+	}
+	current := CatalogContentOf(names, policies)
 	if !ok {
 		return len(current.Tables) > 0, nil
 	}

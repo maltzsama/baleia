@@ -65,6 +65,7 @@ func newDataPolicyHandlers(c *core, key *rsa.PrivateKey) *DataPolicyHandlers {
 		h.publisher = &datapolicy.Publisher{
 			Store: h.policies, Objects: objects, Key: key, Lease: c.settings.DataPolicy.Lease,
 			IdentityMode: c.settings.DataPolicy.IdentityMode, Trusted: trusted,
+			EngineRefusal: h.regoEngineProblems,
 		}
 	}
 	return h
@@ -586,6 +587,22 @@ func (h *DataPolicyHandlers) PublishCatalogDataPolicies(ctx context.Context, req
 		h.audited(ctx, ev.Failed(audit.ReasonInternal))
 		return nil, err
 	}
+	// Publishing the catalog's Rego replaces its form policies (ADR 0034). The
+	// cleanup keys on what the revision committed, not on the current draft: a
+	// draft saved meanwhile must not delete the form policies a form publish
+	// just committed. A failed removal must not report success, or a later
+	// pending draft would publish the replaced form policies again.
+	committed, err := revisionContent(rev)
+	if err != nil {
+		h.audited(ctx, ev.Failed(audit.ReasonInternal))
+		return nil, err
+	}
+	if committed.Catalogs[uuid.UUID(cat.ID.Bytes).String()].Rego != nil {
+		if err := h.policies.DeleteByCatalog(ctx, uuid.UUID(cat.ID.Bytes)); err != nil {
+			h.audited(ctx, ev.Failed(audit.ReasonInternal))
+			return nil, fmt.Errorf("remove the replaced form policies: %w", err)
+		}
+	}
 	ev.Changes = map[string]audit.Change{"revision": {To: rev.ID.String()}}
 	h.audited(ctx, ev.Allowed())
 	return PublishCatalogDataPolicies201JSONResponse(revisionToPublic(rev, true)), nil
@@ -884,6 +901,51 @@ func (h *DataPolicyHandlers) revisionLease(ctx context.Context, leases map[strin
 	}
 	leases[active] = &rev.NotAfter
 	return &rev.NotAfter, nil
+}
+
+// regoEngineProblems refuses a publish whose content carries hosted Rego while
+// any enforcing engine cannot read a format_version 2 bundle (ADR 0034): it has
+// not reported the Rego digest this release expects, and publishing would deny
+// every user on every catalog. Every enforcing engine receives the shared
+// bundle, so all of them are judged, not only the published catalog's bindings.
+// A status lookup that fails is an error, so publication cannot proceed without
+// the check.
+func (h *DataPolicyHandlers) regoEngineProblems(ctx context.Context, content datapolicy.Content) ([]datapolicy.Problem, error) {
+	hasRego := false
+	for _, catalog := range content.Catalogs {
+		if catalog.Rego != nil {
+			hasRego = true
+			break
+		}
+	}
+	if !hasRego {
+		return nil, nil
+	}
+	engines, err := h.queries.ListEngines(ctx)
+	if err != nil {
+		return nil, err
+	}
+	statuses, err := h.policies.ListEngineStatuses(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byEngine := map[uuid.UUID]datapolicy.EngineStatus{}
+	for _, s := range statuses {
+		byEngine[s.EngineID] = s
+	}
+	want := h.settings.DataPolicy.ExpectedDigest
+	problems := []datapolicy.Problem{}
+	for _, eng := range engines {
+		if !enforcesDataPolicies(eng) {
+			continue
+		}
+		id := uuid.UUID(eng.ID.Bytes)
+		if status, ok := byEngine[id]; ok && status.PolicyDigest == want && want != "" {
+			continue
+		}
+		problems = append(problems, datapolicy.Problem{Code: datapolicy.ProblemRegoEngineOlder, Detail: eng.Name})
+	}
+	return problems, nil
 }
 
 // ── conversions and responses ────────────────────────────────────────────────

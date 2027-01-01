@@ -392,6 +392,44 @@ func AllMigrations() (*Registry, error) {
 				return AutoMigrate(db, &model.QueryResultKey{})
 			},
 		},
+		Migration{
+			// Each catalog's hosted Rego draft and its tests (ADR 0034). No
+			// catalog has one yet.
+			Version: 39,
+			Name:    "add data policy rego",
+			Up: func(db *gorm.DB) error {
+				added := []any{&model.DataPolicyRego{}}
+				if err := AutoMigrate(db, added...); err != nil {
+					return err
+				}
+				return createForeignKeys(db, added)
+			},
+		},
+		Migration{
+			// Whether a catalog's hosted Rego defines an allow rule (an
+			// undefined allow then denies, ADR 0034). Existing drafts keep
+			// false until their next check.
+			Version: 40,
+			Name:    "add data policy rego allow flag",
+			Up: func(db *gorm.DB) error {
+				return AutoMigrate(db, &model.DataPolicyRego{})
+			},
+		},
+		Migration{
+			// A per-draft generation so a validation result in flight cannot
+			// attach to a replacement draft that reuses the version after a
+			// delete (ADR 0034). No draft exists yet; existing rows keep "".
+			Version: 41,
+			Name:    "add data policy rego generation",
+			Up: func(db *gorm.DB) error {
+				if !db.Migrator().HasColumn(&model.DataPolicyRego{}, "Generation") {
+					if err := db.Migrator().AddColumn(&model.DataPolicyRego{}, "Generation"); err != nil {
+						return fmt.Errorf("add data_policy_regos.generation: %w", err)
+					}
+				}
+				return nil
+			},
+		},
 	)
 }
 

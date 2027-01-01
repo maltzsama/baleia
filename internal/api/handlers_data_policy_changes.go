@@ -124,16 +124,23 @@ func (h *DataPolicyHandlers) GetCatalogDataPolicyChanges(ctx context.Context, re
 		return nil, err
 	}
 	id := uuid.UUID(cat.ID.Bytes)
-	policies, err := h.policies.ListByCatalog(ctx, id)
-	if err != nil {
-		return nil, err
-	}
 	_, published, err := h.publishedContent(ctx)
 	if err != nil {
 		return nil, err
 	}
 	from := published.Catalogs[id.String()]
-	to, _ := datapolicy.CatalogAfter(names, policies)
+	to, _, err := h.publisher.CatalogAfter(ctx, id, names)
+	if err != nil {
+		var refused *datapolicy.RefusedError
+		if errors.As(err, &refused) {
+			message := "the catalog's Rego is not valid"
+			if len(refused.Problems) > 0 && refused.Problems[0].Detail != "" {
+				message = refused.Problems[0].Detail
+			}
+			return GetCatalogDataPolicyChanges422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeDataPolicyInvalid, message)}, nil
+		}
+		return nil, err
+	}
 	change := datapolicy.DiffCatalog(from, to)
 	change.CatalogID = id
 	var changes []datapolicy.CatalogChange
@@ -165,7 +172,7 @@ func (h *DataPolicyHandlers) sharedWarehouses(ctx context.Context, content map[s
 		if err != nil {
 			return nil, fmt.Errorf("catalog %q: %w", key, err)
 		}
-		policied[id] = len(c.Tables) > 0
+		policied[id] = c.HasPolicies()
 	}
 	shared, err := h.policies.SharedWarehouses(ctx, policied)
 	if err != nil {

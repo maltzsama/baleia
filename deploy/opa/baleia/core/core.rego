@@ -34,7 +34,10 @@ trusted(identity) if identity in data.baleia_deployment.trusted_identities
 # reach Baleia, and the lease bounds how long a revoked policy can outlive its
 # revocation. Baleia re-issues a revision before the lease ends.
 active if {
-	bundle.format_version == format_version
+	# Format 1 is the form policies; format 2 adds the catalogs' hosted Rego
+	# (ADR 0034). An unknown format is not active, so user identities are
+	# denied: an engine with an older release never ignores the Rego.
+	bundle.format_version in {1, 2}
 	is_string(bundle.revision)
 	bundle.revision != ""
 	time.now_ns() < time.parse_rfc3339_ns(bundle.not_after)
@@ -104,12 +107,22 @@ policied(table) if count(row_policies(table)) > 0
 
 policied(table) if count(object.get(table_entry(table), "column_masks", {})) > 0
 
+# A catalog with hosted Rego (ADR 0034) has no tables in the bundle: every
+# table it serves is policied, so its side doors are closed as well.
+policied(table) if {
+	object.get(bundle, ["rego", table.catalog], null) != null
+}
+
 # catalog_has_policies(catalog) is true when any table of the catalog is
-# policied.
+# policied, or its hosted Rego answers for it.
 catalog_has_policies(catalog) if {
 	some schema, tables in object.get(bundle, ["tables", catalog], {})
 	some name, _ in tables
 	policied({"catalog": catalog, "schema": schema, "name": name})
+}
+
+catalog_has_policies(catalog) if {
+	object.get(bundle, ["rego", catalog], null) != null
 }
 
 valid_mode(policy) if policy.mode in {"permissive", "restrictive"}

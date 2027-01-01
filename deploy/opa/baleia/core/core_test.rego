@@ -73,9 +73,13 @@ test_without_bundle_users_get_false if {
 }
 
 test_unknown_format_is_not_active if {
-	not core.active with data.baleia.bundle as object.union(bundle, {"format_version": 2})
-	core.row_filter("u_ana", orders) == "false" with data.baleia.bundle as object.union(bundle, {"format_version": 2})
+	not core.active with data.baleia.bundle as object.union(bundle, {"format_version": 3})
+	core.row_filter("u_ana", orders) == "false" with data.baleia.bundle as object.union(bundle, {"format_version": 3})
 		with data.baleia_deployment as deployment
+}
+
+test_format_2_is_active if {
+	core.active with data.baleia.bundle as object.union(bundle, {"format_version": 2})
 }
 
 test_invalid_mode_denies_every_row if {

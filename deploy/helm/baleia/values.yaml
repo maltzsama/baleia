@@ -158,6 +158,14 @@ worker:
   # /metrics (Temporal SDK, pool, build) and /healthz for Prometheus (#87).
   metricsPort: 9090
 
+# OPA validator service (ADR 0034): runs when data policies are on (`opa`) and
+# the worker calls it to check each catalog's hosted Rego; the worker never
+# runs OPA itself.
+opaValidator:
+  resources:
+    requests: { cpu: "50m", memory: "128Mi" }
+    limits: { memory: "512Mi" }
+
 migrate:
   enabled: true
 

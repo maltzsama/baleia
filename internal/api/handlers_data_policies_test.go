@@ -1032,3 +1032,49 @@ func TestDataPolicies_ChangesAndReview(t *testing.T) {
 		t.Fatal("the reviewed rollback failed")
 	}
 }
+
+// TestDataPolicies_RegoDraft: save and read a catalog's hosted Rego draft; a
+// missing field is 422, a stale version 409, and external mode keeps it
+// read-only (ADR 0034).
+func TestDataPolicies_RegoDraft(t *testing.T) {
+	t.Parallel()
+	f := newDataPolicyFixture(t)
+	ctx := f.admin
+	if resp, err := f.h.PutCatalogDataPolicyRego(ctx, PutCatalogDataPolicyRegoRequestObject{
+		Id: f.catalog, Body: &PutCatalogDataPolicyRegoRequest{Policy: "package catalogs.lake"},
+	}); err != nil {
+		t.Fatal(err)
+	} else if _, ok := resp.(PutCatalogDataPolicyRego422JSONResponse); !ok {
+		t.Fatalf("missing fields = %+v, want 422", resp)
+	}
+	body := &PutCatalogDataPolicyRegoRequest{
+		Policy: "package catalogs.lake\n", Tests: ptr("package catalogs.lake\n"),
+		TestUser: "u_test", ProtectedSchema: "sales", ProtectedTable: "orders",
+	}
+	resp, err := f.h.PutCatalogDataPolicyRego(ctx, PutCatalogDataPolicyRegoRequestObject{Id: f.catalog, Body: body})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, ok := resp.(PutCatalogDataPolicyRego200JSONResponse)
+	if !ok || saved.Version != 1 || saved.Package != "catalogs.lake" || saved.Validation != DataPolicyRegoValidationPending {
+		t.Fatalf("save = %+v, want pending version 1", resp)
+	}
+	get, err := f.h.GetCatalogDataPolicyRego(ctx, GetCatalogDataPolicyRegoRequestObject{Id: f.catalog})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := get.(GetCatalogDataPolicyRego200JSONResponse); !ok || got.Policy != "package catalogs.lake\n" || got.Version != 1 {
+		t.Fatalf("get = %+v", get)
+	}
+	if resp, _ := f.h.PutCatalogDataPolicyRego(ctx, PutCatalogDataPolicyRegoRequestObject{Id: f.catalog, Body: body}); resp == nil {
+		t.Fatal("no response")
+	} else if r, ok := resp.(PutCatalogDataPolicyRego409JSONResponse); !ok || r.Code != ErrorCodeVersionConflict {
+		t.Fatalf("stale = %+v", resp)
+	}
+	f.h.settings.DataPolicy.External = true
+	if resp, _ := f.h.PutCatalogDataPolicyRego(ctx, PutCatalogDataPolicyRegoRequestObject{Id: f.catalog, Body: body}); resp == nil {
+		t.Fatal("no response")
+	} else if r, ok := resp.(PutCatalogDataPolicyRego409JSONResponse); !ok || r.Code != ErrorCodeDataPoliciesExternal {
+		t.Fatalf("external = %+v", resp)
+	}
+}

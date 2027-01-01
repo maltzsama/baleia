@@ -113,6 +113,7 @@ Baleia (the API and the worker) is configured with environment variables. The de
 | `BALEIA_DATA_POLICY_SIGNING_KEY` | — | PEM RSA private key that signs the bundle, or an `@baleia-secret[...]` reference to it ([secrets.md](secrets.md)); OPA verifies with its public key. The Helm chart passes it from the release's Secret. Required with `opa` |
 | `BALEIA_OPA_TOKEN` | — | Bearer token OPA sends to `GET /opa/bundles/baleia.tar.gz` and `POST /opa/status` (at least 16 characters). Required with `opa`; without it both endpoints answer 404 |
 | `BALEIA_DATA_POLICY_REGO_DIGEST` | release Rego | Digest of the Rego engines must run, for an operator's own Rego; an engine that reports another one is unhealthy (`data_policy_digest_mismatch`) |
+| `BALEIA_OPA_VALIDATOR_URL` | — | Internal address of the OPA validator service (the Helm chart renders it when data policies are on). The worker calls it to check a catalog's hosted Rego; empty leaves hosted Rego validation unavailable. The API never runs OPA |
 | `BALEIA_AGENTS_ENABLED` | `false` | Mount the agent management API and `/mcp` ([mcp.md](mcp.md)). Off by default |
 | `BALEIA_AGENT_TOKEN_DEFAULT_TTL` | `720h` | Default lifetime of an agent token when `expires_in_days` is omitted |
 | `BALEIA_AGENT_TOKEN_MAX_TTL` | `2160h` | Maximum accepted agent-token lifetime (90 days) |

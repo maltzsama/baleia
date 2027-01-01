@@ -311,6 +311,29 @@ sidecar, and needs no signing key or OPA token:
 - The checks on a running external OPA and the release of a catalog for engines
   that do not ask it are recorded in ADR 0033 and tracked as separate issues.
 
+## Hosted Rego
+
+Besides the form, a catalog can carry its own Rego in the engine's contract
+([ADR 0034](adr/0034-custom-rego-data-policies.md)), in package
+`catalogs.<catalog>`:
+
+- `GET`/`PUT /catalogs/{id}/data-policies/rego` save the Rego and its tests and
+  return the worker's check: OPA's strict compile, the tests next to the policy,
+  and Baleia's check that the test user gets a row filter or a column mask on
+  the protected table (a wrong-shape answer closes).
+- The check runs in the worker against the OPA validator service, its own pod
+  in the chart; no Baleia process links OPA or runs its CLI. A policy that never
+  ends is stopped by the timeout and refused with that reason.
+- Publishing the Rego replaces the catalog's form policies and raises the
+  bundle to `format_version` 2; an engine with an older plugin release denies
+  it rather than ignoring the Rego. The adapter dispatches by catalog, so a
+  policy in one catalog answers nothing in another, even for tables of the same
+  name. Trusted identities never reach the Rego.
+- The Rego reads tags as `data.tags` and the subject map from the bundle; the
+  policy may define `allow` (optional, can only deny), `rowFilters` and
+  `columnMask` (Trino's contract). It must not define `batch` or
+  `batchColumnMasks`: Baleia answers Trino's batch requests from `columnMask`.
+
 ## Stored results
 
 A query's rows are stored as the engine returned them, so they carry the filters

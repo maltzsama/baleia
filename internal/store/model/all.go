@@ -24,6 +24,7 @@ func All() []any {
 		&DataPolicy{},
 		&DataPolicyEngineStatus{},
 		&DataPolicyPointer{},
+		&DataPolicyRego{},
 		&DataPolicyRevision{},
 		&DirectoryReconcileRun{},
 		&EngineCatalogObservation{},

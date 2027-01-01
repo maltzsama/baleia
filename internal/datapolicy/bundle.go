@@ -26,9 +26,18 @@ import (
 const (
 	// FormatVersion is the bundle data contract the release Rego reads.
 	FormatVersion = 1
-	// DataRoot is the bundle's only root. The Rego bundle claims baleia/core
+	// FormatVersionRego is the bundle contract for a revision that carries a
+	// catalog's hosted Rego (ADR 0034): format_version 2 adds the Rego files
+	// and the tags the Rego reads. An engine with an older plugin release
+	// denies a bundle it does not know instead of ignoring the Rego.
+	FormatVersionRego = 2
+	// DataRoot is the bundle's data root. The policy bundle claims baleia/core
 	// and baleia/trino, so a data bundle can never replace the policy code.
 	DataRoot = "baleia/bundle"
+	// RegoRoot is the bundle root of the catalogs' hosted Rego files (ADR 0034).
+	RegoRoot = "catalogs"
+	// TagsRoot is the bundle root of data.tags (ADR 0033).
+	TagsRoot = "tags"
 	// SigningKeyID is the key id OPA's bundle verification config names.
 	SigningKeyID = "baleia"
 )
@@ -64,28 +73,50 @@ type ColumnMask struct {
 }
 
 // CatalogContent is the published policies of one Baleia catalog: the names
-// it has on the engines that enforce data policies, and its tables by schema
-// and name.
+// it has on the engines that enforce data policies, its tables by schema and
+// name (the form), or its hosted Rego (ADR 0034; a catalog uses one, never
+// both), and its column tags (ADR 0033, data.tags for Rego).
 type CatalogContent struct {
 	Names  []string                             `json:"names"`
-	Tables map[string]map[string]*TablePolicies `json:"tables"`
+	Tables map[string]map[string]*TablePolicies `json:"tables,omitempty"`
+	Rego   *CatalogRego                         `json:"rego,omitempty"`
+	// RegoAllow reports whether the hosted Rego defines an allow rule; when it
+	// does, an answer other than true denies (ADR 0034).
+	RegoAllow bool `json:"rego_allow,omitempty"`
 }
 
+// HasPolicies reports whether the catalog carries policies: form tables or a
+// hosted Rego (ADR 0034). A Rego catalog has no Tables and is still policied.
+func (c CatalogContent) HasPolicies() bool { return len(c.Tables) > 0 || c.Rego != nil }
+
 // Content is what a revision publishes: every catalog's policies, keyed by
-// the catalog's id, and the subject map. A revision stores it as JSON; the
-// bundle is derived from it.
+// the catalog's id, the subject map and the column tags. A revision stores it
+// as JSON; the bundle is derived from it.
 type Content struct {
 	Catalogs map[string]CatalogContent `json:"catalogs"`
 	Subjects map[string]SubjectEntry   `json:"subjects"`
+	// Tags is data.tags: catalog → schema → table → column → tags (ADR 0033).
+	Tags map[string]map[string]map[string]map[string][]string `json:"tags,omitempty"`
 }
 
-// bundleData is the bundle's data.json, format_version 1.
+// regoEntry is one hosted Rego catalog in the bundle's data.
+type regoEntry struct {
+	Suffix string `json:"suffix"`
+	Allow  bool   `json:"allow,omitempty"`
+}
+
+// bundleData is the bundle's data.json: format_version 1, or 2 when the
+// revision carries hosted Rego (ADR 0034).
 type bundleData struct {
 	FormatVersion int                                             `json:"format_version"`
 	Revision      string                                          `json:"revision"`
 	NotAfter      string                                          `json:"not_after"`
 	Subjects      map[string]SubjectEntry                         `json:"subjects"`
 	Tables        map[string]map[string]map[string]*TablePolicies `json:"tables"`
+	// Rego maps each engine catalog name that a catalog's hosted Rego answers
+	// for to its package suffix (catalogs.<suffix>) and whether it defines an
+	// allow rule (an undefined allow then denies). Omitted in version 1.
+	Rego map[string]regoEntry `json:"rego,omitempty"`
 }
 
 // CatalogContentOf turns a catalog's enabled, valid policies into its
@@ -156,8 +187,29 @@ func Bundle(rev Revision, content Content, key *rsa.PrivateKey) ([]byte, error) 
 	if conflicts := content.NameConflicts(); len(conflicts) > 0 {
 		return nil, fmt.Errorf("datapolicy bundle: catalog names shared by two catalogs: %s", strings.Join(conflicts, ", "))
 	}
+	formatVersion := FormatVersion
+	regoFiles := map[string][]byte{}
+	regoNames := map[string]regoEntry{}
+	for _, catalog := range content.Catalogs {
+		if catalog.Rego == nil {
+			continue
+		}
+		formatVersion = FormatVersionRego
+		suffix := RegoPackageSuffix(catalog.Rego.Package)
+		if suffix == "" || strings.ContainsAny(suffix, "/\x00") {
+			return nil, fmt.Errorf("datapolicy bundle: invalid Rego package %q", catalog.Rego.Package)
+		}
+		file := RegoRoot + "/" + suffix + ".rego"
+		if _, dup := regoFiles[file]; dup {
+			return nil, fmt.Errorf("datapolicy bundle: two catalogs share the Rego package %s", catalog.Rego.Package)
+		}
+		regoFiles[file] = []byte(catalog.Rego.Policy)
+		for _, name := range catalog.Names {
+			regoNames[name] = regoEntry{Suffix: suffix, Allow: catalog.Rego.Allow}
+		}
+	}
 	data := bundleData{
-		FormatVersion: FormatVersion,
+		FormatVersion: formatVersion,
 		Revision:      rev.ID.String(),
 		NotAfter:      rev.NotAfter.UTC().Format(time.RFC3339),
 		Subjects:      content.Subjects,
@@ -166,7 +218,13 @@ func Bundle(rev Revision, content Content, key *rsa.PrivateKey) ([]byte, error) 
 	if data.Subjects == nil {
 		data.Subjects = map[string]SubjectEntry{}
 	}
+	if len(regoNames) > 0 {
+		data.Rego = regoNames
+	}
 	for _, catalog := range content.Catalogs {
+		if catalog.Rego != nil {
+			continue
+		}
 		for _, name := range catalog.Names {
 			data.Tables[name] = catalog.Tables
 		}
@@ -175,11 +233,27 @@ func Bundle(rev Revision, content Content, key *rsa.PrivateKey) ([]byte, error) 
 	if err != nil {
 		return nil, fmt.Errorf("datapolicy bundle: encode data: %w", err)
 	}
-	manifest, err := json.Marshal(map[string]any{"revision": rev.ID.String(), "roots": []string{DataRoot}})
+	roots := []string{DataRoot}
+	if len(regoFiles) > 0 {
+		roots = append(roots, RegoRoot, TagsRoot)
+	}
+	manifest, err := json.Marshal(map[string]any{"revision": rev.ID.String(), "roots": roots})
 	if err != nil {
 		return nil, fmt.Errorf("datapolicy bundle: encode manifest: %w", err)
 	}
 	files := map[string][]byte{".manifest": manifest, DataRoot + "/data.json": dataJSON}
+	maps.Copy(files, regoFiles)
+	if len(regoFiles) > 0 {
+		tags := content.Tags
+		if tags == nil {
+			tags = map[string]map[string]map[string]map[string][]string{}
+		}
+		tagsJSON, err := json.Marshal(tags)
+		if err != nil {
+			return nil, fmt.Errorf("datapolicy bundle: encode tags: %w", err)
+		}
+		files[TagsRoot+"/data.json"] = tagsJSON
+	}
 	signatures, err := signBundle(files, key)
 	if err != nil {
 		return nil, err
