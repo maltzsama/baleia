@@ -397,9 +397,13 @@ const maxTagWriteAttempts = 3
 
 // UpdateTableColumnTags writes the tags of a table's columns through the
 // catalog's Iceberg REST commit (ADR 0033). The tags live in the table's own
-// properties, keyed by column id, so a rename keeps them; the commit asserts
-// the state Baleia read, so a concurrent change of the table is refused and the
-// change re-applied over the new state, never overwriting another tool's tags.
+// properties, keyed by column id, so a rename keeps them. The commit asserts
+// the schema id and table uuid Baleia read, so a concurrent change of the
+// schema, or a table dropped and recreated, is refused and re-applied over the
+// new state. The commit cannot assert a property value, so a concurrent edit
+// to the same tag property in the read-to-commit window is not detected and
+// the last write wins for that column; `based_on` narrows that window, but is
+// best-effort.
 func (h *DataPolicyHandlers) UpdateTableColumnTags(ctx context.Context, request UpdateTableColumnTagsRequestObject) (UpdateTableColumnTagsResponseObject, error) {
 	ev := audit.Event{Action: audit.DataPolicyTagsUpdate, ResourceType: "catalog", ResourceID: request.Id.String()}
 	ctx = audit.WithAction(ctx, ev.Action)
@@ -473,6 +477,14 @@ func (h *DataPolicyHandlers) UpdateTableColumnTags(ctx context.Context, request 
 	if err != nil {
 		return nil, err
 	}
+	// A per-user connection authorizes each user with their own token; writing
+	// with the connection's credential would let anyone bypass the catalog's
+	// decision (ADR 0033). Writing as the signed-in user is a follow-up, so the
+	// write is refused on such connections until then.
+	if ui, ok := provider.(connections.UserIdentity); ok && ui.UserIdentity(cfg) {
+		h.audited(ctx, ev.Failed(audit.ReasonConflict))
+		return UpdateTableColumnTags409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeDataPoliciesUnsupported, Message: "this connection authorizes each user; writing tags on it is not supported yet"}}, nil
+	}
 	reader, err := provider.OpenMetadata(ctx, cfg)
 	if err != nil {
 		return nil, err
@@ -490,6 +502,10 @@ func (h *DataPolicyHandlers) UpdateTableColumnTags(ctx context.Context, request 
 		if errors.Is(err, connections.ErrNotFound) {
 			h.audited(ctx, ev.Failed(audit.ReasonNotFound))
 			return UpdateTableColumnTags404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "table not found"}}, nil
+		}
+		if resp, ok := catalogRefusal(err); ok {
+			h.audited(ctx, ev.Denied(audit.ReasonForbidden))
+			return resp, nil
 		}
 		if err != nil {
 			h.audited(ctx, ev.Failed(audit.ReasonInternal))
@@ -550,21 +566,56 @@ func (h *DataPolicyHandlers) UpdateTableColumnTags(ctx context.Context, request 
 		switch {
 		case errors.As(err, &status) && status.Status == http.StatusConflict:
 			continue // the table changed: re-read and re-apply the delta
-		case errors.As(err, &status) && status.Status == http.StatusForbidden:
-			h.audited(ctx, ev.Denied(audit.ReasonForbidden))
-			return UpdateTableColumnTags403JSONResponse{ForbiddenJSONResponse: ForbiddenJSONResponse{Code: ErrorCodeForbidden, Message: "the catalog refused the change to the table"}}, nil
 		case errors.Is(err, connections.ErrNotFound):
 			h.audited(ctx, ev.Failed(audit.ReasonNotFound))
 			return UpdateTableColumnTags404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "table not found"}}, nil
 		case err != nil:
+			if resp, ok := catalogRefusal(err); ok {
+				h.audited(ctx, ev.Denied(audit.ReasonForbidden))
+				return resp, nil
+			}
 			h.audited(ctx, ev.Failed(audit.ReasonInternal))
 			return nil, err
+		}
+		if err := h.recordStoredTags(ctx, cat.ID, request.Schema, request.Table, set, remove); err != nil {
+			h.logger.WarnContext(ctx, "column tags: the stored copy could not be refreshed", "catalog_id", cat.ID, "err", err)
 		}
 		h.audited(ctx, ev.Allowed())
 		return UpdateTableColumnTags200JSONResponse(ColumnTagsUpdate{Columns: normalized}), nil
 	}
 	h.audited(ctx, ev.Failed(audit.ReasonConflict))
 	return UpdateTableColumnTags409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeConcurrentChange, Message: "the table keeps changing; try again"}}, nil
+}
+
+// catalogRefusal maps a 401, 403 or 400 from the catalog to its response, so a
+// permission the catalog denied does not look like a failure in Baleia.
+func catalogRefusal(err error) (UpdateTableColumnTagsResponseObject, bool) {
+	var status *icebergrest.StatusError
+	if !errors.As(err, &status) {
+		return nil, false
+	}
+	switch status.Status {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return UpdateTableColumnTags403JSONResponse{ForbiddenJSONResponse: ForbiddenJSONResponse{Code: ErrorCodeForbidden, Message: "the catalog refused the request"}}, true
+	case http.StatusBadRequest:
+		return UpdateTableColumnTags422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "the catalog refused the change")}, true
+	default:
+		return nil, false
+	}
+}
+
+// recordStoredTags refreshes the stored copy of a table's tag properties after
+// a successful commit, so a read right after the write shows the new tags
+// without waiting for the next metadata sync.
+func (h *DataPolicyHandlers) recordStoredTags(ctx context.Context, catalogID db.UUID, schema, table string, set map[string]string, remove []string) error {
+	if h.policies == nil {
+		return nil
+	}
+	tableID, err := h.queries.GetMetadataTableByName(ctx, db.GetMetadataTableByNameParams{CatalogID: catalogID, Namespace: []string{schema}, Name: table})
+	if err != nil {
+		return err
+	}
+	return h.policies.SetMetadataTableTagProperties(ctx, tableID, set, remove)
 }
 
 // ── publication ───────────────────────────────────────────────────────────────

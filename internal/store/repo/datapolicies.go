@@ -916,3 +916,30 @@ func (r *DataPolicies) ColumnTagsForTable(ctx context.Context, tableID db.UUID) 
 	}
 	return out, nil
 }
+
+// SetMetadataTableTagProperties merges the given tag properties into a table's
+// stored properties (ADR 0033), so a read right after a write shows the new
+// tags without waiting for the next metadata sync.
+func (r *DataPolicies) SetMetadataTableTagProperties(ctx context.Context, tableID db.UUID, set map[string]string, remove []string) error {
+	var table model.MetadataTable
+	if err := r.db.WithContext(ctx).Where("id = ?", UUIDString(tableID)).First(&table).Error; err != nil {
+		return fmt.Errorf("read the stored table: %w", err)
+	}
+	props := map[string]string{}
+	if len(table.Properties) > 0 {
+		if err := json.Unmarshal(table.Properties, &props); err != nil {
+			return fmt.Errorf("read the stored properties of %s: %w", tableID, err)
+		}
+	}
+	for k, v := range set {
+		props[k] = v
+	}
+	for _, k := range remove {
+		delete(props, k)
+	}
+	raw, err := json.Marshal(props)
+	if err != nil {
+		return fmt.Errorf("encode the stored properties: %w", err)
+	}
+	return r.db.WithContext(ctx).Model(&model.MetadataTable{}).Where("id = ?", UUIDString(tableID)).Update("properties", raw).Error
+}
