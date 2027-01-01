@@ -532,6 +532,19 @@ func (h *DataPolicyHandlers) UpdateTableColumnTags(ctx context.Context, request 
 			}
 			current, err := datapolicy.ColumnTags(meta.TableProperties, id)
 			if err != nil || !slices.Equal(current, b) {
+				// Refresh the stored copy for this column from the live table, so
+				// the read the caller is told to make returns the current tags.
+				key := datapolicy.ColumnTagProperty(id)
+				set := map[string]string{}
+				var remove []string
+				if live := meta.TableProperties[key]; live != "" {
+					set[key] = live
+				} else {
+					remove = append(remove, key)
+				}
+				if err := h.recordStoredTags(ctx, cat.ID, request.Schema, request.Table, set, remove); err != nil {
+					h.logger.WarnContext(ctx, "column tags: the stored copy could not be refreshed", "catalog_id", cat.ID, "err", err)
+				}
 				h.audited(ctx, ev.Failed(audit.ReasonConflict))
 				return UpdateTableColumnTags409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeConcurrentChange, Message: "the column's tags changed since they were read; read them again"}}, nil
 			}
