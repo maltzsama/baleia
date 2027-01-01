@@ -107,6 +107,64 @@ export const errorCatalog: Record<string, ErrorEntry> = {
 			return m.errors_catalog_reload_the_latest_version_and_apply();
 		}
 	},
+	concurrent_change: {
+		get title() {
+			return m.error_concurrent_change();
+		},
+		get explanation() {
+			return m.errors_catalog_concurrent_change_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_concurrent_change_remediation();
+		}
+	},
+	catalog_read_only: {
+		get title() {
+			return m.errors_catalog_catalog_read_only_title();
+		},
+		get explanation() {
+			return m.errors_catalog_catalog_read_only_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_catalog_read_only_remediation();
+		}
+	},
+	data_policies_unsupported: {
+		get title() {
+			return m.errors_catalog_data_policies_unsupported_title();
+		},
+		get explanation() {
+			return m.errors_catalog_data_policies_unsupported_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_data_policies_unsupported_remediation();
+		}
+	},
+	// The catalog's own refusals of a column tag write: its 401/403 arrive as
+	// forbidden and its 400 as validation_error, with the catalog's reason as
+	// the detail (#1570).
+	'column_tags.forbidden': {
+		get title() {
+			return m.errors_catalog_column_tags_forbidden_title();
+		},
+		get explanation() {
+			return m.errors_catalog_column_tags_forbidden_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_column_tags_forbidden_remediation();
+		}
+	},
+	'column_tags.validation_error': {
+		get title() {
+			return m.errors_catalog_column_tags_validation_error_title();
+		},
+		get explanation() {
+			return m.errors_catalog_column_tags_validation_error_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_column_tags_validation_error_remediation();
+		}
+	},
 	queue_timeout: {
 		get title() {
 			return m.errors_catalog_queue_timed_out();
@@ -1062,7 +1120,7 @@ const NEEDS_ENGINE_TEXT = new Set([
  */
 export function describeError(
 	error: unknown,
-	scope?: 'statement' | 'retriever' | 'registration' | 'results'
+	scope?: 'statement' | 'retriever' | 'registration' | 'results' | 'column_tags'
 ): DescribedError {
 	let code = 'internal';
 	let requestId: string | undefined;

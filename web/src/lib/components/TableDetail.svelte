@@ -1,11 +1,22 @@
 <script lang="ts">
 	import { m } from '#lib/paraglide/messages.js';
 	import { apiErrorMessage } from '#lib/api/client.js';
+	import { can, canGlobal } from '#lib/authz/can.js';
+	import { getCatalog } from '#lib/catalogs/admin.js';
 	import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+	import { authStore } from '#lib/stores/auth.svelte.js';
 	import { editor } from '#lib/stores/editor.svelte.js';
 	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import { canOpenInBI } from '#lib/ui/patterns/kindIcon.js';
-	import { loadTable, type MetadataTableDetail, type TableRef } from '#lib/metadata/client.js';
+	import {
+		invalidateTable,
+		loadTable,
+		type MetadataColumn,
+		type MetadataTableDetail,
+		type TableRef
+	} from '#lib/metadata/client.js';
+	import { knownColumnTags } from '#lib/metadata/column-tags.js';
+	import ColumnTagsEditor from '#lib/metadata/ColumnTagsEditor.svelte';
 	import { unsupportedReason } from '#lib/metadata/unsupported.js';
 	import Badge from '#lib/ui/Badge.svelte';
 	import Button from '#lib/ui/Button.svelte';
@@ -75,6 +86,41 @@
 	let docColumn = $state<string | null>(null);
 	let docForEdit = $state<SemanticDoc | null>(null);
 	let columnsOpen = $state(false);
+	// Column tags (#1570): the catalog's `manage_data_policies` decides who may
+	// write them, and the editor edits one column at a time. The target is
+	// captured when the editor opens, so a late answer never touches another
+	// table's selection.
+	type TagTarget = {
+		workspaceId: string;
+		tableId: string;
+		bindingId: string;
+		catalogId: string;
+		schema: string;
+		table: string;
+		column: string;
+		tags: string[];
+		tagsError: string | null;
+		knownTags: string[];
+	};
+	let tagSession = $state.raw<{
+		target: TagTarget;
+		onSaved: () => void;
+		onReload: () => Promise<{ tags: string[]; tagsError: string | null } | null>;
+	} | null>(null);
+	let tagCatalog = $state<{ id: string; allowed: boolean } | null>(null);
+	let tagEditorOpen = $state(false);
+	let tagEditorSession = $state(0);
+	const isAdmin = $derived(canGlobal(authStore.user, 'manage_data_policies'));
+	const canEditTags = $derived(
+		isAdmin || (!!detail && tagCatalog?.id === detail.catalog_id && tagCatalog.allowed)
+	);
+	const tagsEditable = $derived(
+		!!detail &&
+			detail.kind === 'table' &&
+			!detail.removed_at &&
+			!detail.unsupported &&
+			detail.namespace.length === 1
+	);
 
 	// A new table selects its first binding; picking an engine keeps the table
 	// and only changes the rendering binding (types, qualified name, preview).
@@ -86,6 +132,87 @@
 		colSearch = '';
 		expandedCol = null;
 	});
+
+	// Who may write tags: the owner of the catalog's connection or a global
+	// admin (FD9, `manage_data_policies` on the catalog). A global admin needs no
+	// read; the others read the catalog's allowed_actions once.
+	$effect(() => {
+		const id = detail?.catalog_id;
+		if (!id || activeTab !== 'columns') return;
+		const user = authStore.user;
+		if (!user || canGlobal(user, 'manage_data_policies')) return;
+		if (tagCatalog?.id === id) return;
+		let live = true;
+		getCatalog(id)
+			.then((catalog) => {
+				if (live) tagCatalog = { id, allowed: can(catalog, 'manage_data_policies') };
+			})
+			.catch(() => {
+				if (live) tagCatalog = { id, allowed: false };
+			});
+		return () => {
+			live = false;
+		};
+	});
+
+	function openTagEditor(column: MetadataColumn) {
+		if (!detail || !workspaceId) return;
+		const target: TagTarget = {
+			workspaceId,
+			tableId: detail.id,
+			bindingId,
+			catalogId: detail.catalog_id,
+			schema: detail.namespace[0] ?? '',
+			table: detail.name,
+			column: column.name,
+			tags: [...(column.tags ?? [])],
+			tagsError: column.tags_error ?? null,
+			knownTags: knownColumnTags(detail.columns)
+		};
+		tagSession = {
+			target,
+			onSaved: () => tagsSaved(target),
+			onReload: () => reloadColumnTags(target)
+		};
+		tagEditorSession += 1;
+		tagEditorOpen = true;
+	}
+
+	// After a successful write the stored copy already has the new tags; drop
+	// the cached detail so the next read shows them without a sync.
+	function tagsSaved(target: TagTarget) {
+		toasts.success(m.column_tags_saved({ column: target.column }));
+		invalidateTable(target.tableId);
+		if (
+			workspaceId === target.workspaceId &&
+			table?.tableId === target.tableId &&
+			bindingId === target.bindingId
+		) {
+			retryTick += 1;
+		}
+	}
+
+	// Re-read the table for a conflict; store the fresh detail only when the
+	// panel still shows that table and binding.
+	async function reloadColumnTags(
+		target: TagTarget
+	): Promise<{ tags: string[]; tagsError: string | null } | null> {
+		invalidateTable(target.tableId);
+		const result = await loadTable(
+			target.workspaceId,
+			target.tableId,
+			target.bindingId || undefined
+		);
+		const column = result.columns.find((item) => item.name === target.column);
+		if (
+			workspaceId === target.workspaceId &&
+			table?.tableId === target.tableId &&
+			bindingId === target.bindingId
+		) {
+			loaded = { detail: result, tableId: target.tableId, bindingId: target.bindingId };
+		}
+		return column ? { tags: column.tags ?? [], tagsError: column.tags_error ?? null } : null;
+	}
 
 	$effect(() => {
 		const ref = table;
@@ -452,6 +579,21 @@
 									{#if column.comment}
 										<span class="text-[11px] text-text-muted">{column.comment}</span>
 									{/if}
+									{#if column.tags?.length}
+										<span class="flex flex-wrap gap-1">
+											{#each column.tags as tag (tag)}
+												<Badge tone="info">{tag}</Badge>
+											{/each}
+										</span>
+									{/if}
+									{#if column.tags_error}
+										<span
+											class="inline-flex items-center gap-1.5 text-[11px] text-amber-700 dark:text-amber-300"
+										>
+											<Badge tone="warning">{m.column_tags_unreadable()}</Badge>
+											<span class="break-all font-mono">{column.tags_error}</span>
+										</span>
+									{/if}
 								</button>
 								{#if expandedCol === column.name}
 									<div class="px-1 pb-2">
@@ -476,6 +618,15 @@
 											>
 												{m.components_tabledetail_edit_doc()}
 											</Button>
+											{#if canEditTags && tagsEditable && column.column_id != null}
+												<Button
+													size="sm"
+													ariaLabel={m.column_tags_edit_for({ column: column.name })}
+													onclick={() => openTagEditor(column)}
+												>
+													{m.column_tags_edit()}
+												</Button>
+											{/if}
 										</div>
 									</div>
 								{/if}
@@ -528,6 +679,24 @@
 		columns={detail.columns}
 		onSaved={() => (retryTick += 1)}
 	/>
+	{#if tagSession}
+		{#key tagEditorSession}
+			<ColumnTagsEditor
+				bind:open={tagEditorOpen}
+				catalogId={tagSession.target.catalogId}
+				schema={tagSession.target.schema}
+				table={tagSession.target.table}
+				column={{
+					name: tagSession.target.column,
+					tags: tagSession.target.tags,
+					tagsError: tagSession.target.tagsError
+				}}
+				knownTags={tagSession.target.knownTags}
+				onSaved={tagSession.onSaved}
+				onReload={tagSession.onReload}
+			/>
+		{/key}
+	{/if}
 {/if}
 
 {#if biOpen && table && selectedBinding && detail}

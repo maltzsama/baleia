@@ -10,6 +10,7 @@
 		size = 'md',
 		flush = false,
 		dirty = false,
+		locked = false,
 		discard,
 		onclose,
 		children,
@@ -26,6 +27,8 @@
 		 * ask first; every other way of closing is the caller's own decision (#1236).
 		 */
 		dirty?: boolean;
+		/** A request is in flight: Esc and the close button do nothing until it ends. */
+		locked?: boolean;
 		/** The words of that question; the defaults speak of unsaved changes. */
 		discard?: { title: string; message: string; keep: string; confirm: string };
 		onclose?: () => void;
@@ -62,12 +65,17 @@
 
 	// Closes at once, or asks first while there is something to lose.
 	function requestClose() {
+		if (locked) return;
 		if (dirty) confirming = true;
 		else close();
 	}
 
 	// Esc: ask instead of closing; Esc on the question goes back to editing.
 	function onCancel(event: Event) {
+		if (locked) {
+			event.preventDefault();
+			return;
+		}
 		if (!dirty) return;
 		event.preventDefault();
 		confirming = !confirming;
@@ -97,7 +105,8 @@
 				<h2 id={titleId} class="flex-1 text-sm font-semibold">{title}</h2>
 				<button
 					type="button"
-					class="flex h-[26px] w-[26px] items-center justify-center rounded-md text-text-muted hover:bg-bg-toolbar hover:text-text-main"
+					class="flex h-[26px] w-[26px] items-center justify-center rounded-md text-text-muted hover:bg-bg-toolbar hover:text-text-main disabled:opacity-50"
+					disabled={locked}
 					onclick={requestClose}
 					aria-label={m.common_close()}
 				>
