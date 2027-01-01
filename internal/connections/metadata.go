@@ -54,6 +54,9 @@ type Column struct {
 	Nullable   bool
 	Comment    string
 	Position   int
+	// ID is the column's id in a table format that keys columns by id, so a
+	// rename keeps them; 0 when the source has none (Iceberg assigns it).
+	ID int64
 }
 
 // Snapshot is one Iceberg snapshot. Other formats have none.
@@ -90,6 +93,11 @@ type TableMeta struct {
 	TableProperties map[string]string
 	// FormatVersion is the Iceberg format version; 0 when unknown.
 	FormatVersion int
+	// CurrentSchemaID and CurrentSnapshotID are the Iceberg table's current
+	// schema and snapshot ids, used as the optimistic-concurrency requirements
+	// of a write (ADR 0033); 0/nil when unknown or not Iceberg.
+	CurrentSchemaID   int
+	CurrentSnapshotID *int64
 	// Snapshots are oldest first; empty for non-Iceberg tables.
 	Snapshots []Snapshot
 }

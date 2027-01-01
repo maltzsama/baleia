@@ -146,7 +146,7 @@ func TestIcebergSource_ConditionalLoads(t *testing.T) {
 
 	r.loads = 0
 	stored := func(ns []string, name string) (Known, bool) {
-		return Known{Fingerprint: "s3://m/" + name + `/W/"1"`, ETag: `W/"1"`}, true
+		return Known{Fingerprint: "s3://m/" + name + `/W/"1"`, ETag: `W/"1"`, HasColumnIDs: true}, true
 	}
 	rec = &recorder{}
 	if err := src.Walk(context.Background(), stored, rec); err != nil {
@@ -154,6 +154,20 @@ func TestIcebergSource_ConditionalLoads(t *testing.T) {
 	}
 	if r.loads != 0 || !rec.tables[0].Unchanged || !rec.tables[1].Unchanged {
 		t.Fatalf("unchanged re-walk: loads %d tables %+v", r.loads, rec.tables)
+	}
+
+	// A table whose stored columns have no id is reloaded even when its ETag
+	// matches, so a pre-ADR-0033 row cannot stay without column ids.
+	r.loads = 0
+	withoutIDs := func(ns []string, name string) (Known, bool) {
+		return Known{Fingerprint: "s3://m/" + name + `/W/"1"`, ETag: `W/"1"`, HasColumnIDs: false}, true
+	}
+	rec = &recorder{}
+	if err := src.Walk(context.Background(), withoutIDs, rec); err != nil {
+		t.Fatal(err)
+	}
+	if r.loads != 2 || rec.tables[0].Unchanged {
+		t.Fatalf("tables without ids: loads %d tables %+v, want a reload", r.loads, rec.tables)
 	}
 }
 
@@ -379,5 +393,26 @@ func TestColumnsFingerprintIncludesForeignKeys(t *testing.T) {
 	}}
 	if columnsFingerprint(base) == columnsFingerprint(withKey) {
 		t.Fatal("a foreign key must change the fingerprint")
+	}
+}
+
+// TestSnapshotOfKeepsColumnIDsAndTags: snapshotOf carries a column's id and the
+// table's tag.column.* properties, so a rename keeps tags (ADR 0033).
+func TestSnapshotOfKeepsColumnIDsAndTags(t *testing.T) {
+	t.Parallel()
+	m := connections.TableMeta{
+		Ref:             connections.TableRef{Namespace: []string{"sales"}, Name: "orders", Type: "TABLE"},
+		Columns:         []connections.Column{{Name: "email", NativeType: "string", Position: 1, ID: 7}},
+		TableProperties: map[string]string{"tag.column.7": "pii", "write.delete.mode": "merge-on-read"},
+	}
+	s := snapshotOf(m)
+	if len(s.Columns) != 1 || s.Columns[0].ID != 7 {
+		t.Fatalf("columns = %+v, want the id 7 kept", s.Columns)
+	}
+	if s.Properties["tag.column.7"] != "pii" {
+		t.Fatalf("properties = %+v, want tag.column.7 kept", s.Properties)
+	}
+	if _, ok := s.Properties["write.delete.mode"]; ok {
+		t.Fatalf("properties = %+v, want the table's other properties left out", s.Properties)
 	}
 }

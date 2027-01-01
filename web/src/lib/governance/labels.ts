@@ -72,5 +72,7 @@ export function revisionReasonLabel(reason: DataPolicyRevision['reason']): strin
 			return m.governance_revision_rollback();
 		case 'subjects':
 			return m.governance_revision_subjects();
+		case 'tags':
+			return m.governance_revision_tags();
 	}
 }

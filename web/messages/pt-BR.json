@@ -3378,6 +3378,7 @@
 	"governance_revision_reissue": "Reemissão (lease novo)",
 	"governance_revision_rollback": "Reversão",
 	"governance_revision_subjects": "Sujeitos mudaram",
+	"governance_revision_tags": "Tags das colunas mudaram",
 	"governance_rollback": "Reverter",
 	"governance_rollback_to": "Reverter para a revisão #{number}",
 	"governance_rolled_back": "Revisão #{number} publicada a partir da anterior",

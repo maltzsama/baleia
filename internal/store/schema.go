@@ -430,6 +430,31 @@ func AllMigrations() (*Registry, error) {
 				return nil
 			},
 		},
+		Migration{
+			// A column's id in a table format that keys columns by id (Iceberg),
+			// kept so tags keyed by column id survive a rename (ADR 0033, #1569).
+			// Columns of sources without an id stay NULL. The sync reloads any
+			// table whose stored columns have no id, so no backfill is needed.
+			Version: 42,
+			Name:    "add metadata column id",
+			Up: func(db *gorm.DB) error {
+				if !db.Migrator().HasColumn(&model.MetadataColumn{}, "ColumnID") {
+					if err := db.Migrator().AddColumn(&model.MetadataColumn{}, "ColumnID"); err != nil {
+						return fmt.Errorf("add metadata_columns.column_id: %w", err)
+					}
+				}
+				return nil
+			},
+		},
+		Migration{
+			// A revision can now be built because the columns' tags changed
+			// (ADR 0033, #1569): the reason gains "tags".
+			Version: 43,
+			Name:    "allow the tags revision reason",
+			Up: func(db *gorm.DB) error {
+				return recreateCheck(db, &model.DataPolicyRevision{}, "data_policy_revisions_reason_check")
+			},
+		},
 	)
 }
 

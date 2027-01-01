@@ -55,6 +55,10 @@ type effectCatalog struct {
 	// runner's teams or groups then changes the effect and invalidates its
 	// stored rows, without hashing the whole subject map.
 	Subject *Identity `json:"subject,omitempty"`
+	// Tags is the catalog's data.tags under its engine names, part of the
+	// effect only for a Rego catalog (ADR 0033): the Rego reads them, so a tag
+	// change changes the effect and invalidates stored rows.
+	Tags map[string]map[string]map[string]map[string][]string `json:"tags,omitempty"`
 }
 
 // Effect is a digest of what a revision's content does to the rows one Trino
@@ -85,6 +89,16 @@ func Effect(c Content, identity string, catalogs []string) (string, error) {
 				ec.Rego = catalog.Rego
 				subject := id
 				ec.Subject = &subject
+				// The Rego reads data.tags under the catalog's names: a tag
+				// change changes the effect and invalidates stored rows.
+				for _, name := range catalog.Names {
+					if tags, ok := c.Tags[name]; ok {
+						if ec.Tags == nil {
+							ec.Tags = map[string]map[string]map[string]map[string][]string{}
+						}
+						ec.Tags[name] = tags
+					}
+				}
 			}
 			out = append(out, ec)
 		}

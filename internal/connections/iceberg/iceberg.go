@@ -92,6 +92,12 @@ func (p *Provider) OpenMetadata(_ context.Context, cfg connections.Config) (conn
 	return SingleWarehouseReader(p.client(cfg), cfg.Value("warehouse")), nil
 }
 
+// OpenTableUpdater commits table updates on the single warehouse (ADR 0033).
+func (p *Provider) OpenTableUpdater(_ context.Context, cfg connections.Config) (connections.TableUpdater, error) {
+	warehouse := cfg.Value("warehouse")
+	return p.client(cfg).Updater(func(string) string { return warehouse }), nil
+}
+
 // SingleWarehouseReader exposes one warehouse as one catalog, named after the
 // warehouse, or DefaultCatalog when the server default is used.
 func SingleWarehouseReader(c *icebergrest.Client, warehouse string) connections.MetadataReader {

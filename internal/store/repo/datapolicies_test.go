@@ -644,3 +644,80 @@ func TestDataPolicies_EngineStatus(t *testing.T) {
 		t.Fatalf("status = %+v, want the latest report with its message truncated", s)
 	}
 }
+
+// TestListColumnTags: a table's column tags are read from its stored
+// properties, keyed by column id and resolved to column names; an unreadable
+// value is left out (ADR 0033).
+func TestListColumnTags(t *testing.T) {
+	t.Parallel()
+	f, r, catalogID, _ := dataPolicyFixture(t)
+	ctx := context.Background()
+
+	row, err := f.r.UpsertMetadataTable(ctx, db.UpsertMetadataTableParams{
+		CatalogID: f.catalogPG(), Namespace: []string{"Sales"}, Name: "Orders", Kind: "table",
+		Fingerprint: "fp", Properties: []byte(`{"tag.column.1":"pii,contact","tag.column.2":"Bogus UPPER"}`),
+	})
+	if err != nil {
+		t.Fatalf("UpsertMetadataTable: %v", err)
+	}
+	ids := []int64{1, 2}
+	if err := f.r.InsertMetadataColumns(ctx, db.InsertMetadataColumnsParams{
+		TableID: row.ID, TypeSystem: "iceberg", Ordinals: []int32{1, 2}, Names: []string{"Email", "name"},
+		NativeTypes: []string{"string", "string"}, Nullables: []bool{true, true}, Comments: []string{"", ""}, IDs: ids,
+	}); err != nil {
+		t.Fatalf("InsertMetadataColumns: %v", err)
+	}
+
+	all, err := r.ListColumnTags(ctx, []uuid.UUID{catalogID})
+	if err != nil {
+		t.Fatalf("ListColumnTags: %v", err)
+	}
+	tags := all[catalogID.String()]["sales"]["orders"]
+	if !slices.Equal(tags["email"], []string{"contact", "pii"}) {
+		t.Fatalf("email tags = %v, want [contact pii] under the lowercase key", tags["email"])
+	}
+	if _, ok := tags["name"]; ok {
+		t.Fatalf("name tags = %v, want the unreadable value left out", tags["name"])
+	}
+
+	byName, err := r.ColumnTagsForTable(ctx, row.ID)
+	if err != nil {
+		t.Fatalf("ColumnTagsForTable: %v", err)
+	}
+	if !slices.Equal(byName["email"], []string{"contact", "pii"}) {
+		t.Fatalf("ColumnTagsForTable = %v, want email tagged under the lowercase key", byName)
+	}
+}
+
+// TestSetMetadataTableTagProperties: a merge sets and removes tag properties in
+// the stored copy, so a read right after a write shows the new tags.
+func TestSetMetadataTableTagProperties(t *testing.T) {
+	t.Parallel()
+	f, r, _, _ := dataPolicyFixture(t)
+	ctx := context.Background()
+
+	row, err := f.r.UpsertMetadataTable(ctx, db.UpsertMetadataTableParams{
+		CatalogID: f.catalogPG(), Namespace: []string{"sales"}, Name: "orders", Kind: "table",
+		Fingerprint: "fp", Properties: []byte(`{"tag.column.1":"pii","location":"s3://m/t","etag":"W/1"}`),
+	})
+	if err != nil {
+		t.Fatalf("UpsertMetadataTable: %v", err)
+	}
+	if err := r.SetMetadataTableTagProperties(ctx, row.ID, map[string]string{"tag.column.2": "contact"}, []string{"tag.column.1"}); err != nil {
+		t.Fatalf("SetMetadataTableTagProperties: %v", err)
+	}
+	var table model.MetadataTable
+	if err := f.gdb.Where("id = ?", row.ID).First(&table).Error; err != nil {
+		t.Fatal(err)
+	}
+	var props map[string]string
+	if err := json.Unmarshal(table.Properties, &props); err != nil {
+		t.Fatal(err)
+	}
+	if props["tag.column.1"] != "" || props["tag.column.2"] != "contact" || props["location"] != "s3://m/t" {
+		t.Fatalf("properties = %v, want tag.column.1 removed, tag.column.2 set, location kept", props)
+	}
+	if _, ok := props["etag"]; ok {
+		t.Fatalf("properties = %v, want the etag dropped so the next sync reloads", props)
+	}
+}

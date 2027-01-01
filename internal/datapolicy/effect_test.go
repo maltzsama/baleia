@@ -136,6 +136,15 @@ func TestEffectRego(t *testing.T) {
 	if got := effectOf(t, bobChanged, "ana", nil); got != base {
 		t.Errorf("an unrelated user's change altered the effect")
 	}
+	// A tag change alters the effect: the Rego reads data.tags, and a stored
+	// result read before the tag must not outlive the mask it now carries.
+	tagged := regoEffectContent()
+	tagged.Tags = map[string]map[string]map[string]map[string][]string{
+		"lake": {"sales": {"orders": {"email": {"pii"}}}},
+	}
+	if got := effectOf(t, tagged, "ana", nil); got == base {
+		t.Errorf("a tag change kept the effect")
+	}
 }
 
 func TestEffectScope(t *testing.T) {

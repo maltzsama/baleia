@@ -4,6 +4,7 @@
 package icebergrest
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -188,6 +189,55 @@ func (c *Client) get(ctx context.Context, op, path string, query url.Values, ext
 		return resp.StatusCode, resp.Header, fmt.Errorf("iceberg rest %s: decode: %w", op, err)
 	}
 	return resp.StatusCode, resp.Header, nil
+}
+
+// post sends an authenticated POST to base+path with the JSON body, decoding
+// the JSON answer into out (nil decodes nothing). A 404 wraps connections.ErrNotFound; any
+// other non-2xx answer is a StatusError. It is the write twin of get.
+func (c *Client) post(ctx context.Context, op, path string, body any, out any) error {
+	tok, err := c.bearer(ctx)
+	if err != nil {
+		return beforeRequest{err}
+	}
+	var buf bytes.Buffer
+	if body != nil {
+		if err := json.NewEncoder(&buf).Encode(body); err != nil {
+			return err
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+path, &buf)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	for k, v := range c.headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("%w: %s", connections.ErrNotFound, op)
+	}
+	if resp.StatusCode >= 300 {
+		return &StatusError{Op: op, Status: resp.StatusCode}
+	}
+	if out == nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		return nil
+	}
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		return fmt.Errorf("iceberg rest %s: decode: %w", op, err)
+	}
+	return nil
 }
 
 // Config calls /v1/config for a warehouse ("" = server default) and returns
@@ -564,6 +614,7 @@ func columnsOf(schemas []schema, id int) ([]connections.Column, bool) {
 				Nullable:   !f.Required,
 				Comment:    f.Doc,
 				Position:   i + 1,
+				ID:         int64(f.ID),
 			})
 		}
 		return cols, true
@@ -624,11 +675,19 @@ func (r *reader) LoadTableIfChanged(ctx context.Context, t connections.TableRef,
 }
 
 func toTableMeta(t connections.TableRef, metadataLocation string, m tableMetadata) *connections.TableMeta {
+	// A catalog may report "no snapshot" as -1 rather than absent; normalize it
+	// to nil so a write asserts a null snapshot instead of -1.
+	var currentSnapshot *int64
+	if m.CurrentSnapshot != nil && *m.CurrentSnapshot >= 0 {
+		currentSnapshot = m.CurrentSnapshot
+	}
 	meta := &connections.TableMeta{
-		Ref:             t,
-		Format:          "iceberg",
-		TableProperties: m.Properties,
-		FormatVersion:   m.FormatVersion,
+		Ref:               t,
+		Format:            "iceberg",
+		TableProperties:   m.Properties,
+		FormatVersion:     m.FormatVersion,
+		CurrentSchemaID:   m.CurrentSchemaID,
+		CurrentSnapshotID: currentSnapshot,
 		Properties: map[string]string{
 			"location": m.Location, "table_uuid": m.TableUUID, "format_version": fmt.Sprint(m.FormatVersion),
 			// It changes on every commit: the metadata sync's change detector.

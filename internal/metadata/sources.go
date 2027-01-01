@@ -214,7 +214,11 @@ func (s *icebergSource) walkTables(ctx context.Context, ns connections.Namespace
 			var meta *connections.TableMeta
 			etag := ""
 			switch {
-			case conditional && seen && k.ETag != "":
+			case conditional && seen && k.HasColumnIDs && k.ETag != "":
+				// A stored table with column ids can be trusted as unchanged on
+				// its ETag. One without them (before ADR 0033) is reloaded so its
+				// columns are replaced with the ids the source reports, whatever
+				// an older worker stored meanwhile.
 				meta, etag, err = cl.LoadTableIfChanged(ctx, ref, k.ETag)
 			case conditional:
 				meta, etag, err = cl.LoadTableIfChanged(ctx, ref, "")
@@ -248,6 +252,9 @@ func (s *icebergSource) walkTables(ctx context.Context, ns connections.Namespace
 			if etag != "" {
 				t.Properties["etag"] = etag
 			}
+			// A stored table whose columns have no id was reloaded; its columns
+			// must be replaced even though the fingerprint is unchanged.
+			t.NeedsColumnReload = seen && !k.HasColumnIDs
 			if err := v.Table(t); err != nil {
 				return err
 			}
@@ -518,6 +525,14 @@ func snapshotOf(m connections.TableMeta) TableSnapshot {
 			t.Properties[k] = v
 		}
 	}
+	// The table's own properties that carry a column's tags, keyed by column id
+	// (ADR 0033): the metadata sync keeps them, and nothing else of the table's
+	// properties, so the stored snapshot stays about the table's shape.
+	for k, v := range m.TableProperties {
+		if strings.HasPrefix(k, db.TablePropTagColumnPrefix) && v != "" {
+			t.Properties[k] = v
+		}
+	}
 	if m.Format != "" {
 		t.Properties["format"] = m.Format
 	}
@@ -526,7 +541,7 @@ func snapshotOf(m connections.TableMeta) TableSnapshot {
 		if ord <= 0 {
 			ord = i + 1
 		}
-		t.Columns = append(t.Columns, ColumnSnapshot{Ordinal: ord, Name: c.Name, NativeType: c.NativeType, Nullable: c.Nullable, Comment: c.Comment})
+		t.Columns = append(t.Columns, ColumnSnapshot{Ordinal: ord, Name: c.Name, NativeType: c.NativeType, Nullable: c.Nullable, Comment: c.Comment, ID: c.ID})
 	}
 	for _, fk := range m.ForeignKeys {
 		t.ForeignKeys = append(t.ForeignKeys, ForeignKeySnapshot{

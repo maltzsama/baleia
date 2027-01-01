@@ -4605,6 +4605,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalogs/{id}/tables/{schema}/{table}/column-tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+                schema: string;
+                table: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the tags of a table's columns (owner of its connection or an admin)
+         * @description Writes tag.column.<column id> through the catalog's Iceberg REST commit, with requirements pinning the state Baleia read, so a concurrent change of the table refuses the commit and Baleia re-reads and re-applies the change. The requirements assert the schema and table, so a concurrent edit to the same tag property in the window between the read and the commit is not detected: the last write wins for that column. The schema is one namespace level; a table in a nested namespace cannot be tagged through this endpoint. 422 validation_error for an unknown column or an invalid tag. 409 catalog_read_only when the catalog cannot be written, data_policies_unsupported when the connection authorizes each user, concurrent_change when the column's tags changed since they were read or the table keeps changing faster than Baleia can re-apply. 404 when the catalog does not have the table.
+         */
+        put: operations["updateTableColumnTags"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/data-policies/{id}": {
         parameters: {
             query?: never;
@@ -6654,6 +6678,15 @@ export interface components {
             logical_type?: string;
             nullable?: boolean | null;
             comment?: string | null;
+            /**
+             * Format: int64
+             * @description The column's id in its table format (Iceberg), kept so tags survive a rename
+             */
+            column_id?: number | null;
+            /** @description The column's tags, read from the table's properties (ADR 0033) */
+            tags?: string[];
+            /** @description Why the table's tags for this column cannot be read, when they cannot */
+            tags_error?: string | null;
             doc?: components["schemas"]["SemanticDoc"];
         };
         MetadataTableDetail: {
@@ -7383,6 +7416,17 @@ export interface components {
              */
             version?: number;
         };
+        ColumnTagsUpdate: {
+            columns: components["schemas"]["ColumnTagUpdate"][];
+        };
+        ColumnTagUpdate: {
+            /** @description The column's name, as the metadata sync stores it */
+            name: string;
+            /** @description The column's tags; empty clears them */
+            tags?: string[];
+            /** @description The tags the caller read; the write is refused (409) when the column no longer has exactly these. Best-effort: the Iceberg REST commit cannot assert a property value, so a change that lands between the read and the commit is not detected and the last write wins for that column. */
+            based_on?: string[];
+        };
         /**
          * @description BALEIA_DATA_POLICIES: off, opa (Baleia runs OPA) or external (the customer's own OPA governs)
          * @enum {string}
@@ -7408,7 +7452,7 @@ export interface components {
             other: string;
         };
         /** @enum {string} */
-        DataPolicyRevisionReason: "publish" | "reissue" | "rollback" | "subjects";
+        DataPolicyRevisionReason: "publish" | "reissue" | "rollback" | "subjects" | "tags";
         DataPolicyRevision: {
             /** Format: uuid */
             id: string;
@@ -17313,6 +17357,39 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    updateTableColumnTags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+                schema: string;
+                table: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ColumnTagsUpdate"];
+            };
+        };
+        responses: {
+            /** @description The columns' tags */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ColumnTagsUpdate"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
         };
     };
     getDataPolicy: {

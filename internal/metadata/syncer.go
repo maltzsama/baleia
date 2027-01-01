@@ -204,7 +204,7 @@ func (s *Syncer) Sync(ctx context.Context, catalogID db.UUID, progress func(seen
 			key := strings.Join(r.Namespace, "\x1f")
 			views[key] = append(views[key], TableSnapshot{Namespace: r.Namespace, Name: r.Name, Fingerprint: r.Fingerprint, Unchanged: true})
 		}
-		k := Known{Fingerprint: r.Fingerprint, Kind: r.Kind}
+		k := Known{Fingerprint: r.Fingerprint, Kind: r.Kind, HasColumnIDs: r.HasColumnIDs}
 		var props map[string]string
 		if json.Unmarshal(r.Properties, &props) == nil {
 			k.ETag = props["etag"]
@@ -332,7 +332,7 @@ func (w *writer) storeTable(t TableSnapshot) error {
 		if err != nil {
 			return err
 		}
-		if !row.Changed {
+		if !row.Changed && !t.NeedsColumnReload {
 			return nil
 		}
 		if err := tx.DeleteMetadataColumns(w.ctx, row.ID); err != nil {
@@ -345,6 +345,7 @@ func (w *writer) storeTable(t TableSnapshot) error {
 			p.NativeTypes = append(p.NativeTypes, c.NativeType)
 			p.Nullables = append(p.Nullables, c.Nullable)
 			p.Comments = append(p.Comments, c.Comment)
+			p.IDs = append(p.IDs, c.ID)
 		}
 		if len(t.Columns) > 0 {
 			if err := tx.InsertMetadataColumns(w.ctx, p); err != nil {

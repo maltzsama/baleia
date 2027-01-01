@@ -730,14 +730,29 @@ func (r *Repo) GetTableFingerprints(ctx context.Context, catalogID db.UUID) ([]d
 		Find(&rows).Error; err != nil {
 		return nil, err
 	}
+	idSet := map[model.UUID]bool{}
+	if len(rows) > 0 {
+		var withIDs []model.UUID
+		if err := r.Users.db.WithContext(ctx).Model(&model.MetadataColumn{}).
+			Where("column_id IS NOT NULL AND table_id IN (?)",
+				r.Users.db.Model(&model.MetadataTable{}).Select("id").
+					Where("catalog_id = ? AND removed_at IS NULL", UUIDString(catalogID))).
+			Distinct().Pluck("table_id", &withIDs).Error; err != nil {
+			return nil, err
+		}
+		for _, id := range withIDs {
+			idSet[id] = true
+		}
+	}
 	out := make([]db.GetTableFingerprintsRow, len(rows))
 	for i, row := range rows {
 		out[i] = db.GetTableFingerprintsRow{
-			Namespace:   []string(row.Namespace),
-			Name:        string(row.Name),
-			Kind:        row.Kind,
-			Fingerprint: row.Fingerprint,
-			Properties:  []byte(row.Properties),
+			Namespace:    []string(row.Namespace),
+			Name:         string(row.Name),
+			Kind:         row.Kind,
+			Fingerprint:  row.Fingerprint,
+			Properties:   []byte(row.Properties),
+			HasColumnIDs: idSet[row.ID],
 		}
 	}
 	return out, nil
@@ -869,6 +884,11 @@ func (r *Repo) InsertMetadataColumns(ctx context.Context, arg db.InsertMetadataC
 		if i < len(arg.NativeTypes) {
 			nativeType = arg.NativeTypes[i]
 		}
+		var columnID *int64
+		if i < len(arg.IDs) && arg.IDs[i] != 0 {
+			v := arg.IDs[i]
+			columnID = &v
+		}
 		rows = append(rows, model.MetadataColumn{
 			TableID:    model.UUID(UUIDString(arg.TableID)),
 			Ordinal:    ordinal,
@@ -877,6 +897,7 @@ func (r *Repo) InsertMetadataColumns(ctx context.Context, arg db.InsertMetadataC
 			TypeSystem: arg.TypeSystem,
 			Nullable:   nullable,
 			Comment:    comment,
+			ColumnID:   columnID,
 		})
 	}
 	return r.Users.db.WithContext(ctx).Create(&rows).Error

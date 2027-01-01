@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/datapolicy"
@@ -18,6 +19,9 @@ type dataPolicyRegoStore interface {
 	GetRego(ctx context.Context, catalogID uuid.UUID) (datapolicy.RegoDraft, error)
 	RecordRegoValidation(ctx context.Context, catalogID uuid.UUID, version int64, validation datapolicy.Validation, errs []datapolicy.RegoError, allow bool, generation string) error
 	ListSubjectSources(ctx context.Context) ([]datapolicy.SubjectSource, error)
+	// ColumnTagsForTable returns a table's column tags by column name, from
+	// its stored properties (ADR 0033); a value Baleia cannot read is left out.
+	ColumnTagsForTable(ctx context.Context, tableID db.UUID) (map[string][]string, error)
 }
 
 // SetDataPolicyRegoStore wires the store whose Rego drafts are validated.
@@ -171,8 +175,15 @@ func (a *Activities) checkRegoAccess(ctx context.Context, draft datapolicy.RegoD
 	if _, ok := subjects[draft.TestUser]; !ok {
 		return []datapolicy.RegoError{{Message: fmt.Sprintf("the test user %s is not in the subject map", draft.TestUser)}}, nil
 	}
+	columnTags, err := a.regoStore.ColumnTagsForTable(ctx, tableID)
+	if err != nil {
+		return nil, fmt.Errorf("read the column tags: %w", err)
+	}
+	// Trino resolves names in lowercase, so the check asks with lowercase names,
+	// matching the data.tags keys ColumnTagsForTable builds.
+	schema, table := strings.ToLower(draft.ProtectedSchema), strings.ToLower(draft.ProtectedTable)
 	data, err := json.Marshal(map[string]any{
-		"tags": map[string]any{},
+		"tags": tagData(catalogName, schema, table, columnTags),
 		"baleia": map[string]any{"bundle": map[string]any{
 			"format_version": datapolicy.FormatVersionRego,
 			"subjects":       subjects,
@@ -181,7 +192,7 @@ func (a *Activities) checkRegoAccess(ctx context.Context, draft datapolicy.RegoD
 	if err != nil {
 		return nil, err
 	}
-	table := map[string]any{"catalogName": catalogName, "schemaName": draft.ProtectedSchema, "tableName": draft.ProtectedTable}
+	tableRes := map[string]any{"catalogName": catalogName, "schemaName": schema, "tableName": table}
 	eval := func(operation string, resource map[string]any) (opaclient.EvalResponse, error) {
 		input, err := json.Marshal(map[string]any{
 			"context": map[string]any{"identity": map[string]any{"user": draft.TestUser}},
@@ -197,7 +208,7 @@ func (a *Activities) checkRegoAccess(ctx context.Context, draft datapolicy.RegoD
 	// The row filter and every column's mask are all evaluated, so a wrong-shape
 	// answer on a later column still fails the draft even after an earlier
 	// column produced a valid mask.
-	filters, err := eval("GetRowFilters", map[string]any{"table": table})
+	filters, err := eval("GetRowFilters", map[string]any{"table": tableRes})
 	if err != nil {
 		return nil, fmt.Errorf("eval row filters: %w", err)
 	}
@@ -206,7 +217,7 @@ func (a *Activities) checkRegoAccess(ctx context.Context, draft datapolicy.RegoD
 	restricted := len(filters.RowFilters) > 0
 	for _, col := range cols {
 		column := map[string]any{
-			"catalogName": catalogName, "schemaName": draft.ProtectedSchema, "tableName": draft.ProtectedTable, "columnName": col.Name,
+			"catalogName": catalogName, "schemaName": schema, "tableName": table, "columnName": strings.ToLower(col.Name),
 		}
 		mask, err := eval("GetColumnMask", map[string]any{"column": column})
 		if err != nil {
@@ -224,6 +235,17 @@ func (a *Activities) checkRegoAccess(ctx context.Context, draft datapolicy.RegoD
 		return nil, nil
 	}
 	return []datapolicy.RegoError{{
-		Message: fmt.Sprintf("the test user %s gets no row filter or column mask on %s.%s (tags are not available yet)", draft.TestUser, draft.ProtectedSchema, draft.ProtectedTable),
+		Message: fmt.Sprintf("the test user %s gets no row filter or column mask on %s.%s", draft.TestUser, draft.ProtectedSchema, draft.ProtectedTable),
 	}}, nil
+}
+
+// tagData renders a table's column tags as the data.tags the hosted Rego reads
+// (ADR 0033): catalog → schema → table → column name → tags, with the schema
+// and table lowercase as Trino resolves them.
+func tagData(catalog, schema, table string, tags map[string][]string) map[string]any {
+	columns := make(map[string]any, len(tags))
+	for name, list := range tags {
+		columns[name] = list
+	}
+	return map[string]any{catalog: map[string]any{strings.ToLower(schema): map[string]any{strings.ToLower(table): columns}}}
 }

@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/datapolicy"
+	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/store/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -795,4 +797,171 @@ func (r *DataPolicies) TeamsOfUser(ctx context.Context, userID uuid.UUID) ([]str
 		out = append(out, string(m.TeamID))
 	}
 	return out, nil
+}
+
+// ListColumnTags returns the column tags of the given catalogs, keyed by
+// catalog id: catalog → schema → table → column name → tags (ADR 0033). A tag
+// value Baleia cannot read is left out, so an unreadable value never reaches
+// the bundle. The tables and columns are read in one repeatable-read
+// transaction, so a concurrent metadata sync cannot mix two states. Only the
+// columns of tables whose properties carry a tag.column. key are loaded. Two
+// tables whose namespaces collapse to one schema-and-table key keep both sets
+// of tags.
+func (r *DataPolicies) ListColumnTags(ctx context.Context, catalogIDs []uuid.UUID) (map[string]map[string]map[string]map[string][]string, error) {
+	if len(catalogIDs) == 0 {
+		return map[string]map[string]map[string]map[string][]string{}, nil
+	}
+	out := map[string]map[string]map[string]map[string][]string{}
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var tables []model.MetadataTable
+		if err := tx.Where("removed_at IS NULL AND catalog_id IN ?", catalogIDs).Find(&tables).Error; err != nil {
+			return fmt.Errorf("list metadata tables: %w", err)
+		}
+		tagged := make([]model.UUID, 0, len(tables))
+		propsByTable := make(map[model.UUID]map[string]string, len(tables))
+		for _, t := range tables {
+			var props map[string]string
+			if len(t.Properties) > 0 {
+				_ = json.Unmarshal(t.Properties, &props)
+			}
+			propsByTable[t.ID] = props
+			for k := range props {
+				if strings.HasPrefix(k, db.TablePropTagColumnPrefix) {
+					tagged = append(tagged, t.ID)
+					break
+				}
+			}
+		}
+		var columns []model.MetadataColumn
+		if len(tagged) > 0 {
+			ids := make([]string, len(tagged))
+			for i, id := range tagged {
+				ids[i] = string(id)
+			}
+			if err := inChunks(ids, func(chunk []string) error {
+				var batch []model.MetadataColumn
+				if err := tx.Where("table_id IN ?", chunk).Find(&batch).Error; err != nil {
+					return err
+				}
+				columns = append(columns, batch...)
+				return nil
+			}); err != nil {
+				return fmt.Errorf("list metadata columns: %w", err)
+			}
+		}
+		colsByTable := make(map[model.UUID][]model.MetadataColumn, len(tagged))
+		for _, c := range columns {
+			colsByTable[c.TableID] = append(colsByTable[c.TableID], c)
+		}
+		for _, t := range tables {
+			props := propsByTable[t.ID]
+			// Trino resolves names in lowercase, so the data.tags keys are
+			// lowercase too, whatever case the catalog stored.
+			schema := strings.ToLower(strings.Join(t.Namespace, "."))
+			table := strings.ToLower(string(t.Name))
+			for _, c := range colsByTable[t.ID] {
+				if c.ColumnID == nil {
+					continue // a column without an id cannot carry tags
+				}
+				tags, err := datapolicy.ColumnTags(props, *c.ColumnID)
+				if err != nil || len(tags) == 0 {
+					continue
+				}
+				catalog := string(t.CatalogID)
+				if out[catalog] == nil {
+					out[catalog] = map[string]map[string]map[string][]string{}
+				}
+				if out[catalog][schema] == nil {
+					out[catalog][schema] = map[string]map[string][]string{}
+				}
+				if out[catalog][schema][table] == nil {
+					out[catalog][schema][table] = map[string][]string{}
+				}
+				column := strings.ToLower(string(c.Name))
+				merged, err := datapolicy.NormalizeTags(append(out[catalog][schema][table][column], tags...))
+				if err != nil {
+					return fmt.Errorf("merge tags of %s.%s.%s: %w", schema, t.Name, c.Name, err)
+				}
+				out[catalog][schema][table][column] = merged
+			}
+		}
+		return nil
+	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ColumnTagsForTable returns a table's column tags by column name, from its
+// stored properties (ADR 0033); a tag value Baleia cannot read is left out.
+func (r *DataPolicies) ColumnTagsForTable(ctx context.Context, tableID db.UUID) (map[string][]string, error) {
+	var table model.MetadataTable
+	if err := r.db.WithContext(ctx).Where("id = ?", UUIDString(tableID)).First(&table).Error; err != nil {
+		return nil, err
+	}
+	var cols []model.MetadataColumn
+	if err := r.db.WithContext(ctx).Where("table_id = ?", UUIDString(tableID)).Find(&cols).Error; err != nil {
+		return nil, err
+	}
+	var props map[string]string
+	if len(table.Properties) > 0 {
+		_ = json.Unmarshal(table.Properties, &props)
+	}
+	out := map[string][]string{}
+	for _, c := range cols {
+		if c.ColumnID == nil {
+			continue
+		}
+		tags, err := datapolicy.ColumnTags(props, *c.ColumnID)
+		if err != nil || len(tags) == 0 {
+			continue
+		}
+		// Trino resolves names in lowercase, so the data.tags keys are too.
+		column := strings.ToLower(string(c.Name))
+		merged, err := datapolicy.NormalizeTags(append(out[column], tags...))
+		if err != nil {
+			return nil, fmt.Errorf("merge tags of %s: %w", column, err)
+		}
+		out[column] = merged
+	}
+	return out, nil
+}
+
+// SetMetadataTableTagProperties merges the given tag properties into a table's
+// stored properties (ADR 0033), so a read right after a write shows the new
+// tags without waiting for the next metadata sync. The read and write hold the
+// table's row lock in one transaction, so two concurrent writes to different
+// columns keep both updates instead of the second replacing the first. The
+// stored ETag is dropped, so the next sync reloads the table instead of
+// answering 304 and leaving this out-of-band update in place.
+func (r *DataPolicies) SetMetadataTableTagProperties(ctx context.Context, tableID db.UUID, set map[string]string, remove []string) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var table model.MetadataTable
+		if err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).
+			Where("id = ?", UUIDString(tableID)).First(&table).Error; err != nil {
+			return fmt.Errorf("read the stored table: %w", err)
+		}
+		props := map[string]string{}
+		if len(table.Properties) > 0 {
+			if err := json.Unmarshal(table.Properties, &props); err != nil {
+				return fmt.Errorf("read the stored properties of %s: %w", tableID, err)
+			}
+		}
+		for k, v := range set {
+			props[k] = v
+		}
+		for _, k := range remove {
+			delete(props, k)
+		}
+		// The write happened outside the sync, so the stored ETag no longer
+		// matches the catalog's: drop it so the next sync reloads and rewrites
+		// the row instead of trusting a stale 304.
+		delete(props, "etag")
+		raw, err := json.Marshal(props)
+		if err != nil {
+			return fmt.Errorf("encode the stored properties: %w", err)
+		}
+		return tx.Model(&model.MetadataTable{}).Where("id = ?", UUIDString(tableID)).Update("properties", raw).Error
+	})
 }

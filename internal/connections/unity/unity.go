@@ -155,6 +155,12 @@ func (p *Provider) OpenMetadata(_ context.Context, cfg connections.Config) (conn
 	return p.client(cfg).ReaderSkippingUnsupported(p.listCatalogs(cfg), func(c string) string { return c }, p.classifier(cfg)), nil
 }
 
+// OpenTableUpdater commits table updates; each Unity catalog is a warehouse
+// addressed by name (ADR 0033).
+func (p *Provider) OpenTableUpdater(_ context.Context, cfg connections.Config) (connections.TableUpdater, error) {
+	return p.client(cfg).Updater(func(c string) string { return c }), nil
+}
+
 const (
 	// tablesPath lists a schema's tables through the Unity REST API.
 	tablesPath = "/api/2.1/unity-catalog/tables"
