@@ -4321,10 +4321,8 @@
 	"errors_catalog_data_policies_unsupported_explanation": "Writing column tags needs an Iceberg REST catalog that writes with its own credential; this connection authorizes each user or does not support writes.",
 	"errors_catalog_data_policies_unsupported_remediation": "Edit the table's properties in the catalog, or use an Iceberg REST catalog connection.",
 	"column_tags_unreadable_note": "The stored value cannot be read. Saving replaces it with the tags above.",
-	"errors_catalog_column_tags_forbidden_title": "The catalog refused the change",
-	"errors_catalog_column_tags_forbidden_explanation": "The catalog did not accept the request with the connection's credential or for this user, so the tags were not written.",
-	"errors_catalog_column_tags_forbidden_remediation": "Check the catalog connection's credentials and that this user may change the table's properties in the catalog.",
-	"errors_catalog_column_tags_validation_error_title": "The catalog refused the change",
-	"errors_catalog_column_tags_validation_error_explanation": "The catalog did not accept the change; it may have validated the tags against the table's current state.",
-	"errors_catalog_column_tags_validation_error_remediation": "Read the table's current tags and try again."
+	"error_catalog_refused": "The catalog refused the request.",
+	"errors_catalog_catalog_refused_title": "The catalog refused the change",
+	"errors_catalog_catalog_refused_explanation": "The catalog did not accept the request or the change, with the connection's credential or for this user, so the tags were not written.",
+	"errors_catalog_catalog_refused_remediation": "Check the catalog connection's credentials and that the user may change the table's properties in the catalog."
 }

@@ -616,9 +616,10 @@ func (h *DataPolicyHandlers) UpdateTableColumnTags(ctx context.Context, request 
 }
 
 // catalogRefusal maps a 401, 403 or 400 from the catalog to its response, so a
-// permission the catalog denied does not look like a failure in Baleia. denied
-// reports whether the refusal was a permission (audited as forbidden) rather
-// than a validation the catalog refused.
+// refusal by the catalog carries its own code and the caller can tell it apart
+// from Baleia's own permission and validation refusals. denied reports whether
+// the refusal was a permission (audited as forbidden) rather than a validation
+// the catalog refused.
 func catalogRefusal(err error) (UpdateTableColumnTagsResponseObject, bool, bool) {
 	var status *icebergrest.StatusError
 	if !errors.As(err, &status) {
@@ -626,9 +627,9 @@ func catalogRefusal(err error) (UpdateTableColumnTagsResponseObject, bool, bool)
 	}
 	switch status.Status {
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return UpdateTableColumnTags403JSONResponse{ForbiddenJSONResponse: ForbiddenJSONResponse{Code: ErrorCodeForbidden, Message: "the catalog refused the request"}}, true, true
+		return UpdateTableColumnTags403JSONResponse{ForbiddenJSONResponse: ForbiddenJSONResponse{Code: ErrorCodeCatalogRefused, Message: "the catalog refused the request"}}, true, true
 	case http.StatusBadRequest:
-		return UpdateTableColumnTags422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "the catalog refused the change")}, false, true
+		return UpdateTableColumnTags422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeCatalogRefused, "the catalog refused the change")}, false, true
 	default:
 		return nil, false, false
 	}

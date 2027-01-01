@@ -4321,10 +4321,8 @@
 	"errors_catalog_data_policies_unsupported_explanation": "Escrever tags de coluna exige um catálogo Iceberg REST que escreva com suas próprias credenciais; esta conexão autoriza cada usuário ou não suporta escritas.",
 	"errors_catalog_data_policies_unsupported_remediation": "Edite as propriedades da tabela no catálogo ou use uma conexão de catálogo Iceberg REST.",
 	"column_tags_unreadable_note": "O valor guardado não pode ser lido. Salvar substitui-o pelas tags acima.",
-	"errors_catalog_column_tags_forbidden_title": "O catálogo recusou a alteração",
-	"errors_catalog_column_tags_forbidden_explanation": "O catálogo não aceitou a requisição com a credencial da conexão ou para este usuário, então as tags não foram escritas.",
-	"errors_catalog_column_tags_forbidden_remediation": "Verifique as credenciais da conexão do catálogo e se este usuário pode alterar as propriedades da tabela no catálogo.",
-	"errors_catalog_column_tags_validation_error_title": "O catálogo recusou a alteração",
-	"errors_catalog_column_tags_validation_error_explanation": "O catálogo não aceitou a alteração; pode ter validado as tags contra o estado atual da tabela.",
-	"errors_catalog_column_tags_validation_error_remediation": "Leia as tags atuais da tabela e tente novamente."
+	"error_catalog_refused": "O catálogo recusou a requisição.",
+	"errors_catalog_catalog_refused_title": "O catálogo recusou a alteração",
+	"errors_catalog_catalog_refused_explanation": "O catálogo não aceitou a requisição ou a alteração, com a credencial da conexão ou para este usuário, então as tags não foram escritas.",
+	"errors_catalog_catalog_refused_remediation": "Verifique as credenciais da conexão do catálogo e se o usuário pode alterar as propriedades da tabela no catálogo."
 }
