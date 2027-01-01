@@ -1,0 +1,36 @@
+meta {
+  name: Data Policies - Column tags
+  type: http
+  seq: 18
+}
+
+put {
+  url: {{base_url}}/catalogs/{{explorer_catalog_id}}/tables/analytics/events/column-tags
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "columns": [
+      {"name": "id", "tags": ["pii", "pii", "contact"]}
+    ]
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.columns[0].name: eq id
+  res.body.columns[0].tags[0]: eq contact
+  res.body.columns[0].tags[1]: eq pii
+}
+
+docs {
+  PUT /catalogs/{id}/tables/{schema}/{table}/column-tags writes the tags of the
+  run's catalog's table through its Polaris connection, keyed by column id, and
+  returns them sorted and deduplicated (ADR 0033).
+}
