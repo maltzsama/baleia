@@ -732,13 +732,12 @@ func (r *Repo) GetTableFingerprints(ctx context.Context, catalogID db.UUID) ([]d
 	}
 	idSet := map[model.UUID]bool{}
 	if len(rows) > 0 {
-		ids := make([]model.UUID, len(rows))
-		for i, row := range rows {
-			ids[i] = row.ID
-		}
 		var withIDs []model.UUID
 		if err := r.Users.db.WithContext(ctx).Model(&model.MetadataColumn{}).
-			Where("column_id IS NOT NULL AND table_id IN ?", ids).Distinct().Pluck("table_id", &withIDs).Error; err != nil {
+			Where("column_id IS NOT NULL AND table_id IN (?)",
+				r.Users.db.Model(&model.MetadataTable{}).Select("id").
+					Where("catalog_id = ? AND removed_at IS NULL", UUIDString(catalogID))).
+			Distinct().Pluck("table_id", &withIDs).Error; err != nil {
 			return nil, err
 		}
 		for _, id := range withIDs {

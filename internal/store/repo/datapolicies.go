@@ -834,7 +834,18 @@ func (r *DataPolicies) ListColumnTags(ctx context.Context, catalogIDs []uuid.UUI
 		}
 		var columns []model.MetadataColumn
 		if len(tagged) > 0 {
-			if err := tx.Where("table_id IN ?", tagged).Find(&columns).Error; err != nil {
+			ids := make([]string, len(tagged))
+			for i, id := range tagged {
+				ids[i] = string(id)
+			}
+			if err := inChunks(ids, func(chunk []string) error {
+				var batch []model.MetadataColumn
+				if err := tx.Where("table_id IN ?", chunk).Find(&batch).Error; err != nil {
+					return err
+				}
+				columns = append(columns, batch...)
+				return nil
+			}); err != nil {
 				return fmt.Errorf("list metadata columns: %w", err)
 			}
 		}
