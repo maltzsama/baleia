@@ -151,6 +151,11 @@ func (p *Provider) OpenMetadata(_ context.Context, cfg connections.Config) (conn
 	return p.client(cfg).ReaderWithCatalogs(p.listWarehouses(cfg), func(c string) string { return c }), nil
 }
 
+// OpenTableUpdater commits table updates; each warehouse is a catalog (ADR 0033).
+func (p *Provider) OpenTableUpdater(_ context.Context, cfg connections.Config) (connections.TableUpdater, error) {
+	return p.client(cfg).Updater(func(c string) string { return c }), nil
+}
+
 // UserIdentity reports whether Lakekeeper authorizes each Baleia user (#648).
 func (*Provider) UserIdentity(cfg connections.Config) bool { return connections.UserIdentityOn(cfg) }
 
