@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -433,7 +434,9 @@ func AllMigrations() (*Registry, error) {
 		Migration{
 			// A column's id in a table format that keys columns by id (Iceberg),
 			// kept so tags keyed by column id survive a rename (ADR 0033, #1569).
-			// Columns of sources without an id stay NULL; the next sync fills them.
+			// Columns of sources without an id stay NULL. Existing columns keep a
+			// NULL id and the old sync dropped tag.column.*, so every table is
+			// reloaded once to fill both.
 			Version: 42,
 			Name:    "add metadata column id",
 			Up: func(db *gorm.DB) error {
@@ -442,7 +445,7 @@ func AllMigrations() (*Registry, error) {
 						return fmt.Errorf("add metadata_columns.column_id: %w", err)
 					}
 				}
-				return nil
+				return backfillColumnIDs(db)
 			},
 		},
 		Migration{
@@ -461,6 +464,39 @@ func AllMigrations() (*Registry, error) {
 // the types of the current model. It is safe to run again.
 func recreateConnectionTypeCheck(db *gorm.DB) error {
 	return recreateCheck(db, &model.CatalogConnection{}, "catalog_connections_type_check")
+}
+
+// backfillColumnIDs forces one reload of every table, so the columns the old
+// sync stored without an id get their ids and the table's tag.column.*
+// properties (which the old sync dropped) on the next pass (ADR 0033, #1569).
+// The reload is forced by clearing the fingerprint (the walker's change
+// detector) and the ETag (the Iceberg source's 304 detector).
+func backfillColumnIDs(db *gorm.DB) error {
+	if err := db.Model(&model.MetadataTable{}).Where("fingerprint <> ''").Update("fingerprint", "").Error; err != nil {
+		return fmt.Errorf("clear fingerprints: %w", err)
+	}
+	var tables []model.MetadataTable
+	if err := db.Find(&tables).Error; err != nil {
+		return fmt.Errorf("list metadata tables: %w", err)
+	}
+	for _, t := range tables {
+		var props map[string]string
+		if len(t.Properties) == 0 || json.Unmarshal(t.Properties, &props) != nil {
+			continue
+		}
+		if _, has := props["etag"]; !has {
+			continue
+		}
+		delete(props, "etag")
+		raw, err := json.Marshal(props)
+		if err != nil {
+			return err
+		}
+		if err := db.Model(&model.MetadataTable{}).Where("id = ?", t.ID).Update("properties", raw).Error; err != nil {
+			return fmt.Errorf("clear etag of %s: %w", t.ID, err)
+		}
+	}
+	return nil
 }
 
 // recreateCheck makes the check constraint name match the tag of m. It is safe
