@@ -932,7 +932,9 @@ func (r *DataPolicies) ColumnTagsForTable(ctx context.Context, tableID db.UUID) 
 // stored properties (ADR 0033), so a read right after a write shows the new
 // tags without waiting for the next metadata sync. The read and write hold the
 // table's row lock in one transaction, so two concurrent writes to different
-// columns keep both updates instead of the second replacing the first.
+// columns keep both updates instead of the second replacing the first. The
+// stored ETag is dropped, so the next sync reloads the table instead of
+// answering 304 and leaving this out-of-band update in place.
 func (r *DataPolicies) SetMetadataTableTagProperties(ctx context.Context, tableID db.UUID, set map[string]string, remove []string) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var table model.MetadataTable
@@ -952,6 +954,10 @@ func (r *DataPolicies) SetMetadataTableTagProperties(ctx context.Context, tableI
 		for _, k := range remove {
 			delete(props, k)
 		}
+		// The write happened outside the sync, so the stored ETag no longer
+		// matches the catalog's: drop it so the next sync reloads and rewrites
+		// the row instead of trusting a stale 304.
+		delete(props, "etag")
 		raw, err := json.Marshal(props)
 		if err != nil {
 			return fmt.Errorf("encode the stored properties: %w", err)
