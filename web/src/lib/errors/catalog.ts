@@ -140,29 +140,17 @@ export const errorCatalog: Record<string, ErrorEntry> = {
 			return m.errors_catalog_data_policies_unsupported_remediation();
 		}
 	},
-	// The catalog's own refusals of a column tag write: its 401/403 arrive as
-	// forbidden and its 400 as validation_error, with the catalog's reason as
-	// the detail (#1570).
-	'column_tags.forbidden': {
+	// The catalog's own refusal of a column tag write: the server keys it on
+	// this code so Baleia's own permission and validation refusals keep theirs.
+	catalog_refused: {
 		get title() {
-			return m.errors_catalog_column_tags_forbidden_title();
+			return m.errors_catalog_catalog_refused_title();
 		},
 		get explanation() {
-			return m.errors_catalog_column_tags_forbidden_explanation();
+			return m.errors_catalog_catalog_refused_explanation();
 		},
 		get remediation() {
-			return m.errors_catalog_column_tags_forbidden_remediation();
-		}
-	},
-	'column_tags.validation_error': {
-		get title() {
-			return m.errors_catalog_column_tags_validation_error_title();
-		},
-		get explanation() {
-			return m.errors_catalog_column_tags_validation_error_explanation();
-		},
-		get remediation() {
-			return m.errors_catalog_column_tags_validation_error_remediation();
+			return m.errors_catalog_catalog_refused_remediation();
 		}
 	},
 	queue_timeout: {
@@ -1120,7 +1108,7 @@ const NEEDS_ENGINE_TEXT = new Set([
  */
 export function describeError(
 	error: unknown,
-	scope?: 'statement' | 'retriever' | 'registration' | 'results' | 'column_tags'
+	scope?: 'statement' | 'retriever' | 'registration' | 'results'
 ): DescribedError {
 	let code = 'internal';
 	let requestId: string | undefined;

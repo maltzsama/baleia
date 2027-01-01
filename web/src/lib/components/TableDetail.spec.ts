@@ -1005,4 +1005,29 @@ describe('TableDetail column tags (#1570)', () => {
 		expect(screen.getByText('invoices')).toBeTruthy();
 		expect(screen.queryByText('orders')).toBeNull();
 	});
+
+	it('closes the tag editor when the selected table changes', async () => {
+		const OTHER = '00000000-0000-0000-0000-0000000000d2';
+		authStore.set(makeMe({ global_actions: ['manage_data_policies'] }));
+		server.use(
+			http.get('/workspaces/{id}/metadata/tables/{table_id}', ({ params, response }) =>
+				response(200).json(
+					params.table_id === OTHER
+						? makeTableDetail({ id: OTHER, name: 'invoices' })
+						: makeTableDetail()
+				)
+			)
+		);
+		const view = render(TableDetail, { props: { table: tableRef(), tab: 'columns' } });
+		await expand('id');
+		await fireEvent.click(await screen.findByRole('button', { name: 'Edit tags of id' }));
+		expect(await screen.findByRole('dialog', { name: 'Tags of id' })).toBeTruthy();
+
+		await view.rerender({
+			table: { ...tableRef(), tableId: OTHER, tableName: 'invoices' },
+			tab: 'columns'
+		});
+
+		await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tags of id' })).toBeNull());
+	});
 });

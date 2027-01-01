@@ -1,12 +1,14 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import XIcon from '@lucide/svelte/icons/x';
+	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Input from '#lib/ui/Input.svelte';
 	import Modal from '#lib/ui/Modal.svelte';
 	import ConfirmDialog from '#lib/ui/patterns/ConfirmDialog.svelte';
 	import ErrorPanel from '#lib/ui/patterns/ErrorPanel.svelte';
+	import { toasts } from '#lib/ui/toasts.svelte.js';
 	import {
 		ColumnTagsError,
 		isValidTag,
@@ -63,10 +65,12 @@
 	let error = $state<unknown>(null);
 	let busy = $state(false);
 	let confirmRemove = $state(false);
+	let confirmRepair = $state(false);
 
 	// An unreadable stored value has no baseline to compare against; saving is
 	// the repair path (it names no based_on), even when the list stays empty.
-	const changed = $derived(!!tagsError || !sameSet(draft, basedOn));
+	const edited = $derived(!sameSet(draft, basedOn));
+	const changed = $derived(!!tagsError || edited);
 	const removed = $derived(basedOn.filter((tag) => !draft.includes(tag)));
 	const suggestions = $derived(knownTags.filter((tag) => !draft.includes(tag)));
 	const stale = $derived(
@@ -110,7 +114,7 @@
 			open = false;
 			onSaved?.();
 		} catch (e) {
-			error = asError(e);
+			report(asError(e));
 		} finally {
 			busy = false;
 		}
@@ -118,6 +122,12 @@
 
 	async function save() {
 		if (busy || !changed) return;
+		// A repair write names no based_on, so it replaces whatever the catalog
+		// holds now; ask first.
+		if (tagsError) {
+			confirmRepair = true;
+			return;
+		}
 		// FD4: removing a tag can show the column; ask with the consequences.
 		if (removed.length > 0) {
 			confirmRemove = true;
@@ -138,17 +148,24 @@
 			}
 			error = null;
 		} catch (e) {
-			error = asError(e);
+			report(asError(e));
 		} finally {
 			busy = false;
 		}
+	}
+
+	// If the dialog is no longer open (the table changed while the request was
+	// in flight), keep the failure visible in a toast.
+	function report(failure: unknown) {
+		if (open) error = failure;
+		else toasts.error(apiErrorMessage(failure));
 	}
 </script>
 
 <Modal
 	bind:open
 	title={m.column_tags_title({ column: column.name })}
-	dirty={changed}
+	dirty={edited}
 	locked={busy}
 	onclose={() => {
 		error = null;
@@ -245,7 +262,7 @@
 
 		{#if error}
 			<div class="flex flex-col items-start gap-2">
-				<ErrorPanel {error} scope="column_tags" />
+				<ErrorPanel {error} />
 				{#if stale}
 					<Button size="sm" disabled={busy} loading={busy} onclick={readAgain}>
 						{m.column_tags_read_again()}
@@ -275,6 +292,18 @@
 			m.column_tags_remove_consequence({ tags: removed.join(', '), column: column.name }),
 			m.column_tags_removal_note()
 		]}
+		onconfirm={persist}
+	/>
+{/if}
+
+{#if confirmRepair}
+	<ConfirmDialog
+		bind:open={confirmRepair}
+		title={m.column_tags_repair_title({ column: column.name })}
+		resourceName={column.name}
+		titleNamesResource
+		confirmLabel={m.column_tags_repair_confirm()}
+		consequences={[m.column_tags_repair_consequence()]}
 		onconfirm={persist}
 	/>
 {/if}

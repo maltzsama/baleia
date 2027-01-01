@@ -83,6 +83,12 @@
 
 	function handleClose() {
 		confirming = false;
+		// Chromium can stop honoring preventDefault on cancel after repeated Esc:
+		// reopen the dialog when it closes while a request is in flight.
+		if (open && locked) {
+			if (dialogEl && !dialogEl.open) dialogEl.showModal();
+			return;
+		}
 		open = false;
 		previouslyFocused?.focus();
 		previouslyFocused = null;

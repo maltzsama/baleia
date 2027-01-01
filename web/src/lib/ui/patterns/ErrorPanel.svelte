@@ -14,7 +14,7 @@
 	}: {
 		error: unknown;
 		open?: boolean;
-		scope?: 'statement' | 'retriever' | 'registration' | 'column_tags';
+		scope?: 'statement' | 'retriever' | 'registration';
 	} = $props();
 
 	const described = $derived(describeError(error, scope));

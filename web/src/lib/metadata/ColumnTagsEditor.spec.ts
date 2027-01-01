@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { HttpResponse, http as mswHttp } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, server } from '../../test/server';
+import { toasts } from '#lib/ui/toasts.svelte.js';
 import ColumnTagsEditor from './ColumnTagsEditor.svelte';
 
 const CATALOG = '00000000-0000-0000-0000-0000000000c1';
@@ -36,6 +37,7 @@ async function addTag(value: string) {
 describe('ColumnTagsEditor', () => {
 	beforeEach(() => {
 		server.resetHandlers();
+		for (const item of toasts.items) toasts.dismiss(item.id);
 	});
 
 	it('adds tags from the input and the known suggestions, and saves with based_on', async () => {
@@ -148,8 +150,23 @@ describe('ColumnTagsEditor', () => {
 		expect(save.disabled).toBe(false);
 		await fireEvent.click(save);
 
+		expect(await screen.findByText('Replace the tags of email?')).toBeTruthy();
+		expect(screen.getByText(/replaces whatever the catalog holds now/i)).toBeTruthy();
+		expect(body).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: 'Replace tags' }));
 		await waitFor(() => expect(onSaved).toHaveBeenCalled());
 		expect(body).toEqual({ columns: [{ name: 'email', tags: [] }] });
+	});
+
+	it('does not ask to discard an unreadable column that was left untouched', async () => {
+		renderEditor({
+			column: { name: 'email', tags: [], tagsError: 'tag "PII" is not a short lowercase name' }
+		});
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+		expect(screen.queryByText('Discard unsaved changes?')).toBeNull();
+		expect(screen.queryByRole('dialog', { name: 'Tags of email' })).toBeNull();
 	});
 
 	it('keeps the dialog open while a save is in flight and shows the refusal', async () => {
@@ -166,22 +183,25 @@ describe('ColumnTagsEditor', () => {
 		const close = screen.getByRole('button', { name: 'Close' }) as HTMLButtonElement;
 		expect(close.disabled).toBe(true);
 		await fireEvent.click(close);
-		expect(screen.getByRole('dialog', { name: 'Tags of email' })).toBeTruthy();
+		const dialog = screen.getByRole('dialog', { name: 'Tags of email' }) as HTMLDialogElement;
+		// A native close (Chromium's repeated Esc) reopens while the request runs.
+		dialog.close();
+		expect(dialog.hasAttribute('open')).toBe(true);
 
 		release(
 			HttpResponse.json(
-				{ code: 'forbidden', message: 'the catalog refused the request' },
+				{ code: 'catalog_refused', message: 'the catalog refused the request' },
 				{ status: 403 }
 			)
 		);
 		expect(await screen.findByText('The catalog refused the change')).toBeTruthy();
 	});
 
-	it('says the catalog refused a validation error instead of asking for fields', async () => {
+	it('says the catalog refused the change for its own refusal code', async () => {
 		server.use(
 			http.put('/catalogs/{id}/tables/{schema}/{table}/column-tags', ({ response }) =>
 				response(422).json({
-					code: 'validation_error',
+					code: 'catalog_refused',
 					message: 'the catalog refused the change',
 					errors: []
 				})
@@ -193,8 +213,52 @@ describe('ColumnTagsEditor', () => {
 		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
 		expect(await screen.findByText('The catalog refused the change')).toBeTruthy();
-		expect(screen.getByText(/validated the tags against the table's current state/i)).toBeTruthy();
+		expect(screen.getByText(/did not accept the request or the change/i)).toBeTruthy();
 		expect(screen.queryByText(/Fix the highlighted fields/i)).toBeNull();
+	});
+
+	it('keeps a refusal by Baleia distinct from a refusal by the catalog', async () => {
+		server.use(
+			http.put('/catalogs/{id}/tables/{schema}/{table}/column-tags', ({ response }) =>
+				response(403).json({
+					code: 'forbidden',
+					message:
+						"only the owner of the catalog's connection or an admin may manage its data policies"
+				})
+			)
+		);
+		renderEditor();
+
+		await addTag('contact');
+		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+		expect(await screen.findByText('Not allowed')).toBeTruthy();
+		expect(screen.queryByText('The catalog refused the change')).toBeNull();
+	});
+
+	it('shows a toast when the dialog closed before a failed save answered', async () => {
+		let release: (response: Response) => void = () => {};
+		const gate = new Promise<Response>((resolve) => (release = resolve));
+		server.use(
+			mswHttp.put('/api/v1/catalogs/:id/tables/:schema/:table/column-tags', async () => await gate)
+		);
+		const view = renderEditor();
+		const before = toasts.items.length;
+
+		await addTag('contact');
+		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+		// The parent closes the editor (a table change) while the request runs.
+		await view.rerender({ ...view.props, open: false });
+		release(
+			HttpResponse.json(
+				{ code: 'catalog_refused', message: 'the catalog refused the request' },
+				{ status: 403 }
+			)
+		);
+
+		await waitFor(() =>
+			expect(toasts.items.slice(before).some((item) => item.tone === 'error')).toBe(true)
+		);
 	});
 
 	it('shows a message when the error response has no body', async () => {

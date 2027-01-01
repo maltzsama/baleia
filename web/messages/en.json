@@ -4324,5 +4324,8 @@
 	"error_catalog_refused": "The catalog refused the request.",
 	"errors_catalog_catalog_refused_title": "The catalog refused the change",
 	"errors_catalog_catalog_refused_explanation": "The catalog did not accept the request or the change, with the connection's credential or for this user, so the tags were not written.",
-	"errors_catalog_catalog_refused_remediation": "Check the catalog connection's credentials and that the user may change the table's properties in the catalog."
+	"errors_catalog_catalog_refused_remediation": "Check the catalog connection's credentials and that the user may change the table's properties in the catalog.",
+	"column_tags_repair_title": "Replace the tags of {column}?",
+	"column_tags_repair_consequence": "The stored tags cannot be read. This replaces whatever the catalog holds now with the tags above.",
+	"column_tags_repair_confirm": "Replace tags"
 }

@@ -131,6 +131,7 @@
 		bindingId = table?.bindings[0]?.binding_id ?? '';
 		colSearch = '';
 		expandedCol = null;
+		tagEditorOpen = false;
 	});
 
 	// Who may write tags: the owner of the catalog's connection or a global
