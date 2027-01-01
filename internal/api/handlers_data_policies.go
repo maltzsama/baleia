@@ -503,8 +503,12 @@ func (h *DataPolicyHandlers) UpdateTableColumnTags(ctx context.Context, request 
 			h.audited(ctx, ev.Failed(audit.ReasonNotFound))
 			return UpdateTableColumnTags404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "table not found"}}, nil
 		}
-		if resp, ok := catalogRefusal(err); ok {
-			h.audited(ctx, ev.Denied(audit.ReasonForbidden))
+		if resp, denied, ok := catalogRefusal(err); ok {
+			if denied {
+				h.audited(ctx, ev.Denied(audit.ReasonForbidden))
+			} else {
+				h.audited(ctx, ev.Failed(audit.ReasonValidation))
+			}
 			return resp, nil
 		}
 		if err != nil {
@@ -570,8 +574,12 @@ func (h *DataPolicyHandlers) UpdateTableColumnTags(ctx context.Context, request 
 			h.audited(ctx, ev.Failed(audit.ReasonNotFound))
 			return UpdateTableColumnTags404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "table not found"}}, nil
 		case err != nil:
-			if resp, ok := catalogRefusal(err); ok {
-				h.audited(ctx, ev.Denied(audit.ReasonForbidden))
+			if resp, denied, ok := catalogRefusal(err); ok {
+				if denied {
+					h.audited(ctx, ev.Denied(audit.ReasonForbidden))
+				} else {
+					h.audited(ctx, ev.Failed(audit.ReasonValidation))
+				}
 				return resp, nil
 			}
 			h.audited(ctx, ev.Failed(audit.ReasonInternal))
@@ -588,19 +596,21 @@ func (h *DataPolicyHandlers) UpdateTableColumnTags(ctx context.Context, request 
 }
 
 // catalogRefusal maps a 401, 403 or 400 from the catalog to its response, so a
-// permission the catalog denied does not look like a failure in Baleia.
-func catalogRefusal(err error) (UpdateTableColumnTagsResponseObject, bool) {
+// permission the catalog denied does not look like a failure in Baleia. denied
+// reports whether the refusal was a permission (audited as forbidden) rather
+// than a validation the catalog refused.
+func catalogRefusal(err error) (UpdateTableColumnTagsResponseObject, bool, bool) {
 	var status *icebergrest.StatusError
 	if !errors.As(err, &status) {
-		return nil, false
+		return nil, false, false
 	}
 	switch status.Status {
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return UpdateTableColumnTags403JSONResponse{ForbiddenJSONResponse: ForbiddenJSONResponse{Code: ErrorCodeForbidden, Message: "the catalog refused the request"}}, true
+		return UpdateTableColumnTags403JSONResponse{ForbiddenJSONResponse: ForbiddenJSONResponse{Code: ErrorCodeForbidden, Message: "the catalog refused the request"}}, true, true
 	case http.StatusBadRequest:
-		return UpdateTableColumnTags422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "the catalog refused the change")}, true
+		return UpdateTableColumnTags422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "the catalog refused the change")}, false, true
 	default:
-		return nil, false
+		return nil, false, false
 	}
 }
 
