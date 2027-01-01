@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/maltzsama/baleia/internal/connections"
+	"github.com/maltzsama/baleia/internal/datapolicy"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/dialect"
 	"github.com/maltzsama/baleia/internal/execscope"
@@ -369,6 +370,15 @@ func (h *CatalogHandlers) GetMetadataTable(ctx context.Context, request GetMetad
 		col := MetadataColumn{
 			Ordinal: int(c.Ordinal), Name: c.Name, NativeType: c.NativeType, TypeSystem: c.TypeSystem,
 			LogicalType: &logical, Nullable: c.Nullable, Comment: c.Comment,
+		}
+		if c.ColumnID != nil {
+			col.ColumnId = c.ColumnID
+			if tags, err := datapolicy.ColumnTags(out.Properties, *c.ColumnID); err != nil {
+				msg := err.Error()
+				col.TagsError = &msg
+			} else if len(tags) > 0 {
+				col.Tags = &tags
+			}
 		}
 		if d, ok := columnDocs[c.Name]; ok {
 			col.Doc = d

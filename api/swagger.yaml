@@ -2910,6 +2910,9 @@ components:
           description: "Portable semantic type (#115): boolean, int64, decimal, float64, string, date, timestamp, timestamptz, binary, json or other"
         nullable: { type: boolean, nullable: true }
         comment: { type: string, nullable: true }
+        column_id: { type: integer, format: int64, nullable: true, description: "The column's id in its table format (Iceberg), kept so tags survive a rename" }
+        tags: { type: array, items: { type: string }, description: "The column's tags, read from the table's properties (ADR 0033)" }
+        tags_error: { type: string, nullable: true, description: "Why the table's tags for this column cannot be read, when they cannot" }
         doc: { $ref: "#/components/schemas/SemanticDoc" }
 
     MetadataTableDetail:
@@ -3709,6 +3712,20 @@ components:
         protected_table: { type: string }
         version: { type: integer, format: int64, description: "The draft version read; 0 for a first save" }
 
+    ColumnTagsUpdate:
+      type: object
+      required: [columns]
+      properties:
+        columns:
+          type: array
+          items: { $ref: "#/components/schemas/ColumnTagUpdate" }
+    ColumnTagUpdate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, description: "The column's name, as the metadata sync stores it" }
+        tags: { type: array, items: { type: string }, description: "The column's tags; empty clears them" }
+
     DataPolicyGovernanceMode:
       type: string
       description: "BALEIA_DATA_POLICIES: off, opa (Baleia runs OPA) or external (the customer's own OPA governs)"
@@ -3744,8 +3761,8 @@ components:
 
     DataPolicyRevisionReason:
       type: string
-      x-enum-varnames: [DataPolicyRevisionReasonPublish, DataPolicyRevisionReasonReissue, DataPolicyRevisionReasonRollback, DataPolicyRevisionReasonSubjects]
-      enum: [publish, reissue, rollback, subjects]
+      x-enum-varnames: [DataPolicyRevisionReasonPublish, DataPolicyRevisionReasonReissue, DataPolicyRevisionReasonRollback, DataPolicyRevisionReasonSubjects, DataPolicyRevisionReasonTags]
+      enum: [publish, reissue, rollback, subjects, tags]
     DataPolicyRevision:
       type: object
       required: [id, number, reason, digest, not_after, created_at, published]
@@ -12504,6 +12521,47 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+
+  /catalogs/{id}/tables/{schema}/{table}/column-tags:
+    parameters:
+      - $ref: "#/components/parameters/PathId"
+      - name: schema
+        in: path
+        required: true
+        schema: { type: string }
+      - name: table
+        in: path
+        required: true
+        schema: { type: string }
+    put:
+      tags: [DataPolicies]
+      operationId: updateTableColumnTags
+      summary: "Set the tags of a table's columns (owner of its connection or an admin)"
+      description: >
+        Writes tag.column.<column id> through the catalog's Iceberg REST commit,
+        with requirements pinning the state Baleia read, so a concurrent change
+        of the table refuses the commit and Baleia re-reads and re-applies the
+        change. 422 validation_error for an unknown column or an invalid tag.
+        409 catalog_read_only when the catalog cannot be written,
+        concurrent_change when the table keeps changing faster than Baleia can
+        re-apply. 404 when the table has no metadata: run a metadata sync.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ColumnTagsUpdate" }
+      responses:
+        "200":
+          description: "The columns' tags"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ColumnTagsUpdate" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+
   /data-policies/{id}:
     parameters:
       - $ref: "#/components/parameters/PathId"

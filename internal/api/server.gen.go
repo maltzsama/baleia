@@ -342,6 +342,9 @@ type ServerInterface interface {
 	// Save a catalog's hosted Rego draft and check it in the worker
 	// (PUT /catalogs/{id}/data-policies/rego)
 	PutCatalogDataPolicyRego(w http.ResponseWriter, r *http.Request, id PathId)
+	// Set the tags of a table's columns (owner of its connection or an admin)
+	// (PUT /catalogs/{id}/tables/{schema}/{table}/column-tags)
+	UpdateTableColumnTags(w http.ResponseWriter, r *http.Request, id PathId, schema string, table string)
 	// Connection categories in presentation order (ADR 0021 D.10)
 	// (GET /connection-categories)
 	ListConnectionCategories(w http.ResponseWriter, r *http.Request)
@@ -1602,6 +1605,12 @@ func (_ Unimplemented) GetCatalogDataPolicyRego(w http.ResponseWriter, r *http.R
 // Save a catalog's hosted Rego draft and check it in the worker
 // (PUT /catalogs/{id}/data-policies/rego)
 func (_ Unimplemented) PutCatalogDataPolicyRego(w http.ResponseWriter, r *http.Request, id PathId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Set the tags of a table's columns (owner of its connection or an admin)
+// (PUT /catalogs/{id}/tables/{schema}/{table}/column-tags)
+func (_ Unimplemented) UpdateTableColumnTags(w http.ResponseWriter, r *http.Request, id PathId, schema string, table string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -6559,6 +6568,57 @@ func (siw *ServerInterfaceWrapper) PutCatalogDataPolicyRego(w http.ResponseWrite
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PutCatalogDataPolicyRego(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateTableColumnTags operation middleware
+func (siw *ServerInterfaceWrapper) UpdateTableColumnTags(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id PathId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "schema" -------------
+	var schema string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "schema", chi.URLParam(r, "schema"), &schema, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "schema", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "table" -------------
+	var table string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "table", chi.URLParam(r, "table"), &table, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "table", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, ApiKeyAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateTableColumnTags(w, r, id, schema, table)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -15457,6 +15517,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/catalogs/{id}/data-policies/rego", wrapper.PutCatalogDataPolicyRego)
 	})
 	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/catalogs/{id}/tables/{schema}/{table}/column-tags", wrapper.UpdateTableColumnTags)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/connection-categories", wrapper.ListConnectionCategories)
 	})
 	r.Group(func(r chi.Router) {
@@ -20875,6 +20938,73 @@ type PutCatalogDataPolicyRego422JSONResponse struct {
 }
 
 func (response PutCatalogDataPolicyRego422JSONResponse) VisitPutCatalogDataPolicyRegoResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateTableColumnTagsRequestObject struct {
+	Id     PathId `json:"id"`
+	Schema string `json:"schema"`
+	Table  string `json:"table"`
+	Body   *UpdateTableColumnTagsJSONRequestBody
+}
+
+type UpdateTableColumnTagsResponseObject interface {
+	VisitUpdateTableColumnTagsResponse(w http.ResponseWriter) error
+}
+
+type UpdateTableColumnTags200JSONResponse ColumnTagsUpdate
+
+func (response UpdateTableColumnTags200JSONResponse) VisitUpdateTableColumnTagsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateTableColumnTags401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response UpdateTableColumnTags401JSONResponse) VisitUpdateTableColumnTagsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateTableColumnTags403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response UpdateTableColumnTags403JSONResponse) VisitUpdateTableColumnTagsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateTableColumnTags404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response UpdateTableColumnTags404JSONResponse) VisitUpdateTableColumnTagsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateTableColumnTags409JSONResponse struct{ ConflictJSONResponse }
+
+func (response UpdateTableColumnTags409JSONResponse) VisitUpdateTableColumnTagsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateTableColumnTags422JSONResponse struct {
+	UnprocessableEntityJSONResponse
+}
+
+func (response UpdateTableColumnTags422JSONResponse) VisitUpdateTableColumnTagsResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(422)
 
@@ -30394,6 +30524,9 @@ type StrictServerInterface interface {
 	// Save a catalog's hosted Rego draft and check it in the worker
 	// (PUT /catalogs/{id}/data-policies/rego)
 	PutCatalogDataPolicyRego(ctx context.Context, request PutCatalogDataPolicyRegoRequestObject) (PutCatalogDataPolicyRegoResponseObject, error)
+	// Set the tags of a table's columns (owner of its connection or an admin)
+	// (PUT /catalogs/{id}/tables/{schema}/{table}/column-tags)
+	UpdateTableColumnTags(ctx context.Context, request UpdateTableColumnTagsRequestObject) (UpdateTableColumnTagsResponseObject, error)
 	// Connection categories in presentation order (ADR 0021 D.10)
 	// (GET /connection-categories)
 	ListConnectionCategories(ctx context.Context, request ListConnectionCategoriesRequestObject) (ListConnectionCategoriesResponseObject, error)
@@ -34057,6 +34190,41 @@ func (sh *strictHandler) PutCatalogDataPolicyRego(w http.ResponseWriter, r *http
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutCatalogDataPolicyRegoResponseObject); ok {
 		if err := validResponse.VisitPutCatalogDataPolicyRegoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateTableColumnTags operation middleware
+func (sh *strictHandler) UpdateTableColumnTags(w http.ResponseWriter, r *http.Request, id PathId, schema string, table string) {
+	var request UpdateTableColumnTagsRequestObject
+
+	request.Id = id
+	request.Schema = schema
+	request.Table = table
+
+	var body UpdateTableColumnTagsJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateTableColumnTags(ctx, request.(UpdateTableColumnTagsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateTableColumnTags")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateTableColumnTagsResponseObject); ok {
+		if err := validResponse.VisitUpdateTableColumnTagsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

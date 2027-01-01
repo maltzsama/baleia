@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/maltzsama/baleia/internal/authz"
 	"github.com/maltzsama/baleia/internal/catalogs"
 	"github.com/maltzsama/baleia/internal/connections"
+	"github.com/maltzsama/baleia/internal/connections/icebergrest"
 	"github.com/maltzsama/baleia/internal/connections/providers"
 	"github.com/maltzsama/baleia/internal/datapolicy"
 	"github.com/maltzsama/baleia/internal/datapolicy/viewsql"
@@ -387,6 +389,149 @@ func (h *DataPolicyHandlers) DeleteDataPolicy(ctx context.Context, request Delet
 	}
 	h.audited(ctx, ev.Allowed())
 	return DeleteDataPolicy204Response{}, nil
+}
+
+// maxTagWriteAttempts bounds the re-read and re-apply of a tag write that meets
+// a concurrent change of the table (ADR 0033).
+const maxTagWriteAttempts = 3
+
+// UpdateTableColumnTags writes the tags of a table's columns through the
+// catalog's Iceberg REST commit (ADR 0033). The tags live in the table's own
+// properties, keyed by column id, so a rename keeps them; the commit asserts
+// the state Baleia read, so a concurrent change of the table is refused and the
+// change re-applied over the new state, never overwriting another tool's tags.
+func (h *DataPolicyHandlers) UpdateTableColumnTags(ctx context.Context, request UpdateTableColumnTagsRequestObject) (UpdateTableColumnTagsResponseObject, error) {
+	ev := audit.Event{Action: audit.DataPolicyTagsUpdate, ResourceType: "catalog", ResourceID: request.Id.String()}
+	ctx = audit.WithAction(ctx, ev.Action)
+	cat, conn, _, err := h.dataPolicyCatalog(ctx, request.Id)
+	if resp, done := catalogAccessResponse[UpdateTableColumnTagsResponseObject](err,
+		UpdateTableColumnTags401JSONResponse{UnauthorizedJSONResponse: dataPolicyUnauthorized()},
+		UpdateTableColumnTags403JSONResponse{ForbiddenJSONResponse: forbiddenDataPolicies()},
+		UpdateTableColumnTags404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "catalog not found"}},
+	); done {
+		return resp, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		h.audited(ctx, ev.Failed(audit.ReasonValidation))
+		return UpdateTableColumnTags422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, "a body is required")}, nil
+	}
+
+	provider, err := h.connections.Get(connections.Kind(conn.Type))
+	if err != nil || cat.Origin != "source" {
+		h.audited(ctx, ev.Failed(audit.ReasonValidation))
+		return UpdateTableColumnTags422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeDataPoliciesUnsupported, "column tags need an Iceberg REST catalog")}, nil
+	}
+	updaterProvider, ok := provider.(connections.TableUpdaterProvider)
+	if !ok {
+		h.audited(ctx, ev.Failed(audit.ReasonValidation))
+		return UpdateTableColumnTags422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeDataPoliciesUnsupported, "column tags need an Iceberg REST catalog")}, nil
+	}
+	if h.connections.CatalogReadOnly(connections.Kind(conn.Type), conn.CredentialsReadOnly) {
+		h.audited(ctx, ev.Failed(audit.ReasonConflict))
+		return UpdateTableColumnTags409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeCatalogReadOnly, Message: "the catalog is read-only: Baleia only analyzes it"}}, nil
+	}
+
+	// Normalize the request once: each column's tags, sorted and deduplicated.
+	normalized := make([]ColumnTagUpdate, 0, len(request.Body.Columns))
+	want := map[string][]string{}
+	for _, col := range request.Body.Columns {
+		if _, dup := want[col.Name]; dup {
+			h.audited(ctx, ev.Failed(audit.ReasonValidation))
+			return UpdateTableColumnTags422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, fmt.Sprintf("the column %q is listed twice", col.Name))}, nil
+		}
+		var in []string
+		if col.Tags != nil {
+			in = *col.Tags
+		}
+		tags, err := datapolicy.NormalizeTags(in)
+		if err != nil {
+			h.audited(ctx, ev.Failed(audit.ReasonValidation))
+			return UpdateTableColumnTags422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, err.Error())}, nil
+		}
+		want[col.Name] = tags
+		normalized = append(normalized, ColumnTagUpdate{Name: col.Name, Tags: &tags})
+	}
+
+	plain, err := catalogs.OpenCredentials(conn, h.keyring)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := providers.FromStored(h.connections, provider.Kind(), conn.ID, conn.Url, conn.Config, plain)
+	if err != nil {
+		return nil, err
+	}
+	reader, err := provider.OpenMetadata(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = reader.Close() }()
+	updater, err := updaterProvider.OpenTableUpdater(ctx, cfg)
+	if err != nil {
+		h.audited(ctx, ev.Failed(audit.ReasonInternal))
+		return nil, err
+	}
+
+	ref := connections.TableRef{Catalog: catalogSourceRef(cat), Namespace: []string{request.Schema}, Name: request.Table}
+	for attempt := 0; attempt < maxTagWriteAttempts; attempt++ {
+		meta, err := reader.LoadTable(ctx, ref)
+		if errors.Is(err, connections.ErrNotFound) {
+			h.audited(ctx, ev.Failed(audit.ReasonNotFound))
+			return UpdateTableColumnTags404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "table not found"}}, nil
+		}
+		if err != nil {
+			h.audited(ctx, ev.Failed(audit.ReasonInternal))
+			return nil, err
+		}
+		idByName := make(map[string]int64, len(meta.Columns))
+		for _, c := range meta.Columns {
+			idByName[c.Name] = c.ID
+		}
+		set := map[string]string{}
+		var remove []string
+		for name, tags := range want {
+			id, ok := idByName[name]
+			if !ok {
+				h.audited(ctx, ev.Failed(audit.ReasonValidation))
+				return UpdateTableColumnTags422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, fmt.Sprintf("the table has no column %q", name))}, nil
+			}
+			if id == 0 {
+				h.audited(ctx, ev.Failed(audit.ReasonValidation))
+				return UpdateTableColumnTags422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, fmt.Sprintf("the column %q has no id to key its tags", name))}, nil
+			}
+			key := datapolicy.ColumnTagProperty(id)
+			value := datapolicy.FormatTags(tags)
+			if current, exists := meta.TableProperties[key]; !exists || current != value {
+				if value == "" {
+					remove = append(remove, key)
+				} else {
+					set[key] = value
+				}
+			}
+		}
+		if len(set) == 0 && len(remove) == 0 {
+			h.audited(ctx, ev.Allowed())
+			return UpdateTableColumnTags200JSONResponse(ColumnTagsUpdate{Columns: normalized}), nil
+		}
+		err = updater.UpdateTable(ctx, connections.TableUpdate{
+			Ref: ref, SetProperties: set, RemoveProperties: remove,
+			CurrentSchemaID: meta.CurrentSchemaID, RefSnapshotID: meta.CurrentSnapshotID,
+		})
+		var status *icebergrest.StatusError
+		if errors.As(err, &status) && status.Status == http.StatusConflict {
+			continue // the table changed: re-read and re-apply the delta
+		}
+		if err != nil {
+			h.audited(ctx, ev.Failed(audit.ReasonInternal))
+			return nil, err
+		}
+		h.audited(ctx, ev.Allowed())
+		return UpdateTableColumnTags200JSONResponse(ColumnTagsUpdate{Columns: normalized}), nil
+	}
+	h.audited(ctx, ev.Failed(audit.ReasonConflict))
+	return UpdateTableColumnTags409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeConcurrentChange, Message: "the table keeps changing; try again"}}, nil
 }
 
 // ── publication ───────────────────────────────────────────────────────────────

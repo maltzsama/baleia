@@ -566,6 +566,7 @@ const (
 	DataPolicyRevisionReasonReissue  DataPolicyRevisionReason = "reissue"
 	DataPolicyRevisionReasonRollback DataPolicyRevisionReason = "rollback"
 	DataPolicyRevisionReasonSubjects DataPolicyRevisionReason = "subjects"
+	DataPolicyRevisionReasonTags     DataPolicyRevisionReason = "tags"
 )
 
 // Defines values for DataPolicyState.
@@ -2765,6 +2766,20 @@ type ClusterWorkers struct {
 	Reported bool `json:"reported"`
 }
 
+// ColumnTagUpdate defines model for ColumnTagUpdate.
+type ColumnTagUpdate struct {
+	// Name The column's name, as the metadata sync stores it
+	Name string `json:"name"`
+
+	// Tags The column's tags; empty clears them
+	Tags *[]string `json:"tags,omitempty"`
+}
+
+// ColumnTagsUpdate defines model for ColumnTagsUpdate.
+type ColumnTagsUpdate struct {
+	Columns []ColumnTagUpdate `json:"columns"`
+}
+
 // ConnectionCategory defines model for ConnectionCategory.
 type ConnectionCategory struct {
 	Category ConnectionCategoryCategory `json:"category"`
@@ -4799,7 +4814,9 @@ type MetadataCatalogBindingMode string
 
 // MetadataColumn defines model for MetadataColumn.
 type MetadataColumn struct {
-	Comment *string `json:"comment"`
+	// ColumnId The column's id in its table format (Iceberg), kept so tags survive a rename
+	ColumnId *int64  `json:"column_id"`
+	Comment  *string `json:"comment"`
 
 	// DisplayType native_type in the binding's engine dialect, when Baleia can map it
 	DisplayType *string      `json:"display_type"`
@@ -4813,6 +4830,12 @@ type MetadataColumn struct {
 	NativeType string `json:"native_type"`
 	Nullable   *bool  `json:"nullable"`
 	Ordinal    int    `json:"ordinal"`
+
+	// Tags The column's tags, read from the table's properties (ADR 0033)
+	Tags *[]string `json:"tags,omitempty"`
+
+	// TagsError Why the table's tags for this column cannot be read, when they cannot
+	TagsError *string `json:"tags_error"`
 
 	// TypeSystem iceberg, postgresql, mysql, tsql, oracle, sqlite, clickhouse, trino, …
 	TypeSystem string `json:"type_system"`
@@ -7820,6 +7843,9 @@ type PublishCatalogDataPoliciesJSONRequestBody = ReviewedDataPolicyChanges
 
 // PutCatalogDataPolicyRegoJSONRequestBody defines body for PutCatalogDataPolicyRego for application/json ContentType.
 type PutCatalogDataPolicyRegoJSONRequestBody = PutCatalogDataPolicyRegoRequest
+
+// UpdateTableColumnTagsJSONRequestBody defines body for UpdateTableColumnTags for application/json ContentType.
+type UpdateTableColumnTagsJSONRequestBody = ColumnTagsUpdate
 
 // CreateCatalogJSONRequestBody defines body for CreateCatalog for application/json ContentType.
 type CreateCatalogJSONRequestBody = CreateCatalogRequest

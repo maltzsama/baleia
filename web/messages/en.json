@@ -3378,6 +3378,7 @@
 	"governance_revision_reissue": "Re-issue (fresh lease)",
 	"governance_revision_rollback": "Rollback",
 	"governance_revision_subjects": "Subjects changed",
+	"governance_revision_tags": "Column tags changed",
 	"governance_rollback": "Roll back",
 	"governance_rollback_to": "Roll back to revision #{number}",
 	"governance_rolled_back": "Published revision #{number} from the earlier one",
