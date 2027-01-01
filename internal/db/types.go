@@ -1016,6 +1016,9 @@ type InsertMetadataColumnsParams struct {
 	NativeTypes []string `json:"native_types"`
 	Nullables   []bool   `json:"nullables"`
 	Comments    []string `json:"comments"`
+	// IDs are the columns' ids in their table format, parallel to Names; 0
+	// means the source has none and the column is stored with a NULL id.
+	IDs []int64 `json:"ids"`
 }
 
 type InsertMetadataForeignKeysParams struct {
@@ -1639,6 +1642,8 @@ type ListMetadataColumnsRow struct {
 	TypeSystem string  `json:"type_system"`
 	Nullable   *bool   `json:"nullable"`
 	Comment    *string `json:"comment"`
+	// ColumnID is the column's id in its table format; nil when it has none.
+	ColumnID *int64 `json:"column_id"`
 }
 
 type ListMetadataSyncRunsParams struct {
@@ -1672,6 +1677,9 @@ type ListMetadataTablesPageParams struct {
 const (
 	TablePropUnsupportedCode   = "unsupported_code"
 	TablePropUnsupportedDetail = "unsupported_detail"
+	// TablePropTagColumnPrefix is the prefix of a table property that holds a
+	// column's tags, keyed by column id: tag.column.<column id> (ADR 0033).
+	TablePropTagColumnPrefix = "tag.column."
 )
 
 type ListMetadataTablesPageRow struct {

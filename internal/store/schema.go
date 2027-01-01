@@ -430,6 +430,21 @@ func AllMigrations() (*Registry, error) {
 				return nil
 			},
 		},
+		Migration{
+			// A column's id in a table format that keys columns by id (Iceberg),
+			// kept so tags keyed by column id survive a rename (ADR 0033, #1569).
+			// Columns of sources without an id stay NULL; the next sync fills them.
+			Version: 42,
+			Name:    "add metadata column id",
+			Up: func(db *gorm.DB) error {
+				if !db.Migrator().HasColumn(&model.MetadataColumn{}, "ColumnID") {
+					if err := db.Migrator().AddColumn(&model.MetadataColumn{}, "ColumnID"); err != nil {
+						return fmt.Errorf("add metadata_columns.column_id: %w", err)
+					}
+				}
+				return nil
+			},
+		},
 	)
 }
 

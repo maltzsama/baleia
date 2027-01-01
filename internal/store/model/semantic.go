@@ -125,7 +125,10 @@ type MetadataColumn struct {
 	TypeSystem string         `gorm:"column:type_system;not null"`
 	Nullable   *bool          `gorm:"column:nullable"`
 	Comment    *string        `gorm:"column:comment"`
-	Table      *MetadataTable `gorm:"foreignKey:TableID;references:ID;constraint:OnDelete:CASCADE"`
+	// ColumnID is the column's id in a table format that keys columns by id,
+	// so a rename keeps them (ADR 0033); NULL when the source has none.
+	ColumnID *int64         `gorm:"column:column_id"`
+	Table    *MetadataTable `gorm:"foreignKey:TableID;references:ID;constraint:OnDelete:CASCADE"`
 }
 
 func (MetadataColumn) TableName() string { return "metadata_columns" }

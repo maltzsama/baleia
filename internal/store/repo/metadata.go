@@ -869,6 +869,11 @@ func (r *Repo) InsertMetadataColumns(ctx context.Context, arg db.InsertMetadataC
 		if i < len(arg.NativeTypes) {
 			nativeType = arg.NativeTypes[i]
 		}
+		var columnID *int64
+		if i < len(arg.IDs) && arg.IDs[i] != 0 {
+			v := arg.IDs[i]
+			columnID = &v
+		}
 		rows = append(rows, model.MetadataColumn{
 			TableID:    model.UUID(UUIDString(arg.TableID)),
 			Ordinal:    ordinal,
@@ -877,6 +882,7 @@ func (r *Repo) InsertMetadataColumns(ctx context.Context, arg db.InsertMetadataC
 			TypeSystem: arg.TypeSystem,
 			Nullable:   nullable,
 			Comment:    comment,
+			ColumnID:   columnID,
 		})
 	}
 	return r.Users.db.WithContext(ctx).Create(&rows).Error

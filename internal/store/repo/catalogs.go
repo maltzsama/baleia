@@ -319,6 +319,7 @@ func (r *Repo) ListMetadataColumns(ctx context.Context, tableID db.UUID) ([]db.L
 			TypeSystem: row.TypeSystem,
 			Nullable:   row.Nullable,
 			Comment:    row.Comment,
+			ColumnID:   row.ColumnID,
 		}
 	}
 	return out, nil
