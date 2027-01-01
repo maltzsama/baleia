@@ -131,10 +131,20 @@ func checkSQE(t *testing.T, s stack, engineID string) { //nolint:thelper // a fa
 // sameRows reads the table by its short name, which Baleia completes.
 func sameRows(t *testing.T, s stack, target map[string]string) {
 	t.Helper()
-	rows := s.user.query(s.workspace, "SELECT count(*) AS c, sum(n) AS s FROM numbers", target)
-	if len(rows) != 1 || fmt.Sprintf("%.0f %.0f", rows[0]["c"], rows[0]["s"]) != rowCount+" "+rowSum {
+	rows := s.user.query(s.workspace, numbersSQL, target)
+	if countAndSum(rows) != rowCount+" "+rowSum {
 		t.Fatalf("rows = %v, want count %s and sum %s", rows, rowCount, rowSum)
 	}
+}
+
+const numbersSQL = "SELECT count(*) AS c, sum(n) AS s FROM numbers"
+
+// countAndSum is the one row of numbersSQL, "" when that is not what rows is.
+func countAndSum(rows []map[string]any) string {
+	if len(rows) != 1 {
+		return ""
+	}
+	return fmt.Sprintf("%.0f %.0f", rows[0]["c"], rows[0]["s"])
 }
 
 // browse lists the schema and the table as the data explorer does.

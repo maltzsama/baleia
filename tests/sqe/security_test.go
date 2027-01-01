@@ -298,7 +298,7 @@ func checkFileFunctions(t *testing.T, s stack, engineID string) {
 }
 
 // checkDataPolicy: SQE applies no data policy, so a catalog with a published
-// one leaves it. Trino, where the policy is published, is not blocked.
+// one leaves it. Trino, whose OPA enforces the policy, reads the rows it allows.
 func checkDataPolicy(t *testing.T, s stack, sqeID, trinoID string) {
 	t.Helper()
 	target, trino := s.target(sqeID), s.target(trinoID)
@@ -330,7 +330,7 @@ func checkDataPolicy(t *testing.T, s stack, sqeID, trinoID string) {
 		deleteAll()
 		var policy struct{ Validation string }
 		s.admin.do(http.MethodPost, policies, map[string]any{
-			"name": "first-ten", "kind": "row_filter", "mode": "restrictive", "schema": "e2e", "table": "numbers",
+			"name": "first-ten", "kind": "row_filter", "mode": "permissive", "schema": "e2e", "table": "numbers",
 			"subjects": []map[string]bool{{"everyone": true}}, "expression": "n <= 10",
 		}, &policy)
 		return policy.Validation == "valid"
@@ -355,15 +355,39 @@ func checkDataPolicy(t *testing.T, s stack, sqeID, trinoID string) {
 	// Nor from a tab on another catalog: lake is out of the signed scope.
 	s.user.refused("not_found", s.both, "SELECT count(*) FROM lake.e2e.numbers", on(s.vault, sqeID))
 	s.user.reads(vaultRow, s.both, "SELECT side FROM marker", on(s.vault, sqeID))
-	// Trino runs it, once it has the catalog back. No OPA runs here, so what it
-	// filters is not checked.
-	eventually(t, "Trino to read the table", func() bool {
-		code, _ := s.user.outcome(s.workspace, "SELECT count(*) FROM numbers", trino)
-		return code == ""
+	// Trino keeps the catalog, and its OPA leaves only the rows of the policy.
+	// OPA takes a revision seconds after the publish: until it reports it,
+	// Baleia refuses the rows, and it must never serve one the policy hides.
+	eventually(t, "Trino to read the filtered rows", func() bool {
+		got, served := s.numbers(t, trino)
+		if served && got != "10 55" {
+			t.Fatalf("Trino served count and sum %s under the policy, want those of 1 to 10", got)
+		}
+		return served
 	})
 
 	restore()
 	sameRows(t, s, target)
+	// Without the policy Trino reads every row again.
+	eventually(t, "Trino to read every row", func() bool {
+		got, served := s.numbers(t, trino)
+		return served && got == rowCount+" "+rowSum
+	})
+}
+
+// numbers runs the count and the sum of the table. served is false when the run
+// fails, or when Baleia refuses its rows because the policies changed.
+func (s stack) numbers(t *testing.T, target map[string]string) (got string, served bool) {
+	t.Helper()
+	e := s.user.submit(s.workspace, numbersSQL, target)
+	if e = s.user.ended(s.workspace, e.ID); e.Status != "finished" {
+		return "", false
+	}
+	status, body := s.user.call(http.MethodGet, "/workspaces/"+s.workspace+"/executions/"+e.ID+"/statements/1/results?format=jsonl", nil)
+	if status == http.StatusForbidden && strings.Contains(string(body), "results_policy_changed") {
+		return "", false
+	}
+	return countAndSum(s.user.rows(s.workspace, e.ID, 1)), true
 }
 
 // checkExternalDataPolicies: with BALEIA_DATA_POLICIES=external (ADR 0033)
