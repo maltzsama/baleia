@@ -1,6 +1,7 @@
 package icebergrest
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -342,5 +343,59 @@ func TestColumnsOfKeepsIDsAndToTableMetaRequirements(t *testing.T) {
 	}
 	if meta.TableProperties["tag.column.7"] != "pii" {
 		t.Fatalf("table properties = %v, want tag.column.7", meta.TableProperties)
+	}
+
+	// A catalog may report "no snapshot" as -1 rather than absent: normalize it.
+	minusOne := int64(-1)
+	empty := toTableMeta(connections.TableRef{Name: "orders"}, "loc", tableMetadata{CurrentSnapshot: &minusOne})
+	if empty.CurrentSnapshotID != nil {
+		t.Fatalf("current snapshot = %v, want nil for -1", empty.CurrentSnapshotID)
+	}
+}
+
+// TestUpdateTableRequirements: a commit always asserts the current schema id
+// (even 0) and the main ref's snapshot (null when it has none), the fields the
+// Iceberg REST catalog expects (ADR 0033).
+func TestUpdateTableRequirements(t *testing.T) {
+	t.Parallel()
+	snapshot := int64(7)
+	req := updateTableRequest{
+		Identifier: tableIdentifier{Namespace: []string{"sales"}, Name: "orders"},
+		Requirements: []any{
+			currentSchemaRequirement{Type: "assert-current-schema-id", CurrentSchemaID: 0},
+			refSnapshotRequirement{Type: "assert-ref-snapshot-id", Ref: "main", SnapshotID: &snapshot},
+		},
+	}
+	raw, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body struct {
+		Requirements []map[string]any `json:"requirements"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.Requirements) != 2 {
+		t.Fatalf("requirements = %v, want two", body.Requirements)
+	}
+	if body.Requirements[0]["type"] != "assert-current-schema-id" || body.Requirements[0]["current-schema-id"] != float64(0) {
+		t.Fatalf("schema requirement = %v, want current-schema-id 0 present", body.Requirements[0])
+	}
+	if body.Requirements[1]["type"] != "assert-ref-snapshot-id" || body.Requirements[1]["ref"] != "main" || body.Requirements[1]["snapshot-id"] != float64(7) {
+		t.Fatalf("snapshot requirement = %v, want ref main and snapshot-id 7", body.Requirements[1])
+	}
+
+	// A null snapshot asserts the ref has no snapshot.
+	nullReq := updateTableRequest{
+		Identifier:   tableIdentifier{Namespace: []string{"sales"}, Name: "orders"},
+		Requirements: []any{refSnapshotRequirement{Type: "assert-ref-snapshot-id", Ref: "main", SnapshotID: nil}},
+	}
+	raw, err = json.Marshal(nullReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(raw, []byte(`"snapshot-id":null`)) {
+		t.Fatalf("null snapshot request = %s, want an explicit null snapshot-id", raw)
 	}
 }

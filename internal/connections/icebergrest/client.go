@@ -675,13 +675,19 @@ func (r *reader) LoadTableIfChanged(ctx context.Context, t connections.TableRef,
 }
 
 func toTableMeta(t connections.TableRef, metadataLocation string, m tableMetadata) *connections.TableMeta {
+	// A catalog may report "no snapshot" as -1 rather than absent; normalize it
+	// to nil so a write asserts a null snapshot instead of -1.
+	var currentSnapshot *int64
+	if m.CurrentSnapshot != nil && *m.CurrentSnapshot >= 0 {
+		currentSnapshot = m.CurrentSnapshot
+	}
 	meta := &connections.TableMeta{
 		Ref:               t,
 		Format:            "iceberg",
 		TableProperties:   m.Properties,
 		FormatVersion:     m.FormatVersion,
 		CurrentSchemaID:   m.CurrentSchemaID,
-		CurrentSnapshotID: m.CurrentSnapshot,
+		CurrentSnapshotID: currentSnapshot,
 		Properties: map[string]string{
 			"location": m.Location, "table_uuid": m.TableUUID, "format_version": fmt.Sprint(m.FormatVersion),
 			// It changes on every commit: the metadata sync's change detector.

@@ -25,12 +25,22 @@ type tableIdentifier struct {
 	Name      string   `json:"name"`
 }
 
-// updateRequirement asserts the state a commit was built against; a server
-// whose table moved on refuses the commit (409).
-type updateRequirement struct {
+// currentSchemaRequirement asserts the table's current schema id. The spec
+// requires current-schema-id even when it is 0 (a table whose schema never
+// changed), so a commit always carries it.
+type currentSchemaRequirement struct {
 	Type            string `json:"type"`
-	CurrentSchemaID int    `json:"current-schema-id,omitempty"`
-	RefSnapshotID   *int64 `json:"ref-snapshot-id,omitempty"`
+	CurrentSchemaID int    `json:"current-schema-id"`
+}
+
+// refSnapshotRequirement asserts the snapshot a ref points at: the ref ("main"
+// by default) and its snapshot id, null when the ref has no snapshot yet. A
+// commit always carries it, so a concurrent commit that changes the snapshot
+// refuses this one.
+type refSnapshotRequirement struct {
+	Type       string `json:"type"`
+	Ref        string `json:"ref"`
+	SnapshotID *int64 `json:"snapshot-id"`
 }
 
 // tableUpdate is one change of a table's properties.
@@ -41,9 +51,9 @@ type tableUpdate struct {
 }
 
 type updateTableRequest struct {
-	Identifier   tableIdentifier     `json:"identifier"`
-	Requirements []updateRequirement `json:"requirements"`
-	Updates      []tableUpdate       `json:"updates"`
+	Identifier   tableIdentifier `json:"identifier"`
+	Requirements []any           `json:"requirements"`
+	Updates      []tableUpdate   `json:"updates"`
 }
 
 // UpdateTable commits the property changes of update, asserting the state it
@@ -59,12 +69,8 @@ func (u *Updater) UpdateTable(ctx context.Context, update connections.TableUpdat
 	req := updateTableRequest{
 		Identifier: tableIdentifier{Namespace: update.Ref.Namespace, Name: update.Ref.Name},
 	}
-	if update.CurrentSchemaID > 0 {
-		req.Requirements = append(req.Requirements, updateRequirement{Type: "assert-current-schema-id", CurrentSchemaID: update.CurrentSchemaID})
-	}
-	if update.RefSnapshotID != nil {
-		req.Requirements = append(req.Requirements, updateRequirement{Type: "assert-ref-snapshot-id", RefSnapshotID: update.RefSnapshotID})
-	}
+	req.Requirements = append(req.Requirements, currentSchemaRequirement{Type: "assert-current-schema-id", CurrentSchemaID: update.CurrentSchemaID})
+	req.Requirements = append(req.Requirements, refSnapshotRequirement{Type: "assert-ref-snapshot-id", Ref: "main", SnapshotID: update.RefSnapshotID})
 	if len(update.SetProperties) > 0 {
 		req.Updates = append(req.Updates, tableUpdate{Action: "set-properties", Updates: update.SetProperties})
 	}
