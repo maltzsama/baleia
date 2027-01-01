@@ -231,9 +231,9 @@ Columns are keyed by id, so a rename keeps their tags.
   over the new state. The requirements cannot detect a concurrent edit to the
   *same* tag property — the interval between reading the table and committing —
   so whoever writes a column's tags last wins for that column. Removing `pii`
-  from a column shows it to its readers after the stored copy is refreshed
-  (at once, without waiting for a sync); a mask on the column itself does not
-  depend on tags.
+  from a column shows it to its readers after the next re-issue of the policies
+  (every 5 minutes); a change made by another tool also waits for the next
+  metadata sync. A mask on the column itself does not depend on tags.
 - **In the bundle.** Each catalog's hosted Rego reads the tags as `data.tags`
   ([ADR 0033](adr/0033-external-data-policies-and-tags.md)); a change of tags
   builds a new revision with the `tags` reason.
