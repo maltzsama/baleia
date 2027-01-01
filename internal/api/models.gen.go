@@ -2768,6 +2768,9 @@ type ClusterWorkers struct {
 
 // ColumnTagUpdate defines model for ColumnTagUpdate.
 type ColumnTagUpdate struct {
+	// BasedOn The tags the caller read; 409 concurrent_change when the column no longer has exactly these, so a concurrent change is not overwritten
+	BasedOn *[]string `json:"based_on,omitempty"`
+
 	// Name The column's name, as the metadata sync stores it
 	Name string `json:"name"`
 

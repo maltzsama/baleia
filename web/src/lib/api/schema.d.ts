@@ -4619,7 +4619,7 @@ export interface paths {
         get?: never;
         /**
          * Set the tags of a table's columns (owner of its connection or an admin)
-         * @description Writes tag.column.<column id> through the catalog's Iceberg REST commit, with requirements pinning the state Baleia read, so a concurrent change of the table refuses the commit and Baleia re-reads and re-applies the change. The requirements assert the schema and snapshot, so a concurrent edit to the same tag property in the window between the read and the commit is not detected: the last write wins for that column. 422 validation_error for an unknown column or an invalid tag. 409 catalog_read_only when the catalog cannot be written, concurrent_change when the table keeps changing faster than Baleia can re-apply. 404 when the table has no metadata: run a metadata sync.
+         * @description Writes tag.column.<column id> through the catalog's Iceberg REST commit, with requirements pinning the state Baleia read, so a concurrent change of the table refuses the commit and Baleia re-reads and re-applies the change. The requirements assert the schema and table, so a concurrent edit to the same tag property in the window between the read and the commit is not detected: the last write wins for that column. The schema is one namespace level; a table in a nested namespace cannot be tagged through this endpoint. 422 validation_error for an unknown column or an invalid tag. 409 catalog_read_only when the catalog cannot be written, concurrent_change when the column's tags changed since they were read or the table keeps changing faster than Baleia can re-apply. 404 when the table has no metadata: run a metadata sync.
          */
         put: operations["updateTableColumnTags"];
         post?: never;
@@ -7424,6 +7424,8 @@ export interface components {
             name: string;
             /** @description The column's tags; empty clears them */
             tags?: string[];
+            /** @description The tags the caller read; 409 concurrent_change when the column no longer has exactly these, so a concurrent change is not overwritten */
+            based_on?: string[];
         };
         /**
          * @description BALEIA_DATA_POLICIES: off, opa (Baleia runs OPA) or external (the customer's own OPA governs)

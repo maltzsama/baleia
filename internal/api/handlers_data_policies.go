@@ -434,9 +434,11 @@ func (h *DataPolicyHandlers) UpdateTableColumnTags(ctx context.Context, request 
 		return UpdateTableColumnTags409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeCatalogReadOnly, Message: "the catalog is read-only: Baleia only analyzes it"}}, nil
 	}
 
-	// Normalize the request once: each column's tags, sorted and deduplicated.
+	// Normalize the request once: each column's tags, sorted and deduplicated,
+	// and the tags it was based on, when the caller names them.
 	normalized := make([]ColumnTagUpdate, 0, len(request.Body.Columns))
 	want := map[string][]string{}
+	base := map[string][]string{}
 	for _, col := range request.Body.Columns {
 		if _, dup := want[col.Name]; dup {
 			h.audited(ctx, ev.Failed(audit.ReasonValidation))
@@ -453,6 +455,14 @@ func (h *DataPolicyHandlers) UpdateTableColumnTags(ctx context.Context, request 
 		}
 		want[col.Name] = tags
 		normalized = append(normalized, ColumnTagUpdate{Name: col.Name, Tags: &tags})
+		if col.BasedOn != nil {
+			b, err := datapolicy.NormalizeTags(*col.BasedOn)
+			if err != nil {
+				h.audited(ctx, ev.Failed(audit.ReasonValidation))
+				return UpdateTableColumnTags422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, err.Error())}, nil
+			}
+			base[col.Name] = b
+		}
 	}
 
 	plain, err := catalogs.OpenCredentials(conn, h.keyring)
@@ -489,6 +499,21 @@ func (h *DataPolicyHandlers) UpdateTableColumnTags(ctx context.Context, request 
 		for _, c := range meta.Columns {
 			idByName[c.Name] = c.ID
 		}
+		// The write is a compare-and-swap when the caller names the tags it read:
+		// a column whose tags changed since then refuses the write, so the caller
+		// re-reads instead of silently overwriting another tool's tags.
+		for name, b := range base {
+			id, ok := idByName[name]
+			if !ok {
+				h.audited(ctx, ev.Failed(audit.ReasonValidation))
+				return UpdateTableColumnTags422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, fmt.Sprintf("the table has no column %q", name))}, nil
+			}
+			current, _ := datapolicy.ColumnTags(meta.TableProperties, id)
+			if !slices.Equal(current, b) {
+				h.audited(ctx, ev.Failed(audit.ReasonConflict))
+				return UpdateTableColumnTags409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeConcurrentChange, Message: "the column's tags changed since they were read; read them again"}}, nil
+			}
+		}
 		set := map[string]string{}
 		var remove []string
 		for name, tags := range want {
@@ -517,13 +542,19 @@ func (h *DataPolicyHandlers) UpdateTableColumnTags(ctx context.Context, request 
 		}
 		err = updater.UpdateTable(ctx, connections.TableUpdate{
 			Ref: ref, SetProperties: set, RemoveProperties: remove,
-			CurrentSchemaID: meta.CurrentSchemaID, RefSnapshotID: meta.CurrentSnapshotID,
+			CurrentSchemaID: meta.CurrentSchemaID, TableUUID: meta.Properties["table_uuid"],
 		})
 		var status *icebergrest.StatusError
-		if errors.As(err, &status) && status.Status == http.StatusConflict {
+		switch {
+		case errors.As(err, &status) && status.Status == http.StatusConflict:
 			continue // the table changed: re-read and re-apply the delta
-		}
-		if err != nil {
+		case errors.As(err, &status) && status.Status == http.StatusForbidden:
+			h.audited(ctx, ev.Denied(audit.ReasonForbidden))
+			return UpdateTableColumnTags403JSONResponse{ForbiddenJSONResponse: ForbiddenJSONResponse{Code: ErrorCodeForbidden, Message: "the catalog refused the change to the table"}}, nil
+		case errors.Is(err, connections.ErrNotFound):
+			h.audited(ctx, ev.Failed(audit.ReasonNotFound))
+			return UpdateTableColumnTags404JSONResponse{NotFoundJSONResponse: NotFoundJSONResponse{Code: ErrorCodeNotFound, Message: "table not found"}}, nil
+		case err != nil:
 			h.audited(ctx, ev.Failed(audit.ReasonInternal))
 			return nil, err
 		}
