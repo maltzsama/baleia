@@ -802,46 +802,59 @@ func (r *DataPolicies) TeamsOfUser(ctx context.Context, userID uuid.UUID) ([]str
 // ListColumnTags returns every catalog's column tags, keyed by catalog id:
 // catalog → schema → table → column name → tags (ADR 0033). A tag value Baleia
 // cannot read is left out, so an unreadable value never reaches the bundle.
+// The tables and columns are read in one repeatable-read transaction, so a
+// concurrent metadata sync cannot mix two states. Two tables whose namespaces
+// collapse to one schema-and-table key keep both sets of tags.
 func (r *DataPolicies) ListColumnTags(ctx context.Context) (map[string]map[string]map[string]map[string][]string, error) {
-	var tables []model.MetadataTable
-	if err := r.db.WithContext(ctx).Where("removed_at IS NULL").Find(&tables).Error; err != nil {
-		return nil, fmt.Errorf("list metadata tables: %w", err)
-	}
-	var columns []model.MetadataColumn
-	if err := r.db.WithContext(ctx).Find(&columns).Error; err != nil {
-		return nil, fmt.Errorf("list metadata columns: %w", err)
-	}
-	colsByTable := make(map[model.UUID][]model.MetadataColumn, len(tables))
-	for _, c := range columns {
-		colsByTable[c.TableID] = append(colsByTable[c.TableID], c)
-	}
 	out := map[string]map[string]map[string]map[string][]string{}
-	for _, t := range tables {
-		var props map[string]string
-		if len(t.Properties) > 0 {
-			_ = json.Unmarshal(t.Properties, &props)
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var tables []model.MetadataTable
+		if err := tx.Where("removed_at IS NULL").Find(&tables).Error; err != nil {
+			return fmt.Errorf("list metadata tables: %w", err)
 		}
-		schema := strings.Join(t.Namespace, ".")
-		for _, c := range colsByTable[t.ID] {
-			if c.ColumnID == nil {
-				continue // a column without an id cannot carry tags
-			}
-			tags, err := datapolicy.ColumnTags(props, *c.ColumnID)
-			if err != nil || len(tags) == 0 {
-				continue
-			}
-			catalog := string(t.CatalogID)
-			if out[catalog] == nil {
-				out[catalog] = map[string]map[string]map[string][]string{}
-			}
-			if out[catalog][schema] == nil {
-				out[catalog][schema] = map[string]map[string][]string{}
-			}
-			if out[catalog][schema][string(t.Name)] == nil {
-				out[catalog][schema][string(t.Name)] = map[string][]string{}
-			}
-			out[catalog][schema][string(t.Name)][string(c.Name)] = tags
+		var columns []model.MetadataColumn
+		if err := tx.Find(&columns).Error; err != nil {
+			return fmt.Errorf("list metadata columns: %w", err)
 		}
+		colsByTable := make(map[model.UUID][]model.MetadataColumn, len(tables))
+		for _, c := range columns {
+			colsByTable[c.TableID] = append(colsByTable[c.TableID], c)
+		}
+		for _, t := range tables {
+			var props map[string]string
+			if len(t.Properties) > 0 {
+				_ = json.Unmarshal(t.Properties, &props)
+			}
+			schema := strings.Join(t.Namespace, ".")
+			for _, c := range colsByTable[t.ID] {
+				if c.ColumnID == nil {
+					continue // a column without an id cannot carry tags
+				}
+				tags, err := datapolicy.ColumnTags(props, *c.ColumnID)
+				if err != nil || len(tags) == 0 {
+					continue
+				}
+				catalog := string(t.CatalogID)
+				if out[catalog] == nil {
+					out[catalog] = map[string]map[string]map[string][]string{}
+				}
+				if out[catalog][schema] == nil {
+					out[catalog][schema] = map[string]map[string][]string{}
+				}
+				if out[catalog][schema][string(t.Name)] == nil {
+					out[catalog][schema][string(t.Name)] = map[string][]string{}
+				}
+				merged, err := datapolicy.NormalizeTags(append(out[catalog][schema][string(t.Name)][string(c.Name)], tags...))
+				if err != nil {
+					return fmt.Errorf("merge tags of %s.%s.%s: %w", schema, t.Name, c.Name, err)
+				}
+				out[catalog][schema][string(t.Name)][string(c.Name)] = merged
+			}
+		}
+		return nil
+	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }
