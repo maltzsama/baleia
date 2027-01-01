@@ -49,6 +49,9 @@ type ColumnSnapshot struct {
 	NativeType string
 	Nullable   bool
 	Comment    string
+	// ID is the column's id in a table format that keys columns by id, so a
+	// rename keeps them (ADR 0033); 0 when the source has none.
+	ID int64
 }
 
 // ForeignKeySnapshot is one column referencing one column of another table

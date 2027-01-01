@@ -518,6 +518,14 @@ func snapshotOf(m connections.TableMeta) TableSnapshot {
 			t.Properties[k] = v
 		}
 	}
+	// The table's own properties that carry a column's tags, keyed by column id
+	// (ADR 0033): the metadata sync keeps them, and nothing else of the table's
+	// properties, so the stored snapshot stays about the table's shape.
+	for k, v := range m.TableProperties {
+		if strings.HasPrefix(k, db.TablePropTagColumnPrefix) && v != "" {
+			t.Properties[k] = v
+		}
+	}
 	if m.Format != "" {
 		t.Properties["format"] = m.Format
 	}
@@ -526,7 +534,7 @@ func snapshotOf(m connections.TableMeta) TableSnapshot {
 		if ord <= 0 {
 			ord = i + 1
 		}
-		t.Columns = append(t.Columns, ColumnSnapshot{Ordinal: ord, Name: c.Name, NativeType: c.NativeType, Nullable: c.Nullable, Comment: c.Comment})
+		t.Columns = append(t.Columns, ColumnSnapshot{Ordinal: ord, Name: c.Name, NativeType: c.NativeType, Nullable: c.Nullable, Comment: c.Comment, ID: c.ID})
 	}
 	for _, fk := range m.ForeignKeys {
 		t.ForeignKeys = append(t.ForeignKeys, ForeignKeySnapshot{

@@ -345,6 +345,7 @@ func (w *writer) storeTable(t TableSnapshot) error {
 			p.NativeTypes = append(p.NativeTypes, c.NativeType)
 			p.Nullables = append(p.Nullables, c.Nullable)
 			p.Comments = append(p.Comments, c.Comment)
+			p.IDs = append(p.IDs, c.ID)
 		}
 		if len(t.Columns) > 0 {
 			if err := tx.InsertMetadataColumns(w.ctx, p); err != nil {
