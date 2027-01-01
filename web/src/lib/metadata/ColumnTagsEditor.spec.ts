@@ -1,0 +1,214 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { HttpResponse, http as mswHttp } from 'msw';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { http, server } from '../../test/server';
+import ColumnTagsEditor from './ColumnTagsEditor.svelte';
+
+const CATALOG = '00000000-0000-0000-0000-0000000000c1';
+
+function renderEditor(
+	overrides: {
+		column?: { name: string; tags: string[]; tagsError?: string | null };
+		knownTags?: string[];
+		onSaved?: () => void;
+		onReload?: () => Promise<{ tags: string[]; tagsError: string | null } | null>;
+	} = {}
+) {
+	const props = {
+		open: true,
+		catalogId: CATALOG,
+		schema: 'sales',
+		table: 'customers',
+		column: overrides.column ?? { name: 'email', tags: ['pii'] },
+		knownTags: overrides.knownTags ?? ['pii', 'contact'],
+		onSaved: overrides.onSaved ?? vi.fn(),
+		onReload: overrides.onReload
+	};
+	return { ...render(ColumnTagsEditor, { props }), props };
+}
+
+async function addTag(value: string) {
+	const input = screen.getByLabelText('Add a tag');
+	await fireEvent.input(input, { target: { value } });
+	await fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+}
+
+describe('ColumnTagsEditor', () => {
+	beforeEach(() => {
+		server.resetHandlers();
+	});
+
+	it('adds tags from the input and the known suggestions, and saves with based_on', async () => {
+		let body: unknown = null;
+		server.use(
+			http.put(
+				'/catalogs/{id}/tables/{schema}/{table}/column-tags',
+				async ({ request, response }) => {
+					body = await request.json();
+					return response(200).json({
+						columns: [{ name: 'email', tags: ['contact', 'pii', 'region'] }]
+					});
+				}
+			)
+		);
+		const onSaved = vi.fn();
+		renderEditor({ onSaved });
+
+		// The suggestion already on the column is not offered again.
+		expect(screen.getByRole('button', { name: 'Add tag contact' })).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Add tag pii' })).toBeNull();
+
+		await addTag('region');
+		await fireEvent.click(screen.getByRole('button', { name: 'Add tag contact' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+		await waitFor(() => expect(onSaved).toHaveBeenCalled());
+		expect(body).toEqual({
+			columns: [{ name: 'email', tags: ['contact', 'pii', 'region'], based_on: ['pii'] }]
+		});
+	});
+
+	it('rejects a tag that is not a short lowercase name', async () => {
+		renderEditor();
+
+		await addTag('PII');
+
+		expect((await screen.findByText(/starts with a lowercase letter/i)).textContent).toBeTruthy();
+		expect(screen.queryByText('PII')).toBeNull();
+		expect(screen.getByRole('button', { name: 'Remove tag pii' })).toBeTruthy();
+	});
+
+	it('asks before removing a tag and says it can show the column', async () => {
+		let body: unknown = null;
+		server.use(
+			http.put(
+				'/catalogs/{id}/tables/{schema}/{table}/column-tags',
+				async ({ request, response }) => {
+					body = await request.json();
+					return response(200).json({ columns: [{ name: 'email', tags: [] }] });
+				}
+			)
+		);
+		const onSaved = vi.fn();
+		renderEditor({ onSaved });
+
+		expect(screen.getByText(/can show the column/i)).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: 'Remove tag pii' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+		expect(await screen.findByText('Remove tags from email')).toBeTruthy();
+		const confirm = screen.getByRole('button', { name: 'Remove tags' });
+		expect(body).toBeNull();
+		await fireEvent.click(confirm);
+
+		await waitFor(() => expect(onSaved).toHaveBeenCalled());
+		expect(body).toEqual({ columns: [{ name: 'email', tags: [], based_on: ['pii'] }] });
+	});
+
+	it('on a concurrent change, shows the conflict and reads the tags again', async () => {
+		server.use(
+			http.put('/catalogs/{id}/tables/{schema}/{table}/column-tags', ({ response }) =>
+				response(409).json({ code: 'concurrent_change', message: 'changed' })
+			)
+		);
+		const onReload = vi.fn(async () => ({ tags: ['email', 'pii'], tagsError: null }));
+		renderEditor({ onReload });
+
+		await addTag('region');
+		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+		expect(await screen.findByText('The resource changed since you loaded it.')).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: 'Read again' }));
+
+		await waitFor(() => expect(onReload).toHaveBeenCalled());
+		expect(await screen.findByRole('button', { name: 'Remove tag email' })).toBeTruthy();
+		expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+	});
+
+	it('repairs a column whose stored tags cannot be read, without based_on', async () => {
+		let body: unknown = null;
+		server.use(
+			http.put(
+				'/catalogs/{id}/tables/{schema}/{table}/column-tags',
+				async ({ request, response }) => {
+					body = await request.json();
+					return response(200).json({ columns: [{ name: 'email', tags: [] }] });
+				}
+			)
+		);
+		const onSaved = vi.fn();
+		renderEditor({
+			column: { name: 'email', tags: [], tagsError: 'tag "PII" is not a short lowercase name' },
+			onSaved
+		});
+
+		expect(screen.getByText(/The stored value cannot be read/i)).toBeTruthy();
+		expect(screen.getByText(/tag "PII" is not/i)).toBeTruthy();
+		const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+		expect(save.disabled).toBe(false);
+		await fireEvent.click(save);
+
+		await waitFor(() => expect(onSaved).toHaveBeenCalled());
+		expect(body).toEqual({ columns: [{ name: 'email', tags: [] }] });
+	});
+
+	it('keeps the dialog open while a save is in flight and shows the refusal', async () => {
+		let release: (response: Response) => void = () => {};
+		const gate = new Promise<Response>((resolve) => (release = resolve));
+		server.use(
+			mswHttp.put('/api/v1/catalogs/:id/tables/:schema/:table/column-tags', async () => await gate)
+		);
+		renderEditor();
+
+		await addTag('contact');
+		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+		const close = screen.getByRole('button', { name: 'Close' }) as HTMLButtonElement;
+		expect(close.disabled).toBe(true);
+		await fireEvent.click(close);
+		expect(screen.getByRole('dialog', { name: 'Tags of email' })).toBeTruthy();
+
+		release(
+			HttpResponse.json(
+				{ code: 'forbidden', message: 'the catalog refused the request' },
+				{ status: 403 }
+			)
+		);
+		expect(await screen.findByText('The catalog refused the change')).toBeTruthy();
+	});
+
+	it('says the catalog refused a validation error instead of asking for fields', async () => {
+		server.use(
+			http.put('/catalogs/{id}/tables/{schema}/{table}/column-tags', ({ response }) =>
+				response(422).json({
+					code: 'validation_error',
+					message: 'the catalog refused the change',
+					errors: []
+				})
+			)
+		);
+		renderEditor();
+
+		await addTag('contact');
+		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+		expect(await screen.findByText('The catalog refused the change')).toBeTruthy();
+		expect(screen.getByText(/validated the tags against the table's current state/i)).toBeTruthy();
+		expect(screen.queryByText(/Fix the highlighted fields/i)).toBeNull();
+	});
+
+	it('shows a message when the error response has no body', async () => {
+		server.use(
+			mswHttp.put(
+				'/api/v1/catalogs/:id/tables/:schema/:table/column-tags',
+				() => new HttpResponse(null, { status: 502 })
+			)
+		);
+		renderEditor();
+
+		await addTag('contact');
+		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+		expect(await screen.findByText('Service unavailable')).toBeTruthy();
+	});
+});
