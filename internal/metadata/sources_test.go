@@ -146,7 +146,7 @@ func TestIcebergSource_ConditionalLoads(t *testing.T) {
 
 	r.loads = 0
 	stored := func(ns []string, name string) (Known, bool) {
-		return Known{Fingerprint: "s3://m/" + name + `/W/"1"`, ETag: `W/"1"`}, true
+		return Known{Fingerprint: "s3://m/" + name + `/W/"1"`, ETag: `W/"1"`, HasColumnIDs: true}, true
 	}
 	rec = &recorder{}
 	if err := src.Walk(context.Background(), stored, rec); err != nil {
@@ -154,6 +154,20 @@ func TestIcebergSource_ConditionalLoads(t *testing.T) {
 	}
 	if r.loads != 0 || !rec.tables[0].Unchanged || !rec.tables[1].Unchanged {
 		t.Fatalf("unchanged re-walk: loads %d tables %+v", r.loads, rec.tables)
+	}
+
+	// A table whose stored columns have no id is reloaded even when its ETag
+	// matches, so a pre-ADR-0033 row cannot stay without column ids.
+	r.loads = 0
+	withoutIDs := func(ns []string, name string) (Known, bool) {
+		return Known{Fingerprint: "s3://m/" + name + `/W/"1"`, ETag: `W/"1"`, HasColumnIDs: false}, true
+	}
+	rec = &recorder{}
+	if err := src.Walk(context.Background(), withoutIDs, rec); err != nil {
+		t.Fatal(err)
+	}
+	if r.loads != 2 || rec.tables[0].Unchanged {
+		t.Fatalf("tables without ids: loads %d tables %+v, want a reload", r.loads, rec.tables)
 	}
 }
 

@@ -214,7 +214,10 @@ func (s *icebergSource) walkTables(ctx context.Context, ns connections.Namespace
 			var meta *connections.TableMeta
 			etag := ""
 			switch {
-			case conditional && seen && k.ETag != "":
+			case conditional && seen && k.HasColumnIDs && k.ETag != "":
+				// A stored table with column ids can be trusted as unchanged on
+				// its ETag. One without them (before ADR 0033) is reloaded, so a
+				// one-time reset cannot be undone by an older worker.
 				meta, etag, err = cl.LoadTableIfChanged(ctx, ref, k.ETag)
 			case conditional:
 				meta, etag, err = cl.LoadTableIfChanged(ctx, ref, "")

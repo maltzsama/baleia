@@ -893,6 +893,9 @@ type GetTableFingerprintsRow struct {
 	Kind        string   `json:"kind"`
 	Fingerprint string   `json:"fingerprint"`
 	Properties  []byte   `json:"properties"`
+	// HasColumnIDs reports whether the stored columns carry their table-format
+	// id (ADR 0033). An Iceberg table without them needs a reload.
+	HasColumnIDs bool `json:"has_column_ids"`
 }
 
 type GetTableHealthByTableParams struct {

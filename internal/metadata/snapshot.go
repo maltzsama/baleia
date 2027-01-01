@@ -70,6 +70,10 @@ type Known struct {
 	// ETag is the source's version tag of the stored table (Iceberg REST),
 	// "" when it has none.
 	ETag string
+	// HasColumnIDs reports whether the stored columns carry their table-format
+	// id. An Iceberg table without them must be reloaded even when its
+	// fingerprint and ETag are unchanged (ADR 0033).
+	HasColumnIDs bool
 }
 
 // Visitor receives what a source walks.
