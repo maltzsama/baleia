@@ -4326,6 +4326,7 @@
 	"errors_catalog_catalog_refused_explanation": "O catálogo não aceitou a requisição ou a alteração, com a credencial da conexão ou para este usuário, então as tags não foram escritas.",
 	"errors_catalog_catalog_refused_remediation": "Verifique as credenciais da conexão do catálogo e se o usuário pode alterar as propriedades da tabela no catálogo.",
 	"column_tags_repair_title": "Substituir as tags de {column}?",
-	"column_tags_repair_consequence": "As tags guardadas não podem ser lidas. Isto substitui o que o catálogo tiver agora pelas tags acima.",
-	"column_tags_repair_confirm": "Substituir tags"
+	"column_tags_repair_confirm": "Substituir tags",
+	"column_tags_repair_consequence_empty": "Isto remove todas as tags; a coluna ficará sem nenhuma tag.",
+	"column_tags_repair_consequence_tags": "Isto deixa a coluna com estas tags: {tags}."
 }

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { HttpResponse, http as mswHttp } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, server } from '../../test/server';
@@ -151,11 +151,42 @@ describe('ColumnTagsEditor', () => {
 		await fireEvent.click(save);
 
 		expect(await screen.findByText('Replace the tags of email?')).toBeTruthy();
-		expect(screen.getByText(/replaces whatever the catalog holds now/i)).toBeTruthy();
+		const confirm = screen.getByRole('dialog', { name: 'Replace the tags of email?' });
+		expect(within(confirm).getByText(/column will have no tags/i)).toBeTruthy();
+		expect(within(confirm).getByText(/can show the column/i)).toBeTruthy();
 		expect(body).toBeNull();
-		await fireEvent.click(screen.getByRole('button', { name: 'Replace tags' }));
+		await fireEvent.click(within(confirm).getByRole('button', { name: 'Replace tags' }));
 		await waitFor(() => expect(onSaved).toHaveBeenCalled());
 		expect(body).toEqual({ columns: [{ name: 'email', tags: [] }] });
+	});
+
+	it('lists the tags a repair leaves on the column', async () => {
+		let body: unknown = null;
+		server.use(
+			http.put(
+				'/catalogs/{id}/tables/{schema}/{table}/column-tags',
+				async ({ request, response }) => {
+					body = await request.json();
+					return response(200).json({ columns: [{ name: 'email', tags: ['pii'] }] });
+				}
+			)
+		);
+		const onSaved = vi.fn();
+		renderEditor({
+			column: { name: 'email', tags: [], tagsError: 'tag "PII" is not a short lowercase name' },
+			onSaved
+		});
+
+		await addTag('pii');
+		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+		const confirm = await screen.findByRole('dialog', { name: 'Replace the tags of email?' });
+		expect(within(confirm).getByText(/gives the column these tags: pii/i)).toBeTruthy();
+		expect(within(confirm).getByText(/can show the column/i)).toBeTruthy();
+		await fireEvent.click(within(confirm).getByRole('button', { name: 'Replace tags' }));
+
+		await waitFor(() => expect(onSaved).toHaveBeenCalled());
+		expect(body).toEqual({ columns: [{ name: 'email', tags: ['pii'] }] });
 	});
 
 	it('does not ask to discard an unreadable column that was left untouched', async () => {

@@ -72,6 +72,13 @@
 	const edited = $derived(!sameSet(draft, basedOn));
 	const changed = $derived(!!tagsError || edited);
 	const removed = $derived(basedOn.filter((tag) => !draft.includes(tag)));
+	// The confirmation names the tags the column ends up with, since the list
+	// in the editor is behind the dialog.
+	const repairConsequence = $derived(
+		draft.length > 0
+			? m.column_tags_repair_consequence_tags({ tags: draft.join(', ') })
+			: m.column_tags_repair_consequence_empty()
+	);
 	const suggestions = $derived(knownTags.filter((tag) => !draft.includes(tag)));
 	const stale = $derived(
 		!!error &&
@@ -303,7 +310,7 @@
 		resourceName={column.name}
 		titleNamesResource
 		confirmLabel={m.column_tags_repair_confirm()}
-		consequences={[m.column_tags_repair_consequence()]}
+		consequences={[repairConsequence, m.column_tags_removal_note()]}
 		onconfirm={persist}
 	/>
 {/if}
