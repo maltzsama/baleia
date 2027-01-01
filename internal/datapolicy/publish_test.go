@@ -598,9 +598,17 @@ func TestPublisher_PublishTags(t *testing.T) {
 	if err := json.Unmarshal(files[TagsRoot+"/data.json"], &tagsData); err != nil {
 		t.Fatalf("tags/data.json: %v", err)
 	}
-	if _, ok := tagsData["lake"]; !ok {
-		t.Fatalf("tags/data.json = %v, want the lake catalog", tagsData)
+	if got := tagsData["lake"].(map[string]any)["sales"].(map[string]any)["orders"].(map[string]any)["email"].([]any); !slices.Equal(anyStrings(got), []string{"pii"}) {
+		t.Fatalf("tags/data.json = %v, want lake.sales.orders.email = [pii]", tagsData)
 	}
+}
+
+func anyStrings(in []any) []string {
+	out := make([]string, len(in))
+	for i, v := range in {
+		out[i] = v.(string)
+	}
+	return out
 }
 
 // TestPublisher_ReissueOnTagChange: a change of the columns' tags re-issues the
