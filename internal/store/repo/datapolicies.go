@@ -919,27 +919,32 @@ func (r *DataPolicies) ColumnTagsForTable(ctx context.Context, tableID db.UUID) 
 
 // SetMetadataTableTagProperties merges the given tag properties into a table's
 // stored properties (ADR 0033), so a read right after a write shows the new
-// tags without waiting for the next metadata sync.
+// tags without waiting for the next metadata sync. The read and write hold the
+// table's row lock in one transaction, so two concurrent writes to different
+// columns keep both updates instead of the second replacing the first.
 func (r *DataPolicies) SetMetadataTableTagProperties(ctx context.Context, tableID db.UUID, set map[string]string, remove []string) error {
-	var table model.MetadataTable
-	if err := r.db.WithContext(ctx).Where("id = ?", UUIDString(tableID)).First(&table).Error; err != nil {
-		return fmt.Errorf("read the stored table: %w", err)
-	}
-	props := map[string]string{}
-	if len(table.Properties) > 0 {
-		if err := json.Unmarshal(table.Properties, &props); err != nil {
-			return fmt.Errorf("read the stored properties of %s: %w", tableID, err)
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var table model.MetadataTable
+		if err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).
+			Where("id = ?", UUIDString(tableID)).First(&table).Error; err != nil {
+			return fmt.Errorf("read the stored table: %w", err)
 		}
-	}
-	for k, v := range set {
-		props[k] = v
-	}
-	for _, k := range remove {
-		delete(props, k)
-	}
-	raw, err := json.Marshal(props)
-	if err != nil {
-		return fmt.Errorf("encode the stored properties: %w", err)
-	}
-	return r.db.WithContext(ctx).Model(&model.MetadataTable{}).Where("id = ?", UUIDString(tableID)).Update("properties", raw).Error
+		props := map[string]string{}
+		if len(table.Properties) > 0 {
+			if err := json.Unmarshal(table.Properties, &props); err != nil {
+				return fmt.Errorf("read the stored properties of %s: %w", tableID, err)
+			}
+		}
+		for k, v := range set {
+			props[k] = v
+		}
+		for _, k := range remove {
+			delete(props, k)
+		}
+		raw, err := json.Marshal(props)
+		if err != nil {
+			return fmt.Errorf("encode the stored properties: %w", err)
+		}
+		return tx.Model(&model.MetadataTable{}).Where("id = ?", UUIDString(tableID)).Update("properties", raw).Error
+	})
 }
