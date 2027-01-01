@@ -41,7 +41,7 @@ func catalogTableJSON(schemaID int, props map[string]string) map[string]any {
 	}
 }
 
-func writeTagHandler(t *testing.T, server *httptest.Server) (*API, *auditLog, openapi_types.UUID, context.Context) {
+func writeTagHandler(t *testing.T, server *httptest.Server, userIdentity bool) (*API, *auditLog, openapi_types.UUID, context.Context) {
 	t.Helper()
 	gdb := testdb.New(t)
 	ctx := context.Background()
@@ -53,9 +53,13 @@ func writeTagHandler(t *testing.T, server *httptest.Server) (*API, *auditLog, op
 	}
 	adminCtx := ctxAs(string(user.ID), "admin")
 	adminUUID := repo.PGUUID(string(user.ID))
+	connCfg := `{"url":"` + server.URL + `","warehouse":"wh"}`
+	if userIdentity {
+		connCfg = `{"url":"` + server.URL + `","warehouse":"wh","user_identity":"true"}`
+	}
 	conn, err := q.CreateCatalogConnection(ctx, db.CreateCatalogConnectionParams{
 		ID: repo.PGUUID(repo.NewUUID()), Name: "tags-source", Type: "iceberg",
-		Url: server.URL, Config: []byte(`{"url":"` + server.URL + `","warehouse":"wh"}`), CreatedBy: adminUUID,
+		Url: server.URL, Config: []byte(connCfg), CreatedBy: adminUUID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +114,7 @@ func TestUpdateTableColumnTags_RetriesConflict(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	h, _, catalogID, adminCtx := writeTagHandler(t, srv)
+	h, _, catalogID, adminCtx := writeTagHandler(t, srv, false)
 	tags := []string{"pii"}
 	resp, err := h.UpdateTableColumnTags(adminCtx, UpdateTableColumnTagsRequestObject{
 		Id: catalogID, Schema: "sales", Table: "orders",
@@ -157,7 +161,7 @@ func TestUpdateTableColumnTags_BasedOnConflict(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	h, _, catalogID, adminCtx := writeTagHandler(t, srv)
+	h, _, catalogID, adminCtx := writeTagHandler(t, srv, false)
 	tags, basedOn := []string{"pii", "contact"}, []string{"pii"}
 	resp, err := h.UpdateTableColumnTags(adminCtx, UpdateTableColumnTagsRequestObject{
 		Id: catalogID, Schema: "sales", Table: "orders",
@@ -169,5 +173,31 @@ func TestUpdateTableColumnTags_BasedOnConflict(t *testing.T) {
 	conflict, ok := resp.(UpdateTableColumnTags409JSONResponse)
 	if !ok || conflict.Code != ErrorCodeConcurrentChange {
 		t.Fatalf("response = %T %+v, want 409 concurrent_change", resp, resp)
+	}
+}
+
+// TestUpdateTableColumnTags_RefusesPerUserIdentity: a connection that
+// authorizes each user with their own token cannot be written with the
+// connection's credential, so the write is refused (ADR 0033).
+func TestUpdateTableColumnTags_RefusesPerUserIdentity(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{})
+	}))
+	defer srv.Close()
+
+	h, _, catalogID, adminCtx := writeTagHandler(t, srv, true)
+	tags := []string{"pii"}
+	resp, err := h.UpdateTableColumnTags(adminCtx, UpdateTableColumnTagsRequestObject{
+		Id: catalogID, Schema: "sales", Table: "orders",
+		Body: &UpdateTableColumnTagsJSONRequestBody{Columns: []ColumnTagUpdate{{Name: "email", Tags: &tags}}},
+	})
+	if err != nil {
+		t.Fatalf("UpdateTableColumnTags: %v", err)
+	}
+	conflict, ok := resp.(UpdateTableColumnTags409JSONResponse)
+	if !ok || conflict.Code != ErrorCodeDataPoliciesUnsupported {
+		t.Fatalf("response = %T %+v, want 409 data_policies_unsupported", resp, resp)
 	}
 }

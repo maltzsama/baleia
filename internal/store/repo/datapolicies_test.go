@@ -688,3 +688,33 @@ func TestListColumnTags(t *testing.T) {
 		t.Fatalf("ColumnTagsForTable = %v, want email tagged under the lowercase key", byName)
 	}
 }
+
+// TestSetMetadataTableTagProperties: a merge sets and removes tag properties in
+// the stored copy, so a read right after a write shows the new tags.
+func TestSetMetadataTableTagProperties(t *testing.T) {
+	t.Parallel()
+	f, r, _, _ := dataPolicyFixture(t)
+	ctx := context.Background()
+
+	row, err := f.r.UpsertMetadataTable(ctx, db.UpsertMetadataTableParams{
+		CatalogID: f.catalogPG(), Namespace: []string{"sales"}, Name: "orders", Kind: "table",
+		Fingerprint: "fp", Properties: []byte(`{"tag.column.1":"pii","location":"s3://m/t"}`),
+	})
+	if err != nil {
+		t.Fatalf("UpsertMetadataTable: %v", err)
+	}
+	if err := r.SetMetadataTableTagProperties(ctx, row.ID, map[string]string{"tag.column.2": "contact"}, []string{"tag.column.1"}); err != nil {
+		t.Fatalf("SetMetadataTableTagProperties: %v", err)
+	}
+	var table model.MetadataTable
+	if err := f.gdb.Where("id = ?", row.ID).First(&table).Error; err != nil {
+		t.Fatal(err)
+	}
+	var props map[string]string
+	if err := json.Unmarshal(table.Properties, &props); err != nil {
+		t.Fatal(err)
+	}
+	if props["tag.column.1"] != "" || props["tag.column.2"] != "contact" || props["location"] != "s3://m/t" {
+		t.Fatalf("properties = %v, want tag.column.1 removed, tag.column.2 set, location kept", props)
+	}
+}
