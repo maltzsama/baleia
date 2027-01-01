@@ -35,11 +35,15 @@ type TableSnapshot struct {
 	// Unchanged means the source knows the table did not change since the
 	// stored fingerprint (Known) and loaded nothing: Columns, Properties and
 	// Comment are empty and the stored ones stay.
-	Unchanged   bool
-	Columns     []ColumnSnapshot
-	ForeignKeys []ForeignKeySnapshot
-	Properties  map[string]string
-	Comment     string
+	Unchanged bool
+	// NeedsColumnReload reports that the stored columns lack their table-format
+	// ids, so they must be replaced even though the fingerprint is unchanged
+	// (ADR 0033).
+	NeedsColumnReload bool
+	Columns           []ColumnSnapshot
+	ForeignKeys       []ForeignKeySnapshot
+	Properties        map[string]string
+	Comment           string
 }
 
 // ColumnSnapshot is one column, in the source's own type system.

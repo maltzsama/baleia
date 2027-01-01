@@ -216,8 +216,9 @@ func (s *icebergSource) walkTables(ctx context.Context, ns connections.Namespace
 			switch {
 			case conditional && seen && k.HasColumnIDs && k.ETag != "":
 				// A stored table with column ids can be trusted as unchanged on
-				// its ETag. One without them (before ADR 0033) is reloaded, so a
-				// one-time reset cannot be undone by an older worker.
+				// its ETag. One without them (before ADR 0033) is reloaded so its
+				// columns are replaced with the ids the source reports, whatever
+				// an older worker stored meanwhile.
 				meta, etag, err = cl.LoadTableIfChanged(ctx, ref, k.ETag)
 			case conditional:
 				meta, etag, err = cl.LoadTableIfChanged(ctx, ref, "")
@@ -251,6 +252,9 @@ func (s *icebergSource) walkTables(ctx context.Context, ns connections.Namespace
 			if etag != "" {
 				t.Properties["etag"] = etag
 			}
+			// A stored table whose columns have no id was reloaded; its columns
+			// must be replaced even though the fingerprint is unchanged.
+			t.NeedsColumnReload = seen && !k.HasColumnIDs
 			if err := v.Table(t); err != nil {
 				return err
 			}

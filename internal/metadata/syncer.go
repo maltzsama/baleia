@@ -332,7 +332,7 @@ func (w *writer) storeTable(t TableSnapshot) error {
 		if err != nil {
 			return err
 		}
-		if !row.Changed {
+		if !row.Changed && !t.NeedsColumnReload {
 			return nil
 		}
 		if err := tx.DeleteMetadataColumns(w.ctx, row.ID); err != nil {
