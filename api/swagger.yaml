@@ -3725,7 +3725,7 @@ components:
       properties:
         name: { type: string, description: "The column's name, as the metadata sync stores it" }
         tags: { type: array, items: { type: string }, description: "The column's tags; empty clears them" }
-        based_on: { type: array, items: { type: string }, description: "The tags the caller read; 409 concurrent_change when the column no longer has exactly these, so a concurrent change is not overwritten" }
+        based_on: { type: array, items: { type: string }, description: "The tags the caller read; the write is refused (409) when the column no longer has exactly these. Best-effort: the Iceberg REST commit cannot assert a property value, so a change that lands between the read and the commit is not detected and the last write wins for that column." }
 
     DataPolicyGovernanceMode:
       type: string

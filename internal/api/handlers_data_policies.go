@@ -501,15 +501,17 @@ func (h *DataPolicyHandlers) UpdateTableColumnTags(ctx context.Context, request 
 		}
 		// The write is a compare-and-swap when the caller names the tags it read:
 		// a column whose tags changed since then refuses the write, so the caller
-		// re-reads instead of silently overwriting another tool's tags.
+		// re-reads instead of silently overwriting another tool's tags. A stored
+		// value Baleia cannot read cannot match the baseline either, so it is a
+		// conflict too: repair it with a write that names no based_on.
 		for name, b := range base {
 			id, ok := idByName[name]
 			if !ok {
 				h.audited(ctx, ev.Failed(audit.ReasonValidation))
 				return UpdateTableColumnTags422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, fmt.Sprintf("the table has no column %q", name))}, nil
 			}
-			current, _ := datapolicy.ColumnTags(meta.TableProperties, id)
-			if !slices.Equal(current, b) {
+			current, err := datapolicy.ColumnTags(meta.TableProperties, id)
+			if err != nil || !slices.Equal(current, b) {
 				h.audited(ctx, ev.Failed(audit.ReasonConflict))
 				return UpdateTableColumnTags409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeConcurrentChange, Message: "the column's tags changed since they were read; read them again"}}, nil
 			}

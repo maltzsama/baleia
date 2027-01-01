@@ -2768,7 +2768,7 @@ type ClusterWorkers struct {
 
 // ColumnTagUpdate defines model for ColumnTagUpdate.
 type ColumnTagUpdate struct {
-	// BasedOn The tags the caller read; 409 concurrent_change when the column no longer has exactly these, so a concurrent change is not overwritten
+	// BasedOn The tags the caller read; the write is refused (409) when the column no longer has exactly these. Best-effort: the Iceberg REST commit cannot assert a property value, so a change that lands between the read and the commit is not detected and the last write wins for that column.
 	BasedOn *[]string `json:"based_on,omitempty"`
 
 	// Name The column's name, as the metadata sync stores it
