@@ -340,7 +340,7 @@ jobs:
       # Existing findings are a baseline: only new issues fail the job (#369). A
       # pull request is compared with its merge base on main; a push with the
       # commit before it (a branch's first push has none and falls back).
-      - uses: golangci/golangci-lint-action@v9
+      - uses: golangci/golangci-lint-action@v10
         with:
           version: v2.15.0
           args: >-
