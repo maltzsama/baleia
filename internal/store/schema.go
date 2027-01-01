@@ -445,6 +445,15 @@ func AllMigrations() (*Registry, error) {
 				return nil
 			},
 		},
+		Migration{
+			// A revision can now be built because the columns' tags changed
+			// (ADR 0033, #1569): the reason gains "tags".
+			Version: 43,
+			Name:    "allow the tags revision reason",
+			Up: func(db *gorm.DB) error {
+				return recreateCheck(db, &model.DataPolicyRevision{}, "data_policy_revisions_reason_check")
+			},
+		},
 	)
 }
 

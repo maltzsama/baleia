@@ -25,6 +25,7 @@ type memStore struct {
 	revisions map[uuid.UUID]Revision
 	pointer   uuid.UUID
 	subjects  []SubjectSource
+	tags      map[string]map[string]map[string]map[string][]string
 	// raceOnce publishes another revision before the next publish lands.
 	raceOnce func()
 }
@@ -88,6 +89,12 @@ func (m *memStore) ListSubjectSources(context.Context) ([]SubjectSource, error) 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.subjects, nil
+}
+
+func (m *memStore) ListColumnTags(context.Context) (map[string]map[string]map[string]map[string][]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.tags, nil
 }
 
 type memObjects struct {

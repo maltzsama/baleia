@@ -42,7 +42,7 @@ func (DataPolicy) TableName() string { return "data_policies" }
 // the revision it copies.
 type DataPolicyRevision struct {
 	ID     UUID  `gorm:"column:id;primaryKey;not null"`
-	Number int64 `gorm:"column:number;not null;uniqueIndex:data_policy_revisions_number_key;check:data_policy_revisions_reason_check,((reason IN ('publish', 'reissue', 'rollback', 'subjects')))"`
+	Number int64 `gorm:"column:number;not null;uniqueIndex:data_policy_revisions_number_key;check:data_policy_revisions_reason_check,((reason IN ('publish', 'reissue', 'rollback', 'subjects', 'tags')))"`
 	Reason Text  `gorm:"column:reason;not null;size:16"`
 	// SourceID is the revision whose content this one re-issues.
 	SourceID *UUID `gorm:"column:source_id"`

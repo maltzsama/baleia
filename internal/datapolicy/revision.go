@@ -31,6 +31,9 @@ const (
 	ReasonRollback RevisionReason = "rollback"
 	// ReasonSubjects: the subjects changed (team membership, sign-in groups).
 	ReasonSubjects RevisionReason = "subjects"
+	// ReasonTags: the columns' tags changed, so a Rego catalog's data.tags is
+	// published again (ADR 0033).
+	ReasonTags RevisionReason = "tags"
 )
 
 // Revision is one published state of the data policies (ADR 0028). It is

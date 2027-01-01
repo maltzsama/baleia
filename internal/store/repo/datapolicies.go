@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -793,6 +794,53 @@ func (r *DataPolicies) TeamsOfUser(ctx context.Context, userID uuid.UUID) ([]str
 	out := make([]string, 0, len(members))
 	for _, m := range members {
 		out = append(out, string(m.TeamID))
+	}
+	return out, nil
+}
+
+// ListColumnTags returns every catalog's column tags, keyed by catalog id:
+// catalog → schema → table → column name → tags (ADR 0033). A tag value Baleia
+// cannot read is left out, so an unreadable value never reaches the bundle.
+func (r *DataPolicies) ListColumnTags(ctx context.Context) (map[string]map[string]map[string]map[string][]string, error) {
+	var tables []model.MetadataTable
+	if err := r.db.WithContext(ctx).Where("removed_at IS NULL").Find(&tables).Error; err != nil {
+		return nil, fmt.Errorf("list metadata tables: %w", err)
+	}
+	var columns []model.MetadataColumn
+	if err := r.db.WithContext(ctx).Find(&columns).Error; err != nil {
+		return nil, fmt.Errorf("list metadata columns: %w", err)
+	}
+	colsByTable := make(map[model.UUID][]model.MetadataColumn, len(tables))
+	for _, c := range columns {
+		colsByTable[c.TableID] = append(colsByTable[c.TableID], c)
+	}
+	out := map[string]map[string]map[string]map[string][]string{}
+	for _, t := range tables {
+		var props map[string]string
+		if len(t.Properties) > 0 {
+			_ = json.Unmarshal(t.Properties, &props)
+		}
+		schema := strings.Join(t.Namespace, ".")
+		for _, c := range colsByTable[t.ID] {
+			if c.ColumnID == nil {
+				continue // a column without an id cannot carry tags
+			}
+			tags, err := datapolicy.ColumnTags(props, *c.ColumnID)
+			if err != nil || len(tags) == 0 {
+				continue
+			}
+			catalog := string(t.CatalogID)
+			if out[catalog] == nil {
+				out[catalog] = map[string]map[string]map[string][]string{}
+			}
+			if out[catalog][schema] == nil {
+				out[catalog][schema] = map[string]map[string][]string{}
+			}
+			if out[catalog][schema][string(t.Name)] == nil {
+				out[catalog][schema][string(t.Name)] = map[string][]string{}
+			}
+			out[catalog][schema][string(t.Name)][string(c.Name)] = tags
+		}
 	}
 	return out, nil
 }

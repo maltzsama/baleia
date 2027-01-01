@@ -24,6 +24,10 @@ type PublishStore interface {
 	PublishRevision(ctx context.Context, rev Revision, base uuid.UUID) (Revision, error)
 	GetRevision(ctx context.Context, id uuid.UUID) (Revision, error)
 	ListSubjectSources(ctx context.Context) ([]SubjectSource, error)
+	// ListColumnTags returns every catalog's column tags, keyed by catalog id:
+	// catalog → schema → table → column name → tags (ADR 0033). A tag value
+	// Baleia cannot read is left out.
+	ListColumnTags(ctx context.Context) (map[string]map[string]map[string]map[string][]string, error)
 }
 
 // ObjectStore keeps the signed bundles; *storage.S3Client implements it.
@@ -316,11 +320,12 @@ func (p *Publisher) PublishInitial(ctx context.Context) (Revision, bool, error) 
 	return rev, true, nil
 }
 
-// Reissue keeps the published policies current: it publishes them again
-// when the subjects changed (team membership, sign-in groups) or when less
-// than half of the lease is left. While nothing is published it publishes
-// the initial revision (PublishInitial). Re-issuing does not judge views: it
-// never changes a policy, and a lapsed lease would deny every user.
+// Reissue keeps the published policies current: it publishes them again when
+// the subjects changed (team membership, sign-in groups), when the columns'
+// tags changed (ADR 0033), or when less than half of the lease is left. While
+// nothing is published it publishes the initial revision (PublishInitial).
+// Re-issuing does not judge views: it never changes a policy, and a lapsed
+// lease would deny every user.
 func (p *Publisher) Reissue(ctx context.Context) (Revision, bool, error) {
 	published, err := p.Store.PublishedRevision(ctx)
 	if errors.Is(err, ErrNotFound) {
@@ -337,8 +342,18 @@ func (p *Publisher) Reissue(ctx context.Context) (Revision, bool, error) {
 	if err != nil {
 		return Revision{}, false, err
 	}
+	subjectsChanged := !subjectsEqual(content.Subjects, subjects)
+	oldTags := content.Tags
+	if err := p.applyTags(ctx, &content); err != nil {
+		return Revision{}, false, err
+	}
 	reason := ReasonSubjects
-	if subjectsEqual(content.Subjects, subjects) {
+	switch {
+	case subjectsChanged:
+		// ReasonSubjects
+	case !tagsEqual(oldTags, content.Tags):
+		reason = ReasonTags
+	default:
 		left := published.NotAfter.Sub(p.now())
 		if left > p.Lease*reissueBeforeLeaseEndPct/100 {
 			return published, false, nil
@@ -366,6 +381,9 @@ func (p *Publisher) publish(ctx context.Context, reason RevisionReason, source, 
 			return Revision{}, err
 		}
 		if content.Subjects, err = p.subjects(ctx); err != nil {
+			return Revision{}, err
+		}
+		if err := p.applyTags(ctx, &content); err != nil {
 			return Revision{}, err
 		}
 		problems := p.contentProblems(content, views)
@@ -413,6 +431,44 @@ func (p *Publisher) subjects(ctx context.Context) (map[string]SubjectEntry, erro
 		return nil, fmt.Errorf("build the subject map: %w", err)
 	}
 	return Subjects(p.IdentityMode, sources), nil
+}
+
+// applyTags sets content.Tags from the current column tags, for the catalogs
+// that carry hosted Rego (ADR 0033): only their Rego reads data.tags, keyed by
+// the catalog's engine names. A revision without Rego carries no tags.
+func (p *Publisher) applyTags(ctx context.Context, content *Content) error {
+	hasRego := false
+	for _, catalog := range content.Catalogs {
+		if catalog.Rego != nil {
+			hasRego = true
+			break
+		}
+	}
+	if !hasRego {
+		content.Tags = nil
+		return nil
+	}
+	tags, err := p.Store.ListColumnTags(ctx)
+	if err != nil {
+		return fmt.Errorf("read the column tags: %w", err)
+	}
+	content.Tags = nil
+	for catalogID, catalog := range content.Catalogs {
+		if catalog.Rego == nil {
+			continue
+		}
+		byCatalog, ok := tags[catalogID]
+		if !ok {
+			continue
+		}
+		for _, name := range catalog.Names {
+			if content.Tags == nil {
+				content.Tags = map[string]map[string]map[string]map[string][]string{}
+			}
+			content.Tags[name] = byCatalog
+		}
+	}
+	return nil
 }
 
 // contentProblems are the reasons content cannot be published as a whole.
@@ -534,4 +590,11 @@ func subjectsEqual(a, b map[string]SubjectEntry) bool {
 		}
 	}
 	return true
+}
+
+// tagsEqual reports whether two tag maps carry the same tags.
+func tagsEqual(a, b map[string]map[string]map[string]map[string][]string) bool {
+	av, errA := json.Marshal(a)
+	bv, errB := json.Marshal(b)
+	return errA == nil && errB == nil && bytes.Equal(av, bv)
 }
