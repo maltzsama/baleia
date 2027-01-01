@@ -524,23 +524,30 @@ func (h *DataPolicyHandlers) UpdateTableColumnTags(ctx context.Context, request 
 		// re-reads instead of silently overwriting another tool's tags. A stored
 		// value Baleia cannot read cannot match the baseline either, so it is a
 		// conflict too: repair it with a write that names no based_on.
-		for name, b := range base {
+		baseIDs := make(map[string]int64, len(base))
+		for name := range base {
 			id, ok := idByName[name]
 			if !ok {
 				h.audited(ctx, ev.Failed(audit.ReasonValidation))
 				return UpdateTableColumnTags422JSONResponse{UnprocessableEntityJSONResponse: unprocessable(ErrorCodeValidationError, fmt.Sprintf("the table has no column %q", name))}, nil
 			}
-			current, err := datapolicy.ColumnTags(meta.TableProperties, id)
+			baseIDs[name] = id
+		}
+		for name, b := range base {
+			current, err := datapolicy.ColumnTags(meta.TableProperties, baseIDs[name])
 			if err != nil || !slices.Equal(current, b) {
-				// Refresh the stored copy for this column from the live table, so
-				// the read the caller is told to make returns the current tags.
-				key := datapolicy.ColumnTagProperty(id)
+				// Refresh the stored copy for every column the caller based on,
+				// so the read it is told to make returns the current tags in one
+				// pass, whatever column conflicted.
 				set := map[string]string{}
 				var remove []string
-				if live := meta.TableProperties[key]; live != "" {
-					set[key] = live
-				} else {
-					remove = append(remove, key)
+				for _, id := range baseIDs {
+					key := datapolicy.ColumnTagProperty(id)
+					if live := meta.TableProperties[key]; live != "" {
+						set[key] = live
+					} else {
+						remove = append(remove, key)
+					}
 				}
 				if err := h.recordStoredTags(ctx, cat.ID, request.Schema, request.Table, set, remove); err != nil {
 					h.logger.WarnContext(ctx, "column tags: the stored copy could not be refreshed", "catalog_id", cat.ID, "err", err)
