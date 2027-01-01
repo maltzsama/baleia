@@ -105,11 +105,19 @@ test('@issue-1570 a member who does not manage the catalog gets no edit control'
 	const { catalogId, ws } = await findGoverned(page, headers);
 	await syncCatalog(page, adminHeaders, catalogId);
 
+	// The permission read settles before the absence assertion below; otherwise
+	// the missing button could only mean the read is still pending.
+	const permissionRead = page.waitForResponse(
+		(response) =>
+			response.request().method() === 'GET' &&
+			/\/api\/v1\/catalogs\/[0-9a-f-]{36}$/.test(new URL(response.url()).pathname)
+	);
 	await page.goto(`/data?ws=${ws}&catalog=${catalogId}&ns=sales&table=customers&tab=columns`);
 	const detail = page.getByTestId('table-detail');
 	await expect(detail).toBeVisible();
 	const column = detail.locator('[data-column="email"]');
 	await expect(column).toBeVisible({ timeout: 30_000 });
+	await permissionRead;
 	await column.locator('button').first().click();
 	await expect(column.getByRole('button', { name: /Edit tags/ })).toHaveCount(0);
 });

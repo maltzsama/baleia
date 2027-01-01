@@ -66,6 +66,9 @@
 	let busy = $state(false);
 	let confirmRemove = $state(false);
 	let confirmRepair = $state(false);
+	// Set on a conflict and cleared only when a reread succeeds, so a failed
+	// reread keeps the action available.
+	let needsRead = $state(false);
 
 	// An unreadable stored value has no baseline to compare against; saving is
 	// the repair path (it names no based_on), even when the list stays empty.
@@ -80,11 +83,14 @@
 			: m.column_tags_repair_consequence_empty()
 	);
 	const suggestions = $derived(knownTags.filter((tag) => !draft.includes(tag)));
-	const stale = $derived(
-		!!error &&
-			typeof error === 'object' &&
-			(error as { code?: string }).code === 'concurrent_change'
-	);
+
+	function isConcurrentChange(failure: unknown): boolean {
+		return (
+			!!failure &&
+			typeof failure === 'object' &&
+			(failure as { code?: string }).code === 'concurrent_change'
+		);
+	}
 
 	function addTag(raw: string) {
 		if (busy) return;
@@ -121,7 +127,9 @@
 			open = false;
 			onSaved?.();
 		} catch (e) {
-			report(asError(e));
+			const failure = asError(e);
+			if (isConcurrentChange(failure)) needsRead = true;
+			report(failure);
 		} finally {
 			busy = false;
 		}
@@ -153,6 +161,7 @@
 				basedOn = [...fresh.tags].sort();
 				draft = [...fresh.tags].sort();
 			}
+			needsRead = false;
 			error = null;
 		} catch (e) {
 			report(asError(e));
@@ -270,7 +279,7 @@
 		{#if error}
 			<div class="flex flex-col items-start gap-2">
 				<ErrorPanel {error} />
-				{#if stale}
+				{#if needsRead}
 					<Button size="sm" disabled={busy} loading={busy} onclick={readAgain}>
 						{m.column_tags_read_again()}
 					</Button>

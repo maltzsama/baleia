@@ -4328,5 +4328,6 @@
 	"column_tags_repair_title": "Replace the tags of {column}?",
 	"column_tags_repair_confirm": "Replace tags",
 	"column_tags_repair_consequence_empty": "This removes every tag; the column will have no tags.",
-	"column_tags_repair_consequence_tags": "This gives the column these tags: {tags}."
+	"column_tags_repair_consequence_tags": "This gives the column these tags: {tags}.",
+	"column_tags_access_failed": "Could not check whether you may edit tags."
 }

@@ -127,6 +127,31 @@ describe('ColumnTagsEditor', () => {
 		expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
 	});
 
+	it('keeps Read again available when a reread fails, and clears it when it succeeds', async () => {
+		server.use(
+			http.put('/catalogs/{id}/tables/{schema}/{table}/column-tags', ({ response }) =>
+				response(409).json({ code: 'concurrent_change', message: 'changed' })
+			)
+		);
+		const onReload = vi
+			.fn(async () => ({ tags: ['contact'], tagsError: null as string | null }))
+			.mockRejectedValueOnce(new Error('network'));
+		renderEditor({ onReload });
+
+		await addTag('region');
+		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+		await fireEvent.click(await screen.findByRole('button', { name: 'Read again' }));
+
+		await waitFor(() => expect(onReload).toHaveBeenCalledTimes(1));
+		// The failed reread shows its error but keeps the action.
+		expect(await screen.findByRole('button', { name: 'Read again' })).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: 'Read again' }));
+
+		await waitFor(() => expect(onReload).toHaveBeenCalledTimes(2));
+		expect(await screen.findByRole('button', { name: 'Remove tag contact' })).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Read again' })).toBeNull();
+	});
+
 	it('repairs a column whose stored tags cannot be read, without based_on', async () => {
 		let body: unknown = null;
 		server.use(

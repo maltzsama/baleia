@@ -108,6 +108,8 @@
 		onReload: () => Promise<{ tags: string[]; tagsError: string | null } | null>;
 	} | null>(null);
 	let tagCatalog = $state<{ id: string; allowed: boolean } | null>(null);
+	let tagAccessFailed = $state<string | null>(null);
+	let tagAccessTick = $state(0);
 	let tagEditorOpen = $state(false);
 	let tagEditorSession = $state(0);
 	const isAdmin = $derived(canGlobal(authStore.user, 'manage_data_policies'));
@@ -136,25 +138,46 @@
 
 	// Who may write tags: the owner of the catalog's connection or a global
 	// admin (FD9, `manage_data_policies` on the catalog). A global admin needs no
-	// read; the others read the catalog's allowed_actions once.
+	// read; the others read the catalog's allowed_actions once. A failed read is
+	// not a denial: it can be retried.
 	$effect(() => {
 		const id = detail?.catalog_id;
 		if (!id || activeTab !== 'columns') return;
 		const user = authStore.user;
 		if (!user || canGlobal(user, 'manage_data_policies')) return;
+		void tagAccessTick;
 		if (tagCatalog?.id === id) return;
+		if (tagAccessFailed === id) return;
 		let live = true;
 		getCatalog(id)
 			.then((catalog) => {
 				if (live) tagCatalog = { id, allowed: can(catalog, 'manage_data_policies') };
 			})
-			.catch(() => {
-				if (live) tagCatalog = { id, allowed: false };
+			.catch((e) => {
+				if (!live) return;
+				const status = (e as { status?: number } | null)?.status;
+				if (status === 403 || status === 404) {
+					// Baleia itself refused the read: this user cannot manage the catalog.
+					tagCatalog = { id, allowed: false };
+				} else {
+					tagAccessFailed = id;
+				}
 			});
 		return () => {
 			live = false;
 		};
 	});
+
+	// A new catalog starts with a fresh permission check.
+	$effect(() => {
+		const id = detail?.catalog_id ?? '';
+		if (tagAccessFailed && tagAccessFailed !== id) tagAccessFailed = null;
+	});
+
+	function retryTagAccess() {
+		tagAccessFailed = null;
+		tagAccessTick += 1;
+	}
 
 	function openTagEditor(column: MetadataColumn) {
 		if (!detail || !workspaceId) return;
@@ -542,6 +565,16 @@
 							{m.components_tabledetail_document_columns()}
 						</Button>
 					</div>
+
+					{#if detail && tagAccessFailed === detail.catalog_id}
+						<div
+							class="mb-2 flex items-center justify-between gap-2 rounded border border-border bg-slate-50 px-2 py-1 text-[11px] text-text-muted dark:bg-[#1c2128]"
+							role="alert"
+						>
+							<span>{m.column_tags_access_failed()}</span>
+							<Button size="sm" onclick={retryTagAccess}>{m.common_retry()}</Button>
+						</div>
+					{/if}
 
 					{#if filteredColumns.length === 0}
 						<EmptyState

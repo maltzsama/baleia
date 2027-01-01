@@ -914,6 +914,32 @@ describe('TableDetail column tags (#1570)', () => {
 		expect(screen.queryByRole('button', { name: 'Edit tags of id' })).toBeNull();
 	});
 
+	it('retries a failed permission lookup instead of treating it as denied', async () => {
+		authStore.set(makeMe({ global_actions: [] }));
+		serveDetail(true);
+		let reads = 0;
+		server.use(
+			http.get('/catalogs/{catalog_id}', ({ response }) => {
+				reads += 1;
+				if (reads === 1) {
+					return HttpResponse.json({ code: 'internal', message: 'boom' }, { status: 500 });
+				}
+				return response(200).json(
+					makeCatalogSummary({ allowed_actions: ['view', 'manage_data_policies'] })
+				);
+			})
+		);
+		render(TableDetail, { props: { table: tableRef(), tab: 'columns' } });
+
+		expect(await screen.findByText(/Could not check whether you may edit tags/i)).toBeTruthy();
+		await expand('id');
+		expect(screen.queryByRole('button', { name: 'Edit tags of id' })).toBeNull();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+		await waitFor(() => expect(reads).toBe(2));
+		expect(await screen.findByRole('button', { name: 'Edit tags of id' })).toBeTruthy();
+	});
+
 	it('reloads the table after a tag is saved', async () => {
 		authStore.set(makeMe({ global_actions: ['manage_data_policies'] }));
 		let reads = 0;

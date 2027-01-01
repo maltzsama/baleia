@@ -4328,5 +4328,6 @@
 	"column_tags_repair_title": "Substituir as tags de {column}?",
 	"column_tags_repair_confirm": "Substituir tags",
 	"column_tags_repair_consequence_empty": "Isto remove todas as tags; a coluna ficará sem nenhuma tag.",
-	"column_tags_repair_consequence_tags": "Isto deixa a coluna com estas tags: {tags}."
+	"column_tags_repair_consequence_tags": "Isto deixa a coluna com estas tags: {tags}.",
+	"column_tags_access_failed": "Não foi possível verificar se você pode editar tags."
 }
