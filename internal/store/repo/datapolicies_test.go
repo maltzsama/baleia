@@ -698,7 +698,7 @@ func TestSetMetadataTableTagProperties(t *testing.T) {
 
 	row, err := f.r.UpsertMetadataTable(ctx, db.UpsertMetadataTableParams{
 		CatalogID: f.catalogPG(), Namespace: []string{"sales"}, Name: "orders", Kind: "table",
-		Fingerprint: "fp", Properties: []byte(`{"tag.column.1":"pii","location":"s3://m/t"}`),
+		Fingerprint: "fp", Properties: []byte(`{"tag.column.1":"pii","location":"s3://m/t","etag":"W/1"}`),
 	})
 	if err != nil {
 		t.Fatalf("UpsertMetadataTable: %v", err)
@@ -716,5 +716,8 @@ func TestSetMetadataTableTagProperties(t *testing.T) {
 	}
 	if props["tag.column.1"] != "" || props["tag.column.2"] != "contact" || props["location"] != "s3://m/t" {
 		t.Fatalf("properties = %v, want tag.column.1 removed, tag.column.2 set, location kept", props)
+	}
+	if _, ok := props["etag"]; ok {
+		t.Fatalf("properties = %v, want the etag dropped so the next sync reloads", props)
 	}
 }

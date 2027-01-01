@@ -452,3 +452,51 @@ func TestTableKeyDistinguishesLevels(t *testing.T) {
 		t.Fatal("table keys must not collide across namespace levels")
 	}
 }
+
+// reloadSource always reports one table with the same fingerprint; when
+// withIDs is set its columns carry ids and NeedsColumnReload is set, so the
+// sync replaces the stored columns even though the fingerprint did not change.
+type reloadSource struct{ withIDs bool }
+
+func (s *reloadSource) TypeSystem() string { return "iceberg" }
+func (s *reloadSource) Close() error       { return nil }
+func (s *reloadSource) Walk(_ context.Context, _ func([]string, string) (Known, bool), v Visitor) error {
+	if err := v.Namespace([]string{"sales"}); err != nil {
+		return err
+	}
+	t := TableSnapshot{
+		Namespace: []string{"sales"}, Name: "orders", Kind: KindTable, Fingerprint: "v1",
+		Properties: map[string]string{"format": "iceberg"},
+		Columns:    []ColumnSnapshot{{Ordinal: 1, Name: "id", NativeType: "long", Nullable: true}},
+	}
+	if s.withIDs {
+		t.NeedsColumnReload = true
+		t.Columns[0].ID = 7
+	}
+	return v.Table(t)
+}
+
+// TestSync_ReloadColumnsWithoutIDs: a table whose stored columns lack ids is
+// reloaded and its columns replaced with the ids the source now reports, even
+// though its fingerprint is unchanged (ADR 0033).
+func TestSync_ReloadColumnsWithoutIDs(t *testing.T) {
+	t.Parallel()
+	pool := testPool(t)
+	cat := testCatalog(t, pool)
+	gdb := testGORM(t, pool)
+	ctx := context.Background()
+
+	if _, err := newSyncer(t, pool, fakeOpener{src: &reloadSource{}}).Sync(ctx, cat, nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, gdb.Model(&model.MetadataColumn{}).Where("column_id IS NULL")); n != 1 {
+		t.Fatalf("columns without id = %d, want 1", n)
+	}
+
+	if _, err := newSyncer(t, pool, fakeOpener{src: &reloadSource{withIDs: true}}).Sync(ctx, cat, nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, gdb.Model(&model.MetadataColumn{}).Where("column_id IS NOT NULL")); n != 1 {
+		t.Fatalf("columns with id = %d, want 1 (replaced despite the same fingerprint)", n)
+	}
+}
