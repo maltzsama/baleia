@@ -234,6 +234,21 @@ func (r *reader) ListNamespaces(ctx context.Context, catalog string, parent conn
 
 var relTypes = map[string]string{"r": "TABLE", "p": "TABLE", "f": "TABLE", "v": "VIEW", "m": "MATERIALIZED_VIEW"}
 
+// columnRow is the five columns of a PostgreSQL introspection query: a SQL
+// column has no id (only Iceberg assigns one). pgx scans it by position, which
+// a connections.Column with its id field cannot be.
+type columnRow struct {
+	Name       string
+	NativeType string
+	Nullable   bool
+	Comment    string
+	Position   int
+}
+
+func (r columnRow) column() connections.Column {
+	return connections.Column{Name: r.Name, NativeType: r.NativeType, Nullable: r.Nullable, Comment: r.Comment, Position: r.Position}
+}
+
 // ListTables pages by name: the token is the last name of the previous page.
 func (r *reader) ListTables(ctx context.Context, catalog string, ns connections.Namespace, pageToken string) ([]connections.TableRef, string, error) {
 	if len(ns) != 1 {
@@ -306,9 +321,13 @@ func (r *reader) LoadTable(ctx context.Context, t connections.TableRef) (*connec
 	if err != nil {
 		return nil, err
 	}
-	cols, err := pgx.CollectRows(rows, pgx.RowToStructByPos[connections.Column])
+	scanned, err := pgx.CollectRows(rows, pgx.RowToStructByPos[columnRow])
 	if err != nil {
 		return nil, err
+	}
+	cols := make([]connections.Column, len(scanned))
+	for i, r := range scanned {
+		cols[i] = r.column()
 	}
 	ref := t
 	ref.Type = relTypes[kind]

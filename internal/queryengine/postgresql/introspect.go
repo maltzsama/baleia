@@ -13,6 +13,21 @@ import (
 // catalog is the connection's own database: a session cannot switch database.
 type introspector struct{ e *Engine }
 
+// columnRow is the five columns of the introspection query: a SQL column has
+// no id (only Iceberg assigns one), so a connections.Column cannot be scanned
+// by position.
+type columnRow struct {
+	Name       string
+	NativeType string
+	Nullable   bool
+	Comment    string
+	Position   int
+}
+
+func (r columnRow) column() connections.Column {
+	return connections.Column{Name: r.Name, NativeType: r.NativeType, Nullable: r.Nullable, Comment: r.Comment, Position: r.Position}
+}
+
 func (in introspector) ListCatalogs(ctx context.Context) ([]string, error) {
 	rows, err := in.e.pool.Query(ctx, `
 		SELECT datname FROM pg_catalog.pg_database
@@ -99,14 +114,18 @@ func (in introspector) DescribeTable(ctx context.Context, t connections.TableRef
 	if err != nil {
 		return nil, mapError(err)
 	}
-	cols, err := pgx.CollectRows(rows, pgx.RowToStructByPos[connections.Column])
+	cols, err := pgx.CollectRows(rows, pgx.RowToStructByPos[columnRow])
 	if err != nil {
 		return nil, mapError(err)
 	}
-	if len(cols) == 0 {
+	out := make([]connections.Column, len(cols))
+	for i, r := range cols {
+		out[i] = r.column()
+	}
+	if len(out) == 0 {
 		return nil, queryengine.NewError(queryengine.CodeNotFound, Kind, "", "table not found")
 	}
-	return &connections.TableMeta{Ref: t, Columns: cols, Format: "postgresql"}, nil
+	return &connections.TableMeta{Ref: t, Columns: out, Format: "postgresql"}, nil
 }
 
 func (in introspector) checkCatalog(catalog string) error {
