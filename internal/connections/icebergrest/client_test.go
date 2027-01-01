@@ -1,10 +1,10 @@
 package icebergrest
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -353,17 +353,15 @@ func TestColumnsOfKeepsIDsAndToTableMetaRequirements(t *testing.T) {
 	}
 }
 
-// TestUpdateTableRequirements: a commit always asserts the current schema id
-// (even 0) and the main ref's snapshot (null when it has none), the fields the
-// Iceberg REST catalog expects (ADR 0033).
+// TestUpdateTableRequirements: a commit asserts the current schema id (even 0)
+// and the table uuid, the fields the Iceberg REST catalog expects (ADR 0033).
 func TestUpdateTableRequirements(t *testing.T) {
 	t.Parallel()
-	snapshot := int64(7)
 	req := updateTableRequest{
 		Identifier: tableIdentifier{Namespace: []string{"sales"}, Name: "orders"},
 		Requirements: []any{
 			currentSchemaRequirement{Type: "assert-current-schema-id", CurrentSchemaID: 0},
-			refSnapshotRequirement{Type: "assert-ref-snapshot-id", Ref: "main", SnapshotID: &snapshot},
+			tableUUIDRequirement{Type: "assert-table-uuid", UUID: "6a5a-4e"},
 		},
 	}
 	raw, err := json.Marshal(req)
@@ -382,20 +380,69 @@ func TestUpdateTableRequirements(t *testing.T) {
 	if body.Requirements[0]["type"] != "assert-current-schema-id" || body.Requirements[0]["current-schema-id"] != float64(0) {
 		t.Fatalf("schema requirement = %v, want current-schema-id 0 present", body.Requirements[0])
 	}
-	if body.Requirements[1]["type"] != "assert-ref-snapshot-id" || body.Requirements[1]["ref"] != "main" || body.Requirements[1]["snapshot-id"] != float64(7) {
-		t.Fatalf("snapshot requirement = %v, want ref main and snapshot-id 7", body.Requirements[1])
+	if body.Requirements[1]["type"] != "assert-table-uuid" || body.Requirements[1]["uuid"] != "6a5a-4e" {
+		t.Fatalf("uuid requirement = %v, want uuid 6a5a-4e", body.Requirements[1])
+	}
+}
+
+// TestUpdateTableCommit: the commit posts the exact JSON the Iceberg REST
+// catalog expects — the current schema id (even 0), the table uuid, and the
+// property updates — so a write is accepted (ADR 0033).
+func TestUpdateTableCommit(t *testing.T) {
+	t.Parallel()
+	var got []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/config":
+			_ = json.NewEncoder(w).Encode(map[string]any{})
+		case "/v1/namespaces/s/tables/orders":
+			var err error
+			got, err = io.ReadAll(r.Body)
+			if err != nil {
+				t.Errorf("read body: %v", err)
+			}
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	defer srv.Close()
+
+	updater := New(srv.URL, Auth{}, nil, srv.Client()).Updater(func(c string) string { return c })
+	err := updater.UpdateTable(context.Background(), connections.TableUpdate{
+		Ref:              connections.TableRef{Catalog: "c", Namespace: connections.Namespace{"s"}, Name: "orders"},
+		SetProperties:    map[string]string{"tag.column.7": "pii"},
+		RemoveProperties: []string{"tag.column.8"},
+		CurrentSchemaID:  0,
+		TableUUID:        "a1b2c3d4",
+	})
+	if err != nil {
+		t.Fatalf("UpdateTable: %v", err)
 	}
 
-	// A null snapshot asserts the ref has no snapshot.
-	nullReq := updateTableRequest{
-		Identifier:   tableIdentifier{Namespace: []string{"sales"}, Name: "orders"},
-		Requirements: []any{refSnapshotRequirement{Type: "assert-ref-snapshot-id", Ref: "main", SnapshotID: nil}},
+	var body struct {
+		Requirements []map[string]any `json:"requirements"`
+		Updates      []struct {
+			Action   string            `json:"action"`
+			Updates  map[string]string `json:"updates"`
+			Removals []string          `json:"removals"`
+		} `json:"updates"`
 	}
-	raw, err = json.Marshal(nullReq)
-	if err != nil {
-		t.Fatal(err)
+	if err := json.Unmarshal(got, &body); err != nil {
+		t.Fatalf("decode commit: %v\n%s", err, got)
 	}
-	if !bytes.Contains(raw, []byte(`"snapshot-id":null`)) {
-		t.Fatalf("null snapshot request = %s, want an explicit null snapshot-id", raw)
+	if len(body.Requirements) != 2 ||
+		body.Requirements[0]["type"] != "assert-current-schema-id" || body.Requirements[0]["current-schema-id"] != float64(0) ||
+		body.Requirements[1]["type"] != "assert-table-uuid" || body.Requirements[1]["uuid"] != "a1b2c3d4" {
+		t.Fatalf("requirements = %v", body.Requirements)
+	}
+	if len(body.Updates) != 2 {
+		t.Fatalf("updates = %v, want set-properties and remove-properties", body.Updates)
+	}
+	if body.Updates[0].Action != "set-properties" || body.Updates[0].Updates["tag.column.7"] != "pii" {
+		t.Fatalf("set-properties = %v", body.Updates[0])
+	}
+	if body.Updates[1].Action != "remove-properties" || !slices.Equal(body.Updates[1].Removals, []string{"tag.column.8"}) {
+		t.Fatalf("remove-properties = %v", body.Updates[1])
 	}
 }

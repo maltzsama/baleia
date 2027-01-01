@@ -10,10 +10,13 @@ type TableUpdate struct {
 	Ref              TableRef
 	SetProperties    map[string]string
 	RemoveProperties []string
-	// CurrentSchemaID and RefSnapshotID are the table's current schema and
-	// snapshot ids as read; they become the commit's assert requirements.
+	// CurrentSchemaID and TableUUID are the table's current schema id and uuid
+	// as read; they become the commit's assert requirements. A tag write never
+	// changes the schema, so asserting the schema id protects the column ids
+	// without conflicting with a concurrent append, and the uuid catches a
+	// table dropped and recreated.
 	CurrentSchemaID int
-	RefSnapshotID   *int64
+	TableUUID       string
 }
 
 // TableUpdater commits property updates on a table through its catalog.

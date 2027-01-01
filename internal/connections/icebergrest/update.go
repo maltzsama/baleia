@@ -33,14 +33,11 @@ type currentSchemaRequirement struct {
 	CurrentSchemaID int    `json:"current-schema-id"`
 }
 
-// refSnapshotRequirement asserts the snapshot a ref points at: the ref ("main"
-// by default) and its snapshot id, null when the ref has no snapshot yet. A
-// commit always carries it, so a concurrent commit that changes the snapshot
-// refuses this one.
-type refSnapshotRequirement struct {
-	Type       string `json:"type"`
-	Ref        string `json:"ref"`
-	SnapshotID *int64 `json:"snapshot-id"`
+// tableUUIDRequirement asserts the table's uuid, so a table dropped and
+// recreated between the read and the commit refuses the commit.
+type tableUUIDRequirement struct {
+	Type string `json:"type"`
+	UUID string `json:"uuid"`
 }
 
 // tableUpdate is one change of a table's properties.
@@ -57,8 +54,9 @@ type updateTableRequest struct {
 }
 
 // UpdateTable commits the property changes of update, asserting the state it
-// was built against (ADR 0033). A concurrent change of the table refuses the
-// commit with a StatusError of 409 so the caller can re-read and re-apply.
+// was built against (ADR 0033). A concurrent change of the schema, or a table
+// dropped and recreated, refuses the commit with a StatusError of 409 so the
+// caller can re-read and re-apply.
 func (u *Updater) UpdateTable(ctx context.Context, update connections.TableUpdate) error {
 	root, err := u.c.root(ctx, u.warehouseOf(update.Ref.Catalog))
 	if err != nil {
@@ -70,7 +68,9 @@ func (u *Updater) UpdateTable(ctx context.Context, update connections.TableUpdat
 		Identifier: tableIdentifier{Namespace: update.Ref.Namespace, Name: update.Ref.Name},
 	}
 	req.Requirements = append(req.Requirements, currentSchemaRequirement{Type: "assert-current-schema-id", CurrentSchemaID: update.CurrentSchemaID})
-	req.Requirements = append(req.Requirements, refSnapshotRequirement{Type: "assert-ref-snapshot-id", Ref: "main", SnapshotID: update.RefSnapshotID})
+	if update.TableUUID != "" {
+		req.Requirements = append(req.Requirements, tableUUIDRequirement{Type: "assert-table-uuid", UUID: update.TableUUID})
+	}
 	if len(update.SetProperties) > 0 {
 		req.Updates = append(req.Updates, tableUpdate{Action: "set-properties", Updates: update.SetProperties})
 	}
