@@ -125,6 +125,7 @@ setup takes about 10 minutes with the images built.
   they read, so SQE's own refusal (`[storage.tvf]`) is not exercised.
 - Publishing a data policy needs an engine that enforces them, so `sqe`, which
   has no Trino, cannot publish one: `both` does. It runs no OPA, so what Trino
-  filters is not checked.
+  filters is not checked. Baleia refuses the stored rows of that query with
+  `results_policy_changed`, which the suite checks.
 - The hops inside the namespace that reach Keycloak, Polaris and the scope keys
   are plain HTTP. Baleia reaches Keycloak and SQE over TLS.

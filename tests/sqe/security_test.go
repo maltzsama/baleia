@@ -3,6 +3,7 @@
 package sqe_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -355,12 +356,22 @@ func checkDataPolicy(t *testing.T, s stack, sqeID, trinoID string) {
 	// Nor from a tab on another catalog: lake is out of the signed scope.
 	s.user.refused("not_found", s.both, "SELECT count(*) FROM lake.e2e.numbers", on(s.vault, sqeID))
 	s.user.reads(vaultRow, s.both, "SELECT side FROM marker", on(s.vault, sqeID))
-	// Trino runs it, once it has the catalog back. No OPA runs here, so what it
-	// filters is not checked.
-	eventually(t, "Trino to read the table", func() bool {
-		code, _ := s.user.outcome(s.workspace, "SELECT count(*) FROM numbers", trino)
-		return code == ""
+	// Trino runs it, once it has the catalog back. No OPA runs here, so Trino
+	// reports no policy revision, Baleia cannot tell what the policy did to the
+	// runner, and it refuses the stored rows.
+	var ran execution
+	eventually(t, "Trino to run the query", func() bool {
+		e := s.user.submit(s.workspace, "SELECT count(*) FROM numbers", trino)
+		ran = s.user.ended(s.workspace, e.ID)
+		return ran.Status == "finished"
 	})
+	status, body := s.user.call(http.MethodGet,
+		"/workspaces/"+s.workspace+"/executions/"+ran.ID+"/statements/1/results?format=jsonl", nil)
+	var refusal struct{ Code string }
+	err := json.Unmarshal(body, &refusal)
+	if status != http.StatusForbidden || err != nil || refusal.Code != "results_policy_changed" {
+		t.Errorf("results on Trino: HTTP %d: %s, want 403 results_policy_changed", status, body)
+	}
 
 	restore()
 	sameRows(t, s, target)
