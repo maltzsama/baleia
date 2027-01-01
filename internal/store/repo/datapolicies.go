@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/maltzsama/baleia/internal/datapolicy"
+	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/store/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -841,6 +842,35 @@ func (r *DataPolicies) ListColumnTags(ctx context.Context) (map[string]map[strin
 			}
 			out[catalog][schema][string(t.Name)][string(c.Name)] = tags
 		}
+	}
+	return out, nil
+}
+
+// ColumnTagsForTable returns a table's column tags by column name, from its
+// stored properties (ADR 0033); a tag value Baleia cannot read is left out.
+func (r *DataPolicies) ColumnTagsForTable(ctx context.Context, tableID db.UUID) (map[string][]string, error) {
+	var table model.MetadataTable
+	if err := r.db.WithContext(ctx).Where("id = ?", UUIDString(tableID)).First(&table).Error; err != nil {
+		return nil, err
+	}
+	var cols []model.MetadataColumn
+	if err := r.db.WithContext(ctx).Where("table_id = ?", UUIDString(tableID)).Find(&cols).Error; err != nil {
+		return nil, err
+	}
+	var props map[string]string
+	if len(table.Properties) > 0 {
+		_ = json.Unmarshal(table.Properties, &props)
+	}
+	out := map[string][]string{}
+	for _, c := range cols {
+		if c.ColumnID == nil {
+			continue
+		}
+		tags, err := datapolicy.ColumnTags(props, *c.ColumnID)
+		if err != nil || len(tags) == 0 {
+			continue
+		}
+		out[string(c.Name)] = tags
 	}
 	return out, nil
 }

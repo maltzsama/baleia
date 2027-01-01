@@ -18,6 +18,9 @@ type dataPolicyRegoStore interface {
 	GetRego(ctx context.Context, catalogID uuid.UUID) (datapolicy.RegoDraft, error)
 	RecordRegoValidation(ctx context.Context, catalogID uuid.UUID, version int64, validation datapolicy.Validation, errs []datapolicy.RegoError, allow bool, generation string) error
 	ListSubjectSources(ctx context.Context) ([]datapolicy.SubjectSource, error)
+	// ColumnTagsForTable returns a table's column tags by column name, from
+	// its stored properties (ADR 0033); a value Baleia cannot read is left out.
+	ColumnTagsForTable(ctx context.Context, tableID db.UUID) (map[string][]string, error)
 }
 
 // SetDataPolicyRegoStore wires the store whose Rego drafts are validated.
@@ -171,8 +174,12 @@ func (a *Activities) checkRegoAccess(ctx context.Context, draft datapolicy.RegoD
 	if _, ok := subjects[draft.TestUser]; !ok {
 		return []datapolicy.RegoError{{Message: fmt.Sprintf("the test user %s is not in the subject map", draft.TestUser)}}, nil
 	}
+	columnTags, err := a.regoStore.ColumnTagsForTable(ctx, tableID)
+	if err != nil {
+		return nil, fmt.Errorf("read the column tags: %w", err)
+	}
 	data, err := json.Marshal(map[string]any{
-		"tags": map[string]any{},
+		"tags": tagData(catalogName, draft.ProtectedSchema, draft.ProtectedTable, columnTags),
 		"baleia": map[string]any{"bundle": map[string]any{
 			"format_version": datapolicy.FormatVersionRego,
 			"subjects":       subjects,
@@ -224,6 +231,16 @@ func (a *Activities) checkRegoAccess(ctx context.Context, draft datapolicy.RegoD
 		return nil, nil
 	}
 	return []datapolicy.RegoError{{
-		Message: fmt.Sprintf("the test user %s gets no row filter or column mask on %s.%s (tags are not available yet)", draft.TestUser, draft.ProtectedSchema, draft.ProtectedTable),
+		Message: fmt.Sprintf("the test user %s gets no row filter or column mask on %s.%s", draft.TestUser, draft.ProtectedSchema, draft.ProtectedTable),
 	}}, nil
+}
+
+// tagData renders a table's column tags as the data.tags the hosted Rego reads
+// (ADR 0033): catalog → schema → table → column name → tags.
+func tagData(catalog, schema, table string, tags map[string][]string) map[string]any {
+	columns := make(map[string]any, len(tags))
+	for name, list := range tags {
+		columns[name] = list
+	}
+	return map[string]any{catalog: map[string]any{schema: map[string]any{table: columns}}}
 }
