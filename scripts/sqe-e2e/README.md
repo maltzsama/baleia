@@ -34,7 +34,7 @@ one `helm upgrade` each (`SQE_E2E_SETUPS` picks some):
 | Setup | Checks |
 |---|---|
 | `sqe` | SQE is registered and ready; a schema and a table are created through it; the table is browsed, read and a long query is cancelled. Then the security rules below. |
-| `both` | The same without the security rules, then Trino reads the same rows of the same Polaris catalog, and a published row filter takes the catalog off SQE but not off Trino. |
+| `both` | The same without the security rules, then Trino reads the same rows of the same Polaris catalog, and a published row filter takes the catalog off SQE, while Trino, with OPA beside it, reads only the rows the filter allows, and every row once it is removed. |
 | `workers` | One coordinator and two workers, with Trino beside them: everything `sqe` and `both` check, and a worker lost in the middle of a query. |
 | `union` | SQE runs with `[session.catalog_scope] mode = "union"`: Baleia reports it `blocked` and refuses every run. `run.sh` puts `binding` back. |
 | `trino` | SQE is off: it is not offered and cannot be registered; Trino reads the rows. |
@@ -124,8 +124,6 @@ setup takes about 10 minutes with the images built.
 - Baleia refuses the file functions before SQE sees them, as it cannot tell what
   they read, so SQE's own refusal (`[storage.tvf]`) is not exercised.
 - Publishing a data policy needs an engine that enforces them, so `sqe`, which
-  has no Trino, cannot publish one: `both` does. It runs no OPA, so what Trino
-  filters is not checked. Baleia refuses the stored rows of that query with
-  `results_policy_changed`, which the suite checks.
+  has no Trino, cannot publish one: `both` and `workers` do.
 - The hops inside the namespace that reach Keycloak, Polaris and the scope keys
   are plain HTTP. Baleia reaches Keycloak and SQE over TLS.

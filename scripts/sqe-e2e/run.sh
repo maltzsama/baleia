@@ -74,6 +74,7 @@ done
 "${kubectl[@]}" get secret sqe-e2e-tls -o jsonpath='{.data.ca\.crt}' | base64 -d >"$workdir/ca.crt"
 "${kubectl[@]}" get secret sqe-e2e-scope-key -o jsonpath='{.data.scope\.pem}' | base64 -d >"$workdir/scope.pem"
 "${kubectl[@]}" get secret sqe-e2e-policy-key -o jsonpath='{.data.policy\.pem}' | base64 -d >"$workdir/policy.pem"
+openssl rsa -in "$workdir/policy.pem" -pubout -out "$workdir/policy.pub" 2>/dev/null
 
 forward() { # service local-port remote-port
   "${kubectl[@]}" port-forward "svc/$1" "$2:$3" >"$workdir/forward-$1.log" 2>&1 &
@@ -108,8 +109,13 @@ for setup in $setups; do
       --set trino.resources.limits.memory=4Gi)
   fi
   if [[ "$setup" == both || "$setup" == workers ]]; then
-    # Lets policies be published, with no OPA to enforce them.
-    args+=(--set-string config.BALEIA_DATA_POLICIES=opa
+    # OPA runs beside Trino and filters what it reads. It polls fast, so that a
+    # publish shows within seconds.
+    args+=(--set trino.dataPolicies.enabled=true
+      --set trino.dataPolicies.persistence.enabled=false
+      --set trino.dataPolicies.opa.polling.minDelaySeconds=1
+      --set trino.dataPolicies.opa.polling.maxDelaySeconds=3
+      --set-file "trino.dataPolicies.publicKey=$workdir/policy.pub"
       --set-string secrets.values.BALEIA_OPA_TOKEN=sqe-e2e-opa-token-not-for-production
       --set-file "secrets.values.BALEIA_DATA_POLICY_SIGNING_KEY=$workdir/policy.pem")
   fi
