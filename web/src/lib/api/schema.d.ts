@@ -4477,8 +4477,8 @@ export interface paths {
         get: operations["listCatalogDataPolicies"];
         put?: never;
         /**
-         * Add a row filter or column mask to one of the catalog's tables
-         * @description The expression is checked against the restricted language and typed by an engine that enforces data policies; an invalid one is stored as an invalid draft (validation invalid), which cannot be published. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off, data_policies_external while an external OPA governs (the policies are read-only), name_in_use when the table already has a policy of that name. 422 data_policies_unenforced (the catalog is bound to an engine without data_policies, or to none that has it), data_policies_unsupported (the catalog is not an Iceberg REST catalog, whose views Baleia can read), validation_error.
+         * Add a row filter, column mask or mask by tag to a catalog
+         * @description The expression is checked against the restricted language and typed by an engine that enforces data policies; an invalid one is stored as an invalid draft (validation invalid), which cannot be published. A mask by tag needs no table or expression: it picks a template and matches every column of the catalog with the tag (or with no tags, when tag is omitted), expanded into column masks when a revision is built. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off, data_policies_external while an external OPA governs (the policies are read-only), name_in_use when the catalog already has a policy of that name (a mask by tag and a column mask share names). 422 data_policies_unenforced (the catalog is bound to an engine without data_policies, or to none that has it), data_policies_unsupported (the catalog is not an Iceberg REST catalog, whose views Baleia can read), validation_error.
          */
         post: operations["createDataPolicy"];
         delete?: never;
@@ -7273,16 +7273,21 @@ export interface components {
             except?: components["schemas"]["DataPolicySubject"][];
         };
         /** @enum {string} */
-        DataPolicyKind: "row_filter" | "column_mask";
+        DataPolicyKind: "row_filter" | "column_mask" | "tag_mask";
         /** @enum {string} */
         DataPolicyMode: "permissive" | "restrictive";
         /** @enum {string} */
         DataPolicyState: "enabled" | "disabled";
         /**
-         * @description Which editor template filled a mask's expression; a hint only
+         * @description Which editor template filled a mask's expression; a hint only, except for a mask by tag, which uses the templates only
          * @enum {string}
          */
         DataPolicyTemplate: "null_value" | "constant" | "partial" | "sha256" | "custom";
+        /**
+         * @description Which side the partial template keeps
+         * @enum {string}
+         */
+        DataPolicyKeepFrom: "start" | "end";
         /** @enum {string} */
         DataPolicyValidation: "pending" | "valid" | "invalid";
         /**
@@ -7308,20 +7313,32 @@ export interface components {
             name: string;
             description: string;
             kind: components["schemas"]["DataPolicyKind"];
+            /** @description Empty for a mask by tag */
             schema: string;
+            /** @description Empty for a mask by tag */
             table: string;
             /** @description The masked column (column_mask only) */
             column?: string | null;
+            /** @description The tag a mask by tag matches (tag_mask only); null for columns with no tags */
+            tag?: string | null;
             /** @description row_filter only */
             mode?: components["schemas"]["DataPolicyMode"] | null;
             /**
              * Format: int32
-             * @description column_mask only: the highest matching priority wins; unique per column at publish
+             * @description Masks only: the highest matching priority wins; unique per column for column_mask and per catalog for tag_mask at publish
              */
             priority: number;
             subjects: components["schemas"]["DataPolicySubject"][];
-            /** @description As authored, in the restricted expression language */
+            /** @description As authored, in the restricted expression language; empty for a mask by tag, whose expression is generated per column */
             expression: string;
+            /** @description tag_mask constant template: the value */
+            constant_value?: string | null;
+            /**
+             * Format: int32
+             * @description tag_mask partial template: how many characters stay
+             */
+            keep_characters?: number | null;
+            keep_from?: components["schemas"]["DataPolicyKeepFrom"] | null;
             /** @description The checked canonical expression OPA serves; set while validation is valid */
             compiled?: string | null;
             template?: components["schemas"]["DataPolicyTemplate"] | null;
@@ -7345,15 +7362,28 @@ export interface components {
             name: string;
             description?: string;
             kind: components["schemas"]["DataPolicyKind"];
-            schema: string;
-            table: string;
+            /** @description row_filter and column_mask; empty or omitted for tag_mask */
+            schema?: string;
+            /** @description row_filter and column_mask; empty or omitted for tag_mask */
+            table?: string;
             column?: string;
+            /** @description tag_mask only: the tag to match; omitted or empty means columns with no tags */
+            tag?: string;
             mode?: components["schemas"]["DataPolicyMode"];
             /** Format: int32 */
             priority?: number;
             subjects: components["schemas"]["DataPolicySubject"][];
-            expression: string;
+            /** @description row_filter and column_mask; omitted for tag_mask */
+            expression?: string;
             template?: components["schemas"]["DataPolicyTemplate"];
+            /** @description tag_mask constant template: the value */
+            constant_value?: string;
+            /**
+             * Format: int32
+             * @description tag_mask partial template: how many characters stay
+             */
+            keep_characters?: number;
+            keep_from?: components["schemas"]["DataPolicyKeepFrom"];
             state?: components["schemas"]["DataPolicyState"];
         };
         UpdateDataPolicyRequest: components["schemas"]["CreateDataPolicyRequest"] & {
@@ -7482,7 +7512,7 @@ export interface components {
             /** @description The `review` of the changes that were read */
             review: string;
         };
-        /** @description A policy as a revision holds it: the compiled expression that is enforced */
+        /** @description A policy as a revision holds it: the compiled expression that is enforced. A mask by tag is listed as its declaration beside the column masks it expands into. */
         DataPolicyPublished: {
             kind: components["schemas"]["DataPolicyKind"];
             schema: string;
@@ -7498,7 +7528,20 @@ export interface components {
              */
             priority?: number | null;
             subjects: components["schemas"]["DataPolicySubject"][];
+            /** @description Empty for a mask by tag, whose expression is generated per column */
             expression: string;
+            /** @description tag_mask only: the tag matched; null for columns with no tags */
+            tag?: string | null;
+            /** @description tag_mask only: the template its expression is generated from */
+            template?: components["schemas"]["DataPolicyTemplate"] | null;
+            /** @description tag_mask constant template: the value */
+            constant_value?: string | null;
+            /**
+             * Format: int32
+             * @description tag_mask partial template: how many characters stay
+             */
+            keep_characters?: number | null;
+            keep_from?: components["schemas"]["DataPolicyKeepFrom"] | null;
         };
         DataPolicyChange: {
             change: components["schemas"]["DataPolicyChangeKind"];
@@ -7512,7 +7555,7 @@ export interface components {
         /** @enum {string} */
         DataPolicyChangeKind: "added" | "removed" | "changed";
         /** @enum {string} */
-        DataPolicyChangeField: "mode" | "priority" | "subjects" | "expression";
+        DataPolicyChangeField: "mode" | "priority" | "subjects" | "expression" | "tag" | "template";
         DataPolicyCatalogChanges: {
             /** Format: uuid */
             catalog_id: string;
@@ -7603,7 +7646,7 @@ export interface components {
         };
         DataPolicyProblem: {
             /** @enum {string} */
-            code: "invalid" | "not_checked" | "duplicate_priority" | "catalog_name_conflict" | "trusted_definer_view" | "views_not_inspectable" | "warehouse_shared" | "rego_engine_older";
+            code: "invalid" | "not_checked" | "duplicate_priority" | "duplicate_name" | "catalog_name_conflict" | "trusted_definer_view" | "views_not_inspectable" | "warehouse_shared" | "rego_engine_older";
             /** Format: uuid */
             policy_id?: string | null;
             /** @description The reason code, catalog name or view the problem is about */

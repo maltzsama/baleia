@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -36,7 +37,10 @@ func NewDataPolicies(db *gorm.DB) *DataPolicies { return &DataPolicies{db: db} }
 func (r *DataPolicies) SetDataPoliciesExternal(external func() bool) { r.external = external }
 
 // Create stores a new policy at version 1. A second policy with the same name
-// on the same table fails with datapolicy.ErrNameTaken.
+// on the same table, or a mask by tag and a column mask of the catalog sharing
+// a name, fails with datapolicy.ErrNameTaken. The check and the insert hold
+// the catalog's row lock, so two concurrent writes cannot both pass the
+// cross-kind check (ADR 0033).
 func (r *DataPolicies) Create(ctx context.Context, p datapolicy.Policy) (datapolicy.Policy, error) {
 	now := time.Now().UTC()
 	if p.ID == uuid.Nil {
@@ -47,10 +51,59 @@ func (r *DataPolicies) Create(ctx context.Context, p datapolicy.Policy) (datapol
 	if err != nil {
 		return datapolicy.Policy{}, err
 	}
-	if err := r.db.WithContext(ctx).Create(&row).Error; err != nil {
-		return datapolicy.Policy{}, dataPolicyWriteError(err)
+	var out datapolicy.Policy
+	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockDataPolicyCatalog(tx, p.Target.CatalogID); err != nil {
+			return err
+		}
+		if err := checkCrossKindName(tx, p, uuid.Nil); err != nil {
+			return err
+		}
+		if err := tx.Create(&row).Error; err != nil {
+			return dataPolicyWriteError(err)
+		}
+		var decodeErr error
+		out, decodeErr = fromDataPolicyRow(row)
+		return decodeErr
+	})
+	if err != nil {
+		return datapolicy.Policy{}, err
 	}
-	return fromDataPolicyRow(row)
+	return out, nil
+}
+
+// lockDataPolicyCatalog takes the catalog's row lock for the duration of the
+// transaction, serializing the policy name checks and writes of one catalog.
+func lockDataPolicyCatalog(tx *gorm.DB, catalogID uuid.UUID) error {
+	var ids []string
+	return tx.Model(&model.Catalog{}).Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).
+		Where("id = ?", catalogID.String()).Pluck("id", &ids).Error
+}
+
+// checkCrossKindName refuses a mask by tag and a column mask of the catalog
+// with the same name: the expanded masks of a tag mask carry its name, so the
+// two cannot be told apart (ADR 0033). exclude is the policy being updated.
+func checkCrossKindName(tx *gorm.DB, p datapolicy.Policy, exclude uuid.UUID) error {
+	if p.Kind != datapolicy.KindTagMask && p.Kind != datapolicy.KindColumnMask {
+		return nil
+	}
+	other := datapolicy.KindColumnMask
+	if p.Kind == datapolicy.KindColumnMask {
+		other = datapolicy.KindTagMask
+	}
+	q := tx.Model(&model.DataPolicy{}).
+		Where("catalog_id = ? AND name = ? AND kind = ?", p.Target.CatalogID.String(), p.Name, string(other))
+	if exclude != uuid.Nil {
+		q = q.Where("id <> ?", exclude.String())
+	}
+	var n int64
+	if err := q.Count(&n).Error; err != nil {
+		return err
+	}
+	if n > 0 {
+		return datapolicy.ErrNameTaken
+	}
+	return nil
 }
 
 // Get returns one policy, or datapolicy.ErrNotFound.
@@ -88,7 +141,9 @@ func (r *DataPolicies) ListByCatalog(ctx context.Context, catalogID uuid.UUID) (
 // Update replaces a policy's authored fields and its validation, if its
 // version is still expected. The target's catalog and the author do not
 // change. It fails with datapolicy.ErrVersionConflict when another update
-// came first, and datapolicy.ErrNotFound when the policy is gone.
+// came first, and datapolicy.ErrNotFound when the policy is gone. The name
+// check of a mask by tag or a column mask holds the catalog's row lock, as
+// Create does.
 func (r *DataPolicies) Update(ctx context.Context, p datapolicy.Policy, expected int64) (datapolicy.Policy, error) {
 	row, err := toDataPolicyRow(p)
 	if err != nil {
@@ -96,23 +151,41 @@ func (r *DataPolicies) Update(ctx context.Context, p datapolicy.Policy, expected
 	}
 	changes := map[string]any{
 		"schema_name": row.SchemaName, "table_name": row.TableNameValue, "column_name": row.ColumnName,
-		"name": row.Name, "kind": row.Kind, "mode": row.Mode, "priority": row.Priority,
+		"tag_name": row.TagName, "name": row.Name, "kind": row.Kind, "mode": row.Mode, "priority": row.Priority,
 		"subjects": row.Subjects, "expression": row.Expression, "template": row.Template,
+		"constant_value": row.ConstantValue, "keep_characters": row.KeepCharacters, "keep_from": row.KeepFrom,
 		"state": row.State, "description": row.Description, "compiled": row.Compiled,
 		"validation": row.Validation, "invalid_reason": row.InvalidReason, "invalid_detail": row.InvalidDetail,
 		"version": expected + 1, "updated_at": time.Now().UTC(),
 	}
-	res := r.db.WithContext(ctx).Model(&model.DataPolicy{}).
-		Where("id = ? AND version = ?", p.ID.String(), expected).
-		Updates(changes)
-	if res.Error != nil {
-		return datapolicy.Policy{}, dataPolicyWriteError(res.Error)
-	}
-	if res.RowsAffected == 0 {
-		if _, err := r.Get(ctx, p.ID); err != nil {
-			return datapolicy.Policy{}, err
+	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockDataPolicyCatalog(tx, p.Target.CatalogID); err != nil {
+			return err
 		}
-		return datapolicy.Policy{}, datapolicy.ErrVersionConflict
+		if err := checkCrossKindName(tx, p, p.ID); err != nil {
+			return err
+		}
+		res := tx.Model(&model.DataPolicy{}).
+			Where("id = ? AND version = ?", p.ID.String(), expected).
+			Updates(changes)
+		if res.Error != nil {
+			return dataPolicyWriteError(res.Error)
+		}
+		if res.RowsAffected == 0 {
+			var existing model.DataPolicy
+			err := tx.Where("id = ?", p.ID.String()).First(&existing).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return datapolicy.ErrNotFound
+			}
+			if err != nil {
+				return err
+			}
+			return datapolicy.ErrVersionConflict
+		}
+		return nil
+	})
+	if err != nil {
+		return datapolicy.Policy{}, err
 	}
 	return r.Get(ctx, p.ID)
 }
@@ -622,6 +695,7 @@ func toDataPolicyRow(p datapolicy.Policy) (model.DataPolicy, error) {
 		SchemaName:     model.Text(p.Target.Schema),
 		TableNameValue: model.Text(p.Target.Table),
 		ColumnName:     model.Text(p.Target.Column),
+		TagName:        model.Text(p.Target.Tag),
 		Name:           model.Text(p.Name),
 		Kind:           model.Text(p.Kind),
 		Mode:           model.Text(p.Mode),
@@ -629,6 +703,9 @@ func toDataPolicyRow(p datapolicy.Policy) (model.DataPolicy, error) {
 		Subjects:       model.JSON(subjects),
 		Expression:     p.Expression,
 		Template:       model.Text(p.Template),
+		ConstantValue:  model.Text(p.ConstantValue),
+		KeepCharacters: p.KeepCharacters,
+		KeepFrom:       model.Text(p.KeepFrom),
 		State:          model.Text(p.State),
 		Description:    p.Description,
 		Compiled:       p.Compiled,
@@ -656,23 +733,27 @@ func fromDataPolicyRow(row model.DataPolicy) (datapolicy.Policy, error) {
 		Name: string(row.Name),
 		Kind: datapolicy.Kind(row.Kind),
 		Target: datapolicy.Target{
-			CatalogID: ids[1], Schema: string(row.SchemaName), Table: string(row.TableNameValue), Column: string(row.ColumnName),
+			CatalogID: ids[1], Schema: string(row.SchemaName), Table: string(row.TableNameValue),
+			Column: string(row.ColumnName), Tag: string(row.TagName),
 		},
-		Mode:          datapolicy.Mode(row.Mode),
-		Priority:      row.Priority,
-		Subjects:      subjects,
-		Expression:    row.Expression,
-		Template:      datapolicy.MaskTemplate(row.Template),
-		State:         datapolicy.State(row.State),
-		Description:   row.Description,
-		Compiled:      row.Compiled,
-		Validation:    datapolicy.Validation(row.Validation),
-		InvalidReason: string(row.InvalidReason),
-		InvalidDetail: string(row.InvalidDetail),
-		Version:       row.Version,
-		CreatedBy:     ids[2],
-		CreatedAt:     row.CreatedAt.UTC(),
-		UpdatedAt:     row.UpdatedAt.UTC(),
+		Mode:           datapolicy.Mode(row.Mode),
+		Priority:       row.Priority,
+		Subjects:       subjects,
+		Expression:     row.Expression,
+		Template:       datapolicy.MaskTemplate(row.Template),
+		ConstantValue:  string(row.ConstantValue),
+		KeepCharacters: row.KeepCharacters,
+		KeepFrom:       string(row.KeepFrom),
+		State:          datapolicy.State(row.State),
+		Description:    row.Description,
+		Compiled:       row.Compiled,
+		Validation:     datapolicy.Validation(row.Validation),
+		InvalidReason:  string(row.InvalidReason),
+		InvalidDetail:  string(row.InvalidDetail),
+		Version:        row.Version,
+		CreatedBy:      ids[2],
+		CreatedAt:      row.CreatedAt.UTC(),
+		UpdatedAt:      row.UpdatedAt.UTC(),
 	}, nil
 }
 
@@ -795,6 +876,99 @@ func (r *DataPolicies) TeamsOfUser(ctx context.Context, userID uuid.UUID) ([]str
 	out := make([]string, 0, len(members))
 	for _, m := range members {
 		out = append(out, string(m.TeamID))
+	}
+	return out, nil
+}
+
+// ListCatalogColumns returns every column of the given catalogs with its type
+// and its tags (ADR 0033), keyed by catalog id: schema → table → column name →
+// Column. Names are lowercase, as Trino resolves them. Untagged columns are
+// included with nil tags; a tag value Baleia cannot read counts as no tags, so
+// a mask for columns with no tags still covers the column. The tables and
+// columns are read in one repeatable-read transaction, so a concurrent
+// metadata sync cannot mix two states. Two tables whose namespaces collapse to
+// one schema-and-table key keep the union of tags, and keep a type only when
+// both agree (a template then falls back to NULL instead of guessing).
+func (r *DataPolicies) ListCatalogColumns(ctx context.Context, catalogIDs []uuid.UUID) (map[string]datapolicy.CatalogColumns, error) {
+	if len(catalogIDs) == 0 {
+		return map[string]datapolicy.CatalogColumns{}, nil
+	}
+	out := map[string]datapolicy.CatalogColumns{}
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var tables []model.MetadataTable
+		if err := tx.Where("removed_at IS NULL AND catalog_id IN ?", catalogIDs).Find(&tables).Error; err != nil {
+			return fmt.Errorf("list metadata tables: %w", err)
+		}
+		if len(tables) == 0 {
+			return nil
+		}
+		ids := make([]string, len(tables))
+		propsByTable := make(map[model.UUID]map[string]string, len(tables))
+		for i, t := range tables {
+			ids[i] = string(t.ID)
+			var props map[string]string
+			if len(t.Properties) > 0 {
+				_ = json.Unmarshal(t.Properties, &props)
+			}
+			propsByTable[t.ID] = props
+		}
+		var columns []model.MetadataColumn
+		if err := inChunks(ids, func(chunk []string) error {
+			var batch []model.MetadataColumn
+			if err := tx.Where("table_id IN ?", chunk).Find(&batch).Error; err != nil {
+				return err
+			}
+			columns = append(columns, batch...)
+			return nil
+		}); err != nil {
+			return fmt.Errorf("list metadata columns: %w", err)
+		}
+		colsByTable := make(map[model.UUID][]model.MetadataColumn, len(tables))
+		for _, c := range columns {
+			colsByTable[c.TableID] = append(colsByTable[c.TableID], c)
+		}
+		for _, t := range tables {
+			props := propsByTable[t.ID]
+			// Trino resolves names in lowercase, so the keys are lowercase too,
+			// whatever case the catalog stored.
+			schema := strings.ToLower(strings.Join(t.Namespace, "."))
+			table := strings.ToLower(string(t.Name))
+			catalog := string(t.CatalogID)
+			for _, c := range colsByTable[t.ID] {
+				var tags []string
+				if c.ColumnID != nil {
+					if parsed, err := datapolicy.ColumnTags(props, *c.ColumnID); err == nil {
+						tags = parsed
+					}
+				}
+				if out[catalog] == nil {
+					out[catalog] = datapolicy.CatalogColumns{}
+				}
+				if out[catalog][schema] == nil {
+					out[catalog][schema] = map[string]map[string]datapolicy.Column{}
+				}
+				if out[catalog][schema][table] == nil {
+					out[catalog][schema][table] = map[string]datapolicy.Column{}
+				}
+				column := strings.ToLower(string(c.Name))
+				col := datapolicy.Column{Tags: tags, TypeSystem: c.TypeSystem, NativeType: c.NativeType}
+				if existing, seen := out[catalog][schema][table][column]; seen {
+					merged, err := datapolicy.NormalizeTags(append(slices.Clone(existing.Tags), tags...))
+					if err != nil {
+						return fmt.Errorf("merge tags of %s.%s.%s: %w", schema, t.Name, c.Name, err)
+					}
+					col.Tags = merged
+					if existing.TypeSystem != col.TypeSystem || existing.NativeType != col.NativeType {
+						col.TypeSystem, col.NativeType = "", ""
+					}
+				}
+				out[catalog][schema][table][column] = col
+			}
+		}
+		return nil
+	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }

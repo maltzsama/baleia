@@ -66,7 +66,7 @@ func publishedPolicies(catalogID uuid.UUID) []Policy {
 
 func TestCatalogContentOf(t *testing.T) {
 	t.Parallel()
-	got := CatalogContentOf([]string{"lake_b", "lake_a"}, publishedPolicies(uuid.New()))
+	got := CatalogContentOf([]string{"lake_b", "lake_a"}, publishedPolicies(uuid.New()), nil)
 	if !slices.Equal(got.Names, []string{"lake_a", "lake_b"}) {
 		t.Fatalf("names = %v", got.Names)
 	}
@@ -99,7 +99,7 @@ func TestBundle(t *testing.T) {
 	key := testKey(t)
 	catalogID := uuid.New()
 	content := Content{
-		Catalogs: map[string]CatalogContent{catalogID.String(): CatalogContentOf([]string{"lake"}, publishedPolicies(catalogID))},
+		Catalogs: map[string]CatalogContent{catalogID.String(): CatalogContentOf([]string{"lake"}, publishedPolicies(catalogID), nil)},
 		Subjects: map[string]SubjectEntry{"u_ana": {User: "ana", Teams: []string{"t1"}, Groups: []string{}}},
 	}
 	notAfter := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)

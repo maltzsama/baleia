@@ -22,7 +22,9 @@ func ReissueDataPolicies(ctx context.Context) error {
 		return nil
 	}
 	rev, changed, err := a.dataPolicies.Reissue(ctx)
-	if err == nil && changed {
+	if changed {
+		// A refusal keeps the subjects and lease current in a new revision, so
+		// the revision is logged even when the refusal is returned beside it.
 		a.logger.InfoContext(ctx, "data policy revision re-issued", "revision", rev.ID, "number", rev.Number, "reason", rev.Reason)
 	}
 	a.passDone(schedules.DataPolicyReissue, err)

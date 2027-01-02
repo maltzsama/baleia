@@ -318,7 +318,7 @@ type ServerInterface interface {
 	// A catalog's data policies (owner of its connection or an admin)
 	// (GET /catalogs/{id}/data-policies)
 	ListCatalogDataPolicies(w http.ResponseWriter, r *http.Request, id PathId)
-	// Add a row filter or column mask to one of the catalog's tables
+	// Add a row filter, column mask or mask by tag to a catalog
 	// (POST /catalogs/{id}/data-policies)
 	CreateDataPolicy(w http.ResponseWriter, r *http.Request, id PathId)
 	// What publishing the catalog's draft would change (owner of its connection or an admin)
@@ -1560,7 +1560,7 @@ func (_ Unimplemented) ListCatalogDataPolicies(w http.ResponseWriter, r *http.Re
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Add a row filter or column mask to one of the catalog's tables
+// Add a row filter, column mask or mask by tag to a catalog
 // (POST /catalogs/{id}/data-policies)
 func (_ Unimplemented) CreateDataPolicy(w http.ResponseWriter, r *http.Request, id PathId) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -30500,7 +30500,7 @@ type StrictServerInterface interface {
 	// A catalog's data policies (owner of its connection or an admin)
 	// (GET /catalogs/{id}/data-policies)
 	ListCatalogDataPolicies(ctx context.Context, request ListCatalogDataPoliciesRequestObject) (ListCatalogDataPoliciesResponseObject, error)
-	// Add a row filter or column mask to one of the catalog's tables
+	// Add a row filter, column mask or mask by tag to a catalog
 	// (POST /catalogs/{id}/data-policies)
 	CreateDataPolicy(ctx context.Context, request CreateDataPolicyRequestObject) (CreateDataPolicyResponseObject, error)
 	// What publishing the catalog's draft would change (owner of its connection or an admin)

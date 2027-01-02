@@ -3543,8 +3543,8 @@ components:
 
     DataPolicyKind:
       type: string
-      x-enum-varnames: [DataPolicyKindRowFilter, DataPolicyKindColumnMask]
-      enum: [row_filter, column_mask]
+      x-enum-varnames: [DataPolicyKindRowFilter, DataPolicyKindColumnMask, DataPolicyKindTagMask]
+      enum: [row_filter, column_mask, tag_mask]
     DataPolicyMode:
       type: string
       x-enum-varnames: [DataPolicyModePermissive, DataPolicyModeRestrictive]
@@ -3557,7 +3557,12 @@ components:
       type: string
       x-enum-varnames: [DataPolicyTemplateNull, DataPolicyTemplateConstant, DataPolicyTemplatePartial, DataPolicyTemplateSha256, DataPolicyTemplateCustom]
       enum: [null_value, constant, partial, sha256, custom]
-      description: "Which editor template filled a mask's expression; a hint only"
+      description: "Which editor template filled a mask's expression; a hint only, except for a mask by tag, which uses the templates only"
+    DataPolicyKeepFrom:
+      type: string
+      x-enum-varnames: [DataPolicyKeepFromStart, DataPolicyKeepFromEnd]
+      enum: [start, end]
+      description: "Which side the partial template keeps"
     DataPolicyValidation:
       type: string
       x-enum-varnames: [DataPolicyValidationPending, DataPolicyValidationValid, DataPolicyValidationInvalid]
@@ -3602,18 +3607,24 @@ components:
         name: { type: string }
         description: { type: string }
         kind: { $ref: "#/components/schemas/DataPolicyKind" }
-        schema: { type: string }
-        table: { type: string }
+        schema: { type: string, description: "Empty for a mask by tag" }
+        table: { type: string, description: "Empty for a mask by tag" }
         column: { type: string, nullable: true, description: "The masked column (column_mask only)" }
+        tag: { type: string, nullable: true, description: "The tag a mask by tag matches (tag_mask only); null for columns with no tags" }
         mode:
           allOf: [{ $ref: "#/components/schemas/DataPolicyMode" }]
           nullable: true
           description: "row_filter only"
-        priority: { type: integer, format: int32, description: "column_mask only: the highest matching priority wins; unique per column at publish" }
+        priority: { type: integer, format: int32, description: "Masks only: the highest matching priority wins; unique per column for column_mask and per catalog for tag_mask at publish" }
         subjects:
           type: array
           items: { $ref: "#/components/schemas/DataPolicySubject" }
-        expression: { type: string, description: "As authored, in the restricted expression language" }
+        expression: { type: string, description: "As authored, in the restricted expression language; empty for a mask by tag, whose expression is generated per column" }
+        constant_value: { type: string, nullable: true, description: "tag_mask constant template: the value" }
+        keep_characters: { type: integer, format: int32, nullable: true, description: "tag_mask partial template: how many characters stay" }
+        keep_from:
+          allOf: [{ $ref: "#/components/schemas/DataPolicyKeepFrom" }]
+          nullable: true
         compiled: { type: string, nullable: true, description: "The checked canonical expression OPA serves; set while validation is valid" }
         template:
           allOf: [{ $ref: "#/components/schemas/DataPolicyTemplate" }]
@@ -3630,14 +3641,15 @@ components:
 
     CreateDataPolicyRequest:
       type: object
-      required: [name, kind, schema, table, subjects, expression]
+      required: [name, kind, subjects]
       properties:
         name: { type: string, pattern: "^[a-z0-9][a-z0-9_-]{0,63}$" }
         description: { type: string, maxLength: 1024 }
         kind: { $ref: "#/components/schemas/DataPolicyKind" }
-        schema: { type: string, maxLength: 255 }
-        table: { type: string, maxLength: 255 }
+        schema: { type: string, maxLength: 255, description: "row_filter and column_mask; empty or omitted for tag_mask" }
+        table: { type: string, maxLength: 255, description: "row_filter and column_mask; empty or omitted for tag_mask" }
         column: { type: string, maxLength: 255 }
+        tag: { type: string, maxLength: 32, description: "tag_mask only: the tag to match; omitted or empty means columns with no tags" }
         mode: { $ref: "#/components/schemas/DataPolicyMode" }
         priority: { type: integer, format: int32, minimum: 0 }
         subjects:
@@ -3645,8 +3657,11 @@ components:
           minItems: 1
           maxItems: 100
           items: { $ref: "#/components/schemas/DataPolicySubject" }
-        expression: { type: string, maxLength: 4096 }
+        expression: { type: string, maxLength: 4096, description: "row_filter and column_mask; omitted for tag_mask" }
         template: { $ref: "#/components/schemas/DataPolicyTemplate" }
+        constant_value: { type: string, maxLength: 4096, description: "tag_mask constant template: the value" }
+        keep_characters: { type: integer, format: int32, minimum: 1, description: "tag_mask partial template: how many characters stay" }
+        keep_from: { $ref: "#/components/schemas/DataPolicyKeepFrom" }
         state: { $ref: "#/components/schemas/DataPolicyState" }
 
     UpdateDataPolicyRequest:
@@ -3788,7 +3803,7 @@ components:
 
     DataPolicyPublished:
       type: object
-      description: "A policy as a revision holds it: the compiled expression that is enforced"
+      description: "A policy as a revision holds it: the compiled expression that is enforced. A mask by tag is listed as its declaration beside the column masks it expands into."
       required: [kind, schema, table, name, subjects, expression]
       properties:
         kind: { $ref: "#/components/schemas/DataPolicyKind" }
@@ -3799,7 +3814,17 @@ components:
         mode: { allOf: [{ $ref: "#/components/schemas/DataPolicyMode" }], nullable: true, description: "A row filter's mode" }
         priority: { type: integer, format: int32, nullable: true, description: "A mask's priority" }
         subjects: { type: array, items: { $ref: "#/components/schemas/DataPolicySubject" } }
-        expression: { type: string }
+        expression: { type: string, description: "Empty for a mask by tag, whose expression is generated per column" }
+        tag: { type: string, nullable: true, description: "tag_mask only: the tag matched; null for columns with no tags" }
+        template:
+          allOf: [{ $ref: "#/components/schemas/DataPolicyTemplate" }]
+          nullable: true
+          description: "tag_mask only: the template its expression is generated from"
+        constant_value: { type: string, nullable: true, description: "tag_mask constant template: the value" }
+        keep_characters: { type: integer, format: int32, nullable: true, description: "tag_mask partial template: how many characters stay" }
+        keep_from:
+          allOf: [{ $ref: "#/components/schemas/DataPolicyKeepFrom" }]
+          nullable: true
 
     DataPolicyChange:
       type: object
@@ -3820,8 +3845,8 @@ components:
 
     DataPolicyChangeField:
       type: string
-      x-enum-varnames: [DataPolicyChangeFieldMode, DataPolicyChangeFieldPriority, DataPolicyChangeFieldSubjects, DataPolicyChangeFieldExpression]
-      enum: [mode, priority, subjects, expression]
+      x-enum-varnames: [DataPolicyChangeFieldMode, DataPolicyChangeFieldPriority, DataPolicyChangeFieldSubjects, DataPolicyChangeFieldExpression, DataPolicyChangeFieldTag, DataPolicyChangeFieldTemplate]
+      enum: [mode, priority, subjects, expression, tag, template]
 
     DataPolicyCatalogChanges:
       type: object
@@ -3939,8 +3964,8 @@ components:
       properties:
         code:
           type: string
-          x-enum-varnames: [DataPolicyProblemInvalid, DataPolicyProblemNotChecked, DataPolicyProblemDuplicatePriority, DataPolicyProblemCatalogNameConflict, DataPolicyProblemTrustedDefinerView, DataPolicyProblemViewsNotInspectable, DataPolicyProblemWarehouseShared, DataPolicyProblemRegoEngineOlder]
-          enum: [invalid, not_checked, duplicate_priority, catalog_name_conflict, trusted_definer_view, views_not_inspectable, warehouse_shared, rego_engine_older]
+          x-enum-varnames: [DataPolicyProblemInvalid, DataPolicyProblemNotChecked, DataPolicyProblemDuplicatePriority, DataPolicyProblemDuplicateName, DataPolicyProblemCatalogNameConflict, DataPolicyProblemTrustedDefinerView, DataPolicyProblemViewsNotInspectable, DataPolicyProblemWarehouseShared, DataPolicyProblemRegoEngineOlder]
+          enum: [invalid, not_checked, duplicate_priority, duplicate_name, catalog_name_conflict, trusted_definer_view, views_not_inspectable, warehouse_shared, rego_engine_older]
         policy_id: { type: string, format: uuid, nullable: true }
         detail: { type: string, nullable: true, description: "The reason code, catalog name or view the problem is about" }
 
@@ -12307,15 +12332,18 @@ paths:
     post:
       tags: [DataPolicies]
       operationId: createDataPolicy
-      summary: "Add a row filter or column mask to one of the catalog's tables"
+      summary: "Add a row filter, column mask or mask by tag to a catalog"
       description: >
         The expression is checked against the restricted language and typed by
         an engine that enforces data policies; an invalid one is stored as an
-        invalid draft (validation invalid), which cannot be published. 409
+        invalid draft (validation invalid), which cannot be published. A mask
+        by tag needs no table or expression: it picks a template and matches
+        every column of the catalog with the tag (or with no tags, when tag is
+        omitted), expanded into column masks when a revision is built. 409
         data_policies_disabled while BALEIA_DATA_POLICIES is off,
         data_policies_external while an external OPA governs (the policies are
-        read-only), name_in_use when the table already has a policy of that
-        name. 422
+        read-only), name_in_use when the catalog already has a policy of that
+        name (a mask by tag and a column mask share names). 422
         data_policies_unenforced (the catalog is bound to an engine without
         data_policies, or to none that has it), data_policies_unsupported (the
         catalog is not an Iceberg REST catalog, whose views Baleia can read),

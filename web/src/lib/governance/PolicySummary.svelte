@@ -5,7 +5,7 @@
 	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
 	import type { DataPolicyPublished } from './api';
 	import { subjectSummary, type Directory } from './directory';
-	import { modeLabel } from './publishedLabels';
+	import { modeLabel, templateSummary } from './publishedLabels';
 
 	let {
 		policy,
@@ -22,15 +22,27 @@
 		<dt class="text-text-muted">{m.governance_priority()}</dt>
 		<dd>{m.governance_priority_value({ priority: String(policy.priority) })}</dd>
 	{/if}
+	{#if policy.kind === 'tag_mask'}
+		<dt class="text-text-muted">{m.governance_tag()}</dt>
+		<dd>
+			{policy.tag
+				? m.governance_columns_tagged({ tag: policy.tag })
+				: m.governance_columns_without_tags()}
+		</dd>
+		<dt class="text-text-muted">{m.governance_template()}</dt>
+		<dd>{templateSummary(policy)}</dd>
+	{/if}
 	<dt class="text-text-muted">{m.governance_subjects()}</dt>
 	<dd>{policy.subjects.map((subject) => subjectSummary(subject, directory)).join(', ')}</dd>
 </dl>
-<div class="mt-2">
-	<CodeBlock
-		code={policy.expression}
-		language="sql"
-		{dialect}
-		label={m.governance_expression()}
-		maxHeight="160px"
-	/>
-</div>
+{#if policy.kind !== 'tag_mask'}
+	<div class="mt-2">
+		<CodeBlock
+			code={policy.expression}
+			language="sql"
+			{dialect}
+			label={m.governance_expression()}
+			maxHeight="160px"
+		/>
+	</div>
+{/if}

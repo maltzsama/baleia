@@ -455,7 +455,34 @@ func AllMigrations() (*Registry, error) {
 				return recreateCheck(db, &model.DataPolicyRevision{}, "data_policy_revisions_reason_check")
 			},
 		},
+		Migration{
+			// Masks by tag (ADR 0033, #1571): a new kind targeting a tag (or
+			// columns with no tags) and its template options. Existing policies
+			// keep empty tag and options.
+			Version: 44,
+			Name:    "add data policy tag masks",
+			Up:      addDataPolicyTagMasks,
+		},
 	)
+}
+
+// addDataPolicyTagMasks adds the tag and template-option columns and lets the
+// checks accept the tag_mask kind. It is safe to run again.
+func addDataPolicyTagMasks(db *gorm.DB) error {
+	for _, field := range []string{"TagName", "ConstantValue", "KeepCharacters", "KeepFrom"} {
+		if db.Migrator().HasColumn(&model.DataPolicy{}, field) {
+			continue
+		}
+		if err := db.Migrator().AddColumn(&model.DataPolicy{}, field); err != nil {
+			return fmt.Errorf("add data_policies.%s: %w", field, err)
+		}
+	}
+	for _, name := range []string{"data_policies_kind_check", "data_policies_mode_check", "data_policies_column_check"} {
+		if err := recreateCheck(db, &model.DataPolicy{}, name); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // recreateConnectionTypeCheck makes the check on catalog_connections.type list

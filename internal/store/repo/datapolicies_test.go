@@ -307,7 +307,7 @@ func policiedContent(t *testing.T, catalogID, author uuid.UUID) []byte {
 	p := rowFilter(catalogID, author, "eu")
 	p.Validation, p.Compiled = datapolicy.ValidationValid, "region = 'EU'"
 	content, err := json.Marshal(datapolicy.Content{Catalogs: map[string]datapolicy.CatalogContent{
-		catalogID.String(): datapolicy.CatalogContentOf([]string{"lake"}, []datapolicy.Policy{p}),
+		catalogID.String(): datapolicy.CatalogContentOf([]string{"lake"}, []datapolicy.Policy{p}, nil),
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -642,6 +642,120 @@ func TestDataPolicies_EngineStatus(t *testing.T) {
 	s := statuses[0]
 	if s.EngineID != engine || s.ActiveRevision != "" || s.Code != "bundle_error" || utf8.RuneCountInString(s.Message) != 1024 || !s.ReportedAt.Equal(at.Add(time.Minute)) {
 		t.Fatalf("status = %+v, want the latest report with its message truncated", s)
+	}
+}
+
+// TestDataPolicies_TagMaskRoundTrip: a mask by tag keeps its tag and template
+// options across the store, and two masks by tag share the catalog's name
+// space (ADR 0033).
+func TestDataPolicies_TagMaskRoundTrip(t *testing.T) {
+	t.Parallel()
+	_, r, catalogID, author := dataPolicyFixture(t)
+	ctx := context.Background()
+	mask := datapolicy.Policy{
+		Name:           "mask-pii",
+		Kind:           datapolicy.KindTagMask,
+		Target:         datapolicy.Target{CatalogID: catalogID, Tag: "pii"},
+		Priority:       5,
+		Subjects:       []datapolicy.Subject{{Everyone: true}},
+		Template:       datapolicy.MaskTemplatePartial,
+		KeepCharacters: 2,
+		KeepFrom:       "start",
+		State:          datapolicy.StateEnabled,
+		Validation:     datapolicy.ValidationValid,
+		CreatedBy:      author,
+	}
+	created, err := r.Create(ctx, mask)
+	if err != nil {
+		t.Fatalf("Create tag mask: %v", err)
+	}
+	got, err := r.Get(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got.Target.Tag != "pii" || got.Template != datapolicy.MaskTemplatePartial ||
+		got.KeepCharacters != 2 || got.KeepFrom != "start" {
+		t.Fatalf("Get = %+v, want the tag mask's fields", got)
+	}
+	got.Target.Tag = ""
+	got.Template = datapolicy.MaskTemplateConstant
+	got.ConstantValue = "hello"
+	got.KeepCharacters, got.KeepFrom = 0, ""
+	updated, err := r.Update(ctx, got, 1)
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if updated.Target.Tag != "" || updated.Template != datapolicy.MaskTemplateConstant || updated.ConstantValue != "hello" {
+		t.Fatalf("updated = %+v", updated)
+	}
+	if _, err := r.Create(ctx, mask); !errors.Is(err, datapolicy.ErrNameTaken) {
+		t.Fatalf("a second tag mask named mask-pii: %v, want ErrNameTaken", err)
+	}
+	// A mask by tag and a column mask of the catalog share the name space.
+	columnMask := datapolicy.Policy{
+		Name: "mask-pii", Kind: datapolicy.KindColumnMask,
+		Target:   datapolicy.Target{CatalogID: catalogID, Schema: "sales", Table: "orders", Column: "email"},
+		Priority: 1, Subjects: []datapolicy.Subject{{Everyone: true}}, Expression: "'***'",
+		State: datapolicy.StateEnabled, Validation: datapolicy.ValidationValid, CreatedBy: author,
+	}
+	if _, err := r.Create(ctx, columnMask); !errors.Is(err, datapolicy.ErrNameTaken) {
+		t.Fatalf("a column mask named like a tag mask: %v, want ErrNameTaken", err)
+	}
+	columnMask.Name = "hide-email"
+	other, err := r.Create(ctx, columnMask)
+	if err != nil {
+		t.Fatalf("Create column mask: %v", err)
+	}
+	clash := mask
+	clash.Name = "hide-email"
+	if _, err := r.Create(ctx, clash); !errors.Is(err, datapolicy.ErrNameTaken) {
+		t.Fatalf("a tag mask named like a column mask: %v, want ErrNameTaken", err)
+	}
+	// Updating a column mask to a tag mask's name is refused too.
+	other.Name = "mask-pii"
+	if _, err := r.Update(ctx, other, 1); !errors.Is(err, datapolicy.ErrNameTaken) {
+		t.Fatalf("renaming a column mask to a tag mask's name: %v, want ErrNameTaken", err)
+	}
+}
+
+// TestListCatalogColumns: expansion of masks by tag reads every column of the
+// catalog with its lowercase name, its type and its tags; an untagged column
+// and an unreadable tag value both have no tags (ADR 0033).
+func TestListCatalogColumns(t *testing.T) {
+	t.Parallel()
+	f, r, catalogID, _ := dataPolicyFixture(t)
+	ctx := context.Background()
+
+	row, err := f.r.UpsertMetadataTable(ctx, db.UpsertMetadataTableParams{
+		CatalogID: f.catalogPG(), Namespace: []string{"Sales"}, Name: "Orders", Kind: "table",
+		Fingerprint: "fp", Properties: []byte(`{"tag.column.1":"pii","tag.column.2":"Bogus UPPER"}`),
+	})
+	if err != nil {
+		t.Fatalf("UpsertMetadataTable: %v", err)
+	}
+	if err := f.r.InsertMetadataColumns(ctx, db.InsertMetadataColumnsParams{
+		TableID: row.ID, TypeSystem: "iceberg", Ordinals: []int32{1, 2, 3}, Names: []string{"Email", "Name", "Amount"},
+		NativeTypes: []string{"string", "string", "long"}, Nullables: []bool{true, true, true}, Comments: []string{"", "", ""}, IDs: []int64{1, 2, 3},
+	}); err != nil {
+		t.Fatalf("InsertMetadataColumns: %v", err)
+	}
+
+	all, err := r.ListCatalogColumns(ctx, []uuid.UUID{catalogID})
+	if err != nil {
+		t.Fatalf("ListCatalogColumns: %v", err)
+	}
+	cols := all[catalogID.String()]["sales"]["orders"]
+	email := cols["email"]
+	if !slices.Equal(email.Tags, []string{"pii"}) || email.TypeSystem != "iceberg" || email.NativeType != "string" {
+		t.Fatalf("email = %+v, want pii tags and its type", email)
+	}
+	name := cols["name"]
+	if len(name.Tags) != 0 || name.NativeType != "string" {
+		t.Fatalf("name = %+v, want no tags (unreadable value) and its type", name)
+	}
+	amount := cols["amount"]
+	if len(amount.Tags) != 0 || amount.NativeType != "long" {
+		t.Fatalf("amount = %+v, want an untagged column included with its type", amount)
 	}
 }
 

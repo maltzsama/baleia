@@ -5,13 +5,19 @@ import "time"
 // DataPolicy is one row filter or column mask as authored (ADR 0028). The row
 // is the editable draft; what is published lives in DataPolicyRevision.
 type DataPolicy struct {
-	ID             UUID   `gorm:"column:id;primaryKey;not null"`
-	CatalogID      UUID   `gorm:"column:catalog_id;not null;uniqueIndex:data_policies_target_name_key,priority:1;index:data_policies_catalog,priority:1;check:data_policies_kind_check,((kind IN ('row_filter', 'column_mask')))"`
-	SchemaName     Text   `gorm:"column:schema_name;not null;size:255;uniqueIndex:data_policies_target_name_key,priority:2;check:data_policies_mode_check,(((kind = 'row_filter') AND (mode IN ('permissive', 'restrictive'))) OR ((kind = 'column_mask') AND (mode = '')))"`
-	TableNameValue Text   `gorm:"column:table_name;not null;size:255;uniqueIndex:data_policies_target_name_key,priority:3;check:data_policies_column_check,(((kind = 'row_filter') AND (column_name = '')) OR ((kind = 'column_mask') AND (column_name <> '')))"`
-	Name           Text   `gorm:"column:name;not null;size:64;uniqueIndex:data_policies_target_name_key,priority:4;check:data_policies_state_check,((state IN ('enabled', 'disabled')))"`
-	Kind           Text   `gorm:"column:kind;not null;size:16;check:data_policies_validation_check,((validation IN ('pending', 'valid', 'invalid')))"`
-	ColumnName     Text   `gorm:"column:column_name;not null;size:255;default:'';check:data_policies_template_check,((template IN ('', 'null', 'constant', 'partial', 'sha256', 'custom')))"`
+	ID             UUID `gorm:"column:id;primaryKey;not null"`
+	CatalogID      UUID `gorm:"column:catalog_id;not null;uniqueIndex:data_policies_target_name_key,priority:1;index:data_policies_catalog,priority:1;check:data_policies_kind_check,((kind IN ('row_filter', 'column_mask', 'tag_mask')))"`
+	SchemaName     Text `gorm:"column:schema_name;not null;size:255;uniqueIndex:data_policies_target_name_key,priority:2;check:data_policies_mode_check,(((kind = 'row_filter') AND (mode IN ('permissive', 'restrictive'))) OR (((kind = 'column_mask') OR (kind = 'tag_mask')) AND (mode = '')))"`
+	TableNameValue Text `gorm:"column:table_name;not null;size:255;uniqueIndex:data_policies_target_name_key,priority:3;check:data_policies_column_check,(((kind = 'row_filter') AND (column_name = '')) OR ((kind = 'column_mask') AND (column_name <> '')) OR ((kind = 'tag_mask') AND (column_name = '')))"`
+	Name           Text `gorm:"column:name;not null;size:64;uniqueIndex:data_policies_target_name_key,priority:4;check:data_policies_state_check,((state IN ('enabled', 'disabled')))"`
+	Kind           Text `gorm:"column:kind;not null;size:16;check:data_policies_validation_check,((validation IN ('pending', 'valid', 'invalid')))"`
+	ColumnName     Text `gorm:"column:column_name;not null;size:255;default:'';check:data_policies_template_check,((template IN ('', 'null', 'constant', 'partial', 'sha256', 'custom')))"`
+	// TagName is a mask by tag's tag (empty for columns with no tags); the
+	// template options fill its expression per matching column (ADR 0033).
+	TagName        Text   `gorm:"column:tag_name;not null;size:64;default:''"`
+	ConstantValue  Text   `gorm:"column:constant_value;not null;size:4096;default:''"`
+	KeepCharacters int32  `gorm:"column:keep_characters;not null;default:0"`
+	KeepFrom       Text   `gorm:"column:keep_from;not null;size:8;default:''"`
 	Mode           Text   `gorm:"column:mode;not null;size:16;default:''"`
 	Priority       int32  `gorm:"column:priority;not null;default:0"`
 	Subjects       JSON   `gorm:"column:subjects;not null"`

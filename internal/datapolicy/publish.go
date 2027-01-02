@@ -10,6 +10,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -28,6 +29,9 @@ type PublishStore interface {
 	// catalog id: catalog → schema → table → column name → tags (ADR 0033). A
 	// tag value Baleia cannot read is left out.
 	ListColumnTags(ctx context.Context, catalogIDs []uuid.UUID) (map[string]map[string]map[string]map[string][]string, error)
+	// ListCatalogColumns returns every column of the given catalogs with its
+	// tags and type, keyed by catalog id, to expand masks by tag (ADR 0033).
+	ListCatalogColumns(ctx context.Context, catalogIDs []uuid.UUID) (map[string]CatalogColumns, error)
 }
 
 // ObjectStore keeps the signed bundles; *storage.S3Client implements it.
@@ -95,7 +99,12 @@ type Publisher struct {
 	// to an enforcing engine that cannot read it (ADR 0034). It judges the
 	// content the publish commits, so it runs on every retry and on rollbacks.
 	EngineRefusal func(ctx context.Context, content Content) ([]Problem, error)
-	Now           func() time.Time
+	// Views reads the catalogs' views for the SECURITY DEFINER check (ADR
+	// 0028). A re-issue that changes the masks by tag judges them because the
+	// set of policied tables changed; publish and rollback receive the views
+	// explicitly instead.
+	Views func(ctx context.Context) (ViewInspection, error)
+	Now   func() time.Time
 }
 
 func (p *Publisher) now() time.Time {
@@ -125,10 +134,31 @@ func (p *Publisher) PublishCatalog(ctx context.Context, catalogID uuid.UUID, nam
 var ErrReviewStale = errors.New("datapolicy: the changes are not the ones that were reviewed")
 
 // CatalogAfter is what publishing a catalog's policies under names would make
-// of it: its enabled, valid policies, or no content when it has none.
-func CatalogAfter(names []string, policies []Policy) (CatalogContent, bool) {
-	catalog := CatalogContentOf(names, policies)
+// of it: its enabled, valid policies expanded for the catalog's columns, or no
+// content when it has none.
+func CatalogAfter(names []string, policies []Policy, columns CatalogColumns) (CatalogContent, bool) {
+	catalog := CatalogContentOf(names, policies, columns)
 	return catalog, catalog.HasPolicies()
+}
+
+// hasTagMasks reports whether any policy of the set is a mask by tag.
+func hasTagMasks(policies []Policy) bool {
+	for _, p := range policies {
+		if p.Kind == KindTagMask {
+			return true
+		}
+	}
+	return false
+}
+
+// catalogColumns reads a catalog's columns and their tags, needed to expand a
+// mask by tag (ADR 0033).
+func (p *Publisher) catalogColumns(ctx context.Context, catalogID uuid.UUID) (CatalogColumns, error) {
+	all, err := p.Store.ListCatalogColumns(ctx, []uuid.UUID{catalogID})
+	if err != nil {
+		return nil, fmt.Errorf("list the catalog's columns: %w", err)
+	}
+	return all[catalogID.String()], nil
 }
 
 // CatalogReview names the change of publishing a catalog from what the
@@ -143,21 +173,33 @@ func CatalogReview(catalogID uuid.UUID, from CatalogContent, to CatalogContent) 
 // ErrReviewStale when the change it would make is another one. An empty review
 // publishes whatever is current.
 func (p *Publisher) PublishCatalogReviewed(ctx context.Context, catalogID uuid.UUID, names []string, views ViewInspection, by uuid.UUID, review string) (Revision, error) {
-	return p.publish(ctx, ReasonPublish, nil, &by, views, func(ctx context.Context, content *Content) error {
+	var from CatalogContent
+	// Only the published catalog's masks by tag are refreshed: other catalogs
+	// keep what the published revision holds, so this publish stores nothing
+	// unreviewed for them and their views cannot block it.
+	scope := map[string]bool{catalogID.String(): true}
+	return p.publish(ctx, ReasonPublish, nil, &by, views, scope, func(ctx context.Context, content *Content) error {
+		// The review is judged against the published content this attempt
+		// starts from, so a retry after a concurrent publish checks it again.
+		from = content.Catalogs[catalogID.String()]
 		catalog, has, err := p.catalogAfter(ctx, catalogID, names)
 		if err != nil {
 			return err
-		}
-		// The review is judged against the published content this attempt
-		// starts from, so a retry after a concurrent publish checks it again.
-		if review != "" && review != CatalogReview(catalogID, content.Catalogs[catalogID.String()], catalog) {
-			return ErrReviewStale
 		}
 		if !has {
 			delete(content.Catalogs, catalogID.String())
 			return nil
 		}
 		content.Catalogs[catalogID.String()] = catalog
+		return nil
+	}, func(_ context.Context, content Content) error {
+		// The review is compared with the final expansion (after the masks by
+		// tag are refreshed from the columns), so a metadata sync between the
+		// two reads makes the review stale instead of storing an unreviewed
+		// expansion.
+		if review != "" && review != CatalogReview(catalogID, from, content.Catalogs[catalogID.String()]) {
+			return ErrReviewStale
+		}
 		return nil
 	})
 }
@@ -187,7 +229,14 @@ func (p *Publisher) catalogAfter(ctx context.Context, catalogID uuid.UUID, names
 	if problems := PublishProblems(policies); len(problems) > 0 {
 		return CatalogContent{}, false, &RefusedError{Problems: problems}
 	}
-	catalog, has := CatalogAfter(names, policies)
+	var columns CatalogColumns
+	if hasTagMasks(policies) {
+		var err error
+		if columns, err = p.catalogColumns(ctx, catalogID); err != nil {
+			return CatalogContent{}, false, err
+		}
+	}
+	catalog, has := CatalogAfter(names, policies, columns)
 	if !has && regoErr == nil {
 		detail := "the Rego is not valid"
 		if len(draft.Errors) > 0 {
@@ -263,7 +312,20 @@ func (p *Publisher) RollbackPreview(ctx context.Context, revisionID uuid.UUID, n
 	if err != nil {
 		return nil, nil, "", err
 	}
+	if to, err = p.expandTagMasksIn(ctx, to); err != nil {
+		return nil, nil, "", err
+	}
 	return current.Catalogs, to, ReviewToken(current.Catalogs, to), nil
+}
+
+// expandTagMasksIn returns catalogs with their masks by tag expanded again for
+// today's columns (ADR 0033), as a rollback would publish them.
+func (p *Publisher) expandTagMasksIn(ctx context.Context, catalogs map[string]CatalogContent) (map[string]CatalogContent, error) {
+	content := Content{Catalogs: maps.Clone(catalogs)}
+	if _, err := p.refreshTagMasks(ctx, &content, nil); err != nil {
+		return nil, err
+	}
+	return content.Catalogs, nil
 }
 
 // RollbackReviewed is Rollback for changes a person reviewed: review is the
@@ -277,15 +339,21 @@ func (p *Publisher) RollbackReviewed(ctx context.Context, revisionID uuid.UUID, 
 	}
 	// The names are resolved on every attempt: a retry after a concurrent
 	// publish also sees a binding renamed in between.
-	return p.publish(ctx, ReasonRollback, &source.ID, &by, views, func(ctx context.Context, content *Content) error {
+	var from map[string]CatalogContent
+	return p.publish(ctx, ReasonRollback, &source.ID, &by, views, nil, func(ctx context.Context, content *Content) error {
+		from = content.Catalogs
 		to, err := restored(ctx, source, names)
 		if err != nil {
 			return err
 		}
-		if review != "" && review != ReviewToken(content.Catalogs, to) {
+		content.Catalogs = to
+		return nil
+	}, func(_ context.Context, content Content) error {
+		// The review is compared with the final expansion of the restored
+		// catalog's masks by tag, as a preview would show them.
+		if review != "" && review != ReviewToken(from, content.Catalogs) {
 			return ErrReviewStale
 		}
-		content.Catalogs = to
 		return nil
 	})
 }
@@ -321,11 +389,15 @@ func (p *Publisher) PublishInitial(ctx context.Context) (Revision, bool, error) 
 }
 
 // Reissue keeps the published policies current: it publishes them again when
-// the subjects changed (team membership, sign-in groups), when the columns'
-// tags changed (ADR 0033), or when less than half of the lease is left. While
-// nothing is published it publishes the initial revision (PublishInitial).
-// Re-issuing does not judge views: it never changes a policy, and a lapsed
-// lease would deny every user.
+// the subjects changed (team membership, sign-in groups), when the columns or
+// their tags changed, so a Rego catalog's data.tags or a catalog's masks by tag
+// are published again (ADR 0033), or when less than half of the lease is left.
+// While nothing is published it publishes the initial revision (PublishInitial).
+// A re-issue that expands a mask by tag onto a new table judges the views over
+// that table; when one refuses the coverage, the previous expansion stays and
+// the subjects and lease are still published, with the refusal returned beside
+// the new revision. Any other re-issue does not judge the views, so a lease
+// refresh is never refused for something that did not change.
 func (p *Publisher) Reissue(ctx context.Context) (Revision, bool, error) {
 	published, err := p.Store.PublishedRevision(ctx)
 	if errors.Is(err, ErrNotFound) {
@@ -347,15 +419,48 @@ func (p *Publisher) Reissue(ctx context.Context) (Revision, bool, error) {
 	if err := p.applyTags(ctx, &content); err != nil {
 		return Revision{}, false, err
 	}
+	beforePolicied := content.PoliciedTables()
+	beforeCatalogs := maps.Clone(content.Catalogs)
+	masksChanged, err := p.refreshTagMasks(ctx, &content, nil)
+	if err != nil {
+		return Revision{}, false, err
+	}
+	// Only a re-issue that puts a new table under policy judges the views; one
+	// that removes masks (or only moves them between policied tables) must not
+	// let an unrelated trusted view block the lease renewal. When a view refuses
+	// the new coverage, only the tables it blocks keep their previous expansion
+	// (an uninspectable or unreadable check keeps all of them), and the subjects
+	// and lease are still published, so a view problem never blocks a revocation
+	// or lets the lease lapse; the refusal is reported after the safe revision
+	// is stored.
+	var refusal error
+	if masksChanged {
+		if added := policiedAdded(beforePolicied, content.PoliciedTables()); len(added) > 0 {
+			problems, blocked, viewErr := p.reissueViewProblems(ctx, added)
+			switch {
+			case viewErr != nil:
+				revertAddedTables(&content, beforeCatalogs, added)
+				masksChanged = !catalogsTablesEqual(beforeCatalogs, content.Catalogs)
+				refusal = viewErr
+			case len(problems) > 0:
+				revertAddedTables(&content, beforeCatalogs, blocked)
+				masksChanged = !catalogsTablesEqual(beforeCatalogs, content.Catalogs)
+				refusal = &RefusedError{Problems: problems}
+			}
+		}
+	}
 	reason := ReasonSubjects
 	switch {
 	case subjectsChanged:
 		// ReasonSubjects
-	case !tagsEqual(oldTags, content.Tags):
+	case !tagsEqual(oldTags, content.Tags) || masksChanged:
 		reason = ReasonTags
 	default:
 		left := published.NotAfter.Sub(p.now())
 		if left > p.Lease*reissueBeforeLeaseEndPct/100 {
+			if refusal != nil {
+				return published, false, refusal
+			}
 			return published, false, nil
 		}
 		reason = ReasonReissue
@@ -365,13 +470,55 @@ func (p *Publisher) Reissue(ctx context.Context) (Revision, bool, error) {
 	if err != nil {
 		return Revision{}, false, err
 	}
-	return rev, true, nil
+	return rev, true, refusal
 }
 
-// publish applies change to the published content, refreshes the subjects,
-// checks the result and publishes it. A concurrent publish that landed first
-// makes it start over from the new revision.
-func (p *Publisher) publish(ctx context.Context, reason RevisionReason, source, by *uuid.UUID, views ViewInspection, change func(context.Context, *Content) error) (Revision, error) {
+// reissueViewProblems judges only the views over tables the new expansion puts
+// under policy, so a view over a table already policied cannot block a re-issue.
+// It returns the problems and the tables they block (the tables a trusted view
+// reads, or every added table of a catalog whose views cannot be inspected).
+func (p *Publisher) reissueViewProblems(ctx context.Context, added map[TableName]bool) ([]Problem, map[TableName]bool, error) {
+	if p.Views == nil {
+		return nil, nil, errors.New("datapolicy: re-issue cannot judge views: no view inspector")
+	}
+	views, err := p.Views(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("re-issue: read the views: %w", err)
+	}
+	var problems []Problem
+	blocked := map[TableName]bool{}
+	uninspectable := slices.Clone(views.Uninspectable)
+	slices.Sort(uninspectable)
+	for _, name := range slices.Compact(uninspectable) {
+		lower := strings.ToLower(name)
+		hit := false
+		for t := range added {
+			if t.Catalog == lower {
+				blocked[t] = true
+				hit = true
+			}
+		}
+		if hit {
+			problems = append(problems, Problem{Code: ProblemViewsUninspected, Detail: name})
+		}
+	}
+	for _, v := range TrustedDefinerViews(DefinerReach(views.Views, added), p.Trusted) {
+		problems = append(problems, Problem{Code: ProblemTrustedDefiner, Detail: v.View.String()})
+		for _, t := range v.Reads {
+			if added[t] {
+				blocked[t] = true
+			}
+		}
+	}
+	return problems, blocked, nil
+}
+
+// publish applies change to the published content, refreshes the subjects and
+// the masks by tag, verifies the result and publishes it. verify, when set,
+// runs after the final refresh so it judges the content that is stored. A
+// concurrent publish that landed first makes it start over from the new
+// revision.
+func (p *Publisher) publish(ctx context.Context, reason RevisionReason, source, by *uuid.UUID, views ViewInspection, tagMaskScope map[string]bool, change func(context.Context, *Content) error, verify func(context.Context, Content) error) (Revision, error) {
 	for attempt := 1; ; attempt++ {
 		content, base, err := p.published(ctx)
 		if err != nil {
@@ -385,6 +532,14 @@ func (p *Publisher) publish(ctx context.Context, reason RevisionReason, source, 
 		}
 		if err := p.applyTags(ctx, &content); err != nil {
 			return Revision{}, err
+		}
+		if _, err := p.refreshTagMasks(ctx, &content, tagMaskScope); err != nil {
+			return Revision{}, err
+		}
+		if verify != nil {
+			if err := verify(ctx, content); err != nil {
+				return Revision{}, err
+			}
 		}
 		problems := p.contentProblems(content, views)
 		if p.EngineRefusal != nil {
@@ -475,6 +630,51 @@ func (p *Publisher) applyTags(ctx context.Context, content *Content) error {
 	return nil
 }
 
+// refreshTagMasks re-expands the masks by tag of the form catalogs in content
+// with the current columns and their tags (ADR 0033), and reports whether any
+// column's masks changed. only limits the refresh to those catalog keys; nil
+// refreshes every catalog that has masks by tag. The bundle carries only the
+// expanded column masks, so a column added or tagged changes the content and
+// builds a new revision.
+func (p *Publisher) refreshTagMasks(ctx context.Context, content *Content, only map[string]bool) (bool, error) {
+	var ids []uuid.UUID
+	inScope := func(key string, catalog CatalogContent) bool {
+		if len(catalog.TagMasks) == 0 {
+			return false
+		}
+		return only == nil || only[key]
+	}
+	for key, catalog := range content.Catalogs {
+		if !inScope(key, catalog) {
+			continue
+		}
+		id, err := uuid.Parse(key)
+		if err != nil {
+			return false, fmt.Errorf("read the column tags: catalog %q: %w", key, err)
+		}
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return false, nil
+	}
+	columns, err := p.Store.ListCatalogColumns(ctx, ids)
+	if err != nil {
+		return false, fmt.Errorf("read the catalog columns: %w", err)
+	}
+	changed := false
+	for key, catalog := range content.Catalogs {
+		if !inScope(key, catalog) {
+			continue
+		}
+		expanded := ExpandTagMasks(catalog, columns[key])
+		if !tablesEqual(catalog.Tables, expanded.Tables) {
+			changed = true
+		}
+		content.Catalogs[key] = expanded
+	}
+	return changed, nil
+}
+
 // contentProblems are the reasons content cannot be published as a whole.
 func (p *Publisher) contentProblems(content Content, views ViewInspection) []Problem {
 	var problems []Problem
@@ -557,22 +757,114 @@ func (p *Publisher) CatalogChanged(ctx context.Context, catalogID uuid.UUID, nam
 	if err != nil {
 		return false, err
 	}
-	current := CatalogContentOf(names, policies)
-	if !ok {
-		return len(current.Tables) > 0, nil
+	var columns CatalogColumns
+	if hasTagMasks(policies) {
+		if columns, err = p.catalogColumns(ctx, catalogID); err != nil {
+			return false, err
+		}
 	}
-	if len(current.Tables) > 0 && !slices.Equal(normalNames(current.Names), normalNames(published.Names)) {
+	current := CatalogContentOf(names, policies, columns)
+	if !ok {
+		return current.HasPolicies(), nil
+	}
+	if current.HasPolicies() && !slices.Equal(normalNames(current.Names), normalNames(published.Names)) {
 		return true, nil
 	}
-	a, err := json.Marshal(current.Tables)
+	if !tablesEqual(current.Tables, published.Tables) {
+		return true, nil
+	}
+	if len(current.TagMasks) == 0 && len(published.TagMasks) == 0 {
+		return false, nil
+	}
+	a, err := json.Marshal(current.TagMasks)
 	if err != nil {
 		return false, err
 	}
-	b, err := json.Marshal(published.Tables)
+	b, err := json.Marshal(published.TagMasks)
 	if err != nil {
 		return false, err
 	}
 	return !bytes.Equal(a, b), nil
+}
+
+// policiedAdded lists the tables after puts under policy that before did not:
+// only that new coverage can introduce a view bypass.
+func policiedAdded(before, after map[TableName]bool) map[TableName]bool {
+	var added map[TableName]bool
+	for t := range after {
+		if !before[t] {
+			if added == nil {
+				added = map[TableName]bool{}
+			}
+			added[t] = true
+		}
+	}
+	return added
+}
+
+// revertAddedTables restores the previous state of the tables in added within
+// content, leaving the new masks on already-policied tables and in other
+// catalogs in place.
+func revertAddedTables(content *Content, before map[string]CatalogContent, added map[TableName]bool) {
+	nameToKey := map[string]string{}
+	for key, catalog := range content.Catalogs {
+		for _, name := range catalog.Names {
+			nameToKey[strings.ToLower(name)] = key
+		}
+	}
+	for t := range added {
+		key, ok := nameToKey[strings.ToLower(t.Catalog)]
+		if !ok {
+			continue
+		}
+		catalog := content.Catalogs[key]
+		old, hadKey := before[key]
+		var oldTable *TablePolicies
+		var hadOld bool
+		if hadKey {
+			oldTable, hadOld = old.Tables[t.Schema][t.Table]
+		}
+		if hadOld {
+			if catalog.Tables == nil {
+				catalog.Tables = map[string]map[string]*TablePolicies{}
+			}
+			if catalog.Tables[t.Schema] == nil {
+				catalog.Tables[t.Schema] = map[string]*TablePolicies{}
+			}
+			catalog.Tables[t.Schema][t.Table] = oldTable
+		} else if catalog.Tables[t.Schema] != nil {
+			delete(catalog.Tables[t.Schema], t.Table)
+			if len(catalog.Tables[t.Schema]) == 0 {
+				delete(catalog.Tables, t.Schema)
+			}
+		}
+		content.Catalogs[key] = catalog
+	}
+}
+
+// catalogsTablesEqual reports whether every catalog carries the same tables.
+func catalogsTablesEqual(a, b map[string]CatalogContent) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for key, ca := range a {
+		cb, ok := b[key]
+		if !ok || !tablesEqual(ca.Tables, cb.Tables) {
+			return false
+		}
+	}
+	return true
+}
+
+// tablesEqual reports whether two table maps agree, treating a missing map and
+// an empty one as the same.
+func tablesEqual(a, b map[string]map[string]*TablePolicies) bool {
+	if len(a) == 0 && len(b) == 0 {
+		return true
+	}
+	av, errA := json.Marshal(a)
+	bv, errB := json.Marshal(b)
+	return errA == nil && errB == nil && bytes.Equal(av, bv)
 }
 
 // normalNames sorts names and drops repeats.

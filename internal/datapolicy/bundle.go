@@ -83,11 +83,19 @@ type CatalogContent struct {
 	// RegoAllow reports whether the hosted Rego defines an allow rule; when it
 	// does, an answer other than true denies (ADR 0034).
 	RegoAllow bool `json:"rego_allow,omitempty"`
+	// TagMasks are the catalog's published masks by tag (ADR 0033). They are
+	// expanded into Tables when a revision is built (and again when the
+	// metadata sync changes the columns or their tags); the bundle carries
+	// only the expanded column masks.
+	TagMasks []TagMask `json:"tag_masks,omitempty"`
 }
 
-// HasPolicies reports whether the catalog carries policies: form tables or a
-// hosted Rego (ADR 0034). A Rego catalog has no Tables and is still policied.
-func (c CatalogContent) HasPolicies() bool { return len(c.Tables) > 0 || c.Rego != nil }
+// HasPolicies reports whether the catalog carries policies: form tables, masks
+// by tag or a hosted Rego (ADR 0034). A Rego catalog has no Tables and is
+// still policied; so is a catalog whose masks by tag match no column yet.
+func (c CatalogContent) HasPolicies() bool {
+	return len(c.Tables) > 0 || len(c.TagMasks) > 0 || c.Rego != nil
+}
 
 // Content is what a revision publishes: every catalog's policies, keyed by
 // the catalog's id, the subject map and the column tags. A revision stores it
@@ -121,11 +129,16 @@ type bundleData struct {
 
 // CatalogContentOf turns a catalog's enabled, valid policies into its
 // published content under names. Disabled policies are left out; the caller
-// refuses to publish invalid ones first (PublishProblems).
-func CatalogContentOf(names []string, policies []Policy) CatalogContent {
+// refuses to publish invalid ones first (PublishProblems). Masks by tag are
+// kept in TagMasks and expanded into Tables for columns (ADR 0033); a column
+// that already has an explicit mask keeps it.
+func CatalogContentOf(names []string, policies []Policy, columns CatalogColumns) CatalogContent {
 	out := CatalogContent{Names: slices.Sorted(slices.Values(names)), Tables: map[string]map[string]*TablePolicies{}}
 	for _, p := range policies {
 		if p.State != StateEnabled || p.Validation != ValidationValid {
+			continue
+		}
+		if p.Kind == KindTagMask {
 			continue
 		}
 		if out.Tables[p.Target.Schema] == nil {
@@ -147,6 +160,8 @@ func CatalogContentOf(names []string, policies []Policy) CatalogContent {
 				ColumnMask{Name: p.Name, Priority: p.Priority, To: p.Subjects, Expression: p.Compiled})
 		}
 	}
+	out.TagMasks = catalogTagMasks(policies)
+	addTagMasks(out.Tables, out.TagMasks, columns)
 	for _, tables := range out.Tables {
 		for _, t := range tables {
 			slices.SortFunc(t.RowPolicies, func(a, b RowPolicy) int { return strings.Compare(a.Name, b.Name) })
