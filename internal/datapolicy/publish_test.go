@@ -28,6 +28,9 @@ type memStore struct {
 	subjects  []SubjectSource
 	tags      map[string]map[string]map[string]map[string][]string
 	columns   map[string]CatalogColumns
+	// onListColumns runs at the start of every ListCatalogColumns call, under
+	// the store lock, so a test can change the columns between two reads.
+	onListColumns func(*memStore)
 	// raceOnce publishes another revision before the next publish lands.
 	raceOnce func()
 }
@@ -105,6 +108,9 @@ func (m *memStore) ListColumnTags(_ context.Context, _ []uuid.UUID) (map[string]
 func (m *memStore) ListCatalogColumns(_ context.Context, _ []uuid.UUID) (map[string]CatalogColumns, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.onListColumns != nil {
+		m.onListColumns(m)
+	}
 	return m.columns, nil
 }
 
@@ -828,6 +834,121 @@ func TestPublisher_ReissueRefusesTrustedDefinerView(t *testing.T) {
 	}
 	if m := contentOf(t, rev).Catalogs[sales.String()].Tables["sales"]["orders"].ColumnMasks["email"]; len(m) != 1 || m[0].Name != "mask-pii" {
 		t.Fatalf("email masks = %+v, want the tag mask", m)
+	}
+}
+
+// TestPublisher_ReissueSkipsViewCheckOnRemovalOnly: removing a mask by tag
+// must not let a view created after publication block the lease renewal; only
+// a re-issue that adds a new policied table judges the views.
+func TestPublisher_ReissueSkipsViewCheckOnRemovalOnly(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, objects := newMemStore(), &memObjects{}
+	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	p := newPublisher(t, store, objects, &now)
+	sales := uuid.New()
+	store.columns = map[string]CatalogColumns{sales.String(): {"sales": {"orders": {
+		"email": {Tags: []string{"pii"}, TypeSystem: "iceberg", NativeType: "string"},
+	}}}}
+	store.policies[sales] = []Policy{{
+		ID: uuid.New(), Name: "mask-pii", Kind: KindTagMask,
+		Target: Target{CatalogID: sales, Tag: "pii"}, Priority: 1,
+		Subjects: []Subject{{Everyone: true}}, Template: MaskTemplateNull,
+		Validation: ValidationValid, State: StateEnabled,
+	}}
+	if _, err := p.PublishCatalog(ctx, sales, []string{"lake"}, ViewInspection{}, uuid.New()); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	// A trusted view appears later, and the tag is removed from the column.
+	p.Views = func(context.Context) (ViewInspection, error) {
+		return ViewInspection{Views: []CatalogView{{
+			Catalogs: []string{"lake"},
+			View:     connections.View{Namespace: connections.Namespace{"sales"}, Name: "v_orders", Owner: "baleia_admin", SQL: "SELECT * FROM orders"},
+			Reads:    []TableName{NewTableName("lake", "sales", "orders")},
+		}}}, nil
+	}
+	store.columns[sales.String()]["sales"]["orders"]["email"] = Column{Tags: nil, TypeSystem: "iceberg", NativeType: "string"}
+	rev, changed, err := p.Reissue(ctx)
+	if err != nil || !changed || rev.Reason != ReasonTags {
+		t.Fatalf("Reissue after removing the tag = %+v, %v, %v, want a new tags revision", rev, changed, err)
+	}
+	if len(contentOf(t, rev).Catalogs[sales.String()].Tables) != 0 {
+		t.Fatalf("tables = %+v, want no masks after the tag was removed", contentOf(t, rev).Catalogs[sales.String()].Tables)
+	}
+}
+
+// TestPublisher_ReviewedExpansionMustMatchStored: a metadata change between
+// the read the review was computed from and the final expansion makes the
+// review stale instead of storing an expansion nobody reviewed, for publish
+// and for rollback.
+func TestPublisher_ReviewedExpansionMustMatchStored(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, objects := newMemStore(), &memObjects{}
+	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	p := newPublisher(t, store, objects, &now)
+	sales := uuid.New()
+	store.columns = map[string]CatalogColumns{sales.String(): {"sales": {"orders": {
+		"email": {Tags: []string{"pii"}, TypeSystem: "iceberg", NativeType: "string"},
+	}}}}
+	store.policies[sales] = []Policy{{
+		ID: uuid.New(), Name: "mask-pii", Kind: KindTagMask,
+		Target: Target{CatalogID: sales, Tag: "pii"}, Priority: 1,
+		Subjects: []Subject{{Everyone: true}}, Template: MaskTemplateNull,
+		Validation: ValidationValid, State: StateEnabled,
+	}}
+	first, err := p.PublishCatalog(ctx, sales, []string{"lake"}, ViewInspection{}, uuid.New())
+	if err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	// The change is reviewed with only email tagged.
+	edited := store.policies[sales][0]
+	edited.Template = MaskTemplateConstant
+	edited.ConstantValue = "***"
+	store.policies[sales] = []Policy{edited}
+	after, _, err := p.CatalogAfter(ctx, sales, []string{"lake"})
+	if err != nil {
+		t.Fatalf("CatalogAfter: %v", err)
+	}
+	review := CatalogReview(sales, contentOf(t, first).Catalogs[sales.String()], after)
+	// Between the read above and the final refresh, phone becomes tagged.
+	calls := 0
+	store.onListColumns = func(m *memStore) {
+		calls++
+		if calls == 2 {
+			m.columns[sales.String()]["sales"]["orders"]["phone"] = Column{
+				Tags: []string{"pii"}, TypeSystem: "iceberg", NativeType: "string",
+			}
+		}
+	}
+	if _, err := p.PublishCatalogReviewed(ctx, sales, []string{"lake"}, ViewInspection{}, uuid.New(), review); !errors.Is(err, ErrReviewStale) {
+		t.Fatalf("publish after a metadata change = %v, want ErrReviewStale", err)
+	}
+	published, err := store.PublishedRevision(ctx)
+	if err != nil || published.ID != first.ID {
+		t.Fatalf("published = %+v, %v; want the first revision kept", published, err)
+	}
+
+	// Rollback: the preview review is computed with only email tagged; the
+	// refresh during the rollback sees phone and the rollback is stale.
+	store.onListColumns = nil
+	delete(store.columns[sales.String()]["sales"]["orders"], "phone")
+	names := func(context.Context, uuid.UUID) ([]string, error) { return []string{"lake"}, nil }
+	_, _, rollbackReview, err := p.RollbackPreview(ctx, first.ID, names)
+	if err != nil {
+		t.Fatalf("RollbackPreview: %v", err)
+	}
+	calls = 0
+	store.onListColumns = func(m *memStore) {
+		calls++
+		if calls == 1 {
+			m.columns[sales.String()]["sales"]["orders"]["phone"] = Column{
+				Tags: []string{"pii"}, TypeSystem: "iceberg", NativeType: "string",
+			}
+		}
+	}
+	if _, err := p.RollbackReviewed(ctx, first.ID, ViewInspection{}, uuid.New(), names, rollbackReview); !errors.Is(err, ErrReviewStale) {
+		t.Fatalf("rollback after a metadata change = %v, want ErrReviewStale", err)
 	}
 }
 

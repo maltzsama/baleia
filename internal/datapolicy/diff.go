@@ -13,7 +13,9 @@ import (
 )
 
 // Published is one policy as a revision holds it: the compiled expression that
-// is enforced, not the text it was written as.
+// is enforced, not the text it was written as. A mask by tag is listed as its
+// declaration (Tag and template) beside the column masks it expands into, so
+// a change of the declaration is visible even when no column changes.
 type Published struct {
 	Kind     Kind
 	Schema   string
@@ -25,6 +27,13 @@ type Published struct {
 	Subjects []Subject
 	// Expression is the row filter's USING or the mask's expression.
 	Expression string
+	// Tag, Template, ConstantValue, KeepCharacters and KeepFrom are a mask by
+	// tag's declaration.
+	Tag            string
+	Template       MaskTemplate
+	ConstantValue  string
+	KeepCharacters int32
+	KeepFrom       string
 }
 
 // Change says what happened to a policy between two states.
@@ -42,6 +51,8 @@ const (
 	FieldPriority   = "priority"
 	FieldSubjects   = "subjects"
 	FieldExpression = "expression"
+	FieldTag        = "tag"
+	FieldTemplate   = "template"
 )
 
 // PolicyChange is one policy that differs between two states. Before is nil
@@ -65,10 +76,21 @@ type CatalogChange struct {
 	regoMoved  bool
 }
 
-// PoliciesOf lists a catalog's policies in a fixed order: by schema, table and
-// kind (row filters first), then column, name and priority.
+// PoliciesOf lists a catalog's policies in a fixed order: the masks by tag
+// first (by name), then the tables by schema and table, rows before masks,
+// then column, name and priority. The column masks a mask by tag expands into
+// stay listed beside it, so a change of the columns changes the diff too.
 func PoliciesOf(c CatalogContent) []Published {
 	var out []Published
+	tagMasks := slices.Clone(c.TagMasks)
+	slices.SortFunc(tagMasks, func(a, b TagMask) int { return strings.Compare(a.Name, b.Name) })
+	for _, tm := range tagMasks {
+		out = append(out, Published{
+			Kind: KindTagMask, Name: tm.Name, Tag: tm.Tag, Priority: tm.Priority,
+			Subjects: tm.To, Template: tm.Template, ConstantValue: tm.ConstantValue,
+			KeepCharacters: tm.KeepCharacters, KeepFrom: tm.KeepFrom,
+		})
+	}
 	for _, schema := range slices.Sorted(maps.Keys(c.Tables)) {
 		for _, table := range slices.Sorted(maps.Keys(c.Tables[schema])) {
 			t := c.Tables[schema][table]
@@ -126,6 +148,13 @@ func changedFields(a, b Published) []string {
 	}
 	if a.Expression != b.Expression {
 		fields = append(fields, FieldExpression)
+	}
+	if a.Tag != b.Tag {
+		fields = append(fields, FieldTag)
+	}
+	if a.Template != b.Template || a.ConstantValue != b.ConstantValue ||
+		a.KeepCharacters != b.KeepCharacters || a.KeepFrom != b.KeepFrom {
+		fields = append(fields, FieldTemplate)
 	}
 	return fields
 }

@@ -6,7 +6,7 @@
 	import Badge from '#lib/ui/Badge.svelte';
 	import CodeBlock from '#lib/ui/patterns/CodeBlock.svelte';
 	import PolicySummary from './PolicySummary.svelte';
-	import { modeLabel, policyTitle } from './publishedLabels';
+	import { modeLabel, policyTitle, templateSummary } from './publishedLabels';
 	import { plural } from '#lib/i18n/plural.js';
 	import { subjectKey } from './policies';
 	import type {
@@ -158,6 +158,24 @@
 														maxHeight="160px"
 													/>
 												</dd>
+											</div>
+										{:else if field === 'tag'}
+											<div>
+												<dt class="font-semibold text-text-muted">{m.governance_tag()}</dt>
+												<dd>
+													{before.tag
+														? m.governance_columns_tagged({ tag: before.tag })
+														: m.governance_columns_without_tags()} → {after.tag
+														? m.governance_columns_tagged({ tag: after.tag })
+														: m.governance_columns_without_tags()}
+												</dd>
+											</div>
+										{:else if field === 'template'}
+											<div>
+												<dt class="font-semibold text-text-muted">
+													{m.governance_template()}
+												</dt>
+												<dd>{templateSummary(before)} → {templateSummary(after)}</dd>
 											</div>
 										{/if}
 									{/each}

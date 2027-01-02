@@ -7512,7 +7512,7 @@ export interface components {
             /** @description The `review` of the changes that were read */
             review: string;
         };
-        /** @description A policy as a revision holds it: the compiled expression that is enforced */
+        /** @description A policy as a revision holds it: the compiled expression that is enforced. A mask by tag is listed as its declaration beside the column masks it expands into. */
         DataPolicyPublished: {
             kind: components["schemas"]["DataPolicyKind"];
             schema: string;
@@ -7528,7 +7528,20 @@ export interface components {
              */
             priority?: number | null;
             subjects: components["schemas"]["DataPolicySubject"][];
+            /** @description Empty for a mask by tag, whose expression is generated per column */
             expression: string;
+            /** @description tag_mask only: the tag matched; null for columns with no tags */
+            tag?: string | null;
+            /** @description tag_mask only: the template its expression is generated from */
+            template?: components["schemas"]["DataPolicyTemplate"] | null;
+            /** @description tag_mask constant template: the value */
+            constant_value?: string | null;
+            /**
+             * Format: int32
+             * @description tag_mask partial template: how many characters stay
+             */
+            keep_characters?: number | null;
+            keep_from?: components["schemas"]["DataPolicyKeepFrom"] | null;
         };
         DataPolicyChange: {
             change: components["schemas"]["DataPolicyChangeKind"];
@@ -7542,7 +7555,7 @@ export interface components {
         /** @enum {string} */
         DataPolicyChangeKind: "added" | "removed" | "changed";
         /** @enum {string} */
-        DataPolicyChangeField: "mode" | "priority" | "subjects" | "expression";
+        DataPolicyChangeField: "mode" | "priority" | "subjects" | "expression" | "tag" | "template";
         DataPolicyCatalogChanges: {
             /** Format: uuid */
             catalog_id: string;

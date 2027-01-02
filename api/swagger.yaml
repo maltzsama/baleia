@@ -3803,7 +3803,7 @@ components:
 
     DataPolicyPublished:
       type: object
-      description: "A policy as a revision holds it: the compiled expression that is enforced"
+      description: "A policy as a revision holds it: the compiled expression that is enforced. A mask by tag is listed as its declaration beside the column masks it expands into."
       required: [kind, schema, table, name, subjects, expression]
       properties:
         kind: { $ref: "#/components/schemas/DataPolicyKind" }
@@ -3814,7 +3814,17 @@ components:
         mode: { allOf: [{ $ref: "#/components/schemas/DataPolicyMode" }], nullable: true, description: "A row filter's mode" }
         priority: { type: integer, format: int32, nullable: true, description: "A mask's priority" }
         subjects: { type: array, items: { $ref: "#/components/schemas/DataPolicySubject" } }
-        expression: { type: string }
+        expression: { type: string, description: "Empty for a mask by tag, whose expression is generated per column" }
+        tag: { type: string, nullable: true, description: "tag_mask only: the tag matched; null for columns with no tags" }
+        template:
+          allOf: [{ $ref: "#/components/schemas/DataPolicyTemplate" }]
+          nullable: true
+          description: "tag_mask only: the template its expression is generated from"
+        constant_value: { type: string, nullable: true, description: "tag_mask constant template: the value" }
+        keep_characters: { type: integer, format: int32, nullable: true, description: "tag_mask partial template: how many characters stay" }
+        keep_from:
+          allOf: [{ $ref: "#/components/schemas/DataPolicyKeepFrom" }]
+          nullable: true
 
     DataPolicyChange:
       type: object
@@ -3835,8 +3845,8 @@ components:
 
     DataPolicyChangeField:
       type: string
-      x-enum-varnames: [DataPolicyChangeFieldMode, DataPolicyChangeFieldPriority, DataPolicyChangeFieldSubjects, DataPolicyChangeFieldExpression]
-      enum: [mode, priority, subjects, expression]
+      x-enum-varnames: [DataPolicyChangeFieldMode, DataPolicyChangeFieldPriority, DataPolicyChangeFieldSubjects, DataPolicyChangeFieldExpression, DataPolicyChangeFieldTag, DataPolicyChangeFieldTemplate]
+      enum: [mode, priority, subjects, expression, tag, template]
 
     DataPolicyCatalogChanges:
       type: object

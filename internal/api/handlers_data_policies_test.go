@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -411,6 +412,73 @@ func TestDataPolicies_TagMasks(t *testing.T) {
 	after, _ := f.preview(t, ctx, previewFor(DataPolicySubject{Everyone: ptr(true)})).(PreviewCatalogDataPolicies200JSONResponse)
 	if after.Published == nil || len(after.Published.Tables) != 1 || len(after.Published.Tables[0].Masks) != 3 {
 		t.Fatalf("published preview = %+v", after.Published)
+	}
+}
+
+// TestDataPolicies_TagMaskChanges: the changes response lists a mask by tag's
+// declaration change even when it matches no column (the review token covers
+// it too).
+func TestDataPolicies_TagMaskChanges(t *testing.T) {
+	t.Parallel()
+	f := newDataPolicyFixture(t)
+	ctx := f.admin
+	tagMask := CreateDataPolicyRequest{
+		Name: "mask-pii", Kind: DataPolicyKindTagMask, Tag: ptr("pii"), Priority: ptr(int32(5)),
+		Template: ptr(DataPolicyTemplateConstant), ConstantValue: ptr("***"),
+		Subjects: []DataPolicySubject{{Everyone: ptr(true)}},
+	}
+	code, body, created := f.create(t, ctx, tagMask)
+	if code != 201 {
+		t.Fatalf("create = %d %s", code, body)
+	}
+	read := func() GetCatalogDataPolicyChanges200JSONResponse {
+		t.Helper()
+		resp, err := f.h.GetCatalogDataPolicyChanges(ctx, GetCatalogDataPolicyChangesRequestObject{Id: f.catalog})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, ok := resp.(GetCatalogDataPolicyChanges200JSONResponse)
+		if !ok {
+			t.Fatalf("changes = %+v", resp)
+		}
+		return out
+	}
+	out := read()
+	if len(out.Catalogs) != 1 || len(out.Catalogs[0].Policies) != 1 {
+		t.Fatalf("changes = %+v, want the added tag mask", out.Catalogs)
+	}
+	added := out.Catalogs[0].Policies[0]
+	if added.Change != DataPolicyChangeKindAdded || added.After == nil ||
+		added.After.Kind != DataPolicyKindTagMask || added.After.Tag == nil || *added.After.Tag != "pii" ||
+		added.After.Template == nil || *added.After.Template != DataPolicyTemplateConstant ||
+		added.After.ConstantValue == nil || *added.After.ConstantValue != "***" {
+		t.Fatalf("added = %+v", added)
+	}
+	if resp, err := f.h.PublishCatalogDataPolicies(ctx, PublishCatalogDataPoliciesRequestObject{Id: f.catalog}); err != nil {
+		t.Fatal(err)
+	} else if _, ok := resp.(PublishCatalogDataPolicies201JSONResponse); !ok {
+		t.Fatalf("publish = %+v", resp)
+	}
+	// Edit the tag: no column matches, so the expansion is unchanged; the
+	// declaration change must still be listed.
+	update := UpdateDataPolicyRequest{
+		Name: "mask-pii", Kind: DataPolicyKindTagMask, Tag: ptr("secret"), Priority: ptr(int32(5)),
+		Template: ptr(DataPolicyTemplateConstant), ConstantValue: ptr("***"),
+		Subjects: []DataPolicySubject{{Everyone: ptr(true)}}, Version: 1,
+	}
+	if resp, err := f.h.UpdateDataPolicy(ctx, UpdateDataPolicyRequestObject{Id: created.Id, Body: &update}); err != nil {
+		t.Fatal(err)
+	} else if _, ok := resp.(UpdateDataPolicy200JSONResponse); !ok {
+		t.Fatalf("update = %+v", resp)
+	}
+	out = read()
+	if len(out.Catalogs) != 1 || len(out.Catalogs[0].Policies) != 1 {
+		t.Fatalf("changes after edit = %+v", out.Catalogs)
+	}
+	changed := out.Catalogs[0].Policies[0]
+	if changed.Change != DataPolicyChangeKindChanged || !slices.Equal(changed.Fields, []DataPolicyChangeField{DataPolicyChangeFieldTag}) ||
+		changed.Before.Tag == nil || *changed.Before.Tag != "pii" || changed.After.Tag == nil || *changed.After.Tag != "secret" {
+		t.Fatalf("changed = %+v", changed)
 	}
 }
 

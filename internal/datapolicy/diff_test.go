@@ -65,6 +65,50 @@ func TestDiffCatalog(t *testing.T) {
 	}
 }
 
+// TestDiffCatalog_TagMaskDeclaration: a mask by tag is part of the revision
+// diff even when it matches no column, because its declaration still decides
+// which future columns it covers.
+func TestDiffCatalog_TagMaskDeclaration(t *testing.T) {
+	t.Parallel()
+	catalogID := uuid.New()
+	tagPolicy := func(tag string, template MaskTemplate, constant string) Policy {
+		p := validTagMask()
+		p.ID = uuid.New()
+		p.Name = "mask-pii"
+		p.Target = Target{CatalogID: catalogID, Tag: tag}
+		p.Priority = 1
+		p.Template, p.ConstantValue = template, constant
+		p.Validation, p.State = ValidationValid, StateEnabled
+		return p
+	}
+	from := catalogOf(t, []string{"lake"}, tagPolicy("pii", MaskTemplateConstant, "***"))
+	to := catalogOf(t, []string{"lake"}, tagPolicy("secret", MaskTemplateConstant, "***"))
+	if !tablesEqual(from.Tables, to.Tables) {
+		t.Fatalf("expanded tables differ with no matching columns: %+v vs %+v", from.Tables, to.Tables)
+	}
+	got := DiffCatalog(from, to)
+	if len(got.Policies) != 1 || got.Policies[0].Change != ChangeChanged {
+		t.Fatalf("diff = %+v, want the tag mask changed", got.Policies)
+	}
+	after := got.Policies[0].After
+	if after == nil || after.Kind != KindTagMask || after.Tag != "secret" ||
+		!slices.Equal(got.Policies[0].Fields, []string{FieldTag}) {
+		t.Fatalf("change = %+v, want the tag field changed", got.Policies[0])
+	}
+
+	// A template change is its own field, and an added tag mask with no match
+	// is still listed.
+	template := catalogOf(t, []string{"lake"}, tagPolicy("secret", MaskTemplateSHA256, ""))
+	got = DiffCatalog(to, template)
+	if len(got.Policies) != 1 || !slices.Equal(got.Policies[0].Fields, []string{FieldTemplate}) {
+		t.Fatalf("template diff = %+v, want the template field changed", got.Policies)
+	}
+	added := DiffCatalog(CatalogContent{}, from)
+	if len(added.Policies) != 1 || added.Policies[0].Change != ChangeAdded || added.Policies[0].After.Kind != KindTagMask {
+		t.Fatalf("added diff = %+v, want the tag mask added", added.Policies)
+	}
+}
+
 func TestDiffCatalog_Nothing(t *testing.T) {
 	t.Parallel()
 	ana, bo := Subject{User: uuid.NewString()}, Subject{User: uuid.NewString()}

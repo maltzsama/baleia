@@ -44,6 +44,25 @@ func publishedToPublic(p datapolicy.Published) DataPolicyPublished {
 	case datapolicy.KindColumnMask:
 		column, priority := p.Column, p.Priority
 		out.Column, out.Priority = &column, &priority
+	case datapolicy.KindTagMask:
+		priority, template := p.Priority, templateToPublic(p.Template)
+		out.Priority, out.Template = &priority, &template
+		if p.Tag != "" {
+			tag := p.Tag
+			out.Tag = &tag
+		}
+		if p.ConstantValue != "" {
+			value := p.ConstantValue
+			out.ConstantValue = &value
+		}
+		if p.KeepCharacters != 0 {
+			keep := p.KeepCharacters
+			out.KeepCharacters = &keep
+		}
+		if p.KeepFrom != "" {
+			from := DataPolicyKeepFrom(p.KeepFrom)
+			out.KeepFrom = &from
+		}
 	}
 	return out
 }

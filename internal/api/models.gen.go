@@ -493,6 +493,8 @@ const (
 	DataPolicyChangeFieldMode       DataPolicyChangeField = "mode"
 	DataPolicyChangeFieldPriority   DataPolicyChangeField = "priority"
 	DataPolicyChangeFieldSubjects   DataPolicyChangeField = "subjects"
+	DataPolicyChangeFieldTag        DataPolicyChangeField = "tag"
+	DataPolicyChangeFieldTemplate   DataPolicyChangeField = "template"
 )
 
 // Defines values for DataPolicyChangeKind.
@@ -3566,12 +3568,21 @@ type DataPolicyProblem struct {
 // DataPolicyProblemCode defines model for DataPolicyProblem.Code.
 type DataPolicyProblemCode string
 
-// DataPolicyPublished A policy as a revision holds it: the compiled expression that is enforced
+// DataPolicyPublished A policy as a revision holds it: the compiled expression that is enforced. A mask by tag is listed as its declaration beside the column masks it expands into.
 type DataPolicyPublished struct {
 	// Column A mask's column
-	Column     *string        `json:"column"`
-	Expression string         `json:"expression"`
-	Kind       DataPolicyKind `json:"kind"`
+	Column *string `json:"column"`
+
+	// ConstantValue tag_mask constant template: the value
+	ConstantValue *string `json:"constant_value"`
+
+	// Expression Empty for a mask by tag, whose expression is generated per column
+	Expression string `json:"expression"`
+
+	// KeepCharacters tag_mask partial template: how many characters stay
+	KeepCharacters *int32              `json:"keep_characters"`
+	KeepFrom       *DataPolicyKeepFrom `json:"keep_from"`
+	Kind           DataPolicyKind      `json:"kind"`
 
 	// Mode A row filter's mode
 	Mode *DataPolicyMode `json:"mode"`
@@ -3582,6 +3593,12 @@ type DataPolicyPublished struct {
 	Schema   string              `json:"schema"`
 	Subjects []DataPolicySubject `json:"subjects"`
 	Table    string              `json:"table"`
+
+	// Tag tag_mask only: the tag matched; null for columns with no tags
+	Tag *string `json:"tag"`
+
+	// Template tag_mask only: the template its expression is generated from
+	Template *DataPolicyTemplate `json:"template"`
 }
 
 // DataPolicyRefusal defines model for DataPolicyRefusal.

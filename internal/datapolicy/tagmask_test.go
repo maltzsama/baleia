@@ -2,6 +2,7 @@ package datapolicy
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -423,9 +424,14 @@ func TestExpandTagMasks_ReplacesPreviousExpansion(t *testing.T) {
 func TestPublishProblems_TagMasks(t *testing.T) {
 	t.Parallel()
 	catalog := uuid.New()
-	tagMask := func(name string, priority int32) Policy {
+	catalogID := func(n byte) uuid.UUID {
+		id := uuid.Nil
+		id[len(id)-1] = n
+		return id
+	}
+	tagMask := func(id uuid.UUID, name string, priority int32) Policy {
 		p := validTagMask()
-		p.ID = uuid.New()
+		p.ID = id
 		p.Name = name
 		p.Target.CatalogID = catalog
 		p.Priority = priority
@@ -434,43 +440,43 @@ func TestPublishProblems_TagMasks(t *testing.T) {
 		p.Validation, p.State = ValidationValid, StateEnabled
 		return p
 	}
-	first := tagMask("a", 5)
-	second := tagMask("b", 5)
-	other := validMask()
-	other.ID = uuid.New()
-	other.Name = "a"
-	other.Target = Target{CatalogID: catalog, Schema: "sales", Table: "orders", Column: "email"}
-	other.Validation, other.State = ValidationValid, StateEnabled
-
-	problems := PublishProblems([]Policy{first, second, other})
-	got := map[uuid.UUID]string{}
-	for _, p := range problems {
-		got[p.PolicyID] = p.Code
+	columnMask := func(id uuid.UUID, name string) Policy {
+		p := validMask()
+		p.ID = id
+		p.Name = name
+		p.Target = Target{CatalogID: catalog, Schema: "sales", Table: "orders", Column: "email"}
+		p.Validation, p.State = ValidationValid, StateEnabled
+		return p
 	}
-	if len(got) != 2 {
-		t.Fatalf("problems = %+v, want a duplicate priority and a duplicate name", problems)
-	}
-	reported := uuid.Nil
-	for id, code := range got {
-		if code == ProblemDuplicateName {
-			reported = id
+	wantProblems := func(t *testing.T, problems []Problem, want []Problem) {
+		t.Helper()
+		if !slices.Equal(problems, want) {
+			t.Fatalf("problems = %+v, want %+v", problems, want)
 		}
 	}
-	if reported == uuid.Nil {
-		t.Fatalf("no duplicate_name problem: %+v", problems)
-	}
-	if got[first.ID] == ProblemDuplicatePriority && got[second.ID] == ProblemDuplicatePriority {
-		t.Fatalf("duplicate priority reported twice: %+v", problems)
-	}
-	if _, ok := got[first.ID]; !ok && got[second.ID] != ProblemDuplicatePriority {
-		t.Fatalf("the second policy should get the duplicate priority: %+v", problems)
-	}
+
+	// Separate policies: one gets the duplicate priority, the other the
+	// duplicate name.
+	first := tagMask(catalogID(1), "a", 5)
+	second := tagMask(catalogID(2), "b", 5)
+	other := columnMask(catalogID(3), "a")
+	wantProblems(t, PublishProblems([]Policy{first, second, other}), []Problem{
+		{PolicyID: second.ID, Code: ProblemDuplicatePriority, Detail: fmt.Sprintf("priority 5 is also used by %s", first.ID)},
+		{PolicyID: other.ID, Code: ProblemDuplicateName, Detail: "a"},
+	})
+
+	// One policy can carry both problems: the tag mask sorts after the column
+	// mask's name clash and after the first tag mask's priority.
+	col := columnMask(catalogID(1), "dup")
+	t0 := tagMask(catalogID(2), "other", 5)
+	t1 := tagMask(catalogID(3), "dup", 5)
+	wantProblems(t, PublishProblems([]Policy{col, t0, t1}), []Problem{
+		{PolicyID: t1.ID, Code: ProblemDuplicatePriority, Detail: fmt.Sprintf("priority 5 is also used by %s", t0.ID)},
+		{PolicyID: t1.ID, Code: ProblemDuplicateName, Detail: "dup"},
+	})
 
 	// Same priority and name in another catalog is fine.
-	otherCatalog := tagMask("a", 5)
-	otherCatalog.ID = uuid.New()
+	otherCatalog := tagMask(catalogID(4), "a", 5)
 	otherCatalog.Target.CatalogID = uuid.New()
-	if problems := PublishProblems([]Policy{first, otherCatalog}); len(problems) != 0 {
-		t.Fatalf("different catalogs = %+v, want no problem", problems)
-	}
+	wantProblems(t, PublishProblems([]Policy{first, otherCatalog}), nil)
 }

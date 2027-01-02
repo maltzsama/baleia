@@ -172,21 +172,29 @@ func CatalogReview(catalogID uuid.UUID, from CatalogContent, to CatalogContent) 
 // ErrReviewStale when the change it would make is another one. An empty review
 // publishes whatever is current.
 func (p *Publisher) PublishCatalogReviewed(ctx context.Context, catalogID uuid.UUID, names []string, views ViewInspection, by uuid.UUID, review string) (Revision, error) {
+	var from CatalogContent
 	return p.publish(ctx, ReasonPublish, nil, &by, views, func(ctx context.Context, content *Content) error {
+		// The review is judged against the published content this attempt
+		// starts from, so a retry after a concurrent publish checks it again.
+		from = content.Catalogs[catalogID.String()]
 		catalog, has, err := p.catalogAfter(ctx, catalogID, names)
 		if err != nil {
 			return err
-		}
-		// The review is judged against the published content this attempt
-		// starts from, so a retry after a concurrent publish checks it again.
-		if review != "" && review != CatalogReview(catalogID, content.Catalogs[catalogID.String()], catalog) {
-			return ErrReviewStale
 		}
 		if !has {
 			delete(content.Catalogs, catalogID.String())
 			return nil
 		}
 		content.Catalogs[catalogID.String()] = catalog
+		return nil
+	}, func(_ context.Context, content Content) error {
+		// The review is compared with the final expansion (after the masks by
+		// tag are refreshed from the columns), so a metadata sync between the
+		// two reads makes the review stale instead of storing an unreviewed
+		// expansion.
+		if review != "" && review != CatalogReview(catalogID, from, content.Catalogs[catalogID.String()]) {
+			return ErrReviewStale
+		}
 		return nil
 	})
 }
@@ -326,18 +334,21 @@ func (p *Publisher) RollbackReviewed(ctx context.Context, revisionID uuid.UUID, 
 	}
 	// The names are resolved on every attempt: a retry after a concurrent
 	// publish also sees a binding renamed in between.
+	var from map[string]CatalogContent
 	return p.publish(ctx, ReasonRollback, &source.ID, &by, views, func(ctx context.Context, content *Content) error {
+		from = content.Catalogs
 		to, err := restored(ctx, source, names)
 		if err != nil {
 			return err
 		}
-		if to, err = p.expandTagMasksIn(ctx, to); err != nil {
-			return err
-		}
-		if review != "" && review != ReviewToken(content.Catalogs, to) {
+		content.Catalogs = to
+		return nil
+	}, func(_ context.Context, content Content) error {
+		// The review is compared with the final expansion of the restored
+		// catalog's masks by tag, as a preview would show them.
+		if review != "" && review != ReviewToken(from, content.Catalogs) {
 			return ErrReviewStale
 		}
-		content.Catalogs = to
 		return nil
 	})
 }
@@ -401,11 +412,15 @@ func (p *Publisher) Reissue(ctx context.Context) (Revision, bool, error) {
 	if err := p.applyTags(ctx, &content); err != nil {
 		return Revision{}, false, err
 	}
+	beforePolicied := content.PoliciedTables()
 	masksChanged, err := p.refreshTagMasks(ctx, &content)
 	if err != nil {
 		return Revision{}, false, err
 	}
-	if masksChanged {
+	// Only a re-issue that puts a new table under policy judges the views; one
+	// that removes masks (or only moves them between policied tables) must not
+	// let an unrelated trusted view block the lease renewal.
+	if masksChanged && policiedGrows(beforePolicied, content.PoliciedTables()) {
 		if p.Views == nil {
 			return Revision{}, false, errors.New("datapolicy: re-issue cannot judge views: no view inspector")
 		}
@@ -438,10 +453,12 @@ func (p *Publisher) Reissue(ctx context.Context) (Revision, bool, error) {
 	return rev, true, nil
 }
 
-// publish applies change to the published content, refreshes the subjects,
-// checks the result and publishes it. A concurrent publish that landed first
-// makes it start over from the new revision.
-func (p *Publisher) publish(ctx context.Context, reason RevisionReason, source, by *uuid.UUID, views ViewInspection, change func(context.Context, *Content) error) (Revision, error) {
+// publish applies change to the published content, refreshes the subjects and
+// the masks by tag, verifies the result and publishes it. verify, when set,
+// runs after the final refresh so it judges the content that is stored. A
+// concurrent publish that landed first makes it start over from the new
+// revision.
+func (p *Publisher) publish(ctx context.Context, reason RevisionReason, source, by *uuid.UUID, views ViewInspection, change func(context.Context, *Content) error, verify func(context.Context, Content) error) (Revision, error) {
 	for attempt := 1; ; attempt++ {
 		content, base, err := p.published(ctx)
 		if err != nil {
@@ -458,6 +475,11 @@ func (p *Publisher) publish(ctx context.Context, reason RevisionReason, source, 
 		}
 		if _, err := p.refreshTagMasks(ctx, &content); err != nil {
 			return Revision{}, err
+		}
+		if verify != nil {
+			if err := verify(ctx, content); err != nil {
+				return Revision{}, err
+			}
 		}
 		problems := p.contentProblems(content, views)
 		if p.EngineRefusal != nil {
@@ -695,6 +717,17 @@ func (p *Publisher) CatalogChanged(ctx context.Context, catalogID uuid.UUID, nam
 		return false, err
 	}
 	return !bytes.Equal(a, b), nil
+}
+
+// policiedGrows reports whether after puts a table under policy that before
+// did not: only that new coverage can introduce a view bypass.
+func policiedGrows(before, after map[TableName]bool) bool {
+	for t := range after {
+		if !before[t] {
+			return true
+		}
+	}
+	return false
 }
 
 // tablesEqual reports whether two table maps agree, treating a missing map and
