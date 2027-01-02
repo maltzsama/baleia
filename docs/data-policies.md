@@ -238,6 +238,30 @@ Columns are keyed by id, so a rename keeps their tags.
   ([ADR 0033](adr/0033-external-data-policies-and-tags.md)); a change of tags
   builds a new revision with the `tags` reason.
 
+### Masks by tag
+
+A column mask can target a tag instead of one column: every column of the
+catalog that carries the tag is masked, and a mask with no tag covers every
+column with no tags (so new columns stay hidden until somebody looks at them).
+A mask by tag uses the templates only (`null_value`, `constant`, `partial`,
+`sha256`); its expression is generated for each matching column.
+
+- **A mask on the column itself wins over a mask by tag.** Masks by tag have a
+  priority that is unique in the catalog, which decides between two tags on one
+  column.
+- Baleia expands the masks by tag into the `column_masks` of each matching
+  column when it builds a revision, so the bundle and the Rego are the same as
+  for a mask on a column.
+- **A template that does not fit the column's type gives `NULL`**: the
+  constant, partial and `sha256` templates are for character columns.
+- **A metadata sync that adds a column or a tag builds a new revision** from the
+  published policies (reason `tags`) on the next re-issue, without a publish. A
+  new column is unmasked between its creation and that revision.
+- A mask by tag and a column mask cannot share a name in the catalog, because
+  the expanded masks carry the mask by tag's name.
+- Trino refuses every write to a table with a mask while the mask applies to
+  the writer (ADR 0028); a mask by tag can reach a table that had none before.
+
 ## An external Trino
 
 For a Trino that Baleia does not install, the operator deploys OPA and the
