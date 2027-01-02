@@ -67,6 +67,9 @@ const nullMask = "NULL"
 // character and fail the query at Trino.
 func isCharacter(typeSystem, nativeType string) bool {
 	t := strings.ToLower(strings.TrimSpace(nativeType))
+	if strings.Contains(t, "[]") {
+		return false // an array of character is not a character column
+	}
 	base := t
 	if i := strings.IndexByte(base, '('); i >= 0 {
 		base = strings.TrimSpace(base[:i])
@@ -100,9 +103,9 @@ func tagMaskExpression(template MaskTemplate, constant string, keep int32, keepF
 		quoted := quoteIdentifier(column)
 		n := strconv.FormatInt(int64(keep), 10)
 		if keepFrom == "start" {
-			expr = fmt.Sprintf("concat(substr(%s, 1, %s), '***')", quoted, n)
+			expr = fmt.Sprintf("CASE WHEN length(%s) > %s THEN concat(substr(%s, 1, %s), '***') ELSE '***' END", quoted, n, quoted, n)
 		} else {
-			expr = fmt.Sprintf("concat('***', substr(%s, -%s))", quoted, n)
+			expr = fmt.Sprintf("CASE WHEN length(%s) > %s THEN concat('***', substr(%s, -%s)) ELSE '***' END", quoted, n, quoted, n)
 		}
 	case MaskTemplateSHA256:
 		expr = fmt.Sprintf("to_hex(sha256(to_utf8(%s)))", quoteIdentifier(column))

@@ -432,13 +432,8 @@ func (p *Publisher) Reissue(ctx context.Context) (Revision, bool, error) {
 		if added := policiedAdded(beforePolicied, content.PoliciedTables()); len(added) > 0 {
 			problems, viewErr := p.reissueViewProblems(ctx, added)
 			if viewErr != nil || len(problems) > 0 {
-				for key, catalog := range content.Catalogs {
-					if old, ok := beforeCatalogs[key]; ok {
-						catalog.Tables = old.Tables
-						content.Catalogs[key] = catalog
-					}
-				}
-				masksChanged = false
+				revertAddedTables(&content, beforeCatalogs, added)
+				masksChanged = !catalogsTablesEqual(beforeCatalogs, content.Catalogs)
 				if viewErr != nil {
 					refusal = viewErr
 				} else {
@@ -778,6 +773,60 @@ func policiedAdded(before, after map[TableName]bool) map[TableName]bool {
 		}
 	}
 	return added
+}
+
+// revertAddedTables restores the previous state of the tables in added within
+// content, leaving the new masks on already-policied tables and in other
+// catalogs in place.
+func revertAddedTables(content *Content, before map[string]CatalogContent, added map[TableName]bool) {
+	nameToKey := map[string]string{}
+	for key, catalog := range content.Catalogs {
+		for _, name := range catalog.Names {
+			nameToKey[strings.ToLower(name)] = key
+		}
+	}
+	for t := range added {
+		key, ok := nameToKey[strings.ToLower(t.Catalog)]
+		if !ok {
+			continue
+		}
+		catalog := content.Catalogs[key]
+		old, hadKey := before[key]
+		var oldTable *TablePolicies
+		var hadOld bool
+		if hadKey {
+			oldTable, hadOld = old.Tables[t.Schema][t.Table]
+		}
+		if hadOld {
+			if catalog.Tables == nil {
+				catalog.Tables = map[string]map[string]*TablePolicies{}
+			}
+			if catalog.Tables[t.Schema] == nil {
+				catalog.Tables[t.Schema] = map[string]*TablePolicies{}
+			}
+			catalog.Tables[t.Schema][t.Table] = oldTable
+		} else if catalog.Tables[t.Schema] != nil {
+			delete(catalog.Tables[t.Schema], t.Table)
+			if len(catalog.Tables[t.Schema]) == 0 {
+				delete(catalog.Tables, t.Schema)
+			}
+		}
+		content.Catalogs[key] = catalog
+	}
+}
+
+// catalogsTablesEqual reports whether every catalog carries the same tables.
+func catalogsTablesEqual(a, b map[string]CatalogContent) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for key, ca := range a {
+		cb, ok := b[key]
+		if !ok || !tablesEqual(ca.Tables, cb.Tables) {
+			return false
+		}
+	}
+	return true
 }
 
 // tablesEqual reports whether two table maps agree, treating a missing map and

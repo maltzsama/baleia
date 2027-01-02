@@ -896,6 +896,60 @@ func TestPublisher_ReissueRefusesCoverageKeepsSubjectsAndLease(t *testing.T) {
 	}
 }
 
+// TestPublisher_ReissueRefusalRevertsOnlyNewTables: when a view refuses a new
+// coverage, only the tables it newly policies are reverted; a new mask on an
+// already-policied table is still published.
+func TestPublisher_ReissueRefusalRevertsOnlyNewTables(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, objects := newMemStore(), &memObjects{}
+	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	p := newPublisher(t, store, objects, &now)
+	sales := uuid.New()
+	store.columns = map[string]CatalogColumns{sales.String(): {"sales": {
+		"orders":    {"email": {Tags: nil, TypeSystem: "iceberg", NativeType: "string"}},
+		"customers": {"phone": {Tags: nil, TypeSystem: "iceberg", NativeType: "string"}},
+	}}}
+	store.policies[sales] = []Policy{
+		{
+			ID: uuid.New(), Name: "mask-pii", Kind: KindTagMask,
+			Target: Target{CatalogID: sales, Tag: "pii"}, Priority: 1,
+			Subjects: []Subject{{Everyone: true}}, Template: MaskTemplateNull,
+			Validation: ValidationValid, State: StateEnabled,
+		},
+		{
+			ID: uuid.New(), Name: "br", Kind: KindRowFilter,
+			Target: Target{CatalogID: sales, Schema: "sales", Table: "orders"}, Mode: ModePermissive,
+			Subjects: []Subject{{Everyone: true}}, Expression: "region = 'BR'", Compiled: "region = 'BR'",
+			Validation: ValidationValid, State: StateEnabled,
+		},
+	}
+	if _, err := p.PublishCatalog(ctx, sales, []string{"lake"}, ViewInspection{}, uuid.New()); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	p.Views = func(context.Context) (ViewInspection, error) {
+		return ViewInspection{Views: []CatalogView{{
+			Catalogs: []string{"lake"},
+			View:     connections.View{Namespace: connections.Namespace{"sales"}, Name: "v_customers", Owner: "baleia_admin", SQL: "SELECT * FROM customers"},
+			Reads:    []TableName{NewTableName("lake", "sales", "customers")},
+		}}}, nil
+	}
+	store.columns[sales.String()]["sales"]["orders"]["email"] = Column{Tags: []string{"pii"}, TypeSystem: "iceberg", NativeType: "string"}
+	store.columns[sales.String()]["sales"]["customers"]["phone"] = Column{Tags: []string{"pii"}, TypeSystem: "iceberg", NativeType: "string"}
+	rev, changed, err := p.Reissue(ctx)
+	var refused *RefusedError
+	if !changed || !errors.As(err, &refused) || rev.Reason != ReasonTags {
+		t.Fatalf("Reissue = %+v, changed %v, err %v; want a tags revision and a RefusedError", rev, changed, err)
+	}
+	tables := contentOf(t, rev).Catalogs[sales.String()].Tables
+	if m := tables["sales"]["orders"].ColumnMasks["email"]; len(m) != 1 || m[0].Name != "mask-pii" {
+		t.Fatalf("orders.email masks = %+v, want the new tag mask kept", m)
+	}
+	if _, exists := tables["sales"]["customers"]; exists {
+		t.Fatalf("customers = %+v, want the newly policied table reverted", tables["sales"]["customers"])
+	}
+}
+
 // TestPublisher_ReissueViewCheckScopesToNewTables: a trusted view over a table
 // that was already policied does not block a re-issue that newly policies
 // another table.

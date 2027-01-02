@@ -243,6 +243,8 @@ func TestIsCharacterType(t *testing.T) {
 		{"trino", "varbinary", false},
 		{"postgresql", "character varying(10)", true},
 		{"postgresql", "text", true},
+		{"postgresql", "character varying(10)[]", false},
+		{"postgresql", "text[]", false},
 		{"postgresql", "integer", false},
 		{"", "string", false},
 		{"mysql", "varchar(10)", false},
@@ -283,10 +285,10 @@ func TestCatalogContentOf_TagMaskTemplatesAndTypes(t *testing.T) {
 	for _, m := range masks["name"] {
 		byName[m.Name] = m.Expression
 	}
-	if byName["partial-start"] != `CONCAT(SUBSTR("name", 1, 2), '***')` {
+	if byName["partial-start"] != `CASE WHEN LENGTH("name") > 2 THEN CONCAT(SUBSTR("name", 1, 2), '***') ELSE '***' END` {
 		t.Errorf("partial start = %q", byName["partial-start"])
 	}
-	if byName["partial-end"] != `CONCAT('***', SUBSTR("name", -2))` {
+	if byName["partial-end"] != `CASE WHEN LENGTH("name") > 2 THEN CONCAT('***', SUBSTR("name", -2)) ELSE '***' END` {
 		t.Errorf("partial end = %q", byName["partial-end"])
 	}
 	if byName["hash"] != `TO_HEX(SHA256(TO_UTF8("name")))` {

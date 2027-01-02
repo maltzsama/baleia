@@ -482,6 +482,39 @@ func TestDataPolicies_TagMaskChanges(t *testing.T) {
 	}
 }
 
+// TestDataPolicies_TagMaskEmptyConstant: an empty constant value is a valid
+// mask and is reported as "", not null, in the policy and in the changes
+// response.
+func TestDataPolicies_TagMaskEmptyConstant(t *testing.T) {
+	t.Parallel()
+	f := newDataPolicyFixture(t)
+	ctx := f.admin
+	body := CreateDataPolicyRequest{
+		Name: "empty-constant", Kind: DataPolicyKindTagMask, Tag: ptr("pii"), Priority: ptr(int32(1)),
+		Template: ptr(DataPolicyTemplateConstant), ConstantValue: ptr(""),
+		Subjects: []DataPolicySubject{{Everyone: ptr(true)}},
+	}
+	code, msg, created := f.create(t, ctx, body)
+	if code != 201 {
+		t.Fatalf("create = %d %s", code, msg)
+	}
+	if created.ConstantValue == nil || *created.ConstantValue != "" {
+		t.Fatalf("constant_value = %v, want \"\"", created.ConstantValue)
+	}
+	resp, err := f.h.GetCatalogDataPolicyChanges(ctx, GetCatalogDataPolicyChangesRequestObject{Id: f.catalog})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, ok := resp.(GetCatalogDataPolicyChanges200JSONResponse)
+	if !ok || len(out.Catalogs) != 1 || len(out.Catalogs[0].Policies) != 1 {
+		t.Fatalf("changes = %+v", resp)
+	}
+	after := out.Catalogs[0].Policies[0].After
+	if after == nil || after.ConstantValue == nil || *after.ConstantValue != "" {
+		t.Fatalf("changes after = %+v, want constant_value \"\"", after)
+	}
+}
+
 // TestDataPolicies_TypeCheckOnAnEngineThatAnswers: an engine that cannot be
 // asked does not keep a policy pending while another engine serving the
 // catalog can type-check it.

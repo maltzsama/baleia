@@ -51,17 +51,17 @@ func publishedToPublic(p datapolicy.Published) DataPolicyPublished {
 			tag := p.Tag
 			out.Tag = &tag
 		}
-		if p.ConstantValue != "" {
+		switch p.Template {
+		case datapolicy.MaskTemplateConstant:
 			value := p.ConstantValue
 			out.ConstantValue = &value
-		}
-		if p.KeepCharacters != 0 {
+		case datapolicy.MaskTemplatePartial:
 			keep := p.KeepCharacters
 			out.KeepCharacters = &keep
-		}
-		if p.KeepFrom != "" {
-			from := DataPolicyKeepFrom(p.KeepFrom)
-			out.KeepFrom = &from
+			if p.KeepFrom != "" {
+				from := DataPolicyKeepFrom(p.KeepFrom)
+				out.KeepFrom = &from
+			}
 		}
 	}
 	return out

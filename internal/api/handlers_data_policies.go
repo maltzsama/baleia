@@ -1380,17 +1380,21 @@ func (h *DataPolicyHandlers) dataPolicyToPublic(p datapolicy.Policy) DataPolicy 
 		tag := p.Target.Tag
 		out.Tag = &tag
 	}
-	if p.ConstantValue != "" {
-		value := p.ConstantValue
-		out.ConstantValue = &value
-	}
-	if p.KeepCharacters != 0 {
-		keep := p.KeepCharacters
-		out.KeepCharacters = &keep
-	}
-	if p.KeepFrom != "" {
-		from := DataPolicyKeepFrom(p.KeepFrom)
-		out.KeepFrom = &from
+	if p.Kind == datapolicy.KindTagMask {
+		// The template's value is part of the declaration even when it is the
+		// empty string, which is a valid constant mask ('').
+		switch p.Template {
+		case datapolicy.MaskTemplateConstant:
+			value := p.ConstantValue
+			out.ConstantValue = &value
+		case datapolicy.MaskTemplatePartial:
+			keep := p.KeepCharacters
+			out.KeepCharacters = &keep
+			if p.KeepFrom != "" {
+				from := DataPolicyKeepFrom(p.KeepFrom)
+				out.KeepFrom = &from
+			}
+		}
 	}
 	if p.Mode != "" {
 		mode := DataPolicyMode(p.Mode)
