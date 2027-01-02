@@ -246,9 +246,10 @@ column with no tags (so new columns stay hidden until somebody looks at them).
 A mask by tag uses the templates only (`null_value`, `constant`, `partial`,
 `sha256`); its expression is generated for each matching column.
 
-- **A mask on the column itself wins over a mask by tag.** Masks by tag have a
-  priority that is unique in the catalog, which decides between two tags on one
-  column.
+- **A mask on the column itself wins over a mask by tag for the subjects it
+  applies to**; the mask by tag still covers the other subjects. Masks by tag
+  have a priority that is unique in the catalog, which decides between two tags
+  on one column.
 - Baleia expands the masks by tag into the `column_masks` of each matching
   column when it builds a revision, so the bundle and the Rego are the same as
   for a mask on a column.
@@ -256,7 +257,10 @@ A mask by tag uses the templates only (`null_value`, `constant`, `partial`,
   constant, partial and `sha256` templates are for character columns.
 - **A metadata sync that adds a column or a tag builds a new revision** from the
   published policies (reason `tags`) on the next re-issue, without a publish. A
-  new column is unmasked between its creation and that revision.
+  new column is unmasked between its creation and that revision. When that
+  revision puts a new table under policy, the SECURITY DEFINER view check runs
+  as it does on a publish, and the re-issue is refused while a trusted-owned
+  view reads the table.
 - A mask by tag and a column mask cannot share a name in the catalog, because
   the expanded masks carry the mask by tag's name.
 - Trino refuses every write to a table with a mask while the mask applies to
