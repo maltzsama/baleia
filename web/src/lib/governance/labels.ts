@@ -33,6 +33,8 @@ export function problemLabel(problem: DataPolicyProblem, policyName?: string): s
 			return m.governance_problem_not_checked({ policy });
 		case 'duplicate_priority':
 			return m.governance_problem_duplicate_priority({ policy, detail });
+		case 'duplicate_name':
+			return m.governance_problem_duplicate_name({ policy, detail });
 		case 'catalog_name_conflict':
 			return m.governance_problem_catalog_name_conflict({ detail });
 		case 'trusted_definer_view':
