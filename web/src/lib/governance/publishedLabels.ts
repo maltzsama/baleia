@@ -43,8 +43,8 @@ export function templateSummary(policy: DataPolicyPublished): string {
 						: policy.template === 'custom'
 							? m.governance_template_custom()
 							: '';
-	if (policy.template === 'constant' && policy.constant_value) {
-		return `${label} (${policy.constant_value})`;
+	if (policy.template === 'constant' && policy.constant_value != null) {
+		return `${label} ('${policy.constant_value}')`;
 	}
 	if (policy.template === 'partial') {
 		const side =

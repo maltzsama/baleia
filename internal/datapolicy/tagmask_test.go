@@ -238,10 +238,12 @@ func TestIsCharacterType(t *testing.T) {
 		{"iceberg", "binary", false},
 		{"iceberg", "decimal(10, 2)", false},
 		{"iceberg", "long", false},
-		{"trino", "varchar(20)", true},
-		{"trino", "char(3)", true},
+		{"trino", "varchar", true},
+		{"trino", "varchar(20)", false},
+		{"trino", "char(3)", false},
 		{"trino", "varbinary", false},
-		{"postgresql", "character varying(10)", true},
+		{"postgresql", "character varying", true},
+		{"postgresql", "character varying(10)", false},
 		{"postgresql", "text", true},
 		{"postgresql", "character varying(10)[]", false},
 		{"postgresql", "text[]", false},
@@ -285,10 +287,10 @@ func TestCatalogContentOf_TagMaskTemplatesAndTypes(t *testing.T) {
 	for _, m := range masks["name"] {
 		byName[m.Name] = m.Expression
 	}
-	if byName["partial-start"] != `CASE WHEN LENGTH("name") > 2 THEN CONCAT(SUBSTR("name", 1, 2), '***') ELSE '***' END` {
+	if byName["partial-start"] != `CASE WHEN "name" IS NULL THEN NULL WHEN LENGTH("name") > 2 THEN CONCAT(SUBSTR("name", 1, 2), '***') ELSE '***' END` {
 		t.Errorf("partial start = %q", byName["partial-start"])
 	}
-	if byName["partial-end"] != `CASE WHEN LENGTH("name") > 2 THEN CONCAT('***', SUBSTR("name", -2)) ELSE '***' END` {
+	if byName["partial-end"] != `CASE WHEN "name" IS NULL THEN NULL WHEN LENGTH("name") > 2 THEN CONCAT('***', SUBSTR("name", -2)) ELSE '***' END` {
 		t.Errorf("partial end = %q", byName["partial-end"])
 	}
 	if byName["hash"] != `TO_HEX(SHA256(TO_UTF8("name")))` {
@@ -309,6 +311,27 @@ func TestCatalogContentOf_TagMaskTemplatesAndTypes(t *testing.T) {
 		if m.Column == "name" && m.Policy != "hash" {
 			t.Errorf("name mask = %+v, want the highest priority mask", m)
 		}
+	}
+}
+
+// TestCatalogContentOf_BoundedCharacterMaskIsNull: a varchar(n) or char(n)
+// column gets NULL, because the template's expression could be wider than the
+// column's type and fail at Trino.
+func TestCatalogContentOf_BoundedCharacterMaskIsNull(t *testing.T) {
+	t.Parallel()
+	catalogID := uuid.New()
+	columns := CatalogColumns{"s": {"t": {
+		"short": {Tags: []string{"pii"}, TypeSystem: "trino", NativeType: "varchar(20)"},
+	}}}
+	p := Policy{
+		ID: uuid.New(), Name: "mask-pii", Kind: KindTagMask,
+		Target: Target{CatalogID: catalogID, Tag: "pii"}, Priority: 1,
+		Subjects: []Subject{{Everyone: true}}, Template: MaskTemplateSHA256,
+		Validation: ValidationValid, State: StateEnabled,
+	}
+	got := CatalogContentOf([]string{"lake"}, []Policy{p}, columns)
+	if m := got.Tables["s"]["t"].ColumnMasks["short"]; len(m) != 1 || m[0].Expression != "NULL" {
+		t.Fatalf("short masks = %+v, want NULL for a bounded character type", m)
 	}
 }
 

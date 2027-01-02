@@ -61,27 +61,25 @@ func (m TagMask) Mask(column string, col Column) ColumnMask {
 // that does not fit the column's type gives.
 const nullMask = "NULL"
 
-// isCharacter reports whether the column's type is a character type the
-// constant, partial and sha256 templates fit. Only known character types count:
-// matching by substring would treat a struct with a field named "charge" as
-// character and fail the query at Trino.
+// isCharacter reports whether the column's type is an unbounded character type
+// the constant, partial and sha256 templates fit. Only known character types
+// count: matching by substring would treat a struct with a field named
+// "charge" as character, and a bounded type (varchar(n), char(n)) could make the
+// mask expression wider than the column and fail the query at Trino. Arrays
+// and bounded types fall back to NULL.
 func isCharacter(typeSystem, nativeType string) bool {
 	t := strings.ToLower(strings.TrimSpace(nativeType))
-	if strings.Contains(t, "[]") {
-		return false // an array of character is not a character column
-	}
-	base := t
-	if i := strings.IndexByte(base, '('); i >= 0 {
-		base = strings.TrimSpace(base[:i])
+	if strings.Contains(t, "[]") || strings.Contains(t, "(") {
+		return false
 	}
 	switch typeSystem {
 	case "iceberg":
-		return base == "string"
+		return t == "string"
 	case "trino":
-		return base == "varchar" || base == "char"
+		return t == "varchar"
 	case "postgresql", "postgres":
-		switch base {
-		case "varchar", "char", "text", "character", "character varying", "bpchar":
+		switch t {
+		case "varchar", "text", "character varying":
 			return true
 		}
 	}
@@ -103,9 +101,9 @@ func tagMaskExpression(template MaskTemplate, constant string, keep int32, keepF
 		quoted := quoteIdentifier(column)
 		n := strconv.FormatInt(int64(keep), 10)
 		if keepFrom == "start" {
-			expr = fmt.Sprintf("CASE WHEN length(%s) > %s THEN concat(substr(%s, 1, %s), '***') ELSE '***' END", quoted, n, quoted, n)
+			expr = fmt.Sprintf("CASE WHEN %s IS NULL THEN NULL WHEN length(%s) > %s THEN concat(substr(%s, 1, %s), '***') ELSE '***' END", quoted, quoted, n, quoted, n)
 		} else {
-			expr = fmt.Sprintf("CASE WHEN length(%s) > %s THEN concat('***', substr(%s, -%s)) ELSE '***' END", quoted, n, quoted, n)
+			expr = fmt.Sprintf("CASE WHEN %s IS NULL THEN NULL WHEN length(%s) > %s THEN concat('***', substr(%s, -%s)) ELSE '***' END", quoted, quoted, n, quoted, n)
 		}
 	case MaskTemplateSHA256:
 		expr = fmt.Sprintf("to_hex(sha256(to_utf8(%s)))", quoteIdentifier(column))
