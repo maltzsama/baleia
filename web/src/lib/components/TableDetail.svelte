@@ -116,6 +116,15 @@
 	const canEditTags = $derived(
 		isAdmin || (!!detail && tagCatalog?.id === detail.catalog_id && tagCatalog.allowed)
 	);
+	// The settled permission state of the shown catalog, for the column view
+	// (and the end-to-end spec that waits for it before asserting the control).
+	const tagsAccess = $derived.by(() => {
+		if (!detail) return 'pending';
+		if (isAdmin) return 'allowed';
+		if (tagCatalog?.id === detail.catalog_id) return tagCatalog.allowed ? 'allowed' : 'denied';
+		if (tagAccessFailed === detail.catalog_id) return 'failed';
+		return 'pending';
+	});
 	const tagsEditable = $derived(
 		!!detail &&
 			detail.kind === 'table' &&
@@ -548,7 +557,7 @@
 					</div>
 				{/if}
 			{:else if activeTab === 'columns'}
-				<div class="px-3 py-2">
+				<div class="px-3 py-2" data-tags-access={tagsAccess}>
 					<div class="mb-2 flex items-center gap-2 px-1">
 						<p class="text-[10px] font-bold uppercase tracking-wide text-text-muted">
 							{m.components_tabledetail_columns()}
