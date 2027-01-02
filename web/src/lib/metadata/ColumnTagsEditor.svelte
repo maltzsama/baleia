@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { apiErrorMessage } from '#lib/api/errors.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -71,6 +71,12 @@
 	let needsRead = $state(false);
 	// The column disappeared between the save attempt and the reread.
 	let gone = $state(false);
+	// A late answer must not write to a dialog that was unmounted (a new session
+	// opened for another column) or close it.
+	let destroyed = false;
+	onDestroy(() => {
+		destroyed = true;
+	});
 
 	// An unreadable stored value has no baseline to compare against; saving is
 	// the repair path (it names no based_on), even when the list stays empty.
@@ -120,14 +126,15 @@
 		if (busy) return;
 		busy = true;
 		error = null;
+		const notify = onSaved;
 		try {
 			const update: ColumnTagUpdate = { name: column.name, tags: [...draft].sort() };
 			// A stored value that cannot be read has no matching baseline: omit
 			// based_on so this write repairs it (UpdateTableColumnTags).
 			if (!tagsError) update.based_on = [...basedOn];
 			await updateColumnTags(catalogId, schema, table, [update]);
-			open = false;
-			onSaved?.();
+			if (!destroyed) open = false;
+			notify?.();
 		} catch (e) {
 			const failure = asError(e);
 			if (isConcurrentChange(failure)) needsRead = true;
@@ -138,7 +145,7 @@
 	}
 
 	async function save() {
-		if (busy || !changed || gone) return;
+		if (busy || !changed || gone || needsRead) return;
 		// A repair write names no based_on, so it replaces whatever the catalog
 		// holds now; ask first.
 		if (tagsError) {
@@ -158,6 +165,7 @@
 		busy = true;
 		try {
 			const fresh = await onReload?.();
+			if (destroyed) return;
 			if (fresh) {
 				tagsError = fresh.tagsError;
 				basedOn = [...fresh.tags].sort();
@@ -175,10 +183,10 @@
 		}
 	}
 
-	// If the dialog is no longer open (the table changed while the request was
-	// in flight), keep the failure visible in a toast.
+	// If the dialog is no longer open (the table changed or a new session opened
+	// while the request was in flight), keep the failure visible in a toast.
 	function report(failure: unknown) {
-		if (open) error = failure;
+		if (!destroyed && open) error = failure;
 		else toasts.error(apiErrorMessage(failure));
 	}
 </script>
@@ -304,7 +312,12 @@
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
 			<Button onclick={() => (open = false)} disabled={busy}>{m.common_cancel()}</Button>
-			<Button variant="primary" loading={busy} disabled={busy || !changed || gone} onclick={save}>
+			<Button
+				variant="primary"
+				loading={busy}
+				disabled={busy || !changed || gone || needsRead}
+				onclick={save}
+			>
 				{m.common_save()}
 			</Button>
 		</div>

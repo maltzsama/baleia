@@ -120,6 +120,8 @@ describe('ColumnTagsEditor', () => {
 		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
 		expect(await screen.findByText('The resource changed since you loaded it.')).toBeTruthy();
+		// Save stays disabled until the tags are read again.
+		expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
 		await fireEvent.click(screen.getByRole('button', { name: 'Read again' }));
 
 		await waitFor(() => expect(onReload).toHaveBeenCalled());
@@ -150,6 +152,27 @@ describe('ColumnTagsEditor', () => {
 		await waitFor(() => expect(onReload).toHaveBeenCalledTimes(2));
 		expect(await screen.findByRole('button', { name: 'Remove tag contact' })).toBeTruthy();
 		expect(screen.queryByRole('button', { name: 'Read again' })).toBeNull();
+	});
+
+	it('captures onSaved when the save starts', async () => {
+		let release: (response: Response) => void = () => {};
+		const gate = new Promise<Response>((resolve) => (release = resolve));
+		server.use(
+			mswHttp.put('/api/v1/catalogs/:id/tables/:schema/:table/column-tags', async () => await gate)
+		);
+		const first = vi.fn();
+		const second = vi.fn();
+		const view = renderEditor({ onSaved: first });
+
+		await addTag('contact');
+		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+		await view.rerender({ ...view.props, onSaved: second });
+		release(
+			HttpResponse.json({ columns: [{ name: 'email', tags: ['contact', 'pii'] }] }, { status: 200 })
+		);
+
+		await waitFor(() => expect(first).toHaveBeenCalled());
+		expect(second).not.toHaveBeenCalled();
 	});
 
 	it('repairs a column whose stored tags cannot be read, without based_on', async () => {
