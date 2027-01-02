@@ -4317,9 +4317,9 @@
 	"errors_catalog_catalog_read_only_title": "Este catálogo é somente leitura",
 	"errors_catalog_catalog_read_only_explanation": "O Baleia apenas lê deste catálogo, então não pode escrever em suas tabelas.",
 	"errors_catalog_catalog_read_only_remediation": "Peça a um administrador do catálogo para permitir escritas na conexão do catálogo.",
-	"errors_catalog_data_policies_unsupported_title": "Não é possível escrever tags nesta conexão",
-	"errors_catalog_data_policies_unsupported_explanation": "Escrever tags de coluna exige um catálogo Iceberg REST que escreva com suas próprias credenciais; esta conexão autoriza cada usuário ou não suporta escritas.",
-	"errors_catalog_data_policies_unsupported_remediation": "Edite as propriedades da tabela no catálogo ou use uma conexão de catálogo Iceberg REST.",
+	"errors_catalog_data_policies_unsupported_title": "Não suportado nesta conexão",
+	"errors_catalog_data_policies_unsupported_explanation": "Esta conexão ou catálogo não suporta políticas de dados ou tags de coluna.",
+	"errors_catalog_data_policies_unsupported_remediation": "Verifique o tipo e as credenciais da conexão do catálogo, ou edite as propriedades da tabela no catálogo.",
 	"column_tags_unreadable_note": "O valor guardado não pode ser lido. Salvar substitui-o pelas tags acima.",
 	"error_catalog_refused": "O catálogo recusou a requisição.",
 	"errors_catalog_catalog_refused_title": "O catálogo recusou a alteração",
@@ -4329,5 +4329,9 @@
 	"column_tags_repair_confirm": "Substituir tags",
 	"column_tags_repair_consequence_empty": "Isto remove todas as tags; a coluna ficará sem nenhuma tag.",
 	"column_tags_repair_consequence_tags": "Isto deixa a coluna com estas tags: {tags}.",
-	"column_tags_access_failed": "Não foi possível verificar se você pode editar tags."
+	"column_tags_access_failed": "Não foi possível verificar se você pode editar tags.",
+	"errors_catalog_column_tags_data_policies_unsupported_title": "Não é possível escrever tags nesta conexão",
+	"errors_catalog_column_tags_data_policies_unsupported_explanation": "Escrever tags de coluna exige um catálogo Iceberg REST que escreva com suas próprias credenciais; esta conexão autoriza cada usuário ou não suporta escritas.",
+	"errors_catalog_column_tags_data_policies_unsupported_remediation": "Edite as propriedades da tabela no catálogo ou use uma conexão de catálogo Iceberg REST.",
+	"column_tags_column_gone": "Esta coluna não está mais na tabela. Feche o editor e recarregue a tabela."
 }

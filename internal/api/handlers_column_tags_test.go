@@ -212,6 +212,7 @@ func TestUpdateTableColumnTags_CatalogRefusalCode(t *testing.T) {
 		status int
 		code   int
 	}{
+		{name: "unauthorized", status: http.StatusUnauthorized, code: http.StatusForbidden},
 		{name: "forbidden", status: http.StatusForbidden, code: http.StatusForbidden},
 		{name: "bad request", status: http.StatusBadRequest, code: http.StatusUnprocessableEntity},
 	} {

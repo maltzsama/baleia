@@ -4317,9 +4317,9 @@
 	"errors_catalog_catalog_read_only_title": "This catalog is read-only",
 	"errors_catalog_catalog_read_only_explanation": "Baleia only reads from this catalog, so it cannot write to its tables.",
 	"errors_catalog_catalog_read_only_remediation": "Ask a catalog administrator to allow writes on the catalog's connection.",
-	"errors_catalog_data_policies_unsupported_title": "Tags cannot be written on this connection",
-	"errors_catalog_data_policies_unsupported_explanation": "Writing column tags needs an Iceberg REST catalog that writes with its own credential; this connection authorizes each user or does not support writes.",
-	"errors_catalog_data_policies_unsupported_remediation": "Edit the table's properties in the catalog, or use an Iceberg REST catalog connection.",
+	"errors_catalog_data_policies_unsupported_title": "Not supported on this connection",
+	"errors_catalog_data_policies_unsupported_explanation": "This connection or catalog does not support data policies or column tags.",
+	"errors_catalog_data_policies_unsupported_remediation": "Check the catalog connection's type and credentials, or edit the table's properties in the catalog.",
 	"column_tags_unreadable_note": "The stored value cannot be read. Saving replaces it with the tags above.",
 	"error_catalog_refused": "The catalog refused the request.",
 	"errors_catalog_catalog_refused_title": "The catalog refused the change",
@@ -4329,5 +4329,9 @@
 	"column_tags_repair_confirm": "Replace tags",
 	"column_tags_repair_consequence_empty": "This removes every tag; the column will have no tags.",
 	"column_tags_repair_consequence_tags": "This gives the column these tags: {tags}.",
-	"column_tags_access_failed": "Could not check whether you may edit tags."
+	"column_tags_access_failed": "Could not check whether you may edit tags.",
+	"errors_catalog_column_tags_data_policies_unsupported_title": "Tags cannot be written on this connection",
+	"errors_catalog_column_tags_data_policies_unsupported_explanation": "Writing column tags needs an Iceberg REST catalog that writes with its own credential; this connection authorizes each user or does not support writes.",
+	"errors_catalog_column_tags_data_policies_unsupported_remediation": "Edit the table's properties in the catalog, or use an Iceberg REST catalog connection.",
+	"column_tags_column_gone": "This column is no longer in the table. Close the editor and reload the table."
 }

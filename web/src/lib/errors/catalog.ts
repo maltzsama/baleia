@@ -140,6 +140,17 @@ export const errorCatalog: Record<string, ErrorEntry> = {
 			return m.errors_catalog_data_policies_unsupported_remediation();
 		}
 	},
+	'column_tags.data_policies_unsupported': {
+		get title() {
+			return m.errors_catalog_column_tags_data_policies_unsupported_title();
+		},
+		get explanation() {
+			return m.errors_catalog_column_tags_data_policies_unsupported_explanation();
+		},
+		get remediation() {
+			return m.errors_catalog_column_tags_data_policies_unsupported_remediation();
+		}
+	},
 	// The catalog's own refusal of a column tag write: the server keys it on
 	// this code so Baleia's own permission and validation refusals keep theirs.
 	catalog_refused: {
@@ -1108,7 +1119,7 @@ const NEEDS_ENGINE_TEXT = new Set([
  */
 export function describeError(
 	error: unknown,
-	scope?: 'statement' | 'retriever' | 'registration' | 'results'
+	scope?: 'statement' | 'retriever' | 'registration' | 'results' | 'column_tags'
 ): DescribedError {
 	let code = 'internal';
 	let requestId: string | undefined;

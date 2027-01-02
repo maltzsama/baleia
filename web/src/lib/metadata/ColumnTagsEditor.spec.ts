@@ -331,4 +331,38 @@ describe('ColumnTagsEditor', () => {
 
 		expect(await screen.findByText('Service unavailable')).toBeTruthy();
 	});
+
+	it('words data_policies_unsupported for tags in this editor', async () => {
+		server.use(
+			http.put('/catalogs/{id}/tables/{schema}/{table}/column-tags', ({ response }) =>
+				response(409).json({
+					code: 'data_policies_unsupported',
+					message: 'this connection authorizes each user; writing tags on it is not supported yet'
+				})
+			)
+		);
+		renderEditor();
+
+		await addTag('contact');
+		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+		expect(await screen.findByText('Tags cannot be written on this connection')).toBeTruthy();
+	});
+
+	it('says when the column is gone after a conflict and disables Save', async () => {
+		server.use(
+			http.put('/catalogs/{id}/tables/{schema}/{table}/column-tags', ({ response }) =>
+				response(409).json({ code: 'concurrent_change', message: 'changed' })
+			)
+		);
+		const onReload = vi.fn(async () => null);
+		renderEditor({ onReload });
+
+		await addTag('region');
+		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+		await fireEvent.click(await screen.findByRole('button', { name: 'Read again' }));
+
+		expect(await screen.findByText(/no longer in the table/i)).toBeTruthy();
+		expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+	});
 });

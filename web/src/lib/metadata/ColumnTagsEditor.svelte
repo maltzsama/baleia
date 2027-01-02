@@ -69,6 +69,8 @@
 	// Set on a conflict and cleared only when a reread succeeds, so a failed
 	// reread keeps the action available.
 	let needsRead = $state(false);
+	// The column disappeared between the save attempt and the reread.
+	let gone = $state(false);
 
 	// An unreadable stored value has no baseline to compare against; saving is
 	// the repair path (it names no based_on), even when the list stays empty.
@@ -136,7 +138,7 @@
 	}
 
 	async function save() {
-		if (busy || !changed) return;
+		if (busy || !changed || gone) return;
 		// A repair write names no based_on, so it replaces whatever the catalog
 		// holds now; ask first.
 		if (tagsError) {
@@ -160,6 +162,9 @@
 				tagsError = fresh.tagsError;
 				basedOn = [...fresh.tags].sort();
 				draft = [...fresh.tags].sort();
+				gone = false;
+			} else {
+				gone = true;
 			}
 			needsRead = false;
 			error = null;
@@ -190,6 +195,15 @@
 >
 	<div class="flex flex-col gap-4 text-[12px]">
 		<p class="text-[11px] text-slate-600 dark:text-slate-300">{m.column_tags_intro()}</p>
+
+		{#if gone}
+			<p
+				class="rounded border border-border bg-slate-50 px-3 py-2 text-[11px] text-text-muted dark:bg-[#1c2128]"
+				role="alert"
+			>
+				{m.column_tags_column_gone()}
+			</p>
+		{/if}
 
 		{#if tagsError}
 			<div
@@ -278,7 +292,7 @@
 
 		{#if error}
 			<div class="flex flex-col items-start gap-2">
-				<ErrorPanel {error} />
+				<ErrorPanel {error} scope="column_tags" />
 				{#if needsRead}
 					<Button size="sm" disabled={busy} loading={busy} onclick={readAgain}>
 						{m.column_tags_read_again()}
@@ -290,7 +304,7 @@
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
 			<Button onclick={() => (open = false)} disabled={busy}>{m.common_cancel()}</Button>
-			<Button variant="primary" loading={busy} disabled={busy || !changed} onclick={save}>
+			<Button variant="primary" loading={busy} disabled={busy || !changed || gone} onclick={save}>
 				{m.common_save()}
 			</Button>
 		</div>

@@ -12,7 +12,7 @@ export const TAG_MAX_LENGTH = 32;
 
 // It starts with a lowercase letter and holds only lowercase letters, digits,
 // "_" and "-", the same rule the server enforces.
-const TAG_PATTERN = /^[a-z][a-z0-9_-]{0,31}$/;
+const TAG_PATTERN = new RegExp(`^[a-z][a-z0-9_-]{0,${TAG_MAX_LENGTH - 1}}$`);
 
 /** Whether `tag` is a valid column tag, in the server's own rule. */
 export function isValidTag(tag: string): boolean {
