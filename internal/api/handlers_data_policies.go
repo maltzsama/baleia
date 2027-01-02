@@ -18,7 +18,7 @@ import (
 	"github.com/maltzsama/baleia/internal/connections/icebergrest"
 	"github.com/maltzsama/baleia/internal/connections/providers"
 	"github.com/maltzsama/baleia/internal/datapolicy"
-	"github.com/maltzsama/baleia/internal/datapolicy/viewsql"
+	"github.com/maltzsama/baleia/internal/datapolicy/viewinspect"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/queryengine"
 	"github.com/maltzsama/baleia/internal/store/repo"
@@ -40,11 +40,6 @@ type DataPolicyHandlers struct {
 // dataPolicyStatusStale is how long an engine's OPA status report stays
 // current; OPA reports at every bundle download, a few times a minute.
 const dataPolicyStatusStale = 10 * time.Minute
-
-// viewConnectors are the Trino connectors that can hold Trino views: a
-// catalog bound through one must have views Baleia can read before any
-// policy is published (ADR 0028, fail closed).
-var viewConnectors = map[string]bool{"iceberg": true, "hive": true, "delta_lake": true, "memory": true}
 
 func newDataPolicyHandlers(c *core, key *rsa.PrivateKey) *DataPolicyHandlers {
 	h := &DataPolicyHandlers{core: c}
@@ -271,17 +266,11 @@ func (h *DataPolicyHandlers) CreateDataPolicy(ctx context.Context, request Creat
 		h.audited(ctx, ev.Failed(audit.ReasonValidation))
 		return CreateDataPolicy422JSONResponse{UnprocessableEntityJSONResponse: resp}, nil
 	}
-	if taken, err := h.dataPolicyNameTaken(ctx, p); err != nil {
-		return nil, err
-	} else if taken {
-		h.audited(ctx, ev.Failed(audit.ReasonConflict))
-		return CreateDataPolicy409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeNameInUse, Message: "the catalog already has a data policy of that name"}}, nil
-	}
 	h.checkPolicy(ctx, &p, cat, bindings)
 	created, err := h.policies.Create(ctx, p)
 	if errors.Is(err, datapolicy.ErrNameTaken) {
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
-		return CreateDataPolicy409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeNameInUse, Message: "the table already has a data policy of that name"}}, nil
+		return CreateDataPolicy409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeNameInUse, Message: "the catalog already has a data policy of that name"}}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -359,12 +348,6 @@ func (h *DataPolicyHandlers) UpdateDataPolicy(ctx context.Context, request Updat
 		h.audited(ctx, ev.Failed(audit.ReasonValidation))
 		return UpdateDataPolicy422JSONResponse{UnprocessableEntityJSONResponse: resp}, nil
 	}
-	if taken, err := h.dataPolicyNameTaken(ctx, p); err != nil {
-		return nil, err
-	} else if taken {
-		h.audited(ctx, ev.Failed(audit.ReasonConflict))
-		return UpdateDataPolicy409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeNameInUse, Message: "the catalog already has a data policy of that name"}}, nil
-	}
 	h.checkPolicy(ctx, &p, cat, bindings)
 	updated, err := h.policies.Update(ctx, p, body.Version)
 	switch {
@@ -373,7 +356,7 @@ func (h *DataPolicyHandlers) UpdateDataPolicy(ctx context.Context, request Updat
 		return UpdateDataPolicy409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeVersionConflict, Message: "the policy changed since it was read"}}, nil
 	case errors.Is(err, datapolicy.ErrNameTaken):
 		h.audited(ctx, ev.Failed(audit.ReasonConflict))
-		return UpdateDataPolicy409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeNameInUse, Message: "the table already has a data policy of that name"}}, nil
+		return UpdateDataPolicy409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeNameInUse, Message: "the catalog already has a data policy of that name"}}, nil
 	case errors.Is(err, datapolicy.ErrNotFound):
 		return UpdateDataPolicy404JSONResponse{NotFoundJSONResponse: dataPolicyNotFound()}, nil
 	case err != nil:
@@ -672,123 +655,9 @@ func (h *DataPolicyHandlers) recordStoredTags(ctx context.Context, catalogID db.
 // ── publication ───────────────────────────────────────────────────────────────
 
 // inspectViews reads the views of every catalog bound to an engine that
-// enforces data policies. A catalog bound through a connector that holds
-// Trino views, whose views Baleia cannot read, is listed as uninspectable:
-// publishing refuses it (fail closed).
+// enforces data policies, for the SECURITY DEFINER checks (ADR 0028).
 func (h *DataPolicyHandlers) inspectViews(ctx context.Context) (datapolicy.ViewInspection, error) {
-	engines, err := h.queries.ListEngines(ctx)
-	if err != nil {
-		return datapolicy.ViewInspection{}, err
-	}
-	names := map[db.UUID][]string{}
-	viewCapable := map[db.UUID]bool{}
-	var order []db.UUID
-	for _, eng := range engines {
-		if !enforcesDataPolicies(eng) {
-			continue
-		}
-		bindings, err := h.queries.ListBindingsByEngine(ctx, eng.ID)
-		if err != nil {
-			return datapolicy.ViewInspection{}, err
-		}
-		for _, b := range bindings {
-			if _, seen := names[b.CatalogID]; !seen {
-				order = append(order, b.CatalogID)
-			}
-			names[b.CatalogID] = append(names[b.CatalogID], b.EngineCatalogName)
-			if b.Connector == nil || viewConnectors[*b.Connector] {
-				viewCapable[b.CatalogID] = true
-			}
-		}
-	}
-	var out datapolicy.ViewInspection
-	for _, catalogID := range order {
-		views, readable, err := h.catalogViews(ctx, catalogID, names[catalogID])
-		if err != nil {
-			return datapolicy.ViewInspection{}, err
-		}
-		if !readable {
-			if viewCapable[catalogID] {
-				out.Uninspectable = append(out.Uninspectable, names[catalogID]...)
-			}
-			continue
-		}
-		out.Views = append(out.Views, views...)
-	}
-	return out, nil
-}
-
-// catalogViews reads every view of a catalog through its connection, or
-// reports that its views cannot be read.
-func (h *DataPolicyHandlers) catalogViews(ctx context.Context, catalogID db.UUID, names []string) ([]datapolicy.CatalogView, bool, error) {
-	cat, err := h.queries.GetCatalogByID(ctx, catalogID)
-	if err != nil {
-		return nil, false, err
-	}
-	if cat.Origin != "source" {
-		return nil, false, nil
-	}
-	conn, err := h.queries.GetCatalogConnectionByID(ctx, cat.ConnectionID)
-	if err != nil {
-		return nil, false, err
-	}
-	provider, err := h.connections.Get(connections.Kind(conn.Type))
-	if err != nil {
-		return nil, false, nil //nolint:nilerr // an unknown kind is a catalog whose views cannot be read
-	}
-	if _, rest := provider.(connections.IcebergRESTEndpoint); !rest {
-		return nil, false, nil
-	}
-	plain, err := catalogs.OpenCredentials(conn, h.keyring)
-	if err != nil {
-		return nil, false, err
-	}
-	cfg, err := providers.FromStored(h.connections, provider.Kind(), conn.ID, conn.Url, conn.Config, plain)
-	if err != nil {
-		return nil, false, err
-	}
-	reader, err := provider.OpenMetadata(ctx, cfg)
-	if err != nil {
-		return nil, false, fmt.Errorf("open the catalog manager of %s: %w", cat.Name, err)
-	}
-	defer func() { _ = reader.Close() }()
-	vr, ok := reader.(connections.ViewReader)
-	if !ok {
-		return nil, false, nil
-	}
-	ref := catalogSourceRef(cat)
-	var out []datapolicy.CatalogView
-	var walk func(parent connections.Namespace) error
-	walk = func(parent connections.Namespace) error {
-		namespaces, err := reader.ListNamespaces(ctx, ref, parent)
-		if err != nil {
-			return err
-		}
-		for _, ns := range namespaces {
-			viewNames, err := vr.ListViews(ctx, ref, ns)
-			if err != nil {
-				return err
-			}
-			for _, name := range viewNames {
-				v, err := vr.LoadView(ctx, ref, ns, name)
-				if errors.Is(err, connections.ErrViewOtherDialect) {
-					continue // Trino cannot run it, so it shows nobody the table
-				}
-				if err != nil {
-					return err
-				}
-				out = append(out, viewsql.Resolve(names, v))
-			}
-			if err := walk(ns); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	if err := walk(nil); err != nil {
-		return nil, false, fmt.Errorf("read the views of %s: %w", cat.Name, err)
-	}
-	return out, true, nil
+	return viewinspect.Inspect(ctx, h.queries, h.connections, h.keyring)
 }
 
 // catalogSourceRef is the catalog's name inside its connection.
@@ -1360,31 +1229,6 @@ func validateDataPolicy(p *datapolicy.Policy) (UnprocessableEntityJSONResponse, 
 		fields = append(fields, FieldError{Field: f.Field, Code: FieldCode(f.Code)})
 	}
 	return unprocessableFields("the data policy is invalid", fields...), true
-}
-
-// dataPolicyNameTaken reports whether a mask by tag and a column mask of the
-// catalog would share a name. A mask by tag expands into column masks named
-// after it, so the two kinds share the catalog's name space (ADR 0033).
-func (h *DataPolicyHandlers) dataPolicyNameTaken(ctx context.Context, p datapolicy.Policy) (bool, error) {
-	if p.Kind != datapolicy.KindTagMask && p.Kind != datapolicy.KindColumnMask {
-		return false, nil
-	}
-	policies, err := h.policies.ListByCatalog(ctx, p.Target.CatalogID)
-	if err != nil {
-		return false, err
-	}
-	for _, existing := range policies {
-		if existing.ID == p.ID || existing.Name != p.Name {
-			continue
-		}
-		if p.Kind == datapolicy.KindTagMask && existing.Kind == datapolicy.KindColumnMask {
-			return true, nil
-		}
-		if p.Kind == datapolicy.KindColumnMask && existing.Kind == datapolicy.KindTagMask {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 func dataPolicyFromRequest(b CreateDataPolicyRequest, catalogID uuid.UUID) datapolicy.Policy {

@@ -111,10 +111,12 @@ func catalogTagMasks(policies []Policy) []TagMask {
 	return out
 }
 
-// addTagMasks expands masks by tag into tables for the catalog's columns.
-// A column that already has a mask keeps it: a mask on the column itself wins
-// over a mask by tag, and two tags on one column both stay, decided by their
-// catalog-wide priority.
+// addTagMasks expands masks by tag into tables for the catalog's columns. A
+// column keeps its own masks and gains the matching masks by tag: a mask on
+// the column itself wins over a mask by tag for the subjects it applies to
+// (its priority is demoted below the column's own masks), while the masks by
+// tag still cover the other subjects. Two tags on one column both stay,
+// decided by their catalog-wide priority.
 func addTagMasks(tables map[string]map[string]*TablePolicies, tagMasks []TagMask, columns CatalogColumns) {
 	if len(tagMasks) == 0 || len(columns) == 0 {
 		return
@@ -122,22 +124,30 @@ func addTagMasks(tables map[string]map[string]*TablePolicies, tagMasks []TagMask
 	for schema, schemaCols := range columns {
 		for table, tableCols := range schemaCols {
 			for column, col := range tableCols {
-				if t := tables[schema][table]; t != nil && len(t.ColumnMasks[column]) > 0 {
-					continue
-				}
-				var added []ColumnMask
+				var matching []TagMask
 				for _, tm := range tagMasks {
 					if tm.Matches(col.Tags) {
-						added = append(added, tm.Mask(column, col))
+						matching = append(matching, tm)
 					}
 				}
-				if len(added) == 0 {
+				if len(matching) == 0 {
 					continue
+				}
+				t := tables[schema][table]
+				var existing []ColumnMask
+				if t != nil {
+					existing = t.ColumnMasks[column]
+				}
+				priorities := tagMaskPriorities(matching, existing)
+				added := make([]ColumnMask, 0, len(matching))
+				for i, tm := range matching {
+					m := tm.Mask(column, col)
+					m.Priority = priorities[i]
+					added = append(added, m)
 				}
 				if tables[schema] == nil {
 					tables[schema] = map[string]*TablePolicies{}
 				}
-				t := tables[schema][table]
 				if t == nil {
 					t = &TablePolicies{}
 					tables[schema][table] = t
@@ -145,11 +155,48 @@ func addTagMasks(tables map[string]map[string]*TablePolicies, tagMasks []TagMask
 				if t.ColumnMasks == nil {
 					t.ColumnMasks = map[string][]ColumnMask{}
 				}
-				t.ColumnMasks[column] = added
+				t.ColumnMasks[column] = append(existing, added...)
 				slices.SortFunc(t.ColumnMasks[column], func(a, b ColumnMask) int { return strings.Compare(a.Name, b.Name) })
 			}
 		}
 	}
+}
+
+// tagMaskPriorities gives the effective priorities of the matching masks by tag
+// on one column: their authored priorities, or values below the lowest mask on
+// the column itself when it has one, keeping their relative order. A mask on
+// the column then wins for the subjects it applies to, while the masks by tag
+// still cover the others (ADR 0033). Authored priorities are non-negative and
+// fit int32, so the demoted values fit int32 too.
+func tagMaskPriorities(matching []TagMask, explicit []ColumnMask) []int32 {
+	out := make([]int32, len(matching))
+	for i, tm := range matching {
+		out[i] = tm.Priority
+	}
+	if len(explicit) == 0 {
+		return out
+	}
+	floor := int64(explicit[0].Priority)
+	for _, m := range explicit[1:] {
+		if int64(m.Priority) < floor {
+			floor = int64(m.Priority)
+		}
+	}
+	maxTag := int64(matching[0].Priority)
+	for _, tm := range matching[1:] {
+		if int64(tm.Priority) > maxTag {
+			maxTag = int64(tm.Priority)
+		}
+	}
+	const minInt32 = int64(-1 << 31)
+	for i, tm := range matching {
+		effective := floor - 1 - (maxTag - int64(tm.Priority))
+		if effective < minInt32 {
+			effective = minInt32
+		}
+		out[i] = int32(effective)
+	}
+	return out
 }
 
 // ExpandTagMasks returns a copy of catalog with its masks by tag expanded into

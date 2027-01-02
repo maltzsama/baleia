@@ -4477,8 +4477,8 @@ export interface paths {
         get: operations["listCatalogDataPolicies"];
         put?: never;
         /**
-         * Add a row filter or column mask to one of the catalog's tables
-         * @description The expression is checked against the restricted language and typed by an engine that enforces data policies; an invalid one is stored as an invalid draft (validation invalid), which cannot be published. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off, data_policies_external while an external OPA governs (the policies are read-only), name_in_use when the table already has a policy of that name. 422 data_policies_unenforced (the catalog is bound to an engine without data_policies, or to none that has it), data_policies_unsupported (the catalog is not an Iceberg REST catalog, whose views Baleia can read), validation_error.
+         * Add a row filter, column mask or mask by tag to a catalog
+         * @description The expression is checked against the restricted language and typed by an engine that enforces data policies; an invalid one is stored as an invalid draft (validation invalid), which cannot be published. A mask by tag needs no table or expression: it picks a template and matches every column of the catalog with the tag (or with no tags, when tag is omitted), expanded into column masks when a revision is built. 409 data_policies_disabled while BALEIA_DATA_POLICIES is off, data_policies_external while an external OPA governs (the policies are read-only), name_in_use when the catalog already has a policy of that name (a mask by tag and a column mask share names). 422 data_policies_unenforced (the catalog is bound to an engine without data_policies, or to none that has it), data_policies_unsupported (the catalog is not an Iceberg REST catalog, whose views Baleia can read), validation_error.
          */
         post: operations["createDataPolicy"];
         delete?: never;

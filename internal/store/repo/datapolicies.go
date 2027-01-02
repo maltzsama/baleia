@@ -37,7 +37,10 @@ func NewDataPolicies(db *gorm.DB) *DataPolicies { return &DataPolicies{db: db} }
 func (r *DataPolicies) SetDataPoliciesExternal(external func() bool) { r.external = external }
 
 // Create stores a new policy at version 1. A second policy with the same name
-// on the same table fails with datapolicy.ErrNameTaken.
+// on the same table, or a mask by tag and a column mask of the catalog sharing
+// a name, fails with datapolicy.ErrNameTaken. The check and the insert hold
+// the catalog's row lock, so two concurrent writes cannot both pass the
+// cross-kind check (ADR 0033).
 func (r *DataPolicies) Create(ctx context.Context, p datapolicy.Policy) (datapolicy.Policy, error) {
 	now := time.Now().UTC()
 	if p.ID == uuid.Nil {
@@ -48,10 +51,59 @@ func (r *DataPolicies) Create(ctx context.Context, p datapolicy.Policy) (datapol
 	if err != nil {
 		return datapolicy.Policy{}, err
 	}
-	if err := r.db.WithContext(ctx).Create(&row).Error; err != nil {
-		return datapolicy.Policy{}, dataPolicyWriteError(err)
+	var out datapolicy.Policy
+	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockDataPolicyCatalog(tx, p.Target.CatalogID); err != nil {
+			return err
+		}
+		if err := checkCrossKindName(tx, p, uuid.Nil); err != nil {
+			return err
+		}
+		if err := tx.Create(&row).Error; err != nil {
+			return dataPolicyWriteError(err)
+		}
+		var decodeErr error
+		out, decodeErr = fromDataPolicyRow(row)
+		return decodeErr
+	})
+	if err != nil {
+		return datapolicy.Policy{}, err
 	}
-	return fromDataPolicyRow(row)
+	return out, nil
+}
+
+// lockDataPolicyCatalog takes the catalog's row lock for the duration of the
+// transaction, serializing the policy name checks and writes of one catalog.
+func lockDataPolicyCatalog(tx *gorm.DB, catalogID uuid.UUID) error {
+	var ids []string
+	return tx.Model(&model.Catalog{}).Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).
+		Where("id = ?", catalogID.String()).Pluck("id", &ids).Error
+}
+
+// checkCrossKindName refuses a mask by tag and a column mask of the catalog
+// with the same name: the expanded masks of a tag mask carry its name, so the
+// two cannot be told apart (ADR 0033). exclude is the policy being updated.
+func checkCrossKindName(tx *gorm.DB, p datapolicy.Policy, exclude uuid.UUID) error {
+	if p.Kind != datapolicy.KindTagMask && p.Kind != datapolicy.KindColumnMask {
+		return nil
+	}
+	other := datapolicy.KindColumnMask
+	if p.Kind == datapolicy.KindColumnMask {
+		other = datapolicy.KindTagMask
+	}
+	q := tx.Model(&model.DataPolicy{}).
+		Where("catalog_id = ? AND name = ? AND kind = ?", p.Target.CatalogID.String(), p.Name, string(other))
+	if exclude != uuid.Nil {
+		q = q.Where("id <> ?", exclude.String())
+	}
+	var n int64
+	if err := q.Count(&n).Error; err != nil {
+		return err
+	}
+	if n > 0 {
+		return datapolicy.ErrNameTaken
+	}
+	return nil
 }
 
 // Get returns one policy, or datapolicy.ErrNotFound.
@@ -89,7 +141,9 @@ func (r *DataPolicies) ListByCatalog(ctx context.Context, catalogID uuid.UUID) (
 // Update replaces a policy's authored fields and its validation, if its
 // version is still expected. The target's catalog and the author do not
 // change. It fails with datapolicy.ErrVersionConflict when another update
-// came first, and datapolicy.ErrNotFound when the policy is gone.
+// came first, and datapolicy.ErrNotFound when the policy is gone. The name
+// check of a mask by tag or a column mask holds the catalog's row lock, as
+// Create does.
 func (r *DataPolicies) Update(ctx context.Context, p datapolicy.Policy, expected int64) (datapolicy.Policy, error) {
 	row, err := toDataPolicyRow(p)
 	if err != nil {
@@ -104,17 +158,34 @@ func (r *DataPolicies) Update(ctx context.Context, p datapolicy.Policy, expected
 		"validation": row.Validation, "invalid_reason": row.InvalidReason, "invalid_detail": row.InvalidDetail,
 		"version": expected + 1, "updated_at": time.Now().UTC(),
 	}
-	res := r.db.WithContext(ctx).Model(&model.DataPolicy{}).
-		Where("id = ? AND version = ?", p.ID.String(), expected).
-		Updates(changes)
-	if res.Error != nil {
-		return datapolicy.Policy{}, dataPolicyWriteError(res.Error)
-	}
-	if res.RowsAffected == 0 {
-		if _, err := r.Get(ctx, p.ID); err != nil {
-			return datapolicy.Policy{}, err
+	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockDataPolicyCatalog(tx, p.Target.CatalogID); err != nil {
+			return err
 		}
-		return datapolicy.Policy{}, datapolicy.ErrVersionConflict
+		if err := checkCrossKindName(tx, p, p.ID); err != nil {
+			return err
+		}
+		res := tx.Model(&model.DataPolicy{}).
+			Where("id = ? AND version = ?", p.ID.String(), expected).
+			Updates(changes)
+		if res.Error != nil {
+			return dataPolicyWriteError(res.Error)
+		}
+		if res.RowsAffected == 0 {
+			var existing model.DataPolicy
+			err := tx.Where("id = ?", p.ID.String()).First(&existing).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return datapolicy.ErrNotFound
+			}
+			if err != nil {
+				return err
+			}
+			return datapolicy.ErrVersionConflict
+		}
+		return nil
+	})
+	if err != nil {
+		return datapolicy.Policy{}, err
 	}
 	return r.Get(ctx, p.ID)
 }

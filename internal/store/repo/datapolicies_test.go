@@ -691,6 +691,31 @@ func TestDataPolicies_TagMaskRoundTrip(t *testing.T) {
 	if _, err := r.Create(ctx, mask); !errors.Is(err, datapolicy.ErrNameTaken) {
 		t.Fatalf("a second tag mask named mask-pii: %v, want ErrNameTaken", err)
 	}
+	// A mask by tag and a column mask of the catalog share the name space.
+	columnMask := datapolicy.Policy{
+		Name: "mask-pii", Kind: datapolicy.KindColumnMask,
+		Target:   datapolicy.Target{CatalogID: catalogID, Schema: "sales", Table: "orders", Column: "email"},
+		Priority: 1, Subjects: []datapolicy.Subject{{Everyone: true}}, Expression: "'***'",
+		State: datapolicy.StateEnabled, Validation: datapolicy.ValidationValid, CreatedBy: author,
+	}
+	if _, err := r.Create(ctx, columnMask); !errors.Is(err, datapolicy.ErrNameTaken) {
+		t.Fatalf("a column mask named like a tag mask: %v, want ErrNameTaken", err)
+	}
+	columnMask.Name = "hide-email"
+	other, err := r.Create(ctx, columnMask)
+	if err != nil {
+		t.Fatalf("Create column mask: %v", err)
+	}
+	clash := mask
+	clash.Name = "hide-email"
+	if _, err := r.Create(ctx, clash); !errors.Is(err, datapolicy.ErrNameTaken) {
+		t.Fatalf("a tag mask named like a column mask: %v, want ErrNameTaken", err)
+	}
+	// Updating a column mask to a tag mask's name is refused too.
+	other.Name = "mask-pii"
+	if _, err := r.Update(ctx, other, 1); !errors.Is(err, datapolicy.ErrNameTaken) {
+		t.Fatalf("renaming a column mask to a tag mask's name: %v, want ErrNameTaken", err)
+	}
 }
 
 // TestListCatalogColumns: expansion of masks by tag reads every column of the

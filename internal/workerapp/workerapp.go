@@ -16,6 +16,7 @@ import (
 	"github.com/maltzsama/baleia/internal/bindings/stored"
 	"github.com/maltzsama/baleia/internal/config"
 	"github.com/maltzsama/baleia/internal/datapolicy"
+	"github.com/maltzsama/baleia/internal/datapolicy/viewinspect"
 	"github.com/maltzsama/baleia/internal/db"
 	"github.com/maltzsama/baleia/internal/metadata"
 	"github.com/maltzsama/baleia/internal/obs"
@@ -69,9 +70,20 @@ func wireActivities(core *app.Core, cfg *config.Config, logger *slog.Logger, len
 	})
 	// Data policies (ADR 0028): the key is loaded only while they are on.
 	if core.DataPolicySigningKey != nil {
+		trusted := map[string]bool{}
+		for _, name := range []string{cfg.TrinoAdminUser, cfg.TrinoServiceUser} {
+			if name != "" {
+				trusted[name] = true
+			}
+		}
 		act.SetDataPolicyPublisher(&datapolicy.Publisher{
 			Store: repo.NewDataPolicies(core.Store), Objects: core.Bundles, Key: core.DataPolicySigningKey,
-			Lease: cfg.DataPolicyLease, IdentityMode: cfg.TrinoUserIdentity,
+			Lease: cfg.DataPolicyLease, IdentityMode: cfg.TrinoUserIdentity, Trusted: trusted,
+			// A re-issue that expands a mask by tag onto a new table must judge
+			// the SECURITY DEFINER views, as a publish does (ADR 0028, 0033).
+			Views: func(ctx context.Context) (datapolicy.ViewInspection, error) {
+				return viewinspect.Inspect(ctx, core.Queries, core.Connections, core.Keyring)
+			},
 		})
 	}
 	// Hosted Rego (ADR 0034): the OPA validator is its own service, called

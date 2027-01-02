@@ -98,7 +98,12 @@ type Publisher struct {
 	// to an enforcing engine that cannot read it (ADR 0034). It judges the
 	// content the publish commits, so it runs on every retry and on rollbacks.
 	EngineRefusal func(ctx context.Context, content Content) ([]Problem, error)
-	Now           func() time.Time
+	// Views reads the catalogs' views for the SECURITY DEFINER check (ADR
+	// 0028). A re-issue that changes the masks by tag judges them because the
+	// set of policied tables changed; publish and rollback receive the views
+	// explicitly instead.
+	Views func(ctx context.Context) (ViewInspection, error)
+	Now   func() time.Time
 }
 
 func (p *Publisher) now() time.Time {
@@ -372,8 +377,9 @@ func (p *Publisher) PublishInitial(ctx context.Context) (Revision, bool, error) 
 // their tags changed, so a Rego catalog's data.tags or a catalog's masks by tag
 // are published again (ADR 0033), or when less than half of the lease is left.
 // While nothing is published it publishes the initial revision (PublishInitial).
-// Re-issuing does not judge views: it never changes a policy, and a lapsed
-// lease would deny every user.
+// A re-issue that expands a mask by tag onto new columns or tables judges the
+// views, because the set of policied tables changed; any other re-issue does
+// not, so a lease refresh is never refused for something that did not change.
 func (p *Publisher) Reissue(ctx context.Context) (Revision, bool, error) {
 	published, err := p.Store.PublishedRevision(ctx)
 	if errors.Is(err, ErrNotFound) {
@@ -398,6 +404,18 @@ func (p *Publisher) Reissue(ctx context.Context) (Revision, bool, error) {
 	masksChanged, err := p.refreshTagMasks(ctx, &content)
 	if err != nil {
 		return Revision{}, false, err
+	}
+	if masksChanged {
+		if p.Views == nil {
+			return Revision{}, false, errors.New("datapolicy: re-issue cannot judge views: no view inspector")
+		}
+		views, err := p.Views(ctx)
+		if err != nil {
+			return Revision{}, false, fmt.Errorf("re-issue: read the views: %w", err)
+		}
+		if problems := p.contentProblems(content, views); len(problems) > 0 {
+			return Revision{}, false, &RefusedError{Problems: problems}
+		}
 	}
 	reason := ReasonSubjects
 	switch {

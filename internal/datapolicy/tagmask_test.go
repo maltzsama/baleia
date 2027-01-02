@@ -70,6 +70,7 @@ func TestPolicy_TagMaskNormalizeAndValidate(t *testing.T) {
 		{"tag custom template", func(p *Policy) { p.Template = MaskTemplateCustom }, []FieldError{{"template", FieldInvalidFormat}}},
 		{"tag negative priority", func(p *Policy) { p.Priority = -1 }, []FieldError{{"priority", FieldOutOfRange}}},
 		{"tag constant too long", func(p *Policy) { p.ConstantValue = strings.Repeat("x", MaxExpressionLength+1) }, []FieldError{{"constant_value", FieldTooLong}}},
+		{"tag constant too long once quoted", func(p *Policy) { p.ConstantValue = strings.Repeat("'", MaxExpressionLength/2+1) }, []FieldError{{"constant_value", FieldTooLong}}},
 		{"tag partial without keep", func(p *Policy) {
 			p.Template, p.ConstantValue, p.KeepCharacters, p.KeepFrom = MaskTemplatePartial, "", 0, "end"
 		}, []FieldError{{"keep_characters", FieldOutOfRange}}},
@@ -132,6 +133,8 @@ func TestCatalogContentOf_TagMasks(t *testing.T) {
 	explicit.ID = uuid.New()
 	explicit.Name = "card-explicit"
 	explicit.Target = Target{CatalogID: catalogID, Schema: "sales", Table: "orders", Column: "card"}
+	explicit.Priority = 5
+	explicit.Subjects = []Subject{{Group: "contractors"}}
 	explicit.Expression = "'X'"
 	explicit.Compiled = "'X'"
 	explicit.Validation = ValidationValid
@@ -169,9 +172,29 @@ func TestCatalogContentOf_TagMasks(t *testing.T) {
 	if m := masksOf("email"); len(m) != 1 || m[0].Name != "mask-pii" || m[0].Expression != "'***'" {
 		t.Fatalf("email masks = %+v, want the pii tag mask", m)
 	}
-	// A mask on the column itself wins over the mask by tag.
-	if m := masksOf("card"); len(m) != 1 || m[0].Name != "card-explicit" || m[0].Expression != "'X'" {
-		t.Fatalf("card masks = %+v, want only the explicit mask", m)
+	// A mask on the column itself wins over the mask by tag for the subjects
+	// it applies to, while the mask by tag still covers the others.
+	cardMasks := masksOf("card")
+	if len(cardMasks) != 2 {
+		t.Fatalf("card masks = %+v, want the explicit mask and the tag mask", cardMasks)
+	}
+	var explicitMask, tagMask *ColumnMask
+	for i := range cardMasks {
+		switch cardMasks[i].Name {
+		case "card-explicit":
+			explicitMask = &cardMasks[i]
+		case "mask-pii":
+			tagMask = &cardMasks[i]
+		}
+	}
+	if explicitMask == nil || tagMask == nil || explicitMask.Priority <= tagMask.Priority {
+		t.Fatalf("card masks = %+v, want the explicit mask above the tag mask", cardMasks)
+	}
+	if got := PreviewCatalog(got, Identity{Groups: []string{"contractors"}}); len(got) != 1 || maskAt(got[0], "card") != "card-explicit='X'" {
+		t.Fatalf("contractors preview = %+v, want the explicit mask", got)
+	}
+	if got := PreviewCatalog(got, Identity{}); len(got) != 1 || maskAt(got[0], "card") != "mask-pii='***'" {
+		t.Fatalf("others preview = %+v, want the tag mask still applying", got)
 	}
 	// Columns with no tags get the no-tags mask; the template renders NULL.
 	if m := masksOf("amount"); len(m) != 1 || m[0].Name != "hide-untagged" || m[0].Expression != "NULL" {
@@ -186,9 +209,19 @@ func TestCatalogContentOf_TagMasks(t *testing.T) {
 	if m := expanded.Tables["sales"]["orders"].ColumnMasks["phone"]; len(m) != 1 || m[0].Name != "hide-untagged" {
 		t.Fatalf("phone masks = %+v, want the no-tags mask", m)
 	}
-	if m := expanded.Tables["sales"]["orders"].ColumnMasks["card"]; len(m) != 1 || m[0].Name != "card-explicit" {
-		t.Fatalf("explicit mask lost on expand: %+v", m)
+	if m := expanded.Tables["sales"]["orders"].ColumnMasks["card"]; len(m) != 2 {
+		t.Fatalf("explicit and tag masks lost on expand: %+v", m)
 	}
+}
+
+// maskAt names the mask and expression applied to a column in a preview.
+func maskAt(t TablePreview, column string) string {
+	for _, m := range t.Masks {
+		if m.Column == column {
+			return m.Policy + "=" + m.Expression
+		}
+	}
+	return ""
 }
 
 func TestCatalogContentOf_TagMaskTemplatesAndTypes(t *testing.T) {
@@ -281,6 +314,62 @@ func TestCatalogContentOf_TagMaskMatchesNoColumnStillPolicied(t *testing.T) {
 	// The tag mask stays when its tag matches nothing yet.
 	if expanded := ExpandTagMasks(got, CatalogColumns{}); !expanded.HasPolicies() || len(expanded.TagMasks) != 1 {
 		t.Fatalf("expanded = %+v", expanded)
+	}
+}
+
+// TestAddTagMasks_ExplicitAndTagKeepEverySubject: a mask by tag keeps covering
+// the subjects an explicit mask on the column does not name, and the explicit
+// mask wins for the subjects it names whatever the authored priorities.
+func TestAddTagMasks_ExplicitAndTagKeepEverySubject(t *testing.T) {
+	t.Parallel()
+	catalogID := uuid.New()
+	columns := CatalogColumns{"s": {"t": {
+		"card": {Tags: []string{"pii"}, TypeSystem: "iceberg", NativeType: "string"},
+	}}}
+	explicit := validMask()
+	explicit.ID, explicit.Name = uuid.New(), "card-contractors"
+	explicit.Target = Target{CatalogID: catalogID, Schema: "s", Table: "t", Column: "card"}
+	explicit.Priority = 1
+	explicit.Subjects = []Subject{{Group: "contractors"}}
+	explicit.Expression, explicit.Compiled = "'X'", "'X'"
+	explicit.Validation, explicit.State = ValidationValid, StateEnabled
+	pii := validTagMask()
+	pii.ID, pii.Name = uuid.New(), "mask-pii"
+	pii.Target = Target{CatalogID: catalogID, Tag: "pii"}
+	pii.Priority = 100
+	pii.Subjects = []Subject{{Everyone: true}}
+	pii.Validation, pii.State = ValidationValid, StateEnabled
+	got := CatalogContentOf([]string{"lake"}, []Policy{explicit, pii}, columns)
+	masks := got.Tables["s"]["t"].ColumnMasks["card"]
+	if len(masks) != 2 {
+		t.Fatalf("card masks = %+v, want both", masks)
+	}
+	byName := map[string]ColumnMask{}
+	for _, m := range masks {
+		byName[m.Name] = m
+	}
+	if !(byName["card-contractors"].Priority > byName["mask-pii"].Priority) {
+		t.Fatalf("priorities = %d and %d, want the explicit mask above the tag mask", byName["card-contractors"].Priority, byName["mask-pii"].Priority)
+	}
+	twoTags := []Policy{pii}
+	other := validTagMask()
+	other.ID, other.Name = uuid.New(), "mask-contact"
+	other.Target = Target{CatalogID: catalogID, Tag: "contact"}
+	other.Priority = 50
+	other.Subjects = []Subject{{Everyone: true}}
+	other.Validation, other.State = ValidationValid, StateEnabled
+	twoTags = append(twoTags, other)
+	columns["s"]["t"]["card"] = Column{Tags: []string{"contact", "pii"}, TypeSystem: "iceberg", NativeType: "string"}
+	got = CatalogContentOf([]string{"lake"}, append([]Policy{explicit}, twoTags...), columns)
+	masks = got.Tables["s"]["t"].ColumnMasks["card"]
+	if len(masks) != 3 {
+		t.Fatalf("card masks = %+v, want the explicit mask and both tags", masks)
+	}
+	if got := PreviewCatalog(got, Identity{Groups: []string{"contractors"}}); maskAt(got[0], "card") != "card-contractors='X'" {
+		t.Fatalf("contractors preview = %+v, want the explicit mask", got)
+	}
+	if got := PreviewCatalog(got, Identity{}); maskAt(got[0], "card") != "mask-pii='***'" {
+		t.Fatalf("others preview = %+v, want the higher tag mask", got)
 	}
 }
 

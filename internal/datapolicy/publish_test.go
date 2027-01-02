@@ -142,6 +142,7 @@ func newPublisher(t *testing.T, store *memStore, objects *memObjects, now *time.
 	return &Publisher{
 		Store: store, Objects: objects, Key: testKey(t), Lease: 24 * time.Hour, IdentityMode: "uuid",
 		Trusted: map[string]bool{"baleia_admin": true},
+		Views:   func(context.Context) (ViewInspection, error) { return ViewInspection{}, nil },
 		Now:     func() time.Time { return *now },
 	}
 }
@@ -771,6 +772,62 @@ func TestPublisher_RollbackReexpandsTagMasks(t *testing.T) {
 	}
 	if _, hasPhone := to[sales.String()].Tables["s"]["t"].ColumnMasks["phone"]; !hasPhone {
 		t.Fatalf("rollback preview = %+v, want the mask by tag expanded for today's columns", to)
+	}
+}
+
+// TestPublisher_ReissueRefusesTrustedDefinerView: a re-issue that expands a
+// mask by tag onto a new table judges the SECURITY DEFINER views, as a publish
+// does, and refuses while a trusted-owned view reads a policied table (ADR
+// 0028, ADR 0033).
+func TestPublisher_ReissueRefusesTrustedDefinerView(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, objects := newMemStore(), &memObjects{}
+	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	p := newPublisher(t, store, objects, &now)
+	sales := uuid.New()
+	store.columns = map[string]CatalogColumns{sales.String(): {"sales": {"orders": {
+		"email": {Tags: nil, TypeSystem: "iceberg", NativeType: "string"},
+	}}}}
+	store.policies[sales] = []Policy{{
+		ID: uuid.New(), Name: "mask-pii", Kind: KindTagMask,
+		Target: Target{CatalogID: sales, Tag: "pii"}, Priority: 1,
+		Subjects: []Subject{{Everyone: true}}, Template: MaskTemplateNull,
+		Validation: ValidationValid, State: StateEnabled,
+	}}
+	first, err := p.PublishCatalog(ctx, sales, []string{"lake"}, ViewInspection{}, uuid.New())
+	if err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	// A column is tagged: the next re-issue puts the table under policy.
+	store.columns[sales.String()]["sales"]["orders"]["email"] = Column{
+		Tags: []string{"pii"}, TypeSystem: "iceberg", NativeType: "string",
+	}
+	views := ViewInspection{Views: []CatalogView{{
+		Catalogs: []string{"lake"},
+		View:     connections.View{Namespace: connections.Namespace{"sales"}, Name: "v_orders", Owner: "baleia_admin", SQL: "SELECT * FROM orders"},
+		Reads:    []TableName{NewTableName("lake", "sales", "orders")},
+	}}}
+	p.Views = func(context.Context) (ViewInspection, error) { return views, nil }
+	var refused *RefusedError
+	if _, _, err := p.Reissue(ctx); !errors.As(err, &refused) {
+		t.Fatalf("Reissue over a trusted DEFINER view = %v, want a RefusedError", err)
+	}
+	if len(refused.Problems) != 1 || refused.Problems[0].Code != ProblemTrustedDefiner {
+		t.Fatalf("problems = %+v, want trusted_definer_view", refused.Problems)
+	}
+	published, err := store.PublishedRevision(ctx)
+	if err != nil || published.ID != first.ID {
+		t.Fatalf("published revision = %+v, %v; want the first revision kept", published, err)
+	}
+	// Without the view the re-issue publishes the expanded mask.
+	p.Views = func(context.Context) (ViewInspection, error) { return ViewInspection{}, nil }
+	rev, changed, err := p.Reissue(ctx)
+	if err != nil || !changed || rev.Reason != ReasonTags {
+		t.Fatalf("Reissue after the view is gone = %+v, %v, %v", rev, changed, err)
+	}
+	if m := contentOf(t, rev).Catalogs[sales.String()].Tables["sales"]["orders"].ColumnMasks["email"]; len(m) != 1 || m[0].Name != "mask-pii" {
+		t.Fatalf("email masks = %+v, want the tag mask", m)
 	}
 }
 

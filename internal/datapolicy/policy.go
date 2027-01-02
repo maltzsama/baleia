@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -331,7 +332,9 @@ func (p *Policy) Validate() error {
 		}
 		switch p.Template {
 		case MaskTemplateConstant:
-			if len(p.ConstantValue) > MaxExpressionLength {
+			// The expression is the quoted literal: validation bounds the size
+			// of what Compile will see, quotes doubled.
+			if utf8.RuneCountInString("'"+strings.ReplaceAll(p.ConstantValue, "'", "''")+"'") > MaxExpressionLength {
 				add("constant_value", FieldTooLong)
 			}
 		case MaskTemplatePartial:
