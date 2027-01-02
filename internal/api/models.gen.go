@@ -516,10 +516,17 @@ const (
 	DataPolicyGovernanceModeOff      DataPolicyGovernanceMode = "off"
 )
 
+// Defines values for DataPolicyKeepFrom.
+const (
+	DataPolicyKeepFromEnd   DataPolicyKeepFrom = "end"
+	DataPolicyKeepFromStart DataPolicyKeepFrom = "start"
+)
+
 // Defines values for DataPolicyKind.
 const (
 	DataPolicyKindColumnMask DataPolicyKind = "column_mask"
 	DataPolicyKindRowFilter  DataPolicyKind = "row_filter"
+	DataPolicyKindTagMask    DataPolicyKind = "tag_mask"
 )
 
 // Defines values for DataPolicyMode.
@@ -544,6 +551,7 @@ const (
 // Defines values for DataPolicyProblemCode.
 const (
 	DataPolicyProblemCatalogNameConflict DataPolicyProblemCode = "catalog_name_conflict"
+	DataPolicyProblemDuplicateName       DataPolicyProblemCode = "duplicate_name"
 	DataPolicyProblemDuplicatePriority   DataPolicyProblemCode = "duplicate_priority"
 	DataPolicyProblemInvalid             DataPolicyProblemCode = "invalid"
 	DataPolicyProblemNotChecked          DataPolicyProblemCode = "not_checked"
@@ -3074,19 +3082,37 @@ type CreateCatalogRequest struct {
 
 // CreateDataPolicyRequest defines model for CreateDataPolicyRequest.
 type CreateDataPolicyRequest struct {
-	Column      *string             `json:"column,omitempty"`
-	Description *string             `json:"description,omitempty"`
-	Expression  string              `json:"expression"`
-	Kind        DataPolicyKind      `json:"kind"`
-	Mode        *DataPolicyMode     `json:"mode,omitempty"`
-	Name        string              `json:"name"`
-	Priority    *int32              `json:"priority,omitempty"`
-	Schema      string              `json:"schema"`
-	State       *DataPolicyState    `json:"state,omitempty"`
-	Subjects    []DataPolicySubject `json:"subjects"`
-	Table       string              `json:"table"`
+	Column *string `json:"column,omitempty"`
 
-	// Template Which editor template filled a mask's expression; a hint only
+	// ConstantValue tag_mask constant template: the value
+	ConstantValue *string `json:"constant_value,omitempty"`
+	Description   *string `json:"description,omitempty"`
+
+	// Expression row_filter and column_mask; omitted for tag_mask
+	Expression *string `json:"expression,omitempty"`
+
+	// KeepCharacters tag_mask partial template: how many characters stay
+	KeepCharacters *int32 `json:"keep_characters,omitempty"`
+
+	// KeepFrom Which side the partial template keeps
+	KeepFrom *DataPolicyKeepFrom `json:"keep_from,omitempty"`
+	Kind     DataPolicyKind      `json:"kind"`
+	Mode     *DataPolicyMode     `json:"mode,omitempty"`
+	Name     string              `json:"name"`
+	Priority *int32              `json:"priority,omitempty"`
+
+	// Schema row_filter and column_mask; empty or omitted for tag_mask
+	Schema   *string             `json:"schema,omitempty"`
+	State    *DataPolicyState    `json:"state,omitempty"`
+	Subjects []DataPolicySubject `json:"subjects"`
+
+	// Table row_filter and column_mask; empty or omitted for tag_mask
+	Table *string `json:"table,omitempty"`
+
+	// Tag tag_mask only: the tag to match; omitted or empty means columns with no tags
+	Tag *string `json:"tag,omitempty"`
+
+	// Template Which editor template filled a mask's expression; a hint only, except for a mask by tag, which uses the templates only
 	Template *DataPolicyTemplate `json:"template,omitempty"`
 }
 
@@ -3305,12 +3331,15 @@ type DataPolicy struct {
 	Column *string `json:"column"`
 
 	// Compiled The checked canonical expression OPA serves; set while validation is valid
-	Compiled    *string             `json:"compiled"`
-	CreatedAt   time.Time           `json:"created_at"`
-	CreatedBy   *openapi_types.UUID `json:"created_by"`
-	Description string              `json:"description"`
+	Compiled *string `json:"compiled"`
 
-	// Expression As authored, in the restricted expression language
+	// ConstantValue tag_mask constant template: the value
+	ConstantValue *string             `json:"constant_value"`
+	CreatedAt     time.Time           `json:"created_at"`
+	CreatedBy     *openapi_types.UUID `json:"created_by"`
+	Description   string              `json:"description"`
+
+	// Expression As authored, in the restricted expression language; empty for a mask by tag, whose expression is generated per column
 	Expression string             `json:"expression"`
 	Id         openapi_types.UUID `json:"id"`
 
@@ -3318,19 +3347,30 @@ type DataPolicy struct {
 	InvalidDetail *string `json:"invalid_detail"`
 
 	// InvalidReason Why validation is invalid: a stable code (function_not_allowed, unknown_column, not_boolean, type_mismatch, engine_refused, …)
-	InvalidReason *string        `json:"invalid_reason"`
-	Kind          DataPolicyKind `json:"kind"`
+	InvalidReason *string `json:"invalid_reason"`
+
+	// KeepCharacters tag_mask partial template: how many characters stay
+	KeepCharacters *int32              `json:"keep_characters"`
+	KeepFrom       *DataPolicyKeepFrom `json:"keep_from"`
+	Kind           DataPolicyKind      `json:"kind"`
 
 	// Mode row_filter only
 	Mode *DataPolicyMode `json:"mode"`
 	Name string          `json:"name"`
 
-	// Priority column_mask only: the highest matching priority wins; unique per column at publish
-	Priority   int32                `json:"priority"`
-	Schema     string               `json:"schema"`
-	State      DataPolicyState      `json:"state"`
-	Subjects   []DataPolicySubject  `json:"subjects"`
-	Table      string               `json:"table"`
+	// Priority Masks only: the highest matching priority wins; unique per column for column_mask and per catalog for tag_mask at publish
+	Priority int32 `json:"priority"`
+
+	// Schema Empty for a mask by tag
+	Schema   string              `json:"schema"`
+	State    DataPolicyState     `json:"state"`
+	Subjects []DataPolicySubject `json:"subjects"`
+
+	// Table Empty for a mask by tag
+	Table string `json:"table"`
+
+	// Tag The tag a mask by tag matches (tag_mask only); null for columns with no tags
+	Tag        *string              `json:"tag"`
 	Template   *DataPolicyTemplate  `json:"template"`
 	UpdatedAt  time.Time            `json:"updated_at"`
 	Validation DataPolicyValidation `json:"validation"`
@@ -3426,6 +3466,9 @@ type DataPolicyEngineStateHealth string
 
 // DataPolicyGovernanceMode BALEIA_DATA_POLICIES: off, opa (Baleia runs OPA) or external (the customer's own OPA governs)
 type DataPolicyGovernanceMode string
+
+// DataPolicyKeepFrom Which side the partial template keeps
+type DataPolicyKeepFrom string
 
 // DataPolicyKind defines model for DataPolicyKind.
 type DataPolicyKind string
@@ -3637,7 +3680,7 @@ type DataPolicySubject struct {
 	User           *openapi_types.UUID  `json:"user,omitempty"`
 }
 
-// DataPolicyTemplate Which editor template filled a mask's expression; a hint only
+// DataPolicyTemplate Which editor template filled a mask's expression; a hint only, except for a mask by tag, which uses the templates only
 type DataPolicyTemplate string
 
 // DataPolicyValidation defines model for DataPolicyValidation.
@@ -6505,19 +6548,37 @@ type UpdateCatalogRequest struct {
 
 // UpdateDataPolicyRequest defines model for UpdateDataPolicyRequest.
 type UpdateDataPolicyRequest struct {
-	Column      *string             `json:"column,omitempty"`
-	Description *string             `json:"description,omitempty"`
-	Expression  string              `json:"expression"`
-	Kind        DataPolicyKind      `json:"kind"`
-	Mode        *DataPolicyMode     `json:"mode,omitempty"`
-	Name        string              `json:"name"`
-	Priority    *int32              `json:"priority,omitempty"`
-	Schema      string              `json:"schema"`
-	State       *DataPolicyState    `json:"state,omitempty"`
-	Subjects    []DataPolicySubject `json:"subjects"`
-	Table       string              `json:"table"`
+	Column *string `json:"column,omitempty"`
 
-	// Template Which editor template filled a mask's expression; a hint only
+	// ConstantValue tag_mask constant template: the value
+	ConstantValue *string `json:"constant_value,omitempty"`
+	Description   *string `json:"description,omitempty"`
+
+	// Expression row_filter and column_mask; omitted for tag_mask
+	Expression *string `json:"expression,omitempty"`
+
+	// KeepCharacters tag_mask partial template: how many characters stay
+	KeepCharacters *int32 `json:"keep_characters,omitempty"`
+
+	// KeepFrom Which side the partial template keeps
+	KeepFrom *DataPolicyKeepFrom `json:"keep_from,omitempty"`
+	Kind     DataPolicyKind      `json:"kind"`
+	Mode     *DataPolicyMode     `json:"mode,omitempty"`
+	Name     string              `json:"name"`
+	Priority *int32              `json:"priority,omitempty"`
+
+	// Schema row_filter and column_mask; empty or omitted for tag_mask
+	Schema   *string             `json:"schema,omitempty"`
+	State    *DataPolicyState    `json:"state,omitempty"`
+	Subjects []DataPolicySubject `json:"subjects"`
+
+	// Table row_filter and column_mask; empty or omitted for tag_mask
+	Table *string `json:"table,omitempty"`
+
+	// Tag tag_mask only: the tag to match; omitted or empty means columns with no tags
+	Tag *string `json:"tag,omitempty"`
+
+	// Template Which editor template filled a mask's expression; a hint only, except for a mask by tag, which uses the templates only
 	Template *DataPolicyTemplate `json:"template,omitempty"`
 
 	// Version The version read; another update since then is a 409 version_conflict

@@ -7,6 +7,7 @@ package datapolicy
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -23,6 +24,9 @@ const (
 	KindRowFilter Kind = "row_filter"
 	// KindColumnMask replaces a column's values for a subject.
 	KindColumnMask Kind = "column_mask"
+	// KindTagMask masks every column of the catalog that carries a tag, or
+	// that has no tags when Target.Tag is empty (ADR 0033).
+	KindTagMask Kind = "tag_mask"
 )
 
 // WriteEffect is what Trino 484 lets a write do to a table once a policy
@@ -111,13 +115,16 @@ type Subject struct {
 	Except         []Subject `json:"except,omitempty"`
 }
 
-// Target is the table, and for a mask the column, a policy applies to.
-// Schema, table and column names are stored lowercase, as Trino resolves them.
+// Target is the table, and for a mask the column or the tag, a policy applies
+// to. Schema, table and column names are stored lowercase, as Trino resolves
+// them. For a mask by tag Schema, Table and Column are empty and Tag names the
+// tag to match (empty for columns with no tags).
 type Target struct {
 	CatalogID uuid.UUID
 	Schema    string
 	Table     string
 	Column    string
+	Tag       string
 }
 
 // Policy is one row filter or column mask as authored. Expression is the
@@ -134,9 +141,16 @@ type Policy struct {
 	Subjects    []Subject
 	Expression  string
 	Template    MaskTemplate
-	State       State
-	Compiled    string
-	Validation  Validation
+	// ConstantValue is a tag mask's constant template value; KeepCharacters
+	// and KeepFrom ("start" or "end") are its partial template's kept
+	// character count and side (ADR 0033). A column mask carries the same
+	// settings inside Expression.
+	ConstantValue  string
+	KeepCharacters int32
+	KeepFrom       string
+	State          State
+	Compiled       string
+	Validation     Validation
 	// InvalidReason and InvalidDetail say why Validation is invalid.
 	InvalidReason string
 	InvalidDetail string
@@ -192,9 +206,28 @@ func (p *Policy) Normalize() {
 	p.Target.Schema = strings.ToLower(strings.TrimSpace(p.Target.Schema))
 	p.Target.Table = strings.ToLower(strings.TrimSpace(p.Target.Table))
 	p.Target.Column = strings.ToLower(strings.TrimSpace(p.Target.Column))
+	p.Target.Tag = strings.ToLower(strings.TrimSpace(p.Target.Tag))
 	p.Expression = strings.TrimSpace(p.Expression)
+	p.KeepFrom = strings.ToLower(strings.TrimSpace(p.KeepFrom))
 	if p.State == "" {
 		p.State = StateEnabled
+	}
+	if p.Kind == KindTagMask {
+		// A tag mask's expression is generated per matching column from its
+		// template; the authored expression and the options the template does
+		// not use are not part of it.
+		p.Expression = ""
+		switch p.Template {
+		case MaskTemplateNull, MaskTemplateSHA256:
+			p.ConstantValue, p.KeepCharacters, p.KeepFrom = "", 0, ""
+		case MaskTemplateConstant:
+			p.KeepCharacters, p.KeepFrom = 0, ""
+		case MaskTemplatePartial:
+			p.ConstantValue = ""
+			if p.KeepFrom == "" {
+				p.KeepFrom = "end"
+			}
+		}
 	}
 }
 
@@ -217,17 +250,20 @@ func (p *Policy) Validate() error {
 	if p.Target.CatalogID == uuid.Nil {
 		add("catalog_id", FieldRequired)
 	}
-	checkIdentifier("schema", p.Target.Schema, add)
-	checkIdentifier("table", p.Target.Table, add)
+	if p.Kind != KindTagMask {
+		checkIdentifier("schema", p.Target.Schema, add)
+		checkIdentifier("table", p.Target.Table, add)
+	}
 	switch p.State {
 	case StateEnabled, StateDisabled:
 	default:
 		add("state", FieldInvalidFormat)
 	}
-	if p.Expression == "" {
+	if p.Kind != KindTagMask && p.Expression == "" {
 		add("expression", FieldRequired)
 	}
 
+	optionsSet := p.ConstantValue != "" || p.KeepCharacters != 0 || p.KeepFrom != ""
 	switch p.Kind {
 	case KindRowFilter:
 		if p.Mode != ModePermissive && p.Mode != ModeRestrictive {
@@ -236,15 +272,24 @@ func (p *Policy) Validate() error {
 		if p.Target.Column != "" {
 			add("column", FieldNotAllowed)
 		}
+		if p.Target.Tag != "" {
+			add("tag", FieldNotAllowed)
+		}
 		if p.Template != "" {
 			add("template", FieldNotAllowed)
 		}
 		if p.Priority != 0 {
 			add("priority", FieldNotAllowed)
 		}
+		if optionsSet {
+			add("template_options", FieldNotAllowed)
+		}
 	case KindColumnMask:
 		if p.Mode != "" {
 			add("mode", FieldNotAllowed)
+		}
+		if p.Target.Tag != "" {
+			add("tag", FieldNotAllowed)
 		}
 		checkIdentifier("column", p.Target.Column, add)
 		switch p.Template {
@@ -254,6 +299,48 @@ func (p *Policy) Validate() error {
 		}
 		if p.Priority < 0 {
 			add("priority", FieldOutOfRange)
+		}
+		if optionsSet {
+			add("template_options", FieldNotAllowed)
+		}
+	case KindTagMask:
+		if p.Mode != "" {
+			add("mode", FieldNotAllowed)
+		}
+		if p.Target.Schema != "" {
+			add("schema", FieldNotAllowed)
+		}
+		if p.Target.Table != "" {
+			add("table", FieldNotAllowed)
+		}
+		if p.Target.Column != "" {
+			add("column", FieldNotAllowed)
+		}
+		if p.Target.Tag != "" && !validTag(p.Target.Tag) {
+			add("tag", FieldInvalidFormat)
+		}
+		switch p.Template {
+		case MaskTemplateNull, MaskTemplateConstant, MaskTemplatePartial, MaskTemplateSHA256:
+		case "":
+			add("template", FieldRequired)
+		default:
+			add("template", FieldInvalidFormat)
+		}
+		if p.Priority < 0 {
+			add("priority", FieldOutOfRange)
+		}
+		switch p.Template {
+		case MaskTemplateConstant:
+			if len(p.ConstantValue) > MaxExpressionLength {
+				add("constant_value", FieldTooLong)
+			}
+		case MaskTemplatePartial:
+			if p.KeepCharacters < 1 {
+				add("keep_characters", FieldOutOfRange)
+			}
+			if p.KeepFrom != "start" && p.KeepFrom != "end" {
+				add("keep_from", FieldInvalidFormat)
+			}
 		}
 	default:
 		add("kind", FieldInvalidFormat)
@@ -351,20 +438,37 @@ const (
 	ProblemInvalid           = "invalid"
 	ProblemNotChecked        = "not_checked"
 	ProblemDuplicatePriority = "duplicate_priority"
+	// ProblemDuplicateName: a mask by tag and a column mask of the catalog
+	// share a name. A mask by tag is expanded into column masks named after
+	// it, so the name must tell the two apart (ADR 0033).
+	ProblemDuplicateName = "duplicate_name"
 )
 
 // PublishProblems lists why the enabled policies of a set cannot be
-// published: an enabled policy whose last check did not pass, and two
-// enabled masks with the same priority on one column (OPA cannot pick one
-// and Trino then fails every read of the table). Disabled policies are not
-// published and are not judged.
+// published: an enabled policy whose last check did not pass, two enabled
+// column masks with the same priority on one column, or two enabled masks by
+// tag with the same priority in the catalog (OPA cannot pick one and Trino
+// then fails every read of the column or table), and a mask by tag whose name
+// is also a column mask's. Disabled policies are not published and are not
+// judged.
 func PublishProblems(policies []Policy) []Problem {
 	var problems []Problem
 	type column struct {
 		target   Target
 		priority int32
 	}
+	type tagPriority struct {
+		catalog  uuid.UUID
+		priority int32
+	}
+	type name struct {
+		catalog uuid.UUID
+		name    string
+	}
 	seen := map[column]uuid.UUID{}
+	seenTagPriority := map[tagPriority]uuid.UUID{}
+	tagNames := map[name]uuid.UUID{}
+	columnNames := map[name]uuid.UUID{}
 	ordered := slices.Clone(policies)
 	slices.SortStableFunc(ordered, func(a, b Policy) int { return strings.Compare(a.ID.String(), b.ID.String()) })
 	for _, p := range ordered {
@@ -378,18 +482,48 @@ func PublishProblems(policies []Policy) []Problem {
 		default:
 			problems = append(problems, Problem{PolicyID: p.ID, Code: ProblemNotChecked})
 		}
-		if p.Kind != KindColumnMask {
+		switch p.Kind {
+		case KindColumnMask:
+			key := column{target: p.Target, priority: p.Priority}
+			if first, dup := seen[key]; dup {
+				problems = append(problems, Problem{
+					PolicyID: p.ID, Code: ProblemDuplicatePriority,
+					Detail: fmt.Sprintf("priority %d is also used by %s", p.Priority, first),
+				})
+			} else {
+				seen[key] = p.ID
+			}
+			columnNames[name{catalog: p.Target.CatalogID, name: p.Name}] = p.ID
+		case KindTagMask:
+			key := tagPriority{catalog: p.Target.CatalogID, priority: p.Priority}
+			if first, dup := seenTagPriority[key]; dup {
+				problems = append(problems, Problem{
+					PolicyID: p.ID, Code: ProblemDuplicatePriority,
+					Detail: fmt.Sprintf("priority %d is also used by %s", p.Priority, first),
+				})
+			} else {
+				seenTagPriority[key] = p.ID
+			}
+			tagNames[name{catalog: p.Target.CatalogID, name: p.Name}] = p.ID
+		}
+	}
+	keys := map[name]bool{}
+	for k := range tagNames {
+		keys[k] = true
+	}
+	for _, k := range slices.SortedFunc(maps.Keys(keys), func(a, b name) int {
+		return strings.Compare(a.catalog.String()+"\x00"+a.name, b.catalog.String()+"\x00"+b.name)
+	}) {
+		colID, dup := columnNames[k]
+		if !dup {
 			continue
 		}
-		key := column{target: p.Target, priority: p.Priority}
-		if first, dup := seen[key]; dup {
-			problems = append(problems, Problem{
-				PolicyID: p.ID, Code: ProblemDuplicatePriority,
-				Detail: fmt.Sprintf("priority %d is also used by %s", p.Priority, first),
-			})
-			continue
+		// Report on the policy that sorts later, so the order is fixed.
+		reported := colID
+		if tagNames[k].String() > colID.String() {
+			reported = tagNames[k]
 		}
-		seen[key] = p.ID
+		problems = append(problems, Problem{PolicyID: reported, Code: ProblemDuplicateName, Detail: k.name})
 	}
 	return problems
 }

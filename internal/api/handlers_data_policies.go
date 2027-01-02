@@ -140,6 +140,13 @@ type expressionTypes interface {
 // binding is on an engine that enforces data policies. When none can be
 // asked the policy stays pending: it is checked again at its next update.
 func (h *DataPolicyHandlers) checkPolicy(ctx context.Context, p *datapolicy.Policy, cat db.Catalog, bindings []db.CatalogBinding) {
+	if p.Kind == datapolicy.KindTagMask {
+		// A mask by tag has no single column or type to check: its template
+		// was validated when it was saved and is rendered per matching column
+		// when a revision is built (ADR 0033).
+		p.Validation, p.Compiled, p.InvalidReason, p.InvalidDetail = datapolicy.ValidationValid, "", "", ""
+		return
+	}
 	columns := h.tableColumns(ctx, cat.ID, p.Target.Schema, p.Target.Table)
 	p.Validation, p.Compiled, p.InvalidReason, p.InvalidDetail = datapolicy.ValidationPending, "", "", ""
 	for _, binding := range bindings {
@@ -264,6 +271,12 @@ func (h *DataPolicyHandlers) CreateDataPolicy(ctx context.Context, request Creat
 		h.audited(ctx, ev.Failed(audit.ReasonValidation))
 		return CreateDataPolicy422JSONResponse{UnprocessableEntityJSONResponse: resp}, nil
 	}
+	if taken, err := h.dataPolicyNameTaken(ctx, p); err != nil {
+		return nil, err
+	} else if taken {
+		h.audited(ctx, ev.Failed(audit.ReasonConflict))
+		return CreateDataPolicy409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeNameInUse, Message: "the catalog already has a data policy of that name"}}, nil
+	}
 	h.checkPolicy(ctx, &p, cat, bindings)
 	created, err := h.policies.Create(ctx, p)
 	if errors.Is(err, datapolicy.ErrNameTaken) {
@@ -337,13 +350,20 @@ func (h *DataPolicyHandlers) UpdateDataPolicy(ctx context.Context, request Updat
 	body := *request.Body
 	p := dataPolicyFromRequest(CreateDataPolicyRequest{
 		Name: body.Name, Description: body.Description, Kind: body.Kind, Schema: body.Schema, Table: body.Table,
-		Column: body.Column, Mode: body.Mode, Priority: body.Priority, Subjects: body.Subjects,
-		Expression: body.Expression, Template: body.Template, State: body.State,
+		Column: body.Column, Tag: body.Tag, Mode: body.Mode, Priority: body.Priority, Subjects: body.Subjects,
+		Expression: body.Expression, Template: body.Template, ConstantValue: body.ConstantValue,
+		KeepCharacters: body.KeepCharacters, KeepFrom: body.KeepFrom, State: body.State,
 	}, current.Target.CatalogID)
 	p.ID, p.CreatedBy, p.CreatedAt = current.ID, current.CreatedBy, current.CreatedAt
 	if resp, invalid := validateDataPolicy(&p); invalid {
 		h.audited(ctx, ev.Failed(audit.ReasonValidation))
 		return UpdateDataPolicy422JSONResponse{UnprocessableEntityJSONResponse: resp}, nil
+	}
+	if taken, err := h.dataPolicyNameTaken(ctx, p); err != nil {
+		return nil, err
+	} else if taken {
+		h.audited(ctx, ev.Failed(audit.ReasonConflict))
+		return UpdateDataPolicy409JSONResponse{ConflictJSONResponse: ConflictJSONResponse{Code: ErrorCodeNameInUse, Message: "the catalog already has a data policy of that name"}}, nil
 	}
 	h.checkPolicy(ctx, &p, cat, bindings)
 	updated, err := h.policies.Update(ctx, p, body.Version)
@@ -908,12 +928,29 @@ func (h *DataPolicyHandlers) ListCatalogDefinerViews(ctx context.Context, reques
 	if published {
 		policied = datapolicy.Content{Catalogs: map[string]datapolicy.CatalogContent{"published": inForce}}.PoliciedTables()
 	}
+	hasTagMasks := false
 	for _, p := range policies {
 		if p.State != datapolicy.StateEnabled {
 			continue
 		}
+		if p.Kind == datapolicy.KindTagMask {
+			hasTagMasks = true
+			continue
+		}
 		for _, name := range names {
 			policied[datapolicy.NewTableName(name, p.Target.Schema, p.Target.Table)] = true
+		}
+	}
+	if hasTagMasks {
+		// A mask by tag can reach any table of the catalog whose columns carry
+		// the tag (or have none): expand it to judge the views over them.
+		colsByCatalog, err := h.policies.ListCatalogColumns(ctx, []uuid.UUID{uuid.UUID(cat.ID.Bytes)})
+		if err != nil {
+			return nil, err
+		}
+		draft := datapolicy.CatalogContentOf(names, policies, colsByCatalog[uuid.UUID(cat.ID.Bytes).String()])
+		for t := range (datapolicy.Content{Catalogs: map[string]datapolicy.CatalogContent{"draft": draft}}).PoliciedTables() {
+			policied[t] = true
 		}
 	}
 	views, err := h.views(ctx)
@@ -1325,17 +1362,51 @@ func validateDataPolicy(p *datapolicy.Policy) (UnprocessableEntityJSONResponse, 
 	return unprocessableFields("the data policy is invalid", fields...), true
 }
 
+// dataPolicyNameTaken reports whether a mask by tag and a column mask of the
+// catalog would share a name. A mask by tag expands into column masks named
+// after it, so the two kinds share the catalog's name space (ADR 0033).
+func (h *DataPolicyHandlers) dataPolicyNameTaken(ctx context.Context, p datapolicy.Policy) (bool, error) {
+	if p.Kind != datapolicy.KindTagMask && p.Kind != datapolicy.KindColumnMask {
+		return false, nil
+	}
+	policies, err := h.policies.ListByCatalog(ctx, p.Target.CatalogID)
+	if err != nil {
+		return false, err
+	}
+	for _, existing := range policies {
+		if existing.ID == p.ID || existing.Name != p.Name {
+			continue
+		}
+		if p.Kind == datapolicy.KindTagMask && existing.Kind == datapolicy.KindColumnMask {
+			return true, nil
+		}
+		if p.Kind == datapolicy.KindColumnMask && existing.Kind == datapolicy.KindTagMask {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func dataPolicyFromRequest(b CreateDataPolicyRequest, catalogID uuid.UUID) datapolicy.Policy {
 	p := datapolicy.Policy{
-		Name: b.Name, Kind: datapolicy.Kind(b.Kind), Expression: b.Expression,
-		Target:   datapolicy.Target{CatalogID: catalogID, Schema: b.Schema, Table: b.Table},
+		Name: b.Name, Kind: datapolicy.Kind(b.Kind),
+		Target:   datapolicy.Target{CatalogID: catalogID},
 		Subjects: subjectsFromPublic(b.Subjects),
 	}
 	if b.Description != nil {
 		p.Description = *b.Description
 	}
+	if b.Schema != nil {
+		p.Target.Schema = *b.Schema
+	}
+	if b.Table != nil {
+		p.Target.Table = *b.Table
+	}
 	if b.Column != nil {
 		p.Target.Column = *b.Column
+	}
+	if b.Tag != nil {
+		p.Target.Tag = *b.Tag
 	}
 	if b.Mode != nil {
 		p.Mode = datapolicy.Mode(*b.Mode)
@@ -1348,6 +1419,18 @@ func dataPolicyFromRequest(b CreateDataPolicyRequest, catalogID uuid.UUID) datap
 	}
 	if b.State != nil {
 		p.State = datapolicy.State(*b.State)
+	}
+	if b.Expression != nil {
+		p.Expression = *b.Expression
+	}
+	if b.ConstantValue != nil {
+		p.ConstantValue = *b.ConstantValue
+	}
+	if b.KeepCharacters != nil {
+		p.KeepCharacters = *b.KeepCharacters
+	}
+	if b.KeepFrom != nil {
+		p.KeepFrom = string(*b.KeepFrom)
 	}
 	return p
 }
@@ -1448,6 +1531,22 @@ func (h *DataPolicyHandlers) dataPolicyToPublic(p datapolicy.Policy) DataPolicy 
 	if p.Target.Column != "" {
 		column := p.Target.Column
 		out.Column = &column
+	}
+	if p.Target.Tag != "" {
+		tag := p.Target.Tag
+		out.Tag = &tag
+	}
+	if p.ConstantValue != "" {
+		value := p.ConstantValue
+		out.ConstantValue = &value
+	}
+	if p.KeepCharacters != 0 {
+		keep := p.KeepCharacters
+		out.KeepCharacters = &keep
+	}
+	if p.KeepFrom != "" {
+		from := DataPolicyKeepFrom(p.KeepFrom)
+		out.KeepFrom = &from
 	}
 	if p.Mode != "" {
 		mode := DataPolicyMode(p.Mode)

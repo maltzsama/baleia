@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -26,12 +27,16 @@ type memStore struct {
 	pointer   uuid.UUID
 	subjects  []SubjectSource
 	tags      map[string]map[string]map[string]map[string][]string
+	columns   map[string]CatalogColumns
 	// raceOnce publishes another revision before the next publish lands.
 	raceOnce func()
 }
 
 func newMemStore() *memStore {
-	return &memStore{policies: map[uuid.UUID][]Policy{}, regos: map[uuid.UUID]RegoDraft{}, revisions: map[uuid.UUID]Revision{}}
+	return &memStore{
+		policies: map[uuid.UUID][]Policy{}, regos: map[uuid.UUID]RegoDraft{}, revisions: map[uuid.UUID]Revision{},
+		columns: map[string]CatalogColumns{},
+	}
 }
 
 func (m *memStore) GetRego(_ context.Context, id uuid.UUID) (RegoDraft, error) {
@@ -95,6 +100,12 @@ func (m *memStore) ListColumnTags(_ context.Context, _ []uuid.UUID) (map[string]
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.tags, nil
+}
+
+func (m *memStore) ListCatalogColumns(_ context.Context, _ []uuid.UUID) (map[string]CatalogColumns, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.columns, nil
 }
 
 type memObjects struct {
@@ -609,6 +620,187 @@ func anyStrings(in []any) []string {
 		out[i] = v.(string)
 	}
 	return out
+}
+
+// TestPublisher_TagMaskReissueOnNewColumnOrTag: a mask by tag is expanded when
+// a revision is built, and a metadata sync that adds a column or a tag builds
+// a new revision with the tags reason, without a publish (ADR 0033).
+func TestPublisher_TagMaskReissueOnNewColumnOrTag(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, objects := newMemStore(), &memObjects{}
+	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	p := newPublisher(t, store, objects, &now)
+	sales := uuid.New()
+	tagMask := func(name, tag string, priority int32, template MaskTemplate, constant string) Policy {
+		return Policy{
+			ID: uuid.New(), Name: name, Kind: KindTagMask,
+			Target: Target{CatalogID: sales, Tag: tag}, Priority: priority,
+			Subjects: []Subject{{Everyone: true}}, Template: template, ConstantValue: constant,
+			Validation: ValidationValid, State: StateEnabled,
+		}
+	}
+	store.policies[sales] = []Policy{
+		tagMask("mask-pii", "pii", 5, MaskTemplateConstant, "***"),
+		tagMask("hide-untagged", "", 10, MaskTemplateNull, ""),
+	}
+	store.columns = map[string]CatalogColumns{
+		sales.String(): {"sales": {
+			"orders": {
+				"email":  {Tags: []string{"pii"}, TypeSystem: "iceberg", NativeType: "string"},
+				"amount": {Tags: nil, TypeSystem: "iceberg", NativeType: "long"},
+				"note":   {Tags: nil, TypeSystem: "iceberg", NativeType: "string"},
+			},
+			"customers": {
+				"name": {Tags: nil, TypeSystem: "iceberg", NativeType: "string"},
+			},
+		}},
+	}
+	first, err := p.PublishCatalog(ctx, sales, []string{"lake"}, ViewInspection{}, uuid.New())
+	if err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	content := contentOf(t, first)
+	orders := content.Catalogs[sales.String()].Tables["sales"]["orders"]
+	if orders == nil {
+		t.Fatalf("published tables = %+v", content.Catalogs[sales.String()].Tables)
+	}
+	if m := orders.ColumnMasks["email"]; len(m) != 1 || m[0].Name != "mask-pii" || m[0].Expression != "'***'" {
+		t.Fatalf("email masks = %+v, want the tag mask", m)
+	}
+	if m := orders.ColumnMasks["amount"]; len(m) != 1 || m[0].Name != "hide-untagged" || m[0].Expression != "NULL" {
+		t.Fatalf("amount masks = %+v, want the no-tags mask with NULL for a numeric column", m)
+	}
+	if m := content.Catalogs[sales.String()].Tables["sales"]["customers"].ColumnMasks["name"]; len(m) != 1 || m[0].Name != "hide-untagged" {
+		t.Fatalf("customers.name masks = %+v", m)
+	}
+	// The bundle carries only the expanded column masks, not the tag masks:
+	// its format is unchanged.
+	files := untar(t, objects.objects[BundleKey(first.ID)])
+	dataJSON := string(files[DataRoot+"/data.json"])
+	if strings.Contains(dataJSON, "tag_masks") || !strings.Contains(dataJSON, `"mask-pii"`) {
+		t.Fatalf("bundle data = %s, want expanded masks and no tag_masks", dataJSON)
+	}
+	if _, changed, err := p.Reissue(ctx); err != nil || changed {
+		t.Fatalf("Reissue with no change = %v, %v", changed, err)
+	}
+
+	// A new column that carries the tag is masked by the next re-issue.
+	store.columns[sales.String()]["sales"]["orders"]["phone"] = Column{
+		Tags: []string{"pii"}, TypeSystem: "iceberg", NativeType: "string",
+	}
+	byColumn, changed, err := p.Reissue(ctx)
+	if err != nil || !changed || byColumn.Reason != ReasonTags || *byColumn.SourceID != first.ID {
+		t.Fatalf("Reissue after a new column = %+v, %v, %v, want a new ReasonTags revision", byColumn, changed, err)
+	}
+	if m := contentOf(t, byColumn).Catalogs[sales.String()].Tables["sales"]["orders"].ColumnMasks["phone"]; len(m) != 1 || m[0].Name != "mask-pii" {
+		t.Fatalf("phone masks = %+v, want the pii tag mask", m)
+	}
+
+	// Tagging an existing column changes which mask applies to it.
+	store.columns[sales.String()]["sales"]["orders"]["note"] = Column{
+		Tags: []string{"pii"}, TypeSystem: "iceberg", NativeType: "string",
+	}
+	byTag, changed, err := p.Reissue(ctx)
+	if err != nil || !changed || byTag.Reason != ReasonTags {
+		t.Fatalf("Reissue after a tag change = %+v, %v, %v", byTag, changed, err)
+	}
+	if m := contentOf(t, byTag).Catalogs[sales.String()].Tables["sales"]["orders"].ColumnMasks["note"]; len(m) != 1 || m[0].Name != "mask-pii" {
+		t.Fatalf("note masks = %+v, want the pii tag mask", m)
+	}
+	if _, changed, err := p.Reissue(ctx); err != nil || changed {
+		t.Fatalf("Reissue after the sync settled = %v, %v", changed, err)
+	}
+}
+
+// TestPublisher_RollbackReexpandsTagMasks: rolling back to a revision with a
+// mask by tag restores the mask by tag and expands it against the columns of
+// today, not the columns of the revision it rolls back to (ADR 0033).
+func TestPublisher_RollbackReexpandsTagMasks(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, objects := newMemStore(), &memObjects{}
+	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	p := newPublisher(t, store, objects, &now)
+	sales := uuid.New()
+	store.columns = map[string]CatalogColumns{sales.String(): {"s": {"t": {
+		"email": {Tags: []string{"pii"}, TypeSystem: "iceberg", NativeType: "string"},
+	}}}}
+	store.policies[sales] = []Policy{{
+		ID: uuid.New(), Name: "mask-pii", Kind: KindTagMask,
+		Target: Target{CatalogID: sales, Tag: "pii"}, Priority: 1,
+		Subjects: []Subject{{Everyone: true}}, Template: MaskTemplateNull,
+		Validation: ValidationValid, State: StateEnabled,
+	}}
+	first, err := p.PublishCatalog(ctx, sales, []string{"lake"}, ViewInspection{}, uuid.New())
+	if err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	// A row filter is added and published, and a new tagged column appears.
+	store.columns[sales.String()]["s"]["t"]["phone"] = Column{
+		Tags: []string{"pii"}, TypeSystem: "iceberg", NativeType: "string",
+	}
+	store.policies[sales] = append(store.policies[sales], Policy{
+		ID: uuid.New(), Name: "br", Kind: KindRowFilter,
+		Target: Target{CatalogID: sales, Schema: "s", Table: "t"}, Mode: ModePermissive,
+		Subjects: []Subject{{Everyone: true}}, Expression: "region = 'BR'", Compiled: "region = 'BR'",
+		Validation: ValidationValid, State: StateEnabled,
+	})
+	second, err := p.PublishCatalog(ctx, sales, []string{"lake"}, ViewInspection{}, uuid.New())
+	if err != nil {
+		t.Fatalf("second publish: %v", err)
+	}
+	if second.ID == first.ID {
+		t.Fatal("the second publish did not create a revision")
+	}
+	names := func(context.Context, uuid.UUID) ([]string, error) { return []string{"lake"}, nil }
+	back, err := p.Rollback(ctx, first.ID, ViewInspection{}, uuid.New(), names)
+	if err != nil {
+		t.Fatalf("rollback: %v", err)
+	}
+	restored := contentOf(t, back).Catalogs[sales.String()]
+	if len(restored.Tables["s"]["t"].RowPolicies) != 0 {
+		t.Fatalf("rollback kept the row filter added later: %+v", restored.Tables["s"]["t"].RowPolicies)
+	}
+	if m := restored.Tables["s"]["t"].ColumnMasks["phone"]; len(m) != 1 || m[0].Name != "mask-pii" {
+		t.Fatalf("phone masks after rollback = %+v, want the mask by tag expanded for today's columns", m)
+	}
+	_, to, _, err := p.RollbackPreview(ctx, first.ID, names)
+	if err != nil {
+		t.Fatalf("rollback preview: %v", err)
+	}
+	if _, hasPhone := to[sales.String()].Tables["s"]["t"].ColumnMasks["phone"]; !hasPhone {
+		t.Fatalf("rollback preview = %+v, want the mask by tag expanded for today's columns", to)
+	}
+}
+
+// TestPublisher_CatalogChangedSeesTagMask: a tag mask that matches no column
+// yet is still a draft to publish, so the catalog shows it as changed.
+func TestPublisher_CatalogChangedSeesTagMask(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, objects := newMemStore(), &memObjects{}
+	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	p := newPublisher(t, store, objects, &now)
+	sales := uuid.New()
+	store.columns = map[string]CatalogColumns{sales.String(): {"sales": {"orders": {
+		"email": {Tags: nil, TypeSystem: "iceberg", NativeType: "string"},
+	}}}}
+	store.policies[sales] = []Policy{{
+		ID: uuid.New(), Name: "mask-pii", Kind: KindTagMask,
+		Target: Target{CatalogID: sales, Tag: "pii"}, Priority: 1,
+		Subjects: []Subject{{Everyone: true}}, Template: MaskTemplateNull,
+		Validation: ValidationValid, State: StateEnabled,
+	}}
+	if changed, err := p.CatalogChanged(ctx, sales, []string{"lake"}); err != nil || !changed {
+		t.Fatalf("CatalogChanged with a draft tag mask = %v, %v, want true", changed, err)
+	}
+	if _, err := p.PublishCatalog(ctx, sales, []string{"lake"}, ViewInspection{}, uuid.New()); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	if changed, err := p.CatalogChanged(ctx, sales, []string{"lake"}); err != nil || changed {
+		t.Fatalf("CatalogChanged after publish = %v, %v, want false", changed, err)
+	}
 }
 
 // TestPublisher_ReissueOnTagChange: a change of the columns' tags re-issues the

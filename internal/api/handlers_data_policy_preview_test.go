@@ -64,8 +64,8 @@ func TestDataPolicies_PreviewDraftAndPublished(t *testing.T) {
 	}
 	analysts := "analysts"
 	mask := CreateDataPolicyRequest{
-		Name: "hide-email", Kind: DataPolicyKindColumnMask, Schema: "Sales", Table: "Orders", Column: ptr("Email"),
-		Priority: ptr(int32(1)), Subjects: []DataPolicySubject{{Group: &analysts}}, Expression: "'***'",
+		Name: "hide-email", Kind: DataPolicyKindColumnMask, Schema: ptr("Sales"), Table: ptr("Orders"), Column: ptr("Email"),
+		Priority: ptr(int32(1)), Subjects: []DataPolicySubject{{Group: &analysts}}, Expression: ptr("'***'"),
 		Template: ptr(DataPolicyTemplateConstant),
 	}
 	if code, msg, _ := f.create(t, ctx, mask); code != 201 {
@@ -112,8 +112,8 @@ func TestDataPolicies_PreviewDraftAndPublished(t *testing.T) {
 		}
 	}
 	edit := UpdateDataPolicyRequest{
-		Name: eu.Name, Kind: eu.Kind, Schema: eu.Schema, Table: eu.Table, Mode: eu.Mode, Subjects: eu.Subjects,
-		Expression: "region = 'US'", Version: eu.Version,
+		Name: eu.Name, Kind: eu.Kind, Schema: ptr(eu.Schema), Table: ptr(eu.Table), Mode: eu.Mode, Subjects: eu.Subjects,
+		Expression: ptr("region = 'US'"), Version: eu.Version,
 	}
 	if resp, err := f.h.UpdateDataPolicy(ctx, UpdateDataPolicyRequestObject{Id: eu.Id, Body: &edit}); err != nil {
 		t.Fatal(err)

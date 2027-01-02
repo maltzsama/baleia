@@ -126,7 +126,20 @@ func (h *DataPolicyHandlers) PreviewCatalogDataPolicies(ctx context.Context, req
 		h.audited(ctx, ev.Failed(audit.ReasonInternal))
 		return nil, err
 	}
-	draft := datapolicy.CatalogContentOf(nil, policies)
+	var columns datapolicy.CatalogColumns
+	for _, p := range policies {
+		if p.Kind != datapolicy.KindTagMask {
+			continue
+		}
+		colsByCatalog, err := h.policies.ListCatalogColumns(ctx, []uuid.UUID{catalogID})
+		if err != nil {
+			h.audited(ctx, ev.Failed(audit.ReasonInternal))
+			return nil, err
+		}
+		columns = colsByCatalog[catalogID.String()]
+		break
+	}
+	draft := datapolicy.CatalogContentOf(nil, policies, columns)
 	excluded := []string{}
 	for _, p := range policies {
 		if p.State == datapolicy.StateEnabled && p.Validation != datapolicy.ValidationValid {

@@ -191,8 +191,8 @@ func newDataPolicyFixture(t *testing.T) *dataPolicyFixture {
 func rowFilterBody(name, expr string) CreateDataPolicyRequest {
 	mode := DataPolicyModePermissive
 	return CreateDataPolicyRequest{
-		Name: name, Kind: DataPolicyKindRowFilter, Schema: "Sales", Table: "Orders", Mode: &mode,
-		Subjects: []DataPolicySubject{{Team: ptr(openapi_types.UUID(uuid.New()))}}, Expression: expr,
+		Name: name, Kind: DataPolicyKindRowFilter, Schema: ptr("Sales"), Table: ptr("Orders"), Mode: &mode,
+		Subjects: []DataPolicySubject{{Team: ptr(openapi_types.UUID(uuid.New()))}}, Expression: ptr(expr),
 	}
 }
 
@@ -231,10 +231,10 @@ func TestDataPolicies_Authoring(t *testing.T) {
 	}
 	maskTemplate := DataPolicyTemplateNull
 	mask := CreateDataPolicyRequest{
-		Name: "hide-email", Kind: DataPolicyKindColumnMask, Schema: "sales", Table: "orders", Column: ptr("email"),
+		Name: "hide-email", Kind: DataPolicyKindColumnMask, Schema: ptr("sales"), Table: ptr("orders"), Column: ptr("email"),
 		Priority: ptr(int32(1)), Template: &maskTemplate,
 		Subjects:   []DataPolicySubject{{Everyone: ptr(true), Except: &[]DataPolicySubject{{Group: ptr("auditors")}}}},
-		Expression: "CAST(NULL AS varchar)",
+		Expression: ptr("CAST(NULL AS varchar)"),
 	}
 	code, body, created := f.create(t, ctx, mask)
 	if code != 201 || created.Validation != DataPolicyValidationValid ||
@@ -273,8 +273,8 @@ func TestDataPolicies_Authoring(t *testing.T) {
 	}
 
 	update := UpdateDataPolicyRequest{
-		Name: "eu", Kind: DataPolicyKindRowFilter, Schema: "sales", Table: "orders", Mode: ptr(DataPolicyModeRestrictive),
-		Subjects: row.Subjects, Expression: "region IN ('EU', 'UK')", Version: 1,
+		Name: "eu", Kind: DataPolicyKindRowFilter, Schema: ptr("sales"), Table: ptr("orders"), Mode: ptr(DataPolicyModeRestrictive),
+		Subjects: row.Subjects, Expression: ptr("region IN ('EU', 'UK')"), Version: 1,
 	}
 	updResp, err := f.h.UpdateDataPolicy(ctx, UpdateDataPolicyRequestObject{Id: row.Id, Body: &update})
 	if err != nil {
@@ -299,6 +299,118 @@ func TestDataPolicies_Authoring(t *testing.T) {
 		t.Fatal("get returned nothing")
 	} else if _, ok := resp.(GetDataPolicy404JSONResponse); !ok {
 		t.Fatalf("get after delete = %+v", resp)
+	}
+}
+
+// TestDataPolicies_TagMasks: a mask by tag is authorable without a table or
+// expression, a template is required, its name cannot clash with a column
+// mask, and the preview expands it over the catalog's tagged and untagged
+// columns (ADR 0033).
+func TestDataPolicies_TagMasks(t *testing.T) {
+	t.Parallel()
+	f := newDataPolicyFixture(t)
+	ctx := f.admin
+
+	tagMask := func(name, tag string, template DataPolicyTemplate) CreateDataPolicyRequest {
+		req := CreateDataPolicyRequest{
+			Name: name, Kind: DataPolicyKindTagMask, Priority: ptr(int32(5)),
+			Template: &template, Subjects: []DataPolicySubject{{Everyone: ptr(true)}},
+		}
+		if tag != "" {
+			req.Tag = ptr(tag)
+		}
+		if template == DataPolicyTemplateConstant {
+			req.ConstantValue = ptr("***")
+		}
+		return req
+	}
+	code, body, created := f.create(t, ctx, tagMask("mask-pii", "PII", DataPolicyTemplateConstant))
+	if code != 201 || created.Validation != DataPolicyValidationValid ||
+		created.Kind != DataPolicyKindTagMask || created.Tag == nil || *created.Tag != "pii" ||
+		created.ConstantValue == nil || *created.ConstantValue != "***" ||
+		created.Schema != "" || created.Table != "" || created.Expression != "" {
+		t.Fatalf("create tag mask = %d %s %+v", code, body, created)
+	}
+	untagged := tagMask("hide-untagged", "", DataPolicyTemplateNull)
+	untagged.Priority = ptr(int32(10))
+	if code, body, _ := f.create(t, ctx, untagged); code != 201 {
+		t.Fatalf("create no-tags mask = %d %s", code, body)
+	}
+
+	// A mask by tag uses the templates only and carries no target table.
+	bad := tagMask("bad", "pii", DataPolicyTemplateCustom)
+	if code, body, _ := f.create(t, ctx, bad); code != 422 || !strings.Contains(body, `"field":"template"`) {
+		t.Fatalf("custom template = %d %s", code, body)
+	}
+	bad = tagMask("bad", "pii", DataPolicyTemplateConstant)
+	bad.Schema = ptr("sales")
+	if code, body, _ := f.create(t, ctx, bad); code != 422 || !strings.Contains(body, `"field":"schema"`) {
+		t.Fatalf("tag mask with a table = %d %s", code, body)
+	}
+	bad = tagMask("bad", "pii", DataPolicyTemplateConstant)
+	bad.Template = nil
+	if code, body, _ := f.create(t, ctx, bad); code != 422 || !strings.Contains(body, `"field":"template"`) {
+		t.Fatalf("tag mask without template = %d %s", code, body)
+	}
+
+	// A mask by tag and a column mask of the catalog cannot share a name.
+	clash := CreateDataPolicyRequest{
+		Name: "mask-pii", Kind: DataPolicyKindColumnMask, Schema: ptr("sales"), Table: ptr("orders"),
+		Column: ptr("email"), Priority: ptr(int32(1)),
+		Subjects: []DataPolicySubject{{Everyone: ptr(true)}}, Expression: ptr("'***'"),
+	}
+	if code, body, _ := f.create(t, ctx, clash); code != 409 || !strings.Contains(body, "name_in_use") {
+		t.Fatalf("column mask with a tag mask's name = %d %s", code, body)
+	}
+
+	// Metadata: one table with tagged and untagged columns.
+	now := time.Now().UTC()
+	table := model.MetadataTable{
+		ID: model.UUID(repo.NewUUID()), CatalogID: model.UUID(f.catalog.String()),
+		Namespace: model.StringArray{"sales"}, Name: "orders", Kind: "table", Fingerprint: "fp",
+		Properties: model.JSON(`{"tag.column.1":"pii","tag.column.2":"pii"}`), LastSeenAt: now, LastChangedAt: now,
+	}
+	if err := f.gdb.Create(&table).Error; err != nil {
+		t.Fatal(err)
+	}
+	nullable := true
+	for i, col := range []struct {
+		name   string
+		native string
+		id     int64
+	}{{"email", "string", 1}, {"name", "string", 2}, {"amount", "long", 3}} {
+		row := model.MetadataColumn{
+			TableID: table.ID, Ordinal: int32(i + 1), Name: model.Text(col.name), NativeType: col.native,
+			TypeSystem: "iceberg", Nullable: &nullable, ColumnID: &col.id,
+		}
+		if err := f.gdb.Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, ok := f.preview(t, ctx, previewFor(DataPolicySubject{Everyone: ptr(true)})).(PreviewCatalogDataPolicies200JSONResponse)
+	if !ok || len(got.Draft.Tables) != 1 {
+		t.Fatalf("preview = %+v", got)
+	}
+	table0 := got.Draft.Tables[0]
+	masks := map[string]string{}
+	for _, m := range table0.Masks {
+		masks[m.Column] = m.Policy + "=" + m.Expression
+	}
+	if masks["email"] != "mask-pii='***'" || masks["name"] != "mask-pii='***'" ||
+		masks["amount"] != "hide-untagged=NULL" {
+		t.Fatalf("draft masks = %v", masks)
+	}
+
+	// Publishing expands the masks into the revision too.
+	if resp, err := f.h.PublishCatalogDataPolicies(ctx, PublishCatalogDataPoliciesRequestObject{Id: f.catalog}); err != nil {
+		t.Fatal(err)
+	} else if _, ok := resp.(PublishCatalogDataPolicies201JSONResponse); !ok {
+		t.Fatalf("publish = %+v", resp)
+	}
+	after, _ := f.preview(t, ctx, previewFor(DataPolicySubject{Everyone: ptr(true)})).(PreviewCatalogDataPolicies200JSONResponse)
+	if after.Published == nil || len(after.Published.Tables) != 1 || len(after.Published.Tables[0].Masks) != 3 {
+		t.Fatalf("published preview = %+v", after.Published)
 	}
 }
 
@@ -400,8 +512,8 @@ func TestDataPolicies_ExternalIsReadOnly(t *testing.T) {
 		t.Errorf("create = %d %s, want 409 data_policies_external", code, body)
 	}
 	update := UpdateDataPolicyRequest{
-		Name: "eu", Kind: DataPolicyKindRowFilter, Schema: "sales", Table: "orders", Mode: ptr(DataPolicyModeRestrictive),
-		Subjects: row.Subjects, Expression: "region IN ('EU', 'UK')", Version: 1,
+		Name: "eu", Kind: DataPolicyKindRowFilter, Schema: ptr("sales"), Table: ptr("orders"), Mode: ptr(DataPolicyModeRestrictive),
+		Subjects: row.Subjects, Expression: ptr("region IN ('EU', 'UK')"), Version: 1,
 	}
 	if resp, err := f.h.UpdateDataPolicy(ctx, UpdateDataPolicyRequestObject{Id: row.Id, Body: &update}); err != nil {
 		t.Fatal(err)
@@ -645,7 +757,7 @@ func TestDataPolicies_DefinerViewsOverPendingPolicies(t *testing.T) {
 		t.Fatalf("pending policy = %d %s", code, body)
 	}
 	off := rowFilterBody("off", "region = 'EU'")
-	off.Table = "customers"
+	off.Table = ptr("customers")
 	off.State = ptr(DataPolicyStateDisabled)
 	if code, body, _ := f.create(t, ctx, off); code != 201 {
 		t.Fatalf("disabled policy = %d %s", code, body)
@@ -883,8 +995,8 @@ func TestDataPolicies_ChangesAndReview(t *testing.T) {
 		return list.(ListCatalogDataPolicies200JSONResponse).Policies[0]
 	}()
 	update := UpdateDataPolicyRequest{
-		Name: "eu", Kind: DataPolicyKindRowFilter, Schema: "sales", Table: "orders", Mode: ptr(DataPolicyModePermissive),
-		Subjects: row.Subjects, Expression: "region = 'US'", Version: row.Version,
+		Name: "eu", Kind: DataPolicyKindRowFilter, Schema: ptr("sales"), Table: ptr("orders"), Mode: ptr(DataPolicyModePermissive),
+		Subjects: row.Subjects, Expression: ptr("region = 'US'"), Version: row.Version,
 	}
 	if resp, err := f.h.UpdateDataPolicy(ctx, UpdateDataPolicyRequestObject{Id: row.Id, Body: &update}); err != nil {
 		t.Fatal(err)
@@ -919,7 +1031,7 @@ func TestDataPolicies_ChangesAndReview(t *testing.T) {
 	}
 
 	// Editing a published policy lists the fields that differ, with both sides.
-	update.Expression, update.Version = "region = 'BR'", row.Version+1
+	update.Expression, update.Version = ptr("region = 'BR'"), row.Version+1
 	if resp, err := f.h.UpdateDataPolicy(ctx, UpdateDataPolicyRequestObject{Id: row.Id, Body: &update}); err != nil {
 		t.Fatal(err)
 	} else if _, ok := resp.(UpdateDataPolicy200JSONResponse); !ok {
@@ -1002,7 +1114,7 @@ func TestDataPolicies_ChangesAndReview(t *testing.T) {
 		t.Fatalf("rollback preview = %+v", pre)
 	}
 	// Published meanwhile: the preview no longer describes the rollback.
-	update.Expression, update.Version = "region = 'AR'", row.Version+2
+	update.Expression, update.Version = ptr("region = 'AR'"), row.Version+2
 	if resp, err := f.h.UpdateDataPolicy(ctx, UpdateDataPolicyRequestObject{Id: row.Id, Body: &update}); err != nil {
 		t.Fatal(err)
 	} else if _, ok := resp.(UpdateDataPolicy200JSONResponse); !ok {

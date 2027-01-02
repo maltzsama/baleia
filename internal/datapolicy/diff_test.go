@@ -12,7 +12,7 @@ import (
 
 func catalogOf(t *testing.T, names []string, policies ...Policy) CatalogContent {
 	t.Helper()
-	return CatalogContentOf(names, policies)
+	return CatalogContentOf(names, policies, nil)
 }
 
 func filter(name, using string, subjects ...Subject) Policy {
@@ -167,7 +167,7 @@ func TestPublisher_PublishCatalogReviewed(t *testing.T) {
 	by := uuid.New()
 
 	// What a reader sees: nothing published yet, the draft to publish.
-	after, has := CatalogAfter([]string{"lake"}, store.policies[sales])
+	after, has := CatalogAfter([]string{"lake"}, store.policies[sales], nil)
 	if !has {
 		t.Fatal("the draft has policies")
 	}
@@ -186,7 +186,7 @@ func TestPublisher_PublishCatalogReviewed(t *testing.T) {
 	}
 
 	// Read again, the same change publishes.
-	after, _ = CatalogAfter([]string{"lake"}, store.policies[sales])
+	after, _ = CatalogAfter([]string{"lake"}, store.policies[sales], nil)
 	review = CatalogReview(sales, CatalogContent{}, after)
 	first, err := p.PublishCatalogReviewed(ctx, sales, []string{"lake"}, ViewInspection{}, by, review)
 	if err != nil {

@@ -1,0 +1,387 @@
+package datapolicy
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+)
+
+func validTagMask() Policy {
+	return Policy{
+		Name:          "mask-pii",
+		Kind:          KindTagMask,
+		Target:        Target{CatalogID: uuid.New(), Tag: "PII"},
+		Priority:      10,
+		Subjects:      []Subject{{Everyone: true}},
+		Template:      MaskTemplateConstant,
+		ConstantValue: "***",
+	}
+}
+
+func TestPolicy_TagMaskNormalizeAndValidate(t *testing.T) {
+	t.Parallel()
+	p := validTagMask()
+	p.Expression = "should be dropped"
+	p.KeepCharacters = 4
+	p.KeepFrom = "start"
+	p.Normalize()
+	if p.Target.Tag != "pii" || p.Expression != "" || p.KeepCharacters != 0 || p.KeepFrom != "" || p.ConstantValue != "***" {
+		t.Fatalf("Normalize = %+v", p)
+	}
+	if err := p.Validate(); err != nil {
+		t.Fatalf("valid tag mask = %v", err)
+	}
+
+	noTags := validTagMask()
+	noTags.Normalize()
+	noTags.Target.Tag = ""
+	noTags.Template = MaskTemplateNull
+	noTags.ConstantValue = ""
+	if err := noTags.Validate(); err != nil {
+		t.Fatalf("no-tags mask = %v", err)
+	}
+
+	partial := validTagMask()
+	partial.Template = MaskTemplatePartial
+	partial.ConstantValue = ""
+	partial.KeepCharacters = 2
+	partial.Normalize()
+	if err := partial.Validate(); err != nil {
+		t.Fatalf("partial mask = %v", err)
+	}
+	if partial.KeepFrom != "end" {
+		t.Fatalf("partial KeepFrom = %q, want the default end", partial.KeepFrom)
+	}
+
+	tests := []struct {
+		name     string
+		mutate   func(*Policy)
+		expected []FieldError
+	}{
+		{"bad tag", func(p *Policy) { p.Target.Tag = "Has Space" }, []FieldError{{"tag", FieldInvalidFormat}}},
+		{"tag with schema", func(p *Policy) { p.Target.Schema = "sales" }, []FieldError{{"schema", FieldNotAllowed}}},
+		{"tag with table", func(p *Policy) { p.Target.Table = "orders" }, []FieldError{{"table", FieldNotAllowed}}},
+		{"tag with column", func(p *Policy) { p.Target.Column = "email" }, []FieldError{{"column", FieldNotAllowed}}},
+		{"tag with mode", func(p *Policy) { p.Mode = ModePermissive }, []FieldError{{"mode", FieldNotAllowed}}},
+		{"tag without template", func(p *Policy) { p.Template = "" }, []FieldError{{"template", FieldRequired}}},
+		{"tag custom template", func(p *Policy) { p.Template = MaskTemplateCustom }, []FieldError{{"template", FieldInvalidFormat}}},
+		{"tag negative priority", func(p *Policy) { p.Priority = -1 }, []FieldError{{"priority", FieldOutOfRange}}},
+		{"tag constant too long", func(p *Policy) { p.ConstantValue = strings.Repeat("x", MaxExpressionLength+1) }, []FieldError{{"constant_value", FieldTooLong}}},
+		{"tag partial without keep", func(p *Policy) {
+			p.Template, p.ConstantValue, p.KeepCharacters, p.KeepFrom = MaskTemplatePartial, "", 0, "end"
+		}, []FieldError{{"keep_characters", FieldOutOfRange}}},
+		{"tag partial bad side", func(p *Policy) {
+			p.Template, p.ConstantValue, p.KeepCharacters, p.KeepFrom = MaskTemplatePartial, "", 2, "middle"
+		}, []FieldError{{"keep_from", FieldInvalidFormat}}},
+		{"column mask with tag", func(p *Policy) {
+			*p = validMask()
+			p.Target.Tag = "pii"
+			p.Normalize()
+		}, []FieldError{{"tag", FieldNotAllowed}}},
+		{"column mask with options", func(p *Policy) {
+			*p = validMask()
+			p.ConstantValue = "x"
+			p.Normalize()
+		}, []FieldError{{"template_options", FieldNotAllowed}}},
+		{"row filter with options", func(p *Policy) {
+			*p = validRowFilter()
+			p.KeepCharacters = 1
+			p.Normalize()
+		}, []FieldError{{"template_options", FieldNotAllowed}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			p := validTagMask()
+			p.Normalize()
+			tt.mutate(&p)
+			err := p.Validate()
+			var invalid *InvalidError
+			if !errors.As(err, &invalid) {
+				t.Fatalf("Validate = %v, want an *InvalidError", err)
+			}
+			if !slices.Equal(invalid.Fields, tt.expected) {
+				t.Fatalf("Validate fields = %v, want %v", invalid.Fields, tt.expected)
+			}
+		})
+	}
+}
+
+func TestPolicy_TagMaskWritesRefuseEverything(t *testing.T) {
+	t.Parallel()
+	p := Policy{Kind: KindTagMask}
+	want := Writes{Insert: WriteRefused, Update: WriteRefused, Delete: WriteRefused, Merge: WriteRefused}
+	if got := p.Writes(); got != want {
+		t.Fatalf("Writes() = %+v, want %+v", got, want)
+	}
+}
+
+func TestCatalogContentOf_TagMasks(t *testing.T) {
+	t.Parallel()
+	catalogID := uuid.New()
+	columns := CatalogColumns{"sales": {"orders": {
+		"email":  {Tags: []string{"pii"}, TypeSystem: "iceberg", NativeType: "string"},
+		"card":   {Tags: []string{"contact", "pii"}, TypeSystem: "iceberg", NativeType: "string"},
+		"amount": {Tags: nil, TypeSystem: "iceberg", NativeType: "long"},
+		"name":   {Tags: nil, TypeSystem: "iceberg", NativeType: "string"},
+	}}}
+	explicit := validMask()
+	explicit.ID = uuid.New()
+	explicit.Name = "card-explicit"
+	explicit.Target = Target{CatalogID: catalogID, Schema: "sales", Table: "orders", Column: "card"}
+	explicit.Expression = "'X'"
+	explicit.Compiled = "'X'"
+	explicit.Validation = ValidationValid
+	explicit.State = StateEnabled
+
+	pii := validTagMask()
+	pii.ID = uuid.New()
+	pii.Target.CatalogID = catalogID
+	pii.Target.Tag = "pii"
+	pii.Priority = 5
+	pii.Template = MaskTemplateConstant
+	pii.ConstantValue = "***"
+	pii.Validation = ValidationValid
+	pii.State = StateEnabled
+
+	untagged := validTagMask()
+	untagged.ID = uuid.New()
+	untagged.Name = "hide-untagged"
+	untagged.Target = Target{CatalogID: catalogID}
+	untagged.Priority = 10
+	untagged.Template = MaskTemplateNull
+	untagged.ConstantValue = ""
+	untagged.Validation = ValidationValid
+	untagged.State = StateEnabled
+
+	got := CatalogContentOf([]string{"lake"}, []Policy{explicit, pii, untagged}, columns)
+	if !got.HasPolicies() || len(got.TagMasks) != 2 || got.TagMasks[0].Name != "hide-untagged" || got.TagMasks[1].Name != "mask-pii" {
+		t.Fatalf("tag masks = %+v", got.TagMasks)
+	}
+	orders := got.Tables["sales"]["orders"]
+	if orders == nil {
+		t.Fatalf("tables = %+v", got.Tables)
+	}
+	masksOf := func(column string) []ColumnMask { return orders.ColumnMasks[column] }
+	if m := masksOf("email"); len(m) != 1 || m[0].Name != "mask-pii" || m[0].Expression != "'***'" {
+		t.Fatalf("email masks = %+v, want the pii tag mask", m)
+	}
+	// A mask on the column itself wins over the mask by tag.
+	if m := masksOf("card"); len(m) != 1 || m[0].Name != "card-explicit" || m[0].Expression != "'X'" {
+		t.Fatalf("card masks = %+v, want only the explicit mask", m)
+	}
+	// Columns with no tags get the no-tags mask; the template renders NULL.
+	if m := masksOf("amount"); len(m) != 1 || m[0].Name != "hide-untagged" || m[0].Expression != "NULL" {
+		t.Fatalf("amount masks = %+v", m)
+	}
+	if m := masksOf("name"); len(m) != 1 || m[0].Name != "hide-untagged" || m[0].Expression != "NULL" {
+		t.Fatalf("name masks = %+v", m)
+	}
+	// A new column with no tags is masked too, without a publish.
+	columns["sales"]["orders"]["phone"] = Column{Tags: nil, TypeSystem: "iceberg", NativeType: "string"}
+	expanded := ExpandTagMasks(got, columns)
+	if m := expanded.Tables["sales"]["orders"].ColumnMasks["phone"]; len(m) != 1 || m[0].Name != "hide-untagged" {
+		t.Fatalf("phone masks = %+v, want the no-tags mask", m)
+	}
+	if m := expanded.Tables["sales"]["orders"].ColumnMasks["card"]; len(m) != 1 || m[0].Name != "card-explicit" {
+		t.Fatalf("explicit mask lost on expand: %+v", m)
+	}
+}
+
+func TestCatalogContentOf_TagMaskTemplatesAndTypes(t *testing.T) {
+	t.Parallel()
+	catalogID := uuid.New()
+	columns := CatalogColumns{"s": {"t": {
+		"name":   {Tags: []string{"pii"}, TypeSystem: "iceberg", NativeType: "string"},
+		"amount": {Tags: []string{"pii"}, TypeSystem: "iceberg", NativeType: "long"},
+		"email":  {Tags: []string{"pii"}, TypeSystem: "iceberg", NativeType: "string"},
+	}}}
+	mask := func(name string, priority int32, template MaskTemplate, keep int32, from string) Policy {
+		return Policy{
+			ID: uuid.New(), Name: name, Kind: KindTagMask,
+			Target: Target{CatalogID: catalogID, Tag: "pii"}, Priority: priority,
+			Subjects: []Subject{{Everyone: true}}, Template: template,
+			KeepCharacters: keep, KeepFrom: from, Validation: ValidationValid, State: StateEnabled,
+		}
+	}
+	got := CatalogContentOf([]string{"lake"}, []Policy{
+		mask("partial-start", 1, MaskTemplatePartial, 2, "start"),
+		mask("partial-end", 2, MaskTemplatePartial, 2, "end"),
+		mask("hash", 3, MaskTemplateSHA256, 0, ""),
+	}, columns)
+	masks := got.Tables["s"]["t"].ColumnMasks
+	if len(masks["name"]) != 3 {
+		t.Fatalf("name masks = %+v, want all three tag masks", masks["name"])
+	}
+	byName := map[string]string{}
+	for _, m := range masks["name"] {
+		byName[m.Name] = m.Expression
+	}
+	if byName["partial-start"] != `CONCAT(SUBSTR("name", 1, 2), '***')` {
+		t.Errorf("partial start = %q", byName["partial-start"])
+	}
+	if byName["partial-end"] != `CONCAT('***', SUBSTR("name", -2))` {
+		t.Errorf("partial end = %q", byName["partial-end"])
+	}
+	if byName["hash"] != `TO_HEX(SHA256(TO_UTF8("name")))` {
+		t.Errorf("sha256 = %q", byName["hash"])
+	}
+	// Templates for character columns do not fit a numeric column: NULL.
+	for _, m := range masks["amount"] {
+		if m.Expression != "NULL" {
+			t.Errorf("amount mask %s = %q, want NULL", m.Name, m.Expression)
+		}
+	}
+	// Priority decides between two tags on one column.
+	preview := PreviewCatalog(got, Identity{})
+	if len(preview) != 1 || len(preview[0].Masks) != 3 {
+		t.Fatalf("preview = %+v", preview)
+	}
+	for _, m := range preview[0].Masks {
+		if m.Column == "name" && m.Policy != "hash" {
+			t.Errorf("name mask = %+v, want the highest priority mask", m)
+		}
+	}
+}
+
+func TestCatalogContentOf_NoTagsTemplateOnNumericColumn(t *testing.T) {
+	t.Parallel()
+	catalogID := uuid.New()
+	columns := CatalogColumns{"s": {"t": {
+		"amount": {Tags: nil, TypeSystem: "iceberg", NativeType: "long"},
+		"name":   {Tags: nil, TypeSystem: "iceberg", NativeType: "string"},
+	}}}
+	p := Policy{
+		ID: uuid.New(), Name: "hide", Kind: KindTagMask, Target: Target{CatalogID: catalogID},
+		Priority: 1, Subjects: []Subject{{Everyone: true}}, Template: MaskTemplateConstant,
+		ConstantValue: "***", Validation: ValidationValid, State: StateEnabled,
+	}
+	got := CatalogContentOf([]string{"lake"}, []Policy{p}, columns)
+	m := got.Tables["s"]["t"].ColumnMasks
+	if got := m["amount"][0].Expression; got != "NULL" {
+		t.Fatalf("amount = %q, want NULL for a constant template on a numeric column", got)
+	}
+	if got := m["name"][0].Expression; got != "'***'" {
+		t.Fatalf("name = %q, want '***'", got)
+	}
+}
+
+func TestCatalogContentOf_TagMaskMatchesNoColumnStillPolicied(t *testing.T) {
+	t.Parallel()
+	p := validTagMask()
+	p.Target.Tag = "nowhere"
+	p.Validation, p.State = ValidationValid, StateEnabled
+	got := CatalogContentOf([]string{"lake"}, []Policy{p}, CatalogColumns{})
+	if !got.HasPolicies() || len(got.TagMasks) != 1 || len(got.Tables) != 0 {
+		t.Fatalf("content = %+v, want a policied catalog with no expanded masks", got)
+	}
+	// The tag mask stays when its tag matches nothing yet.
+	if expanded := ExpandTagMasks(got, CatalogColumns{}); !expanded.HasPolicies() || len(expanded.TagMasks) != 1 {
+		t.Fatalf("expanded = %+v", expanded)
+	}
+}
+
+func TestExpandTagMasks_ReplacesPreviousExpansion(t *testing.T) {
+	t.Parallel()
+	catalogID := uuid.New()
+	columns := CatalogColumns{"s": {"t": {
+		"email": {Tags: []string{"pii"}, TypeSystem: "iceberg", NativeType: "string"},
+		"name":  {Tags: nil, TypeSystem: "iceberg", NativeType: "string"},
+	}}}
+	p := validTagMask()
+	p.Target.CatalogID = catalogID
+	p.Target.Tag = "pii"
+	p.Validation, p.State = ValidationValid, StateEnabled
+	row := Policy{
+		ID: uuid.New(), Name: "br", Kind: KindRowFilter, Target: Target{CatalogID: catalogID, Schema: "s", Table: "t"},
+		Mode: ModePermissive, Subjects: []Subject{{Everyone: true}}, Expression: "region = 'BR'", Compiled: "region = 'BR'",
+		Validation: ValidationValid, State: StateEnabled,
+	}
+	got := CatalogContentOf([]string{"lake"}, []Policy{row, p}, columns)
+	if len(got.Tables["s"]["t"].ColumnMasks["email"]) != 1 {
+		t.Fatalf("initial = %+v", got.Tables)
+	}
+
+	// The tag is removed from email and added to name.
+	columns["s"]["t"]["email"] = Column{Tags: nil, TypeSystem: "iceberg", NativeType: "string"}
+	columns["s"]["t"]["name"] = Column{Tags: []string{"pii"}, TypeSystem: "iceberg", NativeType: "string"}
+	expanded := ExpandTagMasks(got, columns)
+	if len(expanded.Tables["s"]["t"].ColumnMasks["email"]) != 0 {
+		t.Fatalf("email still masked: %+v", expanded.Tables["s"]["t"].ColumnMasks["email"])
+	}
+	if m := expanded.Tables["s"]["t"].ColumnMasks["name"]; len(m) != 1 || m[0].Name != "mask-pii" {
+		t.Fatalf("name masks = %+v", m)
+	}
+	if len(expanded.Tables["s"]["t"].RowPolicies) != 1 {
+		t.Fatalf("row policy lost: %+v", expanded.Tables["s"]["t"].RowPolicies)
+	}
+	// The original content was not mutated.
+	if len(got.Tables["s"]["t"].ColumnMasks["email"]) != 1 || len(got.Tables["s"]["t"].ColumnMasks["name"]) != 0 {
+		t.Fatalf("original tables mutated: %+v", got.Tables["s"]["t"].ColumnMasks)
+	}
+
+	// Removing the tag leaves the table with only its row policy.
+	columns["s"]["t"]["name"] = Column{Tags: nil, TypeSystem: "iceberg", NativeType: "string"}
+	empty := ExpandTagMasks(got, columns)
+	if len(empty.Tables["s"]["t"].ColumnMasks) != 0 || len(empty.Tables["s"]["t"].RowPolicies) != 1 {
+		t.Fatalf("after untagging = %+v", empty.Tables["s"]["t"])
+	}
+}
+
+func TestPublishProblems_TagMasks(t *testing.T) {
+	t.Parallel()
+	catalog := uuid.New()
+	tagMask := func(name string, priority int32) Policy {
+		p := validTagMask()
+		p.ID = uuid.New()
+		p.Name = name
+		p.Target.CatalogID = catalog
+		p.Priority = priority
+		p.Template = MaskTemplateNull
+		p.ConstantValue = ""
+		p.Validation, p.State = ValidationValid, StateEnabled
+		return p
+	}
+	first := tagMask("a", 5)
+	second := tagMask("b", 5)
+	other := validMask()
+	other.ID = uuid.New()
+	other.Name = "a"
+	other.Target = Target{CatalogID: catalog, Schema: "sales", Table: "orders", Column: "email"}
+	other.Validation, other.State = ValidationValid, StateEnabled
+
+	problems := PublishProblems([]Policy{first, second, other})
+	got := map[uuid.UUID]string{}
+	for _, p := range problems {
+		got[p.PolicyID] = p.Code
+	}
+	if len(got) != 2 {
+		t.Fatalf("problems = %+v, want a duplicate priority and a duplicate name", problems)
+	}
+	reported := uuid.Nil
+	for id, code := range got {
+		if code == ProblemDuplicateName {
+			reported = id
+		}
+	}
+	if reported == uuid.Nil {
+		t.Fatalf("no duplicate_name problem: %+v", problems)
+	}
+	if got[first.ID] == ProblemDuplicatePriority && got[second.ID] == ProblemDuplicatePriority {
+		t.Fatalf("duplicate priority reported twice: %+v", problems)
+	}
+	if _, ok := got[first.ID]; !ok && got[second.ID] != ProblemDuplicatePriority {
+		t.Fatalf("the second policy should get the duplicate priority: %+v", problems)
+	}
+
+	// Same priority and name in another catalog is fine.
+	otherCatalog := tagMask("a", 5)
+	otherCatalog.ID = uuid.New()
+	otherCatalog.Target.CatalogID = uuid.New()
+	if problems := PublishProblems([]Policy{first, otherCatalog}); len(problems) != 0 {
+		t.Fatalf("different catalogs = %+v, want no problem", problems)
+	}
+}
