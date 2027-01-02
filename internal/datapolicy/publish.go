@@ -10,6 +10,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -388,9 +389,11 @@ func (p *Publisher) PublishInitial(ctx context.Context) (Revision, bool, error) 
 // their tags changed, so a Rego catalog's data.tags or a catalog's masks by tag
 // are published again (ADR 0033), or when less than half of the lease is left.
 // While nothing is published it publishes the initial revision (PublishInitial).
-// A re-issue that expands a mask by tag onto new columns or tables judges the
-// views, because the set of policied tables changed; any other re-issue does
-// not, so a lease refresh is never refused for something that did not change.
+// A re-issue that expands a mask by tag onto a new table judges the views over
+// that table; when one refuses the coverage, the previous expansion stays and
+// the subjects and lease are still published, with the refusal returned beside
+// the new revision. Any other re-issue does not judge the views, so a lease
+// refresh is never refused for something that did not change.
 func (p *Publisher) Reissue(ctx context.Context) (Revision, bool, error) {
 	published, err := p.Store.PublishedRevision(ctx)
 	if errors.Is(err, ErrNotFound) {
@@ -413,23 +416,35 @@ func (p *Publisher) Reissue(ctx context.Context) (Revision, bool, error) {
 		return Revision{}, false, err
 	}
 	beforePolicied := content.PoliciedTables()
+	beforeCatalogs := maps.Clone(content.Catalogs)
 	masksChanged, err := p.refreshTagMasks(ctx, &content)
 	if err != nil {
 		return Revision{}, false, err
 	}
 	// Only a re-issue that puts a new table under policy judges the views; one
 	// that removes masks (or only moves them between policied tables) must not
-	// let an unrelated trusted view block the lease renewal.
-	if masksChanged && policiedGrows(beforePolicied, content.PoliciedTables()) {
-		if p.Views == nil {
-			return Revision{}, false, errors.New("datapolicy: re-issue cannot judge views: no view inspector")
-		}
-		views, err := p.Views(ctx)
-		if err != nil {
-			return Revision{}, false, fmt.Errorf("re-issue: read the views: %w", err)
-		}
-		if problems := p.contentProblems(content, views); len(problems) > 0 {
-			return Revision{}, false, &RefusedError{Problems: problems}
+	// let an unrelated trusted view block the lease renewal. When a view refuses
+	// the new coverage, the previous expansion stays and the subjects and lease
+	// are still published, so a view problem never blocks a revocation or lets
+	// the lease lapse; the refusal is reported after the safe revision is stored.
+	var refusal error
+	if masksChanged {
+		if added := policiedAdded(beforePolicied, content.PoliciedTables()); len(added) > 0 {
+			problems, viewErr := p.reissueViewProblems(ctx, added)
+			if viewErr != nil || len(problems) > 0 {
+				for key, catalog := range content.Catalogs {
+					if old, ok := beforeCatalogs[key]; ok {
+						catalog.Tables = old.Tables
+						content.Catalogs[key] = catalog
+					}
+				}
+				masksChanged = false
+				if viewErr != nil {
+					refusal = viewErr
+				} else {
+					refusal = &RefusedError{Problems: problems}
+				}
+			}
 		}
 	}
 	reason := ReasonSubjects
@@ -441,6 +456,9 @@ func (p *Publisher) Reissue(ctx context.Context) (Revision, bool, error) {
 	default:
 		left := published.NotAfter.Sub(p.now())
 		if left > p.Lease*reissueBeforeLeaseEndPct/100 {
+			if refusal != nil {
+				return published, false, refusal
+			}
 			return published, false, nil
 		}
 		reason = ReasonReissue
@@ -450,7 +468,35 @@ func (p *Publisher) Reissue(ctx context.Context) (Revision, bool, error) {
 	if err != nil {
 		return Revision{}, false, err
 	}
-	return rev, true, nil
+	return rev, true, refusal
+}
+
+// reissueViewProblems judges only the views over tables the new expansion puts
+// under policy, so a view over a table already policied cannot block a re-issue.
+func (p *Publisher) reissueViewProblems(ctx context.Context, added map[TableName]bool) ([]Problem, error) {
+	if p.Views == nil {
+		return nil, errors.New("datapolicy: re-issue cannot judge views: no view inspector")
+	}
+	views, err := p.Views(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("re-issue: read the views: %w", err)
+	}
+	var problems []Problem
+	catalogs := map[string]bool{}
+	for t := range added {
+		if t.Catalog != "" {
+			catalogs[t.Catalog] = true
+		}
+	}
+	for _, name := range slices.Sorted(slices.Values(views.Uninspectable)) {
+		if catalogs[strings.ToLower(name)] {
+			problems = append(problems, Problem{Code: ProblemViewsUninspected, Detail: name})
+		}
+	}
+	for _, v := range TrustedDefinerViews(DefinerReach(views.Views, added), p.Trusted) {
+		problems = append(problems, Problem{Code: ProblemTrustedDefiner, Detail: v.View.String()})
+	}
+	return problems, nil
 }
 
 // publish applies change to the published content, refreshes the subjects and
@@ -719,15 +765,19 @@ func (p *Publisher) CatalogChanged(ctx context.Context, catalogID uuid.UUID, nam
 	return !bytes.Equal(a, b), nil
 }
 
-// policiedGrows reports whether after puts a table under policy that before
-// did not: only that new coverage can introduce a view bypass.
-func policiedGrows(before, after map[TableName]bool) bool {
+// policiedAdded lists the tables after puts under policy that before did not:
+// only that new coverage can introduce a view bypass.
+func policiedAdded(before, after map[TableName]bool) map[TableName]bool {
+	var added map[TableName]bool
 	for t := range after {
 		if !before[t] {
-			return true
+			if added == nil {
+				added = map[TableName]bool{}
+			}
+			added[t] = true
 		}
 	}
-	return false
+	return added
 }
 
 // tablesEqual reports whether two table maps agree, treating a missing map and

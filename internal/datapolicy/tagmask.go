@@ -5,8 +5,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/maltzsama/baleia/internal/metadata/typemap"
 )
 
 // Column is one column of a catalog table as a mask by tag needs it (ADR
@@ -63,11 +61,35 @@ func (m TagMask) Mask(column string, col Column) ColumnMask {
 // that does not fit the column's type gives.
 const nullMask = "NULL"
 
+// isCharacter reports whether the column's type is a character type the
+// constant, partial and sha256 templates fit. Only known character types count:
+// matching by substring would treat a struct with a field named "charge" as
+// character and fail the query at Trino.
+func isCharacter(typeSystem, nativeType string) bool {
+	t := strings.ToLower(strings.TrimSpace(nativeType))
+	base := t
+	if i := strings.IndexByte(base, '('); i >= 0 {
+		base = strings.TrimSpace(base[:i])
+	}
+	switch typeSystem {
+	case "iceberg":
+		return base == "string"
+	case "trino":
+		return base == "varchar" || base == "char"
+	case "postgresql", "postgres":
+		switch base {
+		case "varchar", "char", "text", "character", "character varying", "bpchar":
+			return true
+		}
+	}
+	return false
+}
+
 func tagMaskExpression(template MaskTemplate, constant string, keep int32, keepFrom, column string, col Column) string {
 	if template == MaskTemplateNull || template == "" {
 		return nullMask
 	}
-	if typemap.Logical(col.TypeSystem, col.NativeType) != "string" {
+	if !isCharacter(col.TypeSystem, col.NativeType) {
 		return nullMask
 	}
 	var expr string

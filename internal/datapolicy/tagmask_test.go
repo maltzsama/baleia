@@ -225,6 +225,35 @@ func maskAt(t TablePreview, column string) string {
 	return ""
 }
 
+func TestIsCharacterType(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		system, native string
+		want           bool
+	}{
+		{"iceberg", "string", true},
+		{"iceberg", "STRING", true},
+		{"iceberg", "struct<charge: double>", false},
+		{"iceberg", "list<string>", false},
+		{"iceberg", "binary", false},
+		{"iceberg", "decimal(10, 2)", false},
+		{"iceberg", "long", false},
+		{"trino", "varchar(20)", true},
+		{"trino", "char(3)", true},
+		{"trino", "varbinary", false},
+		{"postgresql", "character varying(10)", true},
+		{"postgresql", "text", true},
+		{"postgresql", "integer", false},
+		{"", "string", false},
+		{"mysql", "varchar(10)", false},
+	}
+	for _, tt := range tests {
+		if got := isCharacter(tt.system, tt.native); got != tt.want {
+			t.Errorf("isCharacter(%q, %q) = %v, want %v", tt.system, tt.native, got, tt.want)
+		}
+	}
+}
+
 func TestCatalogContentOf_TagMaskTemplatesAndTypes(t *testing.T) {
 	t.Parallel()
 	catalogID := uuid.New()
