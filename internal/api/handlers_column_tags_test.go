@@ -201,3 +201,57 @@ func TestUpdateTableColumnTags_RefusesPerUserIdentity(t *testing.T) {
 		t.Fatalf("response = %T %+v, want 409 data_policies_unsupported", resp, resp)
 	}
 }
+
+// TestUpdateTableColumnTags_CatalogRefusalCode: a 401, 403 or 400 from the
+// catalog carries catalog_refused, so the UI tells it apart from Baleia's own
+// permission and validation refusals.
+func TestUpdateTableColumnTags_CatalogRefusalCode(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		status int
+		code   int
+	}{
+		{name: "unauthorized", status: http.StatusUnauthorized, code: http.StatusForbidden},
+		{name: "forbidden", status: http.StatusForbidden, code: http.StatusForbidden},
+		{name: "bad request", status: http.StatusBadRequest, code: http.StatusUnprocessableEntity},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch {
+				case r.URL.Path == "/v1/config":
+					_ = json.NewEncoder(w).Encode(map[string]any{})
+				case r.Method == http.MethodGet && r.URL.Path == "/v1/namespaces/sales/tables/orders":
+					w.WriteHeader(tc.status)
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer srv.Close()
+
+			h, _, catalogID, adminCtx := writeTagHandler(t, srv, false)
+			tags := []string{"pii"}
+			resp, err := h.UpdateTableColumnTags(adminCtx, UpdateTableColumnTagsRequestObject{
+				Id: catalogID, Schema: "sales", Table: "orders",
+				Body: &UpdateTableColumnTagsJSONRequestBody{Columns: []ColumnTagUpdate{{Name: "email", Tags: &tags}}},
+			})
+			if err != nil {
+				t.Fatalf("UpdateTableColumnTags: %v", err)
+			}
+			switch tc.code {
+			case http.StatusForbidden:
+				got, ok := resp.(UpdateTableColumnTags403JSONResponse)
+				if !ok || got.Code != ErrorCodeCatalogRefused {
+					t.Fatalf("response = %T %+v, want 403 catalog_refused", resp, resp)
+				}
+			case http.StatusUnprocessableEntity:
+				got, ok := resp.(UpdateTableColumnTags422JSONResponse)
+				if !ok || got.Code != ErrorCodeCatalogRefused {
+					t.Fatalf("response = %T %+v, want 422 catalog_refused", resp, resp)
+				}
+			}
+		})
+	}
+}

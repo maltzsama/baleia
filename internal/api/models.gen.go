@@ -708,6 +708,7 @@ const (
 	ErrorCodeCatalogInUse              ErrorCode = "catalog_in_use"
 	ErrorCodeCatalogNotManaged         ErrorCode = "catalog_not_managed"
 	ErrorCodeCatalogReadOnly           ErrorCode = "catalog_read_only"
+	ErrorCodeCatalogRefused            ErrorCode = "catalog_refused"
 	ErrorCodeConcurrentChange          ErrorCode = "concurrent_change"
 	ErrorCodeConflict                  ErrorCode = "conflict"
 	ErrorCodeConnectionError           ErrorCode = "connection_error"

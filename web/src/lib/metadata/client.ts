@@ -75,6 +75,13 @@ export function invalidateCatalogs(): void {
 	catalogsCache.clear();
 }
 
+/** Forgets one table's cached detail, so the next read sees a just-written change (#1570). */
+export function invalidateTable(tableId: string): void {
+	for (const key of [...tableCache.keys()]) {
+		if (key.split(':')[1] === tableId) tableCache.delete(key);
+	}
+}
+
 function cached<T>(cache: Cache<T>, key: string, load: () => Promise<T>): Promise<T> {
 	const hit = cache.get(key);
 	if (hit) return hit;

@@ -218,6 +218,7 @@ components:
         - ErrorCodeCatalogInUse
         - ErrorCodeCatalogNotManaged
         - ErrorCodeCatalogReadOnly
+        - ErrorCodeCatalogRefused
         - ErrorCodeConcurrentChange
         - ErrorCodeConflict
         - ErrorCodeConnectionError
@@ -323,6 +324,7 @@ components:
         - catalog_in_use
         - catalog_not_managed
         - catalog_read_only
+        - catalog_refused
         - concurrent_change
         - conflict
         - connection_error
@@ -12547,7 +12549,9 @@ paths:
         commit is not detected: the last write wins for that column. The schema
         is one namespace level; a table in a nested namespace cannot be tagged
         through this endpoint. 422 validation_error for an unknown column or an
-        invalid tag. 409 catalog_read_only when the catalog cannot be written,
+        invalid tag. 403 catalog_refused when the catalog refuses the request
+        and 422 catalog_refused when the catalog refuses the change. 409
+        catalog_read_only when the catalog cannot be written,
         data_policies_unsupported when the connection authorizes each user,
         concurrent_change when the column's tags changed since they were read or
         the table keeps changing faster than Baleia can re-apply. 404 when the

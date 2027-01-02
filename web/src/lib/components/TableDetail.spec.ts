@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import {
 	Binary,
 	DateDay,
@@ -15,12 +15,15 @@ import {
 import { HttpResponse, http as mswHttp } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { workspaceStore } from '#lib/stores/workspace.svelte.js';
+import { authStore } from '#lib/stores/auth.svelte.js';
 import { clearMetadataCache } from '#lib/metadata/client.js';
 import { http, server } from '../../test/server';
 import {
 	makeBiKey,
+	makeCatalogSummary,
 	makeExecution,
 	makeLineageGraph,
+	makeMe,
 	makeMetadataBinding,
 	makeTableHealth,
 	makeTableSnapshot,
@@ -817,5 +820,240 @@ describe('TableDetail tabs (#1210)', () => {
 		for (const tab of screen.getAllByRole('tab')) {
 			expect(tab.className).toContain('shrink-0');
 		}
+	});
+});
+
+// #1570: column tags are read with the metadata and written through the
+// catalog by whoever manages the catalog's policies (FD9).
+describe('TableDetail column tags (#1570)', () => {
+	beforeEach(() => {
+		clearMetadataCache();
+		authStore.set(null);
+		workspaceStore.select(makeWorkspace());
+	});
+
+	function withTags() {
+		const columns = makeTableDetail().columns;
+		columns[0].tags = ['contact', 'pii'];
+		return columns;
+	}
+
+	function serveDetail(tags = false) {
+		const columns = tags ? withTags() : makeTableDetail().columns;
+		server.use(
+			http.get('/workspaces/{id}/metadata/tables/{table_id}', ({ response }) =>
+				response(200).json(makeTableDetail({ columns }))
+			)
+		);
+	}
+
+	async function expand(name: string) {
+		const row = await waitFor(() => {
+			const found = document.querySelector<HTMLElement>(`[data-column="${name}"] button`);
+			if (!found) throw new Error(`column ${name} not rendered`);
+			return found;
+		});
+		await fireEvent.click(row);
+	}
+
+	it('shows the tags of each column and an unreadable value', async () => {
+		const columns = withTags();
+		columns[1].tags_error = 'tag "X" is not a short lowercase name';
+		server.use(
+			http.get('/workspaces/{id}/metadata/tables/{table_id}', ({ response }) =>
+				response(200).json(makeTableDetail({ columns }))
+			)
+		);
+		render(TableDetail, { props: { table: tableRef(), tab: 'columns' } });
+
+		expect(await screen.findByText('pii')).toBeTruthy();
+		expect(screen.getByText('contact')).toBeTruthy();
+		expect(screen.getByText('Tags could not be read')).toBeTruthy();
+	});
+
+	it('lets a global admin edit a column tags', async () => {
+		authStore.set(makeMe({ global_actions: ['manage_data_policies'] }));
+		serveDetail(true);
+		render(TableDetail, { props: { table: tableRef(), tab: 'columns' } });
+		await expand('id');
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Edit tags of id' }));
+		expect(await screen.findByRole('dialog', { name: 'Tags of id' })).toBeTruthy();
+	});
+
+	it('lets the connection owner edit through the catalog allowed_actions', async () => {
+		authStore.set(makeMe({ global_actions: [] }));
+		serveDetail(true);
+		server.use(
+			http.get('/catalogs/{catalog_id}', ({ response }) =>
+				response(200).json(
+					makeCatalogSummary({ allowed_actions: ['view', 'browse', 'manage_data_policies'] })
+				)
+			)
+		);
+		render(TableDetail, { props: { table: tableRef(), tab: 'columns' } });
+		await expand('id');
+
+		expect(await screen.findByRole('button', { name: 'Edit tags of id' })).toBeTruthy();
+	});
+
+	it('offers no editing without manage_data_policies', async () => {
+		authStore.set(makeMe({ global_actions: [] }));
+		serveDetail(true);
+		let read = false;
+		server.use(
+			http.get('/catalogs/{catalog_id}', ({ response }) => {
+				read = true;
+				return response(200).json(makeCatalogSummary({ allowed_actions: ['view', 'browse'] }));
+			})
+		);
+		render(TableDetail, { props: { table: tableRef(), tab: 'columns' } });
+		await expand('id');
+		await waitFor(() => expect(read).toBe(true));
+
+		expect(screen.queryByRole('button', { name: 'Edit tags of id' })).toBeNull();
+	});
+
+	it('retries a failed permission lookup instead of treating it as denied', async () => {
+		authStore.set(makeMe({ global_actions: [] }));
+		serveDetail(true);
+		let reads = 0;
+		server.use(
+			http.get('/catalogs/{catalog_id}', ({ response }) => {
+				reads += 1;
+				if (reads === 1) {
+					return HttpResponse.json({ code: 'internal', message: 'boom' }, { status: 500 });
+				}
+				return response(200).json(
+					makeCatalogSummary({ allowed_actions: ['view', 'manage_data_policies'] })
+				);
+			})
+		);
+		render(TableDetail, { props: { table: tableRef(), tab: 'columns' } });
+
+		expect(await screen.findByText(/Could not check whether you may edit tags/i)).toBeTruthy();
+		await expand('id');
+		expect(screen.queryByRole('button', { name: 'Edit tags of id' })).toBeNull();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+		await waitFor(() => expect(reads).toBe(2));
+		expect(await screen.findByRole('button', { name: 'Edit tags of id' })).toBeTruthy();
+	});
+
+	it('reloads the table after a tag is saved', async () => {
+		authStore.set(makeMe({ global_actions: ['manage_data_policies'] }));
+		let reads = 0;
+		server.use(
+			http.get('/workspaces/{id}/metadata/tables/{table_id}', ({ response }) => {
+				reads += 1;
+				const columns = makeTableDetail().columns;
+				columns[0].tags = reads > 1 ? ['pii'] : [];
+				return response(200).json(makeTableDetail({ columns }));
+			}),
+			http.put('/catalogs/{id}/tables/{schema}/{table}/column-tags', ({ response }) =>
+				response(200).json({ columns: [{ name: 'id', tags: ['pii'] }] })
+			)
+		);
+		render(TableDetail, { props: { table: tableRef(), tab: 'columns' } });
+		await expand('id');
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Edit tags of id' }));
+		const input = await screen.findByLabelText('Add a tag');
+		await fireEvent.input(input, { target: { value: 'pii' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+		await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tags of id' })).toBeNull());
+		await waitFor(() => expect(reads).toBeGreaterThanOrEqual(2));
+		expect(await screen.findByText('pii')).toBeTruthy();
+	});
+
+	it('passes unreadable tags to the editor, which can still repair them', async () => {
+		authStore.set(makeMe({ global_actions: ['manage_data_policies'] }));
+		const columns = makeTableDetail().columns;
+		columns[0].tags_error = 'tag "PII" is not a short lowercase name';
+		server.use(
+			http.get('/workspaces/{id}/metadata/tables/{table_id}', ({ response }) =>
+				response(200).json(makeTableDetail({ columns }))
+			)
+		);
+		render(TableDetail, { props: { table: tableRef(), tab: 'columns' } });
+		await expand('id');
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Edit tags of id' }));
+		const dialog = await screen.findByRole('dialog', { name: 'Tags of id' });
+		expect(within(dialog).getByText(/The stored value cannot be read/i)).toBeTruthy();
+		expect(within(dialog).getByText(/tag "PII" is not/i)).toBeTruthy();
+		expect(
+			(within(dialog).getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled
+		).toBe(false);
+	});
+
+	it('does not store a late re-read of one table under another selection', async () => {
+		const OTHER = '00000000-0000-0000-0000-0000000000d2';
+		authStore.set(makeMe({ global_actions: ['manage_data_policies'] }));
+		let reads = 0;
+		let release = () => {};
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		server.use(
+			http.get('/workspaces/{id}/metadata/tables/{table_id}', async ({ params, response }) => {
+				if (params.table_id === OTHER) {
+					return response(200).json(makeTableDetail({ id: OTHER, name: 'invoices' }));
+				}
+				reads += 1;
+				if (reads > 1) await gate;
+				return response(200).json(makeTableDetail());
+			}),
+			http.put('/catalogs/{id}/tables/{schema}/{table}/column-tags', ({ response }) =>
+				response(409).json({ code: 'concurrent_change', message: 'changed' })
+			)
+		);
+		const view = render(TableDetail, { props: { table: tableRef(), tab: 'columns' } });
+		await expand('id');
+		await fireEvent.click(await screen.findByRole('button', { name: 'Edit tags of id' }));
+		const input = await screen.findByLabelText('Add a tag');
+		await fireEvent.input(input, { target: { value: 'pii' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+		expect(await screen.findByText('The resource changed since you loaded it.')).toBeTruthy();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Read again' }));
+		await waitFor(() => expect(reads).toBe(2));
+
+		await view.rerender({
+			table: { ...tableRef(), tableId: OTHER, tableName: 'invoices' },
+			tab: 'columns'
+		});
+		expect(await screen.findByText('invoices')).toBeTruthy();
+		release();
+		// Let the late re-read settle: the panel must still show the other table.
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(screen.getByText('invoices')).toBeTruthy();
+		expect(screen.queryByText('orders')).toBeNull();
+	});
+
+	it('closes the tag editor when the selected table changes', async () => {
+		const OTHER = '00000000-0000-0000-0000-0000000000d2';
+		authStore.set(makeMe({ global_actions: ['manage_data_policies'] }));
+		server.use(
+			http.get('/workspaces/{id}/metadata/tables/{table_id}', ({ params, response }) =>
+				response(200).json(
+					params.table_id === OTHER
+						? makeTableDetail({ id: OTHER, name: 'invoices' })
+						: makeTableDetail()
+				)
+			)
+		);
+		const view = render(TableDetail, { props: { table: tableRef(), tab: 'columns' } });
+		await expand('id');
+		await fireEvent.click(await screen.findByRole('button', { name: 'Edit tags of id' }));
+		expect(await screen.findByRole('dialog', { name: 'Tags of id' })).toBeTruthy();
+
+		await view.rerender({
+			table: { ...tableRef(), tableId: OTHER, tableName: 'invoices' },
+			tab: 'columns'
+		});
+
+		await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tags of id' })).toBeNull());
 	});
 });

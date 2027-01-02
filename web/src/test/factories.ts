@@ -28,6 +28,7 @@ type ConnectionCategory = components['schemas']['ConnectionCategory'];
 type CatalogConnection = components['schemas']['CatalogConnection'];
 type CatalogConnectionCreated = components['schemas']['CatalogConnectionCreated'];
 type Catalog = components['schemas']['Catalog'];
+type CatalogSummary = components['schemas']['CatalogSummary'];
 type CatalogBinding = components['schemas']['CatalogBinding'];
 type BindingSupport = components['schemas']['BindingSupport'];
 type TestCatalogConnectionResult = components['schemas']['TestCatalogConnectionResult'];
@@ -262,7 +263,9 @@ export function makeTableDetail(overrides: Partial<MetadataTableDetail> = {}): M
 				native_type: 'long',
 				type_system: 'iceberg',
 				display_type: 'bigint',
-				nullable: false
+				nullable: false,
+				column_id: 1,
+				tags: []
 			},
 			{
 				ordinal: 2,
@@ -271,7 +274,9 @@ export function makeTableDetail(overrides: Partial<MetadataTableDetail> = {}): M
 				type_system: 'iceberg',
 				display_type: 'varchar',
 				nullable: true,
-				comment: 'Free text'
+				comment: 'Free text',
+				column_id: 2,
+				tags: []
 			}
 		],
 		...overrides
@@ -448,6 +453,24 @@ export function makeCatalog(overrides: Partial<Catalog> = {}): Catalog {
 			'grant',
 			'create_binding'
 		],
+		...overrides
+	};
+}
+
+/** A catalog detail read (`GET /catalogs/{catalog_id}`), with its `allowed_actions`. */
+export function makeCatalogSummary(overrides: Partial<CatalogSummary> = {}): CatalogSummary {
+	return {
+		...makeCatalog(),
+		origin: 'source',
+		provider_kind: 'polaris',
+		table_health: true,
+		read_only: false,
+		connection: null,
+		source_ref: null,
+		bindings: [],
+		needs_attention: false,
+		namespace_count: 1,
+		table_count: 1,
 		...overrides
 	};
 }
