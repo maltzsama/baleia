@@ -174,7 +174,11 @@ func CatalogReview(catalogID uuid.UUID, from CatalogContent, to CatalogContent) 
 // publishes whatever is current.
 func (p *Publisher) PublishCatalogReviewed(ctx context.Context, catalogID uuid.UUID, names []string, views ViewInspection, by uuid.UUID, review string) (Revision, error) {
 	var from CatalogContent
-	return p.publish(ctx, ReasonPublish, nil, &by, views, func(ctx context.Context, content *Content) error {
+	// Only the published catalog's masks by tag are refreshed: other catalogs
+	// keep what the published revision holds, so this publish stores nothing
+	// unreviewed for them and their views cannot block it.
+	scope := map[string]bool{catalogID.String(): true}
+	return p.publish(ctx, ReasonPublish, nil, &by, views, scope, func(ctx context.Context, content *Content) error {
 		// The review is judged against the published content this attempt
 		// starts from, so a retry after a concurrent publish checks it again.
 		from = content.Catalogs[catalogID.String()]
@@ -318,7 +322,7 @@ func (p *Publisher) RollbackPreview(ctx context.Context, revisionID uuid.UUID, n
 // today's columns (ADR 0033), as a rollback would publish them.
 func (p *Publisher) expandTagMasksIn(ctx context.Context, catalogs map[string]CatalogContent) (map[string]CatalogContent, error) {
 	content := Content{Catalogs: maps.Clone(catalogs)}
-	if _, err := p.refreshTagMasks(ctx, &content); err != nil {
+	if _, err := p.refreshTagMasks(ctx, &content, nil); err != nil {
 		return nil, err
 	}
 	return content.Catalogs, nil
@@ -336,7 +340,7 @@ func (p *Publisher) RollbackReviewed(ctx context.Context, revisionID uuid.UUID, 
 	// The names are resolved on every attempt: a retry after a concurrent
 	// publish also sees a binding renamed in between.
 	var from map[string]CatalogContent
-	return p.publish(ctx, ReasonRollback, &source.ID, &by, views, func(ctx context.Context, content *Content) error {
+	return p.publish(ctx, ReasonRollback, &source.ID, &by, views, nil, func(ctx context.Context, content *Content) error {
 		from = content.Catalogs
 		to, err := restored(ctx, source, names)
 		if err != nil {
@@ -417,28 +421,31 @@ func (p *Publisher) Reissue(ctx context.Context) (Revision, bool, error) {
 	}
 	beforePolicied := content.PoliciedTables()
 	beforeCatalogs := maps.Clone(content.Catalogs)
-	masksChanged, err := p.refreshTagMasks(ctx, &content)
+	masksChanged, err := p.refreshTagMasks(ctx, &content, nil)
 	if err != nil {
 		return Revision{}, false, err
 	}
 	// Only a re-issue that puts a new table under policy judges the views; one
 	// that removes masks (or only moves them between policied tables) must not
 	// let an unrelated trusted view block the lease renewal. When a view refuses
-	// the new coverage, the previous expansion stays and the subjects and lease
-	// are still published, so a view problem never blocks a revocation or lets
-	// the lease lapse; the refusal is reported after the safe revision is stored.
+	// the new coverage, only the tables it blocks keep their previous expansion
+	// (an uninspectable or unreadable check keeps all of them), and the subjects
+	// and lease are still published, so a view problem never blocks a revocation
+	// or lets the lease lapse; the refusal is reported after the safe revision
+	// is stored.
 	var refusal error
 	if masksChanged {
 		if added := policiedAdded(beforePolicied, content.PoliciedTables()); len(added) > 0 {
-			problems, viewErr := p.reissueViewProblems(ctx, added)
-			if viewErr != nil || len(problems) > 0 {
+			problems, blocked, viewErr := p.reissueViewProblems(ctx, added)
+			switch {
+			case viewErr != nil:
 				revertAddedTables(&content, beforeCatalogs, added)
 				masksChanged = !catalogsTablesEqual(beforeCatalogs, content.Catalogs)
-				if viewErr != nil {
-					refusal = viewErr
-				} else {
-					refusal = &RefusedError{Problems: problems}
-				}
+				refusal = viewErr
+			case len(problems) > 0:
+				revertAddedTables(&content, beforeCatalogs, blocked)
+				masksChanged = !catalogsTablesEqual(beforeCatalogs, content.Catalogs)
+				refusal = &RefusedError{Problems: problems}
 			}
 		}
 	}
@@ -468,30 +475,42 @@ func (p *Publisher) Reissue(ctx context.Context) (Revision, bool, error) {
 
 // reissueViewProblems judges only the views over tables the new expansion puts
 // under policy, so a view over a table already policied cannot block a re-issue.
-func (p *Publisher) reissueViewProblems(ctx context.Context, added map[TableName]bool) ([]Problem, error) {
+// It returns the problems and the tables they block (the tables a trusted view
+// reads, or every added table of a catalog whose views cannot be inspected).
+func (p *Publisher) reissueViewProblems(ctx context.Context, added map[TableName]bool) ([]Problem, map[TableName]bool, error) {
 	if p.Views == nil {
-		return nil, errors.New("datapolicy: re-issue cannot judge views: no view inspector")
+		return nil, nil, errors.New("datapolicy: re-issue cannot judge views: no view inspector")
 	}
 	views, err := p.Views(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("re-issue: read the views: %w", err)
+		return nil, nil, fmt.Errorf("re-issue: read the views: %w", err)
 	}
 	var problems []Problem
-	catalogs := map[string]bool{}
-	for t := range added {
-		if t.Catalog != "" {
-			catalogs[t.Catalog] = true
+	blocked := map[TableName]bool{}
+	uninspectable := slices.Clone(views.Uninspectable)
+	slices.Sort(uninspectable)
+	for _, name := range slices.Compact(uninspectable) {
+		lower := strings.ToLower(name)
+		hit := false
+		for t := range added {
+			if t.Catalog == lower {
+				blocked[t] = true
+				hit = true
+			}
 		}
-	}
-	for _, name := range slices.Sorted(slices.Values(views.Uninspectable)) {
-		if catalogs[strings.ToLower(name)] {
+		if hit {
 			problems = append(problems, Problem{Code: ProblemViewsUninspected, Detail: name})
 		}
 	}
 	for _, v := range TrustedDefinerViews(DefinerReach(views.Views, added), p.Trusted) {
 		problems = append(problems, Problem{Code: ProblemTrustedDefiner, Detail: v.View.String()})
+		for _, t := range v.Reads {
+			if added[t] {
+				blocked[t] = true
+			}
+		}
 	}
-	return problems, nil
+	return problems, blocked, nil
 }
 
 // publish applies change to the published content, refreshes the subjects and
@@ -499,7 +518,7 @@ func (p *Publisher) reissueViewProblems(ctx context.Context, added map[TableName
 // runs after the final refresh so it judges the content that is stored. A
 // concurrent publish that landed first makes it start over from the new
 // revision.
-func (p *Publisher) publish(ctx context.Context, reason RevisionReason, source, by *uuid.UUID, views ViewInspection, change func(context.Context, *Content) error, verify func(context.Context, Content) error) (Revision, error) {
+func (p *Publisher) publish(ctx context.Context, reason RevisionReason, source, by *uuid.UUID, views ViewInspection, tagMaskScope map[string]bool, change func(context.Context, *Content) error, verify func(context.Context, Content) error) (Revision, error) {
 	for attempt := 1; ; attempt++ {
 		content, base, err := p.published(ctx)
 		if err != nil {
@@ -514,7 +533,7 @@ func (p *Publisher) publish(ctx context.Context, reason RevisionReason, source, 
 		if err := p.applyTags(ctx, &content); err != nil {
 			return Revision{}, err
 		}
-		if _, err := p.refreshTagMasks(ctx, &content); err != nil {
+		if _, err := p.refreshTagMasks(ctx, &content, tagMaskScope); err != nil {
 			return Revision{}, err
 		}
 		if verify != nil {
@@ -611,14 +630,22 @@ func (p *Publisher) applyTags(ctx context.Context, content *Content) error {
 	return nil
 }
 
-// refreshTagMasks re-expands the masks by tag of every form catalog in content
+// refreshTagMasks re-expands the masks by tag of the form catalogs in content
 // with the current columns and their tags (ADR 0033), and reports whether any
-// column's masks changed. The bundle carries only the expanded column masks,
-// so a column added or tagged changes the content and builds a new revision.
-func (p *Publisher) refreshTagMasks(ctx context.Context, content *Content) (bool, error) {
+// column's masks changed. only limits the refresh to those catalog keys; nil
+// refreshes every catalog that has masks by tag. The bundle carries only the
+// expanded column masks, so a column added or tagged changes the content and
+// builds a new revision.
+func (p *Publisher) refreshTagMasks(ctx context.Context, content *Content, only map[string]bool) (bool, error) {
 	var ids []uuid.UUID
-	for key, catalog := range content.Catalogs {
+	inScope := func(key string, catalog CatalogContent) bool {
 		if len(catalog.TagMasks) == 0 {
+			return false
+		}
+		return only == nil || only[key]
+	}
+	for key, catalog := range content.Catalogs {
+		if !inScope(key, catalog) {
 			continue
 		}
 		id, err := uuid.Parse(key)
@@ -636,7 +663,7 @@ func (p *Publisher) refreshTagMasks(ctx context.Context, content *Content) (bool
 	}
 	changed := false
 	for key, catalog := range content.Catalogs {
-		if len(catalog.TagMasks) == 0 {
+		if !inScope(key, catalog) {
 			continue
 		}
 		expanded := ExpandTagMasks(catalog, columns[key])

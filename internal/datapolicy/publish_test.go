@@ -950,6 +950,114 @@ func TestPublisher_ReissueRefusalRevertsOnlyNewTables(t *testing.T) {
 	}
 }
 
+// TestPublisher_ReissueRevertsOnlyBlockedTables: when a view blocks one
+// newly-policied table, the other newly-policied tables (even in another
+// catalog) keep their new masks, and only the blocked table keeps its previous
+// expansion.
+func TestPublisher_ReissueRevertsOnlyBlockedTables(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, objects := newMemStore(), &memObjects{}
+	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	p := newPublisher(t, store, objects, &now)
+	sales, hr := uuid.New(), uuid.New()
+	store.columns = map[string]CatalogColumns{
+		sales.String(): {"sales": {"orders": {
+			"email": {Tags: nil, TypeSystem: "iceberg", NativeType: "string"},
+		}}},
+		hr.String(): {"public": {"employees": {
+			"email": {Tags: nil, TypeSystem: "iceberg", NativeType: "string"},
+		}}},
+	}
+	tagMask := func(catalog uuid.UUID) Policy {
+		return Policy{
+			ID: uuid.New(), Name: "mask-pii", Kind: KindTagMask,
+			Target: Target{CatalogID: catalog, Tag: "pii"}, Priority: 1,
+			Subjects: []Subject{{Everyone: true}}, Template: MaskTemplateNull,
+			Validation: ValidationValid, State: StateEnabled,
+		}
+	}
+	store.policies[sales] = []Policy{tagMask(sales)}
+	store.policies[hr] = []Policy{tagMask(hr)}
+	if _, err := p.PublishCatalog(ctx, sales, []string{"lake"}, ViewInspection{}, uuid.New()); err != nil {
+		t.Fatalf("publish sales: %v", err)
+	}
+	if _, err := p.PublishCatalog(ctx, hr, []string{"hr"}, ViewInspection{}, uuid.New()); err != nil {
+		t.Fatalf("publish hr: %v", err)
+	}
+	p.Views = func(context.Context) (ViewInspection, error) {
+		return ViewInspection{Views: []CatalogView{{
+			Catalogs: []string{"lake"},
+			View:     connections.View{Namespace: connections.Namespace{"sales"}, Name: "v_orders", Owner: "baleia_admin", SQL: "SELECT * FROM orders"},
+			Reads:    []TableName{NewTableName("lake", "sales", "orders")},
+		}}}, nil
+	}
+	store.columns[sales.String()]["sales"]["orders"]["email"] = Column{Tags: []string{"pii"}, TypeSystem: "iceberg", NativeType: "string"}
+	store.columns[hr.String()]["public"]["employees"]["email"] = Column{Tags: []string{"pii"}, TypeSystem: "iceberg", NativeType: "string"}
+	rev, changed, err := p.Reissue(ctx)
+	var refused *RefusedError
+	if !changed || !errors.As(err, &refused) || rev.Reason != ReasonTags {
+		t.Fatalf("Reissue = %+v, changed %v, err %v; want a tags revision and a RefusedError", rev, changed, err)
+	}
+	got := contentOf(t, rev).Catalogs
+	if _, exists := got[sales.String()].Tables["sales"]["orders"]; exists {
+		t.Fatalf("blocked sales table = %+v, want the previous expansion kept", got[sales.String()].Tables)
+	}
+	if m := got[hr.String()].Tables["public"]["employees"].ColumnMasks["email"]; len(m) != 1 || m[0].Name != "mask-pii" {
+		t.Fatalf("hr masks = %+v, want the new mask kept in the unblocked catalog", m)
+	}
+}
+
+// TestPublisher_PublishScopesTagMaskRefresh: publishing one catalog does not
+// re-expand the masks by tag of other catalogs, so their metadata changes are
+// not stored unreviewed and their views cannot block the publish.
+func TestPublisher_PublishScopesTagMaskRefresh(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, objects := newMemStore(), &memObjects{}
+	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	p := newPublisher(t, store, objects, &now)
+	sales, hr := uuid.New(), uuid.New()
+	store.columns = map[string]CatalogColumns{
+		sales.String(): {"sales": {"orders": {
+			"email": {Tags: nil, TypeSystem: "iceberg", NativeType: "string"},
+		}}},
+		hr.String(): {"public": {"employees": {
+			"email": {Tags: nil, TypeSystem: "iceberg", NativeType: "string"},
+		}}},
+	}
+	tagMask := func(catalog uuid.UUID) Policy {
+		return Policy{
+			ID: uuid.New(), Name: "mask-pii", Kind: KindTagMask,
+			Target: Target{CatalogID: catalog, Tag: "pii"}, Priority: 1,
+			Subjects: []Subject{{Everyone: true}}, Template: MaskTemplateNull,
+			Validation: ValidationValid, State: StateEnabled,
+		}
+	}
+	store.policies[sales] = []Policy{tagMask(sales)}
+	store.policies[hr] = []Policy{tagMask(hr)}
+	if _, err := p.PublishCatalog(ctx, sales, []string{"lake"}, ViewInspection{}, uuid.New()); err != nil {
+		t.Fatalf("publish sales: %v", err)
+	}
+	if _, err := p.PublishCatalog(ctx, hr, []string{"hr"}, ViewInspection{}, uuid.New()); err != nil {
+		t.Fatalf("publish hr: %v", err)
+	}
+	// A column in hr becomes tagged and a trusted view reads its table.
+	store.columns[hr.String()]["public"]["employees"]["email"] = Column{Tags: []string{"pii"}, TypeSystem: "iceberg", NativeType: "string"}
+	views := ViewInspection{Views: []CatalogView{{
+		Catalogs: []string{"hr"},
+		View:     connections.View{Namespace: connections.Namespace{"public"}, Name: "v_employees", Owner: "baleia_admin", SQL: "SELECT * FROM employees"},
+		Reads:    []TableName{NewTableName("hr", "public", "employees")},
+	}}}
+	rev, err := p.PublishCatalog(ctx, sales, []string{"lake"}, views, uuid.New())
+	if err != nil {
+		t.Fatalf("publish sales with an unrelated view = %v", err)
+	}
+	if tables := contentOf(t, rev).Catalogs[hr.String()].Tables; len(tables) != 0 {
+		t.Fatalf("hr tables = %+v, want hr left as the published revision had it", tables)
+	}
+}
+
 // TestPublisher_ReissueViewCheckScopesToNewTables: a trusted view over a table
 // that was already policied does not block a re-issue that newly policies
 // another table.
